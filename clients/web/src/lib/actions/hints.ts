@@ -141,13 +141,33 @@ export function shortcutSections(ctx: ActionContext): ShortcutSection[] {
   }));
 }
 
+export function withSecondKeys(hints: readonly ShortcutHint[]): ShortcutHint[] {
+  const merged = new Map<string, ShortcutHint>();
+  for (const next of hints) {
+    const first = merged.get(next.label);
+    merged.set(
+      next.label,
+      first
+        ? {
+            ...first,
+            keys: [...first.keys.slice(0, 1), ...next.keys, ...first.keys.slice(1)],
+            live: first.live || next.live,
+          }
+        : next,
+    );
+  }
+  return [...merged.values()];
+}
+
 export function primaryHints(ctx: ActionContext, limit = 5): ShortcutHint[] {
   const mac = isMacPlatform();
   const hints: ShortcutHint[] = [];
   for (const { actions } of actionSections(ctx)) {
     for (const action of actions) {
       if (hints.length >= limit) return hints;
-      if (isAvailable(action, ctx)) hints.push(hint(action, ctx, mac));
+      if (!isAvailable(action, ctx)) continue;
+      const next = hint(action, ctx, mac);
+      if (!hints.some((shown) => shown.label === next.label)) hints.push(next);
     }
   }
   return hints;

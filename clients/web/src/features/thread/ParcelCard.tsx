@@ -40,12 +40,12 @@ export function ParcelCard({ messageId }: { messageId: string }) {
           <p className="type-meta mt-1 flex flex-wrap gap-x-4 text-text-2">
             {tracking ? (
               <span>
-                Tracking <span className="select-all break-all font-mono">{tracking}</span>
+                Tracking <span className="select-all break-all tabular-nums">{tracking}</span>
               </span>
             ) : null}
             {order ? (
               <span>
-                Order <span className="select-all break-all font-mono">{order}</span>
+                Order <span className="select-all break-all tabular-nums">{order}</span>
               </span>
             ) : null}
           </p>
@@ -60,7 +60,7 @@ export function ParcelCard({ messageId }: { messageId: string }) {
             </Button>
           ) : null}
           {link ? (
-            <Button size="sm" asChild>
+            <Button size="sm" variant="secondary" asChild>
               <a href={link} target="_blank" rel="noreferrer noopener">
                 <ExternalLink className="mr-1.5 size-3.5" aria-hidden />
                 Track

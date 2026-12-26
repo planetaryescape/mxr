@@ -31,7 +31,10 @@ beforeEach(() => {
   resetHintsForTests();
 });
 
-const moved = (overrides = {}) => ({ kind: "MessageMoved", outcome: outcome(overrides) });
+const moved = (overrides = {}) => ({
+  kind: "MessageMoved",
+  outcome: outcome(overrides),
+});
 
 describe("moving an email", () => {
   test("posts the move and offers undo, the sender question and the first hint", async () => {
@@ -60,7 +63,9 @@ describe("moving an email", () => {
     });
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() =>
-      expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/mail/moves/7/undo", { method: "POST" }),
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/mail/moves/7/undo", {
+        method: "POST",
+      }),
     );
     await vi.waitFor(() =>
       expect(toastMock.success).toHaveBeenLastCalledWith("Moved back to Notices."),

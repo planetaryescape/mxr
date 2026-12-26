@@ -220,7 +220,14 @@ impl AppState {
         }
         let key = tokio::fs::canonicalize(path)
             .await
-            .map_err(|error| BridgeError::Ipc(error.to_string()))?;
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => BridgeError::RemoteTarget {
+                    status: StatusCode::GONE,
+                    message: "This draft was closed in another window".into(),
+                    code: "draft_gone".into(),
+                },
+                _ => BridgeError::Ipc(error.to_string()),
+            })?;
         let lock = self
             .compose_files
             .lock()
@@ -935,7 +942,7 @@ async fn set_compose_audience(
     let draft_id = parse_draft_id(&request.draft_id)?;
     if metadata.id != draft_id || metadata.revision != Some(request.expected_revision) {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(
                 json!({ "expected_revision": request.expected_revision, "current_revision": metadata.revision }),
             ),
@@ -956,7 +963,7 @@ async fn set_compose_audience(
     };
     if canonical_before.revision != Some(request.expected_revision) {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(json!({
                 "expected_revision": request.expected_revision,
                 "current_revision": canonical_before.revision,
@@ -967,7 +974,7 @@ async fn set_compose_audience(
         mxr_core::DraftContent::Markdown { source } if source == &body => {}
         mxr_core::DraftContent::Markdown { .. } => {
             return Err(BridgeError::DraftConflict {
-                message: "This compose file is older than the saved draft; preserve your unsent text before changing the audience".into(),
+                message: "This draft was changed in another window. Copy your text before you change who gets it".into(),
                 details: Some(json!({ "expected_revision": request.expected_revision })),
             });
         }
@@ -1330,6 +1337,7 @@ async fn send_compose_session(
             send_identity: Some(identity),
             draft,
             override_safety_token: request.override_safety_token.clone(),
+            only_if_held: request.only_if_held,
         },
     )
     .await
@@ -1889,14 +1897,19 @@ async fn discard_compose_session(
                 .await?
                 .is_none()
         {
-            ipc_request(
+            let deleted = ipc_request(
                 &state.config.socket_path,
                 Request::DeleteDraft {
                     draft_id: draft.id,
                     expected_revision: request.expected_revision,
                 },
             )
-            .await?;
+            .await;
+            match deleted {
+                Err(BridgeError::RemoteTarget { code, .. })
+                    if matches!(code.as_str(), "draft_not_found" | "draft_sent") => {}
+                answer => drop(answer?),
+            }
         }
     }
     remove_compose_file(Path::new(&request.draft_path)).await?;
@@ -1916,7 +1929,9 @@ struct SnoozePresetsQuery {
 
 /// Presets resolved by the daemon's `ResolveTime`, in the browser's zone,
 /// so the time a preset shows is the time the web app stores. A preset that
-/// has passed (tonight, after the evening hour) is left out.
+/// has passed (tonight, after the evening hour) is left out. Two presets can
+/// name the same day (Monday and in 3 days, on a Friday): a caller may ask for
+/// either by its id.
 async fn snooze_presets(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1941,9 +1956,31 @@ async fn snooze_presets(
         )
     }))
     .await?;
+    let tomorrow = answers.iter().find_map(|answer| match answer {
+        ResponseData::ResolvedTime {
+            resolution: Some(resolution),
+            ..
+        } => DateTime::parse_from_rfc3339(&resolution.choices.first()?.local).ok(),
+        _ => None,
+    });
+    let in_three_days = match tomorrow {
+        Some(tomorrow) => Some(
+            ipc_request(
+                socket_path,
+                Request::ResolveTime {
+                    input: (tomorrow.date_naive() + chrono::Duration::days(2)).to_string(),
+                    now: None,
+                    time_zone: query.time_zone.clone(),
+                },
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let presets = presets
-        .iter()
+        .into_iter()
         .zip(answers)
+        .chain(in_three_days.map(|answer| (("in_3_days", "In 3 days"), answer)))
         .filter_map(|((name, label), answer)| match answer {
             ResponseData::ResolvedTime {
                 resolution: Some(resolution),
@@ -2949,11 +2986,17 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
                 "remote_target_not_found"
                     | "remote_request_expired"
                     | "remote_request_conflict"
+                    | "draft_not_found"
+                    | "draft_sent"
+                    | "send_not_scheduled"
                     | "conflict"
             ) =>
         {
             let status = match code.as_str() {
-                "remote_target_not_found" => StatusCode::NOT_FOUND,
+                "remote_target_not_found"
+                | "draft_not_found"
+                | "draft_sent"
+                | "send_not_scheduled" => StatusCode::NOT_FOUND,
                 "remote_request_expired" => StatusCode::GONE,
                 _ => StatusCode::CONFLICT,
             };
@@ -3395,7 +3438,7 @@ async fn write_draft_session_metadata(path: &Path, draft: &Draft) -> Result<(), 
 fn ensure_compose_revision(draft: &Draft, expected: Option<i64>) -> Result<(), BridgeError> {
     if expected != draft.revision {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(
                 json!({ "expected_revision": expected, "current_revision": draft.revision }),
             ),
@@ -3443,7 +3486,7 @@ async fn submit_compose_draft(
         {
             if canonical.revision != expected_revision {
                 return Err(BridgeError::DraftConflict {
-                    message: "Draft changed in another editor; preserve your unsent text".into(),
+                    message: "This draft was changed in another window".into(),
                     details: Some(
                         json!({"expected_revision": expected_revision, "current_revision": canonical.revision}),
                     ),
@@ -3529,7 +3572,7 @@ fn compose_issue_view(issue: ComposeValidation) -> ComposeIssueView {
     match issue {
         ComposeValidation::MissingRecipients => ComposeIssueView {
             severity: "error",
-            message: "No recipients (to: field is empty)".into(),
+            message: "Add at least one recipient".into(),
         },
         ComposeValidation::Error(message) => ComposeIssueView {
             severity: "error",
@@ -3642,7 +3685,7 @@ fn validate_compose_submission(
         match issue {
             ComposeValidation::MissingRecipients => {
                 return Err(BridgeError::InvalidDraft(
-                    "Draft errors: No recipients (to: field is empty)".into(),
+                    "Draft errors: Add at least one recipient".into(),
                 ))
             }
             ComposeValidation::Error(message) => {
@@ -3847,11 +3890,11 @@ async fn restore_saved_draft_session(
 }
 
 async fn saved_draft(socket_path: &Path, draft_id: &DraftId) -> Result<Draft, BridgeError> {
-    match ipc_request(socket_path, Request::ListDrafts).await? {
-        ResponseData::Drafts { drafts } => drafts
-            .into_iter()
-            .find(|draft| &draft.id == draft_id)
-            .ok_or_else(|| BridgeError::Ipc(format!("draft {draft_id} not found"))),
+    let lookup = Request::GetDraft {
+        draft_id: draft_id.clone(),
+    };
+    match ipc_request(socket_path, lookup).await? {
+        ResponseData::Draft { draft } => Ok(draft),
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }
@@ -5505,6 +5548,8 @@ async fn trigger_semantic_reindex(
     .await
 }
 
+#[cfg(test)]
+mod test_stream;
 #[cfg(test)]
 mod tests;
 

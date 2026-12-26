@@ -77,59 +77,89 @@ export function SearchToolbar({
   ].filter(Boolean).length;
 
   return (
-    <div className="pt-0.5">
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          update({ q: draft.trim() });
-          inputRef.current?.blur();
-          setActivePane("mailbox");
-        }}
-      >
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={inputRef}
-            aria-label="Search query"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (isComposingKey(event)) return;
-              if (event.key === "Escape") {
-                event.currentTarget.blur();
-                setActivePane("mailbox");
-              }
-            }}
-            placeholder="from:ada has:attachment invoice"
-            className="h-10 pl-9 text-base"
-          />
-        </div>
-        <SyntaxHelp />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-10"
-          disabled={!q.trim()}
-          onClick={onSaveClick}
-          aria-label="Save search"
+    <div data-touch-pane="" className="pt-0.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+        <form
+          className="flex min-w-0 flex-1 basis-96 items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            update({ q: draft.trim() });
+            inputRef.current?.blur();
+            setActivePane("mailbox");
+          }}
         >
-          <BookmarkPlus className="size-4" /> <span className="hidden @lg:inline">Save</span>
-        </Button>
-        <Tip label="Manage saved searches">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-2" />
+            <Input
+              ref={inputRef}
+              aria-label="Search your mail"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (isComposingKey(event)) return;
+                if (event.key === "Escape") {
+                  event.currentTarget.blur();
+                  setActivePane("mailbox");
+                }
+              }}
+              placeholder="invoice has:attachment newer_than:30d"
+              className="h-10 pl-9 text-sm"
+            />
+          </div>
+          <SyntaxHelp />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-10"
+            disabled={!q.trim()}
+            onClick={onSaveClick}
+            aria-label="Save search"
+          >
+            <BookmarkPlus className="size-4" /> <span className="hidden @lg:inline">Save</span>
+          </Button>
+          <Tip label="Manage saved searches">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-10"
+              aria-label="Manage saved searches"
+              onClick={onManageClick}
+            >
+              <Bookmark className="size-4" />
+            </Button>
+          </Tip>
+        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label="Search by"
+            value={mode}
+            options={[
+              ["lexical", "Words"],
+              ["hybrid", "Words and meaning"],
+              ["semantic", "Meaning"],
+            ]}
+            onChange={(value) => update({ mode: value as SearchMode })}
+          />
           <Button
             type="button"
             variant="ghost"
-            size="icon"
-            className="size-10"
-            aria-label="Manage saved searches"
-            onClick={onManageClick}
+            size="sm"
+            aria-expanded={filtersOpen}
+            aria-label={`Filters${narrowed > 0 ? ` · ${narrowed}` : ""}`}
+            ref={filterButtonRef}
+            aria-keyshortcuts="g f"
+            title={withKey("Filters", "list.filter")}
+            onClick={onFiltersToggle}
+            className="type-body h-7 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
-            <Bookmark className="size-4" />
+            <ListFilter aria-hidden className="size-4" strokeWidth={1.75} />
+            Filters{narrowed > 0 ? ` · ${narrowed}` : ""}
+            <ActionKey id="list.filter" />
           </Button>
-        </Tip>
-      </form>
+        </div>
+      </div>
       {/* Plain words alone are the title and the box; chips earn their place once an operator is in. */}
       {tokens.some((token) => token.kind === "operator") ? (
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -139,47 +169,19 @@ export function SearchToolbar({
               type="button"
               onClick={() => update({ q: removeSearchToken(q, token) })}
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-2xs",
+                "type-meta inline-flex items-center gap-1 rounded-md border px-2 py-0.5",
                 token.kind === "operator"
-                  ? "border-primary/40 bg-primary-muted/50 text-foreground"
-                  : "border-border text-muted-foreground",
+                  ? "border-primary/40 bg-primary-muted/50 text-text-1"
+                  : "border-border text-text-2",
               )}
               aria-label={`Remove ${token.label}`}
             >
               {token.label}
-              <X className="size-3 opacity-60" />
+              <X className="size-3" />
             </button>
           ))}
         </div>
       ) : null}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Segmented
-          label="Search mode"
-          value={mode}
-          options={[
-            ["lexical", "Exact"],
-            ["hybrid", "Hybrid"],
-            ["semantic", "Meaning"],
-          ]}
-          onChange={(value) => update({ mode: value as SearchMode })}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-expanded={filtersOpen}
-          aria-label={`Filters${narrowed > 0 ? ` · ${narrowed}` : ""}`}
-          ref={filterButtonRef}
-          aria-keyshortcuts="g f"
-          title={withKey("Filters", "list.filter")}
-          onClick={onFiltersToggle}
-          className="type-body h-7 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
-        >
-          <ListFilter aria-hidden className="size-4" strokeWidth={1.75} />
-          Filters{narrowed > 0 ? ` · ${narrowed}` : ""}
-          <ActionKey id="list.filter" />
-        </Button>
-      </div>
       {filtersOpen ? (
         <div
           ref={filtersRef}
@@ -205,7 +207,7 @@ export function SearchToolbar({
               ["threads", "Conversations"],
               ["messages", "Messages"],
               ["attachments", "Attachments"],
-              ["triage", "Triage"],
+              ["triage", "What needs you"],
             ]}
           />
           <CompactSelect
@@ -215,22 +217,24 @@ export function SearchToolbar({
               update({ sort: value === "default" ? null : (value as SearchSort) })
             }
             options={[
-              ["default", "Default"],
-              ["relevance", "Best match"],
+              ["default", "Usual order"],
+              ["relevance", "Closest match"],
               ["newest", "Newest"],
               ["oldest", "Oldest"],
-              ...(scope === "triage" ? ([["verdict", "Verdict"]] as [string, string][]) : []),
+              ...(scope === "triage"
+                ? ([["verdict", "Needs you first"]] as [string, string][])
+                : []),
             ]}
           />
           {scope === "triage" ? (
             <CompactSelect
-              label="Verdict"
+              label="Kind"
               value={verdict ?? "ALL"}
               onChange={(value) => update({ verdict: value === "ALL" ? null : (value as Verdict) })}
               options={[
                 ["ALL", "Any"],
-                ["ACTION", "Action"],
-                ["FYI", "FYI"],
+                ["ACTION", "Needs you"],
+                ["FYI", "Good to know"],
                 ["ROUTINE", "Routine"],
               ]}
             />
@@ -258,7 +262,7 @@ export function SearchToolbar({
             onChange={(value) => update({ groupBy: value as SearchGroupBy })}
             options={[
               ["from", "Sender"],
-              ["list", "List"],
+              ["list", "Mailing list"],
               ["category", "Category"],
             ]}
           />
@@ -272,12 +276,12 @@ export function SearchToolbar({
                   q: `${q} ${facetOperator(groupBy)}:${quoteIfNeeded(facetValue(row.key, row.label))}`.trim(),
                 })
               }
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-border px-2.5 py-0.5 text-xs hover:border-primary/60 hover:bg-accent"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-border type-meta px-2.5 py-1 text-text-1 hover:bg-ink-lamp"
             >
               <span className="max-w-[16ch] truncate">{shortFacet(row.label)}</span>
               {/* Counts are messages; beside any other unit they would not add up to the rows. */}
               {scope === "messages" ? (
-                <span className="font-mono text-2xs text-muted-foreground">{row.count}</span>
+                <span className="type-meta text-text-2">{row.count}</span>
               ) : null}
             </button>
           ))}

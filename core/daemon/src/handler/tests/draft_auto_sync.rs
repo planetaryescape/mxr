@@ -1557,7 +1557,7 @@ async fn waiting_retried_send_blocks_when_linked_draft_was_sent_natively() {
     .unwrap();
     assert!(state
         .store
-        .claim_approved_send(&identity, &approval, &message_id)
+        .claim_approved_send(&identity, &approval, &message_id, false)
         .await
         .unwrap());
     let now = chrono::Utc::now();

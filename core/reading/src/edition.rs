@@ -90,7 +90,11 @@ impl SourceStats {
 
     pub fn evidence(&self) -> String {
         if self.issues == 1 {
-            return format!("You opened {} of its 1 issue", self.opened);
+            return if self.opened == 0 {
+                "You have not opened its only issue".into()
+            } else {
+                "You opened its only issue".into()
+            };
         }
         format!(
             "You opened {} of the last {} issues",

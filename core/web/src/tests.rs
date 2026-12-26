@@ -2036,9 +2036,9 @@ async fn restoring_an_html_draft_refuses_with_an_actionable_conflict() {
     let _ipc = spawn_fake_ipc_server(
         &socket_path,
         move |request| match request {
-            Request::ListDrafts => Some(Response::Ok {
-                data: ResponseData::Drafts {
-                    drafts: vec![draft.clone()],
+            Request::GetDraft { .. } => Some(Response::Ok {
+                data: ResponseData::Draft {
+                    draft: draft.clone(),
                 },
             }),
             Request::ListAccounts => {

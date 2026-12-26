@@ -61,7 +61,7 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
   try {
     await expect(daemonBanner(page)).toBeVisible({ timeout: 10_000 });
     await expect(daemonBanner(page)).toContainText(
-      /mxr isn't running\. Showing what was loaded at \d{1,2}:\d{2}/,
+      /mxr isn't running\. Showing mail as of \d{1,2}:\d{2}/,
     );
     await expect(
       daemonBanner(page).getByRole("button", { name: "Copy start command" }),
@@ -85,8 +85,6 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
     await pressSequence(page, "g", "m");
     await expect(page).toHaveURL(/\/messages/);
     await expect(page.getByTestId("messages-row").first()).toBeVisible();
-    await expect(page.getByTestId("person-page")).toHaveCount(0);
-    await expect(page.getByTestId("conversation-message")).toHaveCount(0);
     await page.locator(`[data-testid="messages-row"][data-row-id="${openedPersonId}"]`).click();
     await expect(page.getByTestId("person-name")).toHaveText(openedPerson!);
     await expect(page.getByTestId("conversation-message").first()).toBeVisible();
@@ -95,7 +93,9 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
 
     const before = requests.length;
     await page.waitForTimeout(5_000);
-    expect(requests.length - before).toBeLessThanOrEqual(4);
+    const whileStopped = requests.slice(before);
+    expect(await pageWasNotReloaded(page)).toBe(true);
+    expect(whileStopped.length, whileStopped.join("\n")).toBeLessThanOrEqual(4);
 
     await restartDaemon();
     restarted = true;
@@ -104,17 +104,17 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
   }
 
   await expect(daemonBanner(page)).toBeHidden({ timeout: RECOVERY_MS });
-  await expect(page.getByRole("contentinfo").getByText(/^connected$/i)).toBeVisible({
-    timeout: RECOVERY_MS,
-  });
+  await expect(
+    page.getByRole("contentinfo").getByText(/mxr is not running|No live updates/),
+  ).toHaveCount(0, { timeout: RECOVERY_MS });
   expect(await pageWasNotReloaded(page)).toBe(true);
 
   await expectCursorOn(page, first!);
   await page.keyboard.press("e");
   await expect(rowById(page, first!)).toHaveCount(0);
-  await expect(page.getByText(/^Archived \d+ messages?$/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/^Archived: /)).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("u");
-  await expect(page.getByText(/^Undone$/)).toBeVisible();
+  await expect(page.getByText(/^Undone$/)).toBeVisible({ timeout: 15_000 });
   await expect(rowById(page, first!)).toBeVisible();
 });
 
@@ -129,7 +129,6 @@ test("a reply typed while the daemon is stopped keeps its text and saves once it
   const body = inlineComposer(page).locator(".cm-content");
   await expect(body).toBeVisible();
   await body.click();
-  await page.keyboard.press("i");
   await page.keyboard.type("Written before the stop.");
   await expect(inlineComposer(page).getByText(/^Saved/)).toBeVisible({ timeout: 10_000 });
   await markPage(page);

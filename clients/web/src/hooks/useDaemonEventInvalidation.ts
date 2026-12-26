@@ -1,30 +1,27 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 
-import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
+import {
+  invalidateMailQueries,
+  onMailChangedEvent,
+  reloadStaleMailQueries,
+} from "@/features/mail-actions/mailQueryInvalidation";
 import { shellKey } from "@/features/mailbox/api";
+import { MESSAGES_KEY } from "@/features/messages/api";
 import { useDaemonEvents } from "@/hooks/useDaemonEvents";
-import { refetchAfterGap } from "@/lib/daemonAvailability";
+import { endFirstReads } from "@/api/firstReads";
+import { daemonEvents } from "@/lib/ws";
+import { readAgainAfterGap } from "@/lib/daemonAvailability";
 import { clearOfflineReadCache } from "@/lib/offlineCache";
 import { useConnectionStore, type SyncProgress } from "@/state/connectionStore";
 import { useLanding } from "@/state/landingStore";
 
 const CLEAR_SYNC_PROGRESS_DELAY_MS = 1_000;
-const MAIL_EVENT_COALESCE_MS = 250;
-const pendingMailInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+const SHELL_EVENT_SPREAD_MS = 250;
+const AFTER_FIRST_READS_MS = 1_000;
+const sendsInDoubt = new Set<unknown>();
 const pendingShellInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
-
-function invalidateMailQueriesSoon(qc: QueryClient): void {
-  if (pendingMailInvalidation.has(qc)) return;
-  pendingMailInvalidation.set(
-    qc,
-    setTimeout(() => {
-      pendingMailInvalidation.delete(qc);
-      void invalidateMailQueries(qc);
-    }, MAIL_EVENT_COALESCE_MS),
-  );
-}
 
 function invalidateShellSoon(qc: QueryClient): void {
   if (pendingShellInvalidation.has(qc)) return;
@@ -33,13 +30,31 @@ function invalidateShellSoon(qc: QueryClient): void {
     setTimeout(() => {
       pendingShellInvalidation.delete(qc);
       void qc.invalidateQueries({ queryKey: shellKey });
-    }, MAIL_EVENT_COALESCE_MS),
+    }, SHELL_EVENT_SPREAD_MS),
   );
 }
 let clearSyncProgressHandle: ReturnType<typeof setTimeout> | undefined;
 
 export function useDaemonEventInvalidation(): void {
   const qc = useQueryClient();
+  useEffect(() => {
+    const catchUp = () => {
+      if (document.visibilityState === "visible") void reloadStaleMailQueries(qc);
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    return () => document.removeEventListener("visibilitychange", catchUp);
+  }, [qc]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = daemonEvents.onStatus((status) => {
+      if (status.state === "connected" && endFirstReads())
+        timer = setTimeout(() => onMailChangedEvent(qc), AFTER_FIRST_READS_MS);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [qc]);
   useDaemonEvents(
     useCallback(
       (event) => {
@@ -48,17 +63,19 @@ export function useDaemonEventInvalidation(): void {
           void qc.invalidateQueries({ queryKey: ["drafts"] });
           const id = `send-recovery:${event.operation_id}`;
           if (event.type === "OperationCompleted") {
-            toast.success("Mail provider accepted the approved send", { id });
+            if (sendsInDoubt.delete(event.operation_id)) toast.success("Message sent", { id });
             void invalidateMailQueries(qc);
           } else if (event.type === "OperationFailed") {
-            toast.error("Send needs attention", {
+            sendsInDoubt.add(event.operation_id);
+            toast.error("A message may not have been sent", {
               id,
               description:
                 typeof event.error === "string"
                   ? event.error
-                  : "Check Send outcomes in Drafts. Do not resend an uncertain operation.",
+                  : "Check it in Drafts before you send it again.",
             });
           } else if (event.type === "OperationProgress" && typeof event.message === "string") {
+            sendsInDoubt.add(event.operation_id);
             toast.info("Waiting for the mail provider", { id, description: event.message });
           }
           return;
@@ -66,22 +83,22 @@ export function useDaemonEventInvalidation(): void {
         switch (event.type) {
           case "NewMessages":
             useLanding.getState().land(arrivedIds(event.envelopes));
-            invalidateMailQueriesSoon(qc);
+            onMailChangedEvent(qc);
             break;
           case "MessageUnsnoozed":
           case "MailChanged":
-            invalidateMailQueriesSoon(qc);
+            onMailChangedEvent(qc);
             break;
           case "ModesChanged":
           case "ImportantBreakthrough":
-            invalidateMailQueriesSoon(qc);
-            void qc.invalidateQueries({ queryKey: ["deliveries"] });
+            onMailChangedEvent(qc);
             break;
           case "AccountAddressesChanged":
-            invalidateMailQueriesSoon(qc);
+            onMailChangedEvent(qc);
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "ContactsRefreshed":
+            void qc.invalidateQueries({ queryKey: MESSAGES_KEY });
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "LabelCountsUpdated":
@@ -107,7 +124,7 @@ export function useDaemonEventInvalidation(): void {
           case "OperationCancelled":
             if (event.type !== "SyncCompleted" && !isSyncOperationEvent(event)) break;
             clearSyncProgressSoon();
-            invalidateMailQueriesSoon(qc);
+            onMailChangedEvent(qc);
             break;
           case "SyncError":
             clearSyncProgressSoon();
@@ -115,7 +132,7 @@ export function useDaemonEventInvalidation(): void {
             break;
           case "ReminderTriggered":
           case "ReplyLaterReturned":
-            invalidateMailQueriesSoon(qc);
+            onMailChangedEvent(qc);
             break;
           case "MutationReconciliationFailed":
             void invalidateMailQueries(qc);
@@ -125,7 +142,7 @@ export function useDaemonEventInvalidation(): void {
             break;
           case "EventsLagged":
             void clearOfflineReadCache();
-            void refetchAfterGap(qc);
+            readAgainAfterGap(qc);
             break;
         }
       },

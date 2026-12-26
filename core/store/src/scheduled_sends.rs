@@ -86,6 +86,15 @@ impl super::Store {
         Ok(result.rows_affected() > 0)
     }
 
+    pub async fn is_send_held(&self, draft_id: &DraftId) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM drafts WHERE id = ? AND send_at IS NOT NULL)",
+        )
+        .bind(draft_id.as_str())
+        .fetch_one(self.reader())
+        .await
+    }
+
     pub async fn send_has_started(&self, draft_id: &DraftId) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM drafts WHERE id = ?1 AND status <> 'draft')

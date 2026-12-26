@@ -1,12 +1,13 @@
-import { find as findLinks } from "linkifyjs";
 import { MoreHorizontal } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { plural } from "@/lib/format";
 
 import { findQuote } from "./context/askQuote";
+import { useLinkFinder } from "./linkFinder";
 import { LINK_MARK_ATTRIBUTE, sameLink } from "./linkHighlight";
 import { normalizeSegments, splitMessageText, type Segment } from "./textSegments";
+import { joinWrappedLines } from "./wrappedLines";
 
 export function MessageText({
   text,
@@ -69,7 +70,13 @@ function SegmentView({
 }) {
   const [open, setOpen] = useState(false);
   if (segment.kind === "text") {
-    return <Paragraphs text={segment.text} highlight={highlight} highlightLink={highlightLink} />;
+    return (
+      <Paragraphs
+        text={plain ? segment.text : joinWrappedLines(segment.text)}
+        highlight={highlight}
+        highlightLink={highlightLink}
+      />
+    );
   }
   const expanded = forceOpen || open;
   const label = segment.kind === "quote" ? `${plural(segment.lines, "quoted line")}` : "Signature";
@@ -83,7 +90,7 @@ function SegmentView({
             ? "Show quoted text (Q shows all)"
             : "Show signature (S shows all)"
         }
-        className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-2xs text-muted-foreground hover:border-border-strong hover:text-foreground"
+        className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-xs tabular-nums text-muted-foreground hover:border-border-strong hover:text-foreground"
       >
         <MoreHorizontal className="size-3.5" />
         {label}
@@ -99,14 +106,14 @@ function SegmentView({
       }
     >
       <Paragraphs
-        text={plain ? segment.text : stripQuoteMarks(segment.text)}
+        text={plain ? segment.text : joinWrappedLines(stripQuoteMarks(segment.text))}
         highlightLink={highlightLink}
       />
       {!forceOpen ? (
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="mt-1 font-mono text-2xs text-muted-foreground hover:text-foreground"
+          className="mt-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
         >
           Hide {segment.kind === "quote" ? "quoted text" : "signature"}
         </button>
@@ -133,7 +140,10 @@ function Paragraphs({
 }) {
   const { tidy, range } = useMemo(() => {
     const cleaned = text.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
-    return { tidy: cleaned, range: highlight ? findQuote(cleaned, highlight) : null };
+    return {
+      tidy: cleaned,
+      range: highlight ? findQuote(cleaned, highlight) : null,
+    };
   }, [text, highlight]);
   return (
     <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
@@ -156,7 +166,9 @@ function Paragraphs({
 }
 
 function Linkified({ text, highlightLink }: { text: string; highlightLink?: string }) {
+  const findLinks = useLinkFinder();
   const nodes = useMemo(() => {
+    if (!findLinks) return [text];
     const links = findLinks(text, { defaultProtocol: "https" });
     if (links.length === 0) return [text];
     const out: ReactNode[] = [];
@@ -184,6 +196,6 @@ function Linkified({ text, highlightLink }: { text: string; highlightLink?: stri
     }
     if (cursor < text.length) out.push(text.slice(cursor));
     return out;
-  }, [text, highlightLink]);
+  }, [text, findLinks, highlightLink]);
   return <>{nodes}</>;
 }

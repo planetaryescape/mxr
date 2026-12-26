@@ -1,18 +1,18 @@
-import { formatTime, startOfDay } from "@/lib/format";
+import { formatDay, formatTime, startOfDay } from "@/lib/format";
 
 import type { Delivery } from "./api";
 
 const STATUS_LABELS: Record<string, string> = {
   ordered: "Ordered",
-  info_received: "Label created",
+  info_received: "Not sent yet",
   in_transit: "In transit",
   out_for_delivery: "Out for delivery",
   attempt_fail: "Delivery attempted",
   available_for_pickup: "Ready for pickup",
   delivered: "Delivered",
-  exception: "Exception",
+  exception: "Problem",
   returned: "Returned",
-  expired: "Expired",
+  expired: "No more updates",
   cancelled: "Cancelled",
 };
 
@@ -33,12 +33,6 @@ const OWN_SPELLING: Record<string, string> = {
 const IN_CAPITALS = new Set(
   "4px apc brt cdek cj cne ctt dhl dpd dsv dtdc dx gls nz pep sapo sf tnt ups usps".split(" "),
 );
-
-const dayFormat = new Intl.DateTimeFormat(undefined, {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-});
 
 export function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
@@ -65,23 +59,24 @@ export function deliveryTitle(delivery: Delivery): string {
   return delivery.merchant || (delivery.carrier ? carrierName(delivery.carrier) : "Package");
 }
 
-export function deliveryDay(delivery: Delivery): string | null {
+export function deliveryDay(delivery: Delivery, now = new Date()): string | null {
   const delivered = moment(delivery.delivered_at);
-  if (delivered) return dayFormat.format(delivered);
+  if (delivered) return formatDay(delivered);
   const from = moment(delivery.eta_from);
   const until = moment(delivery.eta_until);
   if (!from && !until) return null;
   const fromTime = from && from.getTime() > startOfDay(from) ? formatTime(from) : null;
   if (!until) {
     return fromTime
-      ? `Expected from ${dayFormat.format(from!)}, ${fromTime}`
-      : `Expected from ${dayFormat.format(from!)}`;
+      ? `Expected from ${formatDay(from!)}, ${fromTime}`
+      : `Expected from ${formatDay(from!)}`;
   }
-  const last = dayFormat.format(until);
+  const last = formatDay(until);
+  if (startOfDay(until) < startOfDay(now)) return `Late: it was expected ${last}`;
   if (from && startOfDay(from) < startOfDay(until)) {
     return fromTime
-      ? `Expected from ${dayFormat.format(from)}, ${fromTime} to ${last}`
-      : `Expected ${dayFormat.format(from)} to ${last}`;
+      ? `Expected from ${formatDay(from)}, ${fromTime} to ${last}`
+      : `Expected ${formatDay(from)} to ${last}`;
   }
   if (isEndOfDay(until)) {
     return from && from.getTime() > startOfDay(from)

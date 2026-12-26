@@ -90,7 +90,7 @@
     "modifiers": [
       "cmd"
     ],
-    "key": "j"
+    "key": "n"
   },
   "focus.snooze": {
     "modifiers": [
@@ -170,9 +170,10 @@
   },
   "mail.label": {
     "modifiers": [
-      "cmd"
+      "cmd",
+      "shift"
     ],
-    "key": "l"
+    "key": "t"
   },
   "mail.links": {
     "modifiers": [
@@ -723,6 +724,30 @@
       "cmd"
     ],
     "key": "j"
+  },
+  "todo.later-days": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "d"
+  },
+  "todo.later-evening": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "v"
+  },
+  "todo.later-tomorrow": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "m"
+  },
+  "todo.later-week": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "w"
   },
   "todo.open-email": {
     "modifiers": [

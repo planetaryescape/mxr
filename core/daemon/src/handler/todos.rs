@@ -1,6 +1,8 @@
 pub(crate) use super::todo_timing::pass_config;
 use super::todo_timing::{resolve_phrase, retime_record};
-use super::todo_view::{already_over_label, bands, empty_state, headline, start_of_week, to_data};
+use super::todo_view::{
+    already_over_label, bands, empty_state, headline, older_label, start_of_week, to_data, Waiting,
+};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -208,9 +210,8 @@ pub(crate) async fn tick(
                 "withdrew non-person generic asks to-dos"
             );
         }
-        if !super::asks_upgrade::page(state, &account.id, now).await? {
-            running = true;
-        }
+        let assessed = super::asks_upgrade::page(state, &account.id, now).await?;
+        running |= !assessed;
         let run = state.store.get_todo_run(&account.id).await?;
         if run.as_ref().is_none_or(|run| {
             run.rules_version != mxr_todo::RULES_VERSION || run.completed_at.is_none()
@@ -257,6 +258,13 @@ pub(crate) async fn tick(
                 .await
                 .map_err(|error| error.to_string())?;
             promise_fingerprints.insert(account.id.clone(), fingerprint);
+        }
+        if assessed && progress.complete && !state.retitled_accounts.lock().contains(&account.id) {
+            let retitled = super::todo_titles::refresh(state, &account.id, now).await?;
+            state.retitled_accounts.lock().insert(account.id.clone());
+            if retitled > 0 {
+                tracing::info!(account = %account.id, retitled, "refreshed to-do titles");
+            }
         }
 
         if progress.summary.created > 0 {
@@ -330,24 +338,36 @@ pub(super) async fn runway_at(
             .await?
             == 0;
     let bands = bands(records, now, &Local);
-    let headline = headline(bands.now.len(), bands.first_now.as_ref(), now, &Local);
-    let empty_state = bands
-        .now
-        .is_empty()
-        .then(|| empty_state(never_had_any, bands.next_surface.as_ref()));
-    let might_need_you = state
+    let might_need_you: Vec<mxr_protocol::TodoUncertainData> = state
         .store
         .uncertain_asks(account_id)
         .await?
         .into_iter()
-        .map(
-            |(thread_id, subject, asks)| mxr_protocol::TodoUncertainData {
-                thread_id,
-                subject,
-                asks: asks.summary(),
-            },
-        )
+        .map(|ask| mxr_protocol::TodoUncertainData {
+            thread_id: ask.thread_id,
+            subject: ask.subject,
+            sender_name: ask.from.name.filter(|name| !name.trim().is_empty()),
+            sender_email: Some(ask.from.email),
+            date: Some(ask.date),
+            asks: ask.asks.summary(),
+        })
         .collect();
+    let waiting = Waiting {
+        older: usize::try_from(catchup_count).unwrap_or(usize::MAX),
+        possible: might_need_you.len(),
+        undated: bands.whenever.len(),
+    };
+    let headline = headline(
+        bands.now.len(),
+        bands.first_now.as_ref(),
+        waiting,
+        now,
+        &Local,
+    );
+    let empty_state = bands
+        .now
+        .is_empty()
+        .then(|| empty_state(never_had_any, waiting, bands.next_says.as_deref()));
     let mut runway = TodoRunwayData {
         might_need_you,
         generated_at: now,
@@ -482,9 +502,8 @@ pub(super) async fn get_catchup(state: &AppState, account_id: Option<&AccountId>
         format!("the last {window_days} days")
     };
     let title = match todos.len() {
-        0 => "Nothing to catch up on.".to_string(),
-        1 => format!("Catch up: 1 thing from {span} might still need you."),
-        n => format!("Catch up: {n} things from {span} might still need you."),
+        0 => "No older to-dos left to check.".to_string(),
+        n => format!("{} from {span} might need you.", older_label(n)),
     };
     Ok(ResponseData::TodoCatchup {
         catchup: TodoCatchupData {
@@ -1067,7 +1086,10 @@ pub(super) async fn schedule(
     let now = Utc::now();
     let id = resolve_todo_id(state, raw_id).await?;
     let at = match when.map(str::trim).filter(|when| !when.is_empty()) {
-        Some(phrase) => Some(resolve_phrase(state, phrase, now, time_zone)?),
+        Some(phrase) => Some(match DateTime::parse_from_rfc3339(phrase) {
+            Ok(exact) => exact.with_timezone(&Utc),
+            Err(_) => resolve_phrase(state, phrase, now, time_zone)?,
+        }),
         None => None,
     };
     let (selected, unchanged) = select(state, std::slice::from_ref(&id), |record| {
@@ -1290,6 +1312,7 @@ pub(super) async fn create(
         source_date: Some(row.date),
         source_filed_at: None,
         source_unread: None,
+        source_subject: Some(row.subject.trim().to_string()).filter(|s| !s.is_empty()),
         kind: kind.as_str().to_string(),
         verb: title
             .split_whitespace()

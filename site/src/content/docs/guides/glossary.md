@@ -52,9 +52,9 @@ See [Architecture](/guides/architecture/) for why this split matters.
 
 **Mutation ID**: an operation-specific token returned by some mutations. Use `mxr undo` only when that operation reports an undo ID and supports undo; the available effects and time window depend on the operation.
 
-**Reply-later** (a.k.a. **bookmark**): flag a thread to come back to. Hey's term is "Reply Later"; it is the first choice, **Later**, in the `b` (Not now) picker. The reply queue is browsed with `mxr replies` or `Ctrl-p → Reply Queue`.
+**Reply-later** (a.k.a. **bookmark**): flag a thread to come back to. Hey's term is "Reply Later"; it is the first choice in the `b` (Snooze) picker. The reply queue is browsed with `mxr replies` or `Ctrl-p → Reply Queue`.
 
-**Snooze**: hide a thread until a time. Returns to inbox at the specified moment. Set with `mxr snooze --until '<time>'` (see [time phrases](/reference/time-phrases/)) or a time in the `b` (Not now) picker.
+**Snooze**: hide a thread until a time. Returns to inbox at the specified moment. Set with `mxr snooze --until '<time>'` (see [time phrases](/reference/time-phrases/)) or a time in the `b` (Snooze) picker.
 
 **Screener**: Hey-borrowed term for triaging unknown senders into Allow / Deny / Newsletters / Notices. Anyone you have written to is never in the queue. Allow gives the sender Messages visibility, not automatic reply debt. A directed request can enter New from people until you write to them. Newsletters and Notices send their mail to that mode. These are sender decisions, not extra email modes. CLI: `mxr screener`.
 
@@ -163,7 +163,7 @@ item is its article.
 between issues, from 2 to 14 days. Fading is done in Newsletters only; the
 email stays in your inbox and in search.
 
-**Later**: Newsletters' shelf of items you chose to keep. It never fades, and
+**Read later**: Newsletters' shelf of items you chose to keep. It never fades, and
 its count is the only one Newsletters shows. `b` in the apps, `mxr newsletters
 later` on the command line.
 

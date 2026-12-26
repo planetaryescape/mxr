@@ -13,9 +13,11 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { Avatar } from "@/components/Avatar";
 import { Label } from "@/components/ui/label";
+import { useHoverChoice } from "@/hooks/useHoverChoice";
 import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
 import { fetchContactsAutocomplete } from "./api";
@@ -48,6 +50,7 @@ export function RecipientField({
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false);
+  const onHover = useHoverChoice();
 
   const chips = useMemo(() => splitAddresses(value), [value]);
 
@@ -108,6 +111,10 @@ export function RecipientField({
     if (isComposingKey(event)) return;
     switch (event.key) {
       case "Enter":
+        if (event.metaKey || event.ctrlKey) {
+          if (pending.trim()) flushSync(() => addToken(pending));
+          return;
+        }
         event.preventDefault();
         commit();
         return;
@@ -187,14 +194,10 @@ export function RecipientField({
                   title={invalid ? `Invalid address: ${chip}` : undefined}
                   className={cn(
                     "inline-flex max-w-full items-center gap-1.5 rounded-sm bg-muted py-0.5 pl-0.5 pr-1.5 text-xs text-foreground",
-                    invalid && "bg-destructive/10 text-destructive ring-1 ring-destructive/50",
+                    invalid && "bg-destructive/10 text-danger-ink ring-1 ring-destructive/50",
                   )}
                 >
-                  <Avatar
-                    name={displayName(chip)}
-                    size="sm"
-                    className={invalid ? "opacity-60" : undefined}
-                  />
+                  <Avatar name={displayName(chip)} size="sm" />
                   <span className="truncate" title={chip}>
                     {displayName(chip)}
                   </span>
@@ -218,6 +221,9 @@ export function RecipientField({
               id={id}
               ref={setRefs}
               role="combobox"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               aria-autocomplete="list"
               aria-expanded={open}
               aria-controls={open ? listboxId : undefined}
@@ -265,7 +271,7 @@ export function RecipientField({
                     event.preventDefault();
                     addToken(suggestion.email);
                   }}
-                  onMouseEnter={() => setHighlight(index)}
+                  onMouseMove={onHover(() => setHighlight(index))}
                 >
                   <Avatar name={suggestion.name || suggestion.email} size="sm" />
                   <span className="min-w-0">
@@ -273,7 +279,7 @@ export function RecipientField({
                       {suggestion.name || suggestion.email}
                     </div>
                     {suggestion.name ? (
-                      <div className="truncate font-mono text-2xs text-muted-foreground">
+                      <div className="truncate text-xs tabular-nums text-muted-foreground">
                         {suggestion.email}
                       </div>
                     ) : null}

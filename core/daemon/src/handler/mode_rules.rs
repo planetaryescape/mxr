@@ -108,7 +108,7 @@ pub(super) fn messages_membership(row: &DeskRowData, early: bool) -> ModeMembers
     let summary = messages_summary(row);
     membership(
         ModeKindData::Messages,
-        format!("Here because: {summary}, {} (rule).", row.reason),
+        format!("Here because: {summary}, {}.", row.reason),
         format!("Also in Messages: {summary}"),
         early,
         PERSON_TAG,
@@ -129,7 +129,7 @@ pub(super) fn quiet_membership(
     membership(
         ModeKindData::Messages,
         format!(
-            "Here because: quiet, {who} wrote {} ago and it is still in your inbox (rule).",
+            "Here because: quiet, {who} wrote {} ago and it is still in your inbox.",
             age_label(date, now)
         ),
         format!("Also in Messages: quiet, from {who}"),
@@ -156,6 +156,7 @@ pub(super) fn membership(
         early,
         todo_ids: Vec::new(),
         tag: Some(tag.to_string()),
+        clock_times: Vec::new(),
     }
 }
 
@@ -324,7 +325,7 @@ pub(super) fn overload_line(split: PeopleSplitData, shown: usize) -> Option<Stri
 pub(super) fn updates_line(messages: u32, sources: u32, top: &[String]) -> String {
     let counts = format!(
         "{} from {}.",
-        count_phrase(messages, "update", "updates"),
+        count_phrase(messages, "notice", "notices"),
         count_phrase(sources, "source", "sources")
     );
     if sources > 1 && !top.is_empty() {

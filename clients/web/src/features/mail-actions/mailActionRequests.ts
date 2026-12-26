@@ -20,11 +20,12 @@ export async function runAction(
   ids: string[],
   options: MailMutationOptions,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
 ): Promise<MutationResponse> {
   const payload = options.payload;
   switch (action) {
     case "archive":
-      return archiveMessagesRecoverably(ids, report);
+      return archiveMessagesRecoverably(ids, report, onStarted, options.name);
     case "trash":
       return trashMessages(ids);
     case "spam":
@@ -81,6 +82,7 @@ async function snoozeAll(
   const firstError = failed[0]?.status === "rejected" ? failed[0].reason : null;
   return {
     ok: failed.length === 0,
+    snoozedIds: ids.filter((_, index) => results[index]?.status === "fulfilled"),
     result: {
       requested: ids.length,
       succeeded: ids.length - failed.length,

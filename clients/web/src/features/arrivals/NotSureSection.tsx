@@ -1,3 +1,4 @@
+import { itemName } from "@/features/mail-actions/undoNotice";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
@@ -9,7 +10,6 @@ import { replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { markModeDone } from "@/features/modes/modeDone";
 import { definedKeys } from "@/lib/actions/definition";
 import { isComposingKey, optionLetter, pressedOverlayKey } from "@/lib/keys/overlayKeys";
-import { cn } from "@/lib/utils";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 import { openMovePicker, performMove } from "./moves";
@@ -21,15 +21,7 @@ interface PendingAsk {
   mode: ModeId;
 }
 
-export function NotSureSection({
-  questions,
-  heading,
-  hint,
-}: {
-  questions: NotSure[];
-  heading?: string;
-  hint?: string;
-}) {
+export function NotSureSection({ questions, hint }: { questions: NotSure[]; hint?: string }) {
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const settled = useRef(new Set<string>());
   useEffect(() => {
@@ -69,13 +61,8 @@ export function NotSureSection({
 
   if (shown.length === 0 && !ask) return null;
   return (
-    <section aria-labelledby="not-sure-heading" data-testid="not-sure" className="mt-2">
-      {shown.length > 0 && heading ? (
-        <h2 id="not-sure-heading" className="type-meta text-text-1">
-          {heading}
-        </h2>
-      ) : null}
-      <ul className="mt-1 grid gap-1.5">
+    <section aria-label="Emails to sort" data-testid="not-sure" className="-mx-3">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
         {shown.map((question, at) => (
           <li key={question.message_id}>
             <NotSureRow question={question} onAnswer={answer} />
@@ -83,10 +70,18 @@ export function NotSureSection({
               <p
                 role="note"
                 data-testid="not-sure-hint"
-                className="mt-1 flex items-start gap-2 text-xs text-muted-foreground"
+                className="type-meta flex items-start gap-2 px-3 pb-1 text-text-2"
                 onKeyDown={(event) => event.key === "Escape" && firstHint.dismiss()}
               >
-                <span className="flex-1">{firstHint.text}</span>
+                <span className="flex-1">
+                  <span className="pointer-coarse:hidden">
+                    Select one and press its letter to move it. Hold Shift to move everything from
+                    that sender.
+                  </span>
+                  <span className="hidden pointer-coarse:inline">
+                    Tap where each email belongs. mxr then asks if that goes for the sender too.
+                  </span>
+                </span>
                 <button
                   type="button"
                   onClick={firstHint.dismiss}
@@ -118,7 +113,9 @@ function doneWithEmail(question: NotSure) {
     toast.info("Records has no done: records stay filed.");
     return;
   }
-  void markModeDone(question.mode, [question.thread_id]);
+  void markModeDone(question.mode, [question.thread_id], {
+    name: itemName(question.subject, question.sender_name || question.sender_email),
+  });
 }
 
 function NotSureRow({
@@ -166,10 +163,14 @@ function NotSureRow({
       data-keys-owner
       data-testid="not-sure-row"
       onKeyDown={onKeyDown}
-      className="rounded-md border border-rule-soft bg-ink-lamp/50 px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="group/ask rounded-lg px-3 py-2 outline-none hover:bg-subtle focus-within:bg-subtle focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-sm text-foreground">{question.line}</p>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="type-body min-w-0 flex-1 truncate text-text-2">
+          <span className="text-text-1">{question.sender_name || question.sender_email}</span>
+          {" · "}
+          {question.subject || "(no subject)"}
+        </p>
         {question.thread_id ? (
           <Link
             to={modeThreadPath(question.mode, question.thread_id)}
@@ -180,26 +181,26 @@ function NotSureRow({
           </Link>
         ) : null}
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      <div className="-ml-2 mt-1 flex flex-wrap items-center gap-1">
         {question.choices.map((choice) => {
           const Glyph = MODE_GLYPHS[choice.mode];
           return (
             <Button
               key={choice.mode}
               size="sm"
-              variant={choice.mode === question.mode ? "outline" : "ghost"}
+              variant={choice.mode === question.mode ? "secondary" : "ghost"}
               data-testid={`not-sure-${choice.mode}`}
               aria-current={choice.mode === question.mode ? "true" : undefined}
               onClick={() => onAnswer(question, choice.mode, false)}
-              className={cn(
-                "h-7 gap-1.5 px-2 text-xs",
-                choice.mode === question.mode && "text-muted-foreground",
-              )}
+              title={choice.mode === question.mode ? `In ${choice.label} now` : undefined}
+              className="h-7 gap-1.5 px-2 text-xs"
             >
               <Glyph aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
               {choice.label}
               {choice.key ? (
-                <KeyChip className="hidden sm:inline-flex">{choice.key}</KeyChip>
+                <KeyChip className="hidden group-focus-within/ask:inline-flex">
+                  {choice.key}
+                </KeyChip>
               ) : null}
             </Button>
           );
@@ -214,7 +215,11 @@ function SenderAsk({ ask, onDone }: { ask: PendingAsk; onDone: () => void }) {
   const who = ask.question.sender_name || ask.question.sender_email;
   const yes = () => {
     onDone();
-    void performMove({ messageId: ask.question.message_id, mode: ask.mode, sender: true });
+    void performMove({
+      messageId: ask.question.message_id,
+      mode: ask.mode,
+      sender: true,
+    });
   };
   return (
     <div

@@ -15,6 +15,7 @@ export type RecordField = Schemas["RecordFieldData"];
 export type RecordKind = Schemas["RecordKindData"];
 export type RecordFilter = Schemas["RecordFilterData"];
 export type RecordEdit = Schemas["RecordEditData"];
+export type RecordMoment = Schemas["RecordMomentData"];
 export type RecordMonth = Schemas["RecordMonthData"];
 export type RecordSubscriptions = Schemas["RecordSubscriptionsData"];
 export type RecordSubscription = Schemas["RecordSubscriptionData"];

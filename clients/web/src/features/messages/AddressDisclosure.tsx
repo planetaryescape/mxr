@@ -65,7 +65,7 @@ export function CopyableAddress({ address }: { address: string }) {
       <span
         ref={valueRef}
         data-testid="address-value"
-        className="min-w-0 select-text break-all font-mono text-sm text-text-2"
+        className="min-w-0 select-text break-all tabular-nums text-sm text-text-2"
       >
         {address}
       </span>

@@ -6,7 +6,7 @@ import { requestAccountReauth } from "@/features/accounts/reauthRequest";
 import type { AccountMutationResult, MutationResponse } from "@/features/mailbox/types";
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
 import { plural } from "@/lib/format";
-import { failureTitle, partialFailureTitle } from "./actionPastTense";
+import { doneTitle, failureTitle, partialFailureTitle } from "./actionPastTense";
 import { ArchiveUnsettledError } from "./archiveUnsettled";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
@@ -31,7 +31,7 @@ export function assertCompleted(response: MutationResponse, requested: number): 
 function describeFailure(response: MutationResponse, requestedFallback: number): string {
   if (response.error) return response.error;
   const result = response.result;
-  if (!result) return "The daemon rejected the change.";
+  if (!result) return "mxr refused the change.";
   const requested = result.requested || requestedFallback;
   const accountErrors =
     result.accounts
@@ -60,12 +60,18 @@ function reauthableAccount(error: Error): AccountMutationResult | null {
   );
 }
 
+interface FailedChange {
+  payload?: MailActionPayload;
+  undo?: (() => Promise<boolean>) | null;
+  requested?: number;
+  name?: string;
+  toastId?: string;
+}
+
 export function announceFailure(
   action: MailAction,
   error: Error,
-  payload?: MailActionPayload,
-  undo?: (() => Promise<boolean>) | null,
-  requested?: number,
+  { payload, undo, requested, name, toastId }: FailedChange = {},
 ): void {
   if (error instanceof ArchiveUnsettledError) {
     toast.warning(error.title, {
@@ -76,17 +82,19 @@ export function announceFailure(
     return;
   }
   const account = reauthableAccount(error);
-  const result = failedResponse(error)?.result;
-  const partial = Boolean(result && result.succeeded > 0);
-  const total = result?.requested || requested;
+  const response = failedResponse(error);
+  const result = response?.result;
+  const unchanged = result?.unchanged ?? 0;
+  const changed = (result?.succeeded ?? 0) - unchanged;
+  const partial = changed > 0;
+  const total = (result?.requested || requested || 0) - unchanged;
+  const partialTitle = response?.unsure ? doneTitle : partialFailureTitle;
   const title = partial
-    ? partialFailureTitle(
-        action,
-        payload,
-        `${result!.succeeded} of ${plural(result!.requested, "message")}`,
-      )
-    : failureTitle(action, payload, total ? plural(total, "message") : "the messages");
+    ? partialTitle(action, payload, `${changed.toLocaleString()} of ${plural(total, "message")}`)
+    : failureTitle(action, payload, name ?? (total ? plural(total, "message") : "the messages"));
+  const stillShown = toast.getToasts().some(({ id }) => id === toastId);
   toast[partial ? "warning" : "error"](title, {
+    id: stillShown ? toastId : undefined,
     description: undo
       ? `${error.message.replace(/\.?$/, ".")} Press u to undo what changed.`
       : error.message,

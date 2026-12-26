@@ -6,12 +6,18 @@ import {
   ChevronsRight,
   Ellipsis,
   FolderOpen,
+  PenSquare,
+  Search,
+  Settings,
   Shield,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef } from "react";
 
 import { AccountMark } from "@/components/AccountMark";
 import { AccountSwitcher } from "@/components/AccountSwitcher";
+import { ActionKey } from "@/components/ActionKey";
+import { AssistantToggle } from "@/components/AssistantToggle";
+import { DemoMark } from "@/components/DemoMark";
 import {
   isEntryActive,
   mailEntries,
@@ -25,15 +31,17 @@ import { UnreadDot } from "@/components/UnreadDot";
 import { ThemePicker } from "@/components/ThemePicker";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSettling } from "@/features/modes/settling";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { useArchiveResumeSearch } from "@/features/archive/archiveNavigation";
-import { useDeskQuery, type Desk } from "@/features/desk/api";
+import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { lensesFromShell } from "@/features/mailbox/lenses";
 import { useShellQuery } from "@/features/mailbox/useMailboxQuery";
-import { useRailQuery } from "@/features/modes/rail";
+import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
+import { useRailQuery, type Rail } from "@/features/modes/rail";
 import { labelColor } from "@/features/thread/LabelBadge";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
-import { shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { formatChord } from "@/lib/keys/chord";
 import { useScopeController } from "@/lib/keys/controllers";
@@ -43,17 +51,18 @@ import { useModals } from "@/state/modalStore";
 import { useKeymapVersion } from "@/state/keymapStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
-export function screenerEntry(desk: Desk): NavEntry | null {
-  const count = desk.elsewhere.screener;
+export function screenerEntry(rail: Rail, accountScope: string | null): NavEntry | null {
+  const waiting = rail.more.find((link) => link.id === "screener");
+  const count = waiting?.count ?? 0;
   if (count <= 0) return null;
   return {
     key: "screener",
     to: "/screener",
-    search: { account: desk.elsewhere.screener_account ?? undefined },
+    search: { account: waiting?.account_id ?? undefined },
     label: "Screener",
     Icon: Shield,
     count,
-    hint: desk.account_id
+    hint: accountScope
       ? undefined
       : `${plural(count, "new sender")} in the first account with any; pick an account to see its own`,
     shortcut: shownShortcut("nav.screener"),
@@ -69,7 +78,7 @@ const LIST_SECTIONS = new Set(["places", "saved", "mail", "views", "labels", "ca
 export function useNavSections(): NavSection[] {
   const archiveSearch = useArchiveResumeSearch();
   const shell = useShellQuery();
-  const desk = useDeskQuery();
+  const accountScope = useUiPrefs((s) => s.accountScope);
   const rail = useRailQuery();
   const keys = useKeymapVersion();
   return useMemo<NavSection[]>(() => {
@@ -89,7 +98,7 @@ export function useNavSections(): NavSection[] {
       early: entry.early,
       hint: [entry.header, entry.early].filter(Boolean).join(" ") || undefined,
     }));
-    const screener = desk.data ? screenerEntry(desk.data) : null;
+    const screener = rail.data ? screenerEntry(rail.data, accountScope) : null;
     const views = viewEntries().map((entry) =>
       entry.key === "screener" && screener ? screener : entry,
     );
@@ -143,10 +152,16 @@ export function useNavSections(): NavSection[] {
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the entries read keys, which change when the keymap does
-  }, [archiveSearch, desk.data, rail.data, shell.data, keys]);
+  }, [archiveSearch, accountScope, rail.data, shell.data, keys]);
 }
 
-export function Sidebar({ collapsed }: { collapsed: boolean }) {
+export function Sidebar({
+  collapsed,
+  canExpand = true,
+}: {
+  collapsed: boolean;
+  canExpand?: boolean;
+}) {
   const setCollapsed = useUiPrefs((s) => s.setSidebarCollapsed);
   const userCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const folded = useUiPrefs((s) => s.collapsedSections);
@@ -245,14 +260,17 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         setActivePane("sidebar");
       }}
     >
-      <div className="border-b border-rule-soft p-2">
+      <div className={cn("flex shrink-0 flex-col gap-2 p-2", collapsed && "items-center")}>
         <AccountSwitcher collapsed={collapsed} />
+        <SidebarActions collapsed={collapsed} />
+        {collapsed ? null : <DemoMark />}
+        <ArchiveRecoveryPanel compact={collapsed} />
       </div>
 
       <div
         ref={listRef}
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-2 outline-none"
+        className="scroll-fade-y min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 outline-none"
         data-active-pane={sidebarFocused ? "true" : undefined}
       >
         {sections.map((section) => {
@@ -262,7 +280,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             <nav
               key={section.id}
               aria-label={section.title ?? "Places"}
-              className={cn(section.id !== "places" && "mt-3")}
+              className={cn("flex flex-col gap-px", section.id !== "places" && "mt-4")}
             >
               {section.title ? (
                 <button
@@ -271,7 +289,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                   aria-expanded={!isFolded}
                   data-nav-index={headerIndex >= 0 ? headerIndex : undefined}
                   className={cn(
-                    "type-eyebrow group mb-0.5 flex w-full items-center gap-1 rounded-sm px-2 py-1 text-text-3 hover:text-text-2",
+                    "type-eyebrow group mb-0.5 flex w-full items-center gap-1 rounded-md px-2 py-1 text-text-3 hover:text-text-2",
                     sidebarFocused &&
                       headerIndex >= 0 &&
                       clamp(focusIndex) === headerIndex &&
@@ -306,7 +324,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                     return section.id === "places" &&
                       (entry.key === "messages" || entry.key === "inbox") ? (
                       <Fragment key={entry.key}>
-                        <div aria-hidden className="mx-2 my-1.5 border-t border-rule-soft" />
+                        <div aria-hidden className="h-3" />
                         {link}
                       </Fragment>
                     ) : (
@@ -320,11 +338,22 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
 
       <div
         className={cn(
-          "flex border-t border-rule-soft p-1.5",
-          collapsed ? "flex-col items-center gap-1" : "items-center justify-between",
+          "flex shrink-0 gap-0.5 p-2",
+          collapsed ? "flex-col items-center" : "items-center",
         )}
       >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="text-text-2" asChild>
+              <Link to="/settings" aria-label="Settings">
+                <Settings className="size-4" />
+              </Link>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{withKey("Settings", "nav.settings")}</TooltipContent>
+        </Tooltip>
         <ThemePicker />
+        <AssistantToggle />
         {collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -342,27 +371,88 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             <TooltipContent side="right">Mail, views, tools and labels</TooltipContent>
           </Tooltip>
         ) : null}
+        {canExpand ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setCollapsed(!userCollapsed)}
+                aria-label={userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                className={cn("text-text-2", !collapsed && "ml-auto")}
+              >
+                {userCollapsed ? (
+                  <ChevronsRight className="size-4" />
+                ) : (
+                  <ChevronsLeft className="size-4" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              {userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function SidebarActions({ collapsed }: { collapsed: boolean }) {
+  const setSearchOpen = useModals((s) => s.setSearchPaletteOpen);
+  const writing = useComposeUi((s) => s.intent !== null);
+  const compose = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={writing ? "secondary" : "default"}
+          size="icon-sm"
+          className="shrink-0"
+          onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
+          aria-label="Compose new email"
+        >
+          <PenSquare className="size-4" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side={collapsed ? "right" : "bottom"}>
+        {withKey("New message", "shell.compose")}
+      </TooltipContent>
+    </Tooltip>
+  );
+  if (collapsed) {
+    return (
+      <>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              variant="ghost"
+              variant="secondary"
               size="icon-sm"
-              onClick={() => setCollapsed(!userCollapsed)}
-              aria-label={userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="text-text-3"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search mail"
             >
-              {userCollapsed ? (
-                <ChevronsRight className="size-4" />
-              ) : (
-                <ChevronsLeft className="size-4" />
-              )}
+              <Search className="size-4" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="right">
-            {userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          </TooltipContent>
+          <TooltipContent side="right">{withKey("Search", "shell.search-palette")}</TooltipContent>
         </Tooltip>
-      </div>
+        {compose}
+      </>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button
+        variant="secondary"
+        size="sm"
+        className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-text-2"
+        onClick={() => setSearchOpen(true)}
+        aria-label="Search mail"
+      >
+        <Search className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate text-left">Search</span>
+        <ActionKey id="shell.search-palette" />
+      </Button>
+      {compose}
     </div>
   );
 }
@@ -399,6 +489,7 @@ function SidebarLink({
 }) {
   const count = entry.count && entry.count > 0 ? entry.count : null;
   const accountMark = useRowAccountMark(entry.accountId);
+  const settling = useSettling(entry.key);
   const link = (
     <Link
       to={entry.to}
@@ -410,21 +501,21 @@ function SidebarLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? `${entry.label}${count ? `, ${count}` : ""}` : undefined}
       className={cn(
-        "group relative flex h-8 items-center gap-2.5 px-2 text-sm",
-        collapsed && "justify-center px-0",
+        "group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm",
+        collapsed && "mx-auto w-10 justify-center px-0",
         active
-          ? "bg-ink-lamp font-medium text-text-1"
-          : "text-text-2 hover:bg-ink-lamp/60 hover:text-text-1",
+          ? "bg-subtle font-medium text-text-1"
+          : "text-text-2 hover:bg-subtle/60 hover:text-text-1",
         focused && "ring-1 ring-inset ring-sidebar-ring",
       )}
     >
-      <NavMark entry={entry} className={active ? "text-text-2" : "text-text-3"} />
+      <NavMark entry={entry} className={active ? "text-text-1" : "text-text-3"} />
       {!collapsed && accountMark ? <AccountMark identity={accountMark} /> : null}
       {!collapsed ? (
         <span className="min-w-0 flex-1 truncate">
           {entry.label}
           {entry.early ? (
-            <span data-testid="rail-early" className="type-meta ml-1.5 uppercase text-text-3">
+            <span data-testid="rail-early" className="type-meta ml-1.5 text-text-3">
               early
             </span>
           ) : null}
@@ -438,9 +529,11 @@ function SidebarLink({
       {!collapsed && count ? (
         <span
           data-testid="rail-count"
+          aria-busy={settling["aria-busy"]}
           className={cn(
             "type-meta group-hover:hidden",
             entry.quietCount ? "text-text-3" : "font-semibold text-unread-marker",
+            settling.className,
           )}
         >
           {count > 9999 ? "9999+" : count.toLocaleString()}
@@ -458,7 +551,7 @@ function SidebarLink({
       <TooltipContent side="right">
         {entry.label}
         {entry.shortcut ? (
-          <span className="ml-2 font-mono text-text-3">{formatChord(entry.shortcut)}</span>
+          <span className="ml-2 text-text-3">{formatChord(entry.shortcut)}</span>
         ) : null}
       </TooltipContent>
     </Tooltip>

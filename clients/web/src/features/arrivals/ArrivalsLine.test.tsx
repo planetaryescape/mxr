@@ -47,14 +47,20 @@ describe("Not sure", () => {
     arrivals({
       not_sure: [
         notSure(),
-        notSure({ message_id: "msg-2", line: "Sam copied you. Notices for now." }),
+        notSure({
+          message_id: "msg-2",
+          line: "Sam copied you. Notices for now.",
+        }),
       ],
       not_sure_line: "2 emails I wasn't sure about. Where should these go?",
       not_sure_hint: "Two of mxr's rules disagreed about this one.",
     });
 
   test("a choice answers it, then asks once whether to do the same for the sender", async () => {
-    fetchMock.mockResolvedValueOnce({ kind: "MessageMoved", outcome: outcome({ to: "messages" }) });
+    fetchMock.mockResolvedValueOnce({
+      kind: "MessageMoved",
+      outcome: outcome({ to: "messages" }),
+    });
     render(<ArrivalsView arrivals={withQuestions()} nowWaiting />);
     openSortingDetails();
     fireEvent.click(screen.getAllByTestId("not-sure-messages")[0]!);
@@ -64,7 +70,12 @@ describe("Not sure", () => {
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith("/api/v1/mail/messages/msg-1/move", {
         method: "POST",
-        body: { mode: "messages", sender: false, dry_run: false, source: "not_sure" },
+        body: {
+          mode: "messages",
+          sender: false,
+          dry_run: false,
+          source: "not_sure",
+        },
       }),
     );
 
@@ -85,9 +96,28 @@ describe("Not sure", () => {
   });
 });
 
+describe("the line that offers sorting", () => {
+  test("counts the emails it shows, not older ones that it does not ask about", () => {
+    const { rerender } = render(
+      <ArrivalsView
+        arrivals={arrivals({ not_sure: [notSure()], not_sure_pending_total: 11 })}
+        nowWaiting
+      />,
+    );
+    expect(screen.getByTestId("arrivals-summary")).toHaveTextContent("Help sort 1 email");
+    rerender(
+      <ArrivalsView arrivals={arrivals({ not_sure: [], not_sure_pending_total: 11 })} nowWaiting />,
+    );
+    expect(screen.getByTestId("arrivals-summary")).not.toHaveTextContent("Help sort");
+  });
+});
+
 describe("Not sure: failures and the last answer", () => {
   const one = () =>
-    arrivals({ not_sure: [notSure()], not_sure_line: "1 email I wasn't sure about." });
+    arrivals({
+      not_sure: [notSure()],
+      not_sure_line: "1 email I wasn't sure about.",
+    });
 
   test("a move that fails brings the question back", async () => {
     fetchMock.mockRejectedValueOnce(new Error("daemon said no"));
@@ -102,7 +132,11 @@ describe("Not sure: failures and the last answer", () => {
   test("Undo after the last answer brings the question back", async () => {
     fetchMock.mockResolvedValueOnce({
       kind: "MessageMoved",
-      outcome: outcome({ to: "messages", from: "messages", correction_id: null }),
+      outcome: outcome({
+        to: "messages",
+        from: "messages",
+        correction_id: null,
+      }),
     });
     const view = render(<ArrivalsView arrivals={one()} nowWaiting />);
     openSortingDetails();

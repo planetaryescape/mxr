@@ -3,6 +3,7 @@
 //! `core/keymap/keymap.toml`; these are its wire shapes.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Returned in `ResponseData::Keymap`: the definition with the person's
 /// `keys.toml` applied.
@@ -37,6 +38,11 @@ pub enum KeysChangeData {
     SetAction { id: String, keys: Vec<String> },
     /// Give an action back its default keys.
     ResetAction { id: String },
+    /// Change several actions as one: the keys for each id, or null for its
+    /// default keys. Two actions can exchange keys this way.
+    Actions {
+        keys: BTreeMap<String, Option<Vec<String>>>,
+    },
     /// Turn single-character shortcuts on or off.
     SingleKeys { on: bool },
 }

@@ -14,9 +14,9 @@ Apple requires an app-specific password (not your regular Apple Account password
 
 ## 2. Connect in the Mac app or web app
 
-1. Open mxr and select **Connect first account** (or **Accounts → Add account**).
-2. Choose **iCloud Mail**, enter your iCloud email address, and select **Continue**.
-3. Paste your 16-character app-specific password and select **Test and save**.
+1. Open mxr. For your first account it opens **Set up your email**. For another account, open **Accounts** and select **Add account**.
+2. Enter your iCloud email address and select **Continue**. If mxr does not recognise your address, choose **iCloud Mail**.
+3. Paste your 16-character app-specific password and select **Connect**.
 
 mxr fills in Apple's IMAP (`imap.mail.me.com:993`, short username before `@` for `@icloud.com`, `@me.com`, and `@mac.com`) and SMTP (`smtp.mail.me.com:587`, full email address) details automatically. You can adjust either username under **Server settings** if your Apple Account uses a custom domain.
 

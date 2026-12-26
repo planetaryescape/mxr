@@ -54,13 +54,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test("a deferred approved send shows waiting without claiming sent, archiving, or closing", async () => {
+function approvedDraft() {
   const binding = {
     target: window.location.origin,
     workspace: { workspace_id: "send-owner", recovery_generation: "send-generation" },
   };
   observeWorkspace(binding);
-  const initial = draftFromSession({
+  return draftFromSession({
     binding,
     draftPath: "/isolated/waiting.md",
     draftId: "waiting-draft",
@@ -79,6 +79,10 @@ test("a deferred approved send shows waiting without claiming sent, archiving, o
       attach: [],
     },
   });
+}
+
+test("a deferred approved send shows waiting without claiming sent, archiving, or closing", async () => {
+  const initial = approvedDraft();
   const retryAt = "2026-10-26T12:15:00Z";
   vi.mocked(sendComposeSession).mockResolvedValue({
     ok: true,
@@ -112,6 +116,7 @@ test("a deferred approved send shows waiting without claiming sent, archiving, o
         markSessionFinished: finished,
         markSendAttempted: vi.fn<() => void>(),
         onValidationBlocked: vi.fn<() => void>(),
+        uploadsRef: { current: null },
       });
     },
     { wrapper },
@@ -130,4 +135,117 @@ test("a deferred approved send shows waiting without claiming sent, archiving, o
   expect(onSent).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
   expect(emitSendEvent).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "sent" }));
+});
+
+test("a save that fails sends nothing, gives the reason once, and offers Retry", async () => {
+  const initial = approvedDraft();
+  let diskFull = true;
+  const saved = vi.fn<() => Promise<undefined>>(async () => {
+    if (diskFull) throw new Error("disk full");
+    return undefined;
+  });
+  vi.mocked(sendComposeSession).mockResolvedValue({
+    ok: true,
+    draft_id: "waiting-draft",
+    state: "waiting",
+    operation_id: "waiting-draft:2",
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const hook = renderHook(
+    () => {
+      const [draft, setDraft] = useState<ComposeDraftState | null>(initial);
+      const draftRef = useRef(draft);
+      return useComposeSend({
+        intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+        options: { onSent: () => undefined },
+        navigate: async () => undefined,
+        queryClient: client,
+        draftRef,
+        setDraft,
+        saveCurrentDraft: saved,
+        isCurrentDraftSaved: () => !diskFull,
+        markSessionFinished: () => undefined,
+        markSendAttempted: () => undefined,
+        onValidationBlocked: () => undefined,
+        uploadsRef: { current: null },
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  act(() => hook.result.current.requestSend());
+  await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+  expect(toast.error).toHaveBeenCalledWith(
+    "Not sent, because it isn't saved",
+    expect.objectContaining({ description: "disk full" }),
+  );
+  expect(sendComposeSession).not.toHaveBeenCalled();
+
+  diskFull = false;
+  const action = vi.mocked(toast.error).mock.calls[0]?.[1]?.action;
+  await act(async () => {
+    if (action && typeof action === "object" && "onClick" in action)
+      action.onClick(new MouseEvent("click") as never);
+  });
+  await waitFor(() => expect(sendComposeSession).toHaveBeenCalledOnce());
+});
+
+test("no way to send leaves while a file uploads, and each says why", async () => {
+  const saved = vi.fn<() => Promise<undefined>>(async () => undefined);
+  const uploadsRef = { current: Promise.resolve() as Promise<void> | null };
+  const client = new QueryClient();
+  const hook = renderHook(
+    () => {
+      const [draft, setDraft] = useState<ComposeDraftState | null>(approvedDraft);
+      return useComposeSend({
+        intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+        options: {},
+        navigate: async () => undefined,
+        queryClient: client,
+        draftRef: useRef(draft),
+        setDraft,
+        saveCurrentDraft: saved,
+        isCurrentDraftSaved: () => true,
+        markSessionFinished: () => undefined,
+        markSendAttempted: () => undefined,
+        onValidationBlocked: () => undefined,
+        uploadsRef,
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  const { requestSend, requestSendAndArchive, requestSendAndRemind, requestSendLater } =
+    hook.result.current;
+  const ways = [
+    requestSend,
+    requestSendAndArchive,
+    () => requestSendAndRemind(tomorrow, "tomorrow"),
+    requestSendLater,
+    () => void hook.result.current.scheduleSend(tomorrow),
+  ];
+  for (const send of ways) {
+    vi.mocked(toast.info).mockClear();
+    act(send);
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Not (sent|scheduled) yet$/),
+      expect.objectContaining({ description: expect.stringContaining("still uploading") }),
+    );
+  }
+  expect(saved).not.toHaveBeenCalled();
+  expect(hook.result.current.sendLaterOpen).toBe(false);
+  expect(hook.result.current.sendLocked).toBe(false);
+
+  uploadsRef.current = null;
+  act(() => hook.result.current.requestSend());
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
 });

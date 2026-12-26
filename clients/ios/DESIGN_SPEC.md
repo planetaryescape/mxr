@@ -573,7 +573,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ People                                        │
 │ ● 4m ago · 12 people · 4 your turn            │
 ├───────────────────────────────────────────────┤
-│ [Needs attention ▾] [Unread] [Past your pace] │ filter row, scrolls sideways
+│ [Needs attention ▾] [Unread] [Later than usual] │ filter row, scrolls sideways
 │                                               │
 │ NEW SENDERS · 3                            ›  │ one row; opens the Screener
 │ YOUR TURN                                     │
@@ -591,8 +591,8 @@ The title names the change in words. The rows are the exact items, from the same
 
 - **Opening it.** From the People box, from **See everyone** on the Inbox home, or with `mxr://messages`.
 - **Data.** `/api/v1/mail/people`, `/people/page`, `/people/ack`.
-- **Filters (D162, 36).** A menu (Needs attention, Your turn, Waiting on them, Everyone) and two toggles (Unread, Past your pace), drawn as chips with `signalSoft` when on. A second meta line appears only when a filter is on: `2 shown · 12 need attention · Clear filters`. The header count never changes with a filter.
-- **Row.** `MessagesPersonRow`, the same row the Inbox home uses. Avatar, name (with message count for groups), secondary line is the latest message's first line in quotes or the topic, time. Past your pace puts the time in `cue`.
+- **Filters (D162, 36).** A menu (Needs attention, Your turn, Waiting on them, Everyone) and two toggles (Unread, Later than usual), drawn as chips with `signalSoft` when on. A second meta line appears only when a filter is on: `2 shown · 12 need attention · Clear filters`. The header count never changes with a filter.
+- **Row.** `MessagesPersonRow`, the same row the Inbox home uses. Avatar, name (with message count for groups), secondary line is the latest message's first line in quotes or the topic, time. Later than usual puts the time in `cue`.
 - **New senders.** Unscreened senders are not mixed into Your turn. They wait behind one `NEW SENDERS · 3` row, the eyebrow in `cue`, shown while no filter is on. Tapping it opens the Screener. The Inbox home's screener banner and the ⋯ menus on both pages open it too.
 
 **The Screener** (pushed, `ScreenerView`). It replaced the screening sheet. It shows one sender at a time, as a card. The inline title is `1 of 3`, then `Screener` when the queue is done.

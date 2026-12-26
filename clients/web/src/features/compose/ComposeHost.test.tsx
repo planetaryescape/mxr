@@ -3,7 +3,7 @@ import { observeWorkspace, resetWorkspaceOwnerForTest } from "@/lib/workspaceOwn
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUndo } from "@/state/undoStore";
+import { useWaitingSends } from "@/state/waitingSendsStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
@@ -27,6 +28,7 @@ const api = vi.hoisted(() => ({
   cancelAutoReminder: vi.fn<(sentMessageId: string) => Promise<unknown>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   holdSend: vi.fn<(input: unknown) => Promise<unknown>>(),
+  isSendHeld: vi.fn<(draftId: string) => Promise<boolean>>(),
   releaseHeldSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   checkComposeSafety:
     vi.fn<(draftPath: string, accountId: string) => Promise<{ report: DraftSafetyReport }>>(),
@@ -103,14 +105,21 @@ function MockEditor({
   value,
   onChange,
   onSend,
+  focusNonce = 0,
 }: {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  focusNonce?: number;
 }) {
+  const text = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusNonce > 0) text.current?.focus();
+  }, [focusNonce]);
   return (
     <div>
       <textarea
+        ref={text}
         aria-label="Message body"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
@@ -121,6 +130,10 @@ function MockEditor({
     </div>
   );
 }
+vi.mock("@/features/llm/useLlmStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/llm/useLlmStatus")>()),
+  useLlmStatus: () => ({ enabled: true }),
+}));
 vi.mock("./tiptap/TiptapComposeEditor", () => ({ TiptapComposeEditor: MockEditor }));
 vi.mock("./codemirror/CodeMirrorComposeEditor", () => ({ CodeMirrorComposeEditor: MockEditor }));
 
@@ -199,6 +212,7 @@ beforeEach(() => {
   observeWorkspace(originalBinding());
   rawApi.fetch.mockResolvedValue({ snippets: [] });
   api.holdSend.mockResolvedValue({});
+  api.isSendHeld.mockResolvedValue(true);
   api.releaseHeldSend.mockResolvedValue({});
   api.fetchContactsAutocomplete.mockResolvedValue([]);
   api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
@@ -216,6 +230,7 @@ beforeEach(() => {
     ],
   });
   api.startComposeSession.mockResolvedValue(session());
+  api.discardComposeSession.mockResolvedValue({ ok: true });
   api.checkComposeSafety.mockResolvedValue({ report: cleanReport });
   api.sendComposeSession.mockResolvedValue({
     ok: true,
@@ -228,9 +243,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  act(() => useComposeUi.setState({ intent: null, surface: "overlay" }));
+  act(() => useComposeUi.setState({ intent: null, expected: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
-  useUndo.setState({ pendingSendCancel: null });
+  useUndo.setState({ pendingSends: [] });
+  useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
   vi.useRealTimers();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -250,10 +266,7 @@ describe("ComposeHost send safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     await waitFor(() =>
-      expect(toasts).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ duration: 5000 }),
-      ),
+      expect(useWaitingSends.getState().waiting).toEqual([expect.objectContaining({ seconds: 5 })]),
     );
 
     await act(async () => {
@@ -267,6 +280,7 @@ describe("ComposeHost send safety", () => {
       undefined,
       1,
       "draft-1:1",
+      true,
     );
     await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Message sent"));
     expect(toasts.error).not.toHaveBeenCalled();
@@ -291,6 +305,84 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
+  test("a key pressed while the send is checked does not change the letter", async () => {
+    let checked!: () => void;
+    api.checkComposeSafety.mockReturnValue(
+      new Promise((resolve) => {
+        checked = () => resolve({ report: cleanReport });
+      }),
+    );
+    renderHost();
+    openNewMessage();
+    const subject = await screen.findByLabelText("Subject");
+    expect(fireEvent.keyDown(subject, { key: "e" })).toBe(true);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(api.checkComposeSafety).toHaveBeenCalled());
+    expect(fireEvent.keyDown(subject, { key: "e" })).toBe(false);
+    expect(fireEvent.keyDown(subject, { key: "Backspace" })).toBe(false);
+    expect(fireEvent.paste(subject)).toBe(false);
+    expect(fireEvent.cut(subject)).toBe(false);
+    expect(fireEvent.drop(subject)).toBe(false);
+    expect(
+      subject.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "historyUndo",
+        }),
+      ),
+    ).toBe(false);
+    expect(fireEvent.click(screen.getByRole("button", { name: "Cc" }))).toBe(false);
+    expect(fireEvent.keyDown(subject, { key: "Tab" })).toBe(true);
+
+    await act(async () => checked());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+  });
+
+  test("the daemon keeps its hold until the send claims it, and lets go when the send fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(new Error("The provider said no"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
+    expect(api.sendComposeSession.mock.invocationCallOrder[0]).toBeLessThan(
+      api.releaseHeldSend.mock.invocationCallOrder[0]!,
+    );
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith("Check if this was sent", {
+        description: "The provider said no. Look in Drafts before you send it again.",
+      }),
+    );
+  });
+
+  test("a letter that another tab changed is not sent, and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(
+      new BridgeRequestError(409, "expected Some(1)", "draft_revision_conflict"),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith("Not sent", {
+        description: "You changed this message in another tab. It is in Drafts.",
+      }),
+    );
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
   test("the composer closes while the send waits, and undo brings the message back to send again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.updateComposeSession.mockResolvedValue(session());
@@ -299,10 +391,10 @@ describe("ComposeHost send safety", () => {
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     expect(screen.queryByRole("button", { name: "Send⌘↵" })).toBeNull();
 
-    act(() => useUndo.getState().pendingSendCancel?.());
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
@@ -312,7 +404,7 @@ describe("ComposeHost send safety", () => {
     const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
     await waitFor(() => expect(sendAgain).toBeEnabled());
     fireEvent.click(sendAgain);
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
@@ -326,7 +418,7 @@ describe("ComposeHost send safety", () => {
     openNewMessage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     act(() => useConnectionStore.getState().setState({ daemonDown: true }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -344,30 +436,29 @@ describe("ComposeHost send safety", () => {
   });
 
   test.each([
-    ["is already sending it", new BridgeRequestError(422, "too late"), "info"],
-    ["went down", new DaemonUnavailableError(), "warning"],
-  ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.releaseHeldSend.mockRejectedValue(error);
-    renderHost();
-    openNewMessage();
+    ["is already sending it", new BridgeRequestError(422, "too late"), "info", "mxr is sending it"],
+    ["went down", new DaemonUnavailableError(), "warning", "mxr isn't running"],
+  ] as const)(
+    "a send the daemon holds is left to it when it %s",
+    async (_when, error, tone, says) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      api.isSendHeld.mockResolvedValue(false);
+      api.releaseHeldSend.mockRejectedValue(error);
+      renderHost();
+      openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
-    expect(api.holdSend).toHaveBeenCalledWith(
-      expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(6000);
-    });
-    await waitFor(() =>
-      expect(toasts[tone]).toHaveBeenCalledWith(
-        expect.stringContaining("mxr's daemon"),
-        expect.anything(),
-      ),
-    );
-    expect(api.sendComposeSession).not.toHaveBeenCalled();
-  });
+      fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+      await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+      expect(api.holdSend).toHaveBeenCalledWith(
+        expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      await waitFor(() => expect(toasts[tone]).toHaveBeenCalledWith(says, expect.anything()));
+      expect(api.sendComposeSession).not.toHaveBeenCalled();
+    },
+  );
 
   test("undo stops the send the daemon holds before it says cancelled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -381,8 +472,8 @@ describe("ComposeHost send safety", () => {
     openNewMessage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
-    act(() => useUndo.getState().pendingSendCancel?.());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
     expect(toasts.info).not.toHaveBeenCalledWith("Send cancelled");
     await act(async () => released());
@@ -392,16 +483,34 @@ describe("ComposeHost send safety", () => {
 
   test("a send stopped outside the composer is neither sent nor called sent", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.isSendHeld.mockResolvedValue(false);
     api.releaseHeldSend.mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
     renderHost();
     openNewMessage();
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
     await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
     expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a stop that lands between the last check and the send says so, and is not undone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(
+      new BridgeRequestError(404, "no send waiting", "send_not_scheduled"),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   test("a second press on Undo does not claim the send is under way", async () => {
@@ -412,8 +521,8 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
-    const cancel = useUndo.getState().pendingSendCancel!;
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    const cancel = useUndo.getState().pendingSends.at(-1)!.cancel;
     act(() => {
       cancel();
       cancel();
@@ -462,6 +571,62 @@ describe("ComposeHost keeps what is typed while it opens", () => {
   });
 });
 
+test("a character typed with Option on a Mac is kept, and a shortcut with Command is not", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  openNewMessage();
+  fireEvent.keyDown(document.body, { key: "#", altKey: true });
+  fireEvent.keyDown(document.body, { key: "7" });
+  fireEvent.keyDown(document.body, { key: "€", altKey: true });
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(await screen.findByRole("status")).toHaveTextContent("#7€");
+  fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+  expect(shortcut).toHaveBeenCalledOnce();
+  window.removeEventListener("keydown", shortcut);
+  vi.restoreAllMocks();
+});
+
+test("words typed before a letter is on its way stay for it, and Escape or a click cancels it", async () => {
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  const cancel = vi.fn<() => void>();
+  const announce = () => act(() => useComposeUi.getState().expectLetter(cancel));
+
+  announce();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(cancel).toHaveBeenCalledOnce();
+  announce();
+  fireEvent.keyDown(document.body, { key: "e" });
+  fireEvent.pointerDown(document.body);
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(shortcut).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(shortcut).toHaveBeenCalledOnce();
+
+  announce();
+  fireEvent.keyDown(document.body, { key: "H" });
+  fireEvent.keyDown(document.body, { key: "i" });
+  openNewMessage();
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(await screen.findByRole("status")).toHaveTextContent("Hie");
+  expect(shortcut).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  window.removeEventListener("keydown", shortcut);
+});
+
 test("a composer that opened itself, as in Focus, leaves the page its keys", () => {
   const shortcut = vi.fn<(event: KeyboardEvent) => void>();
   window.addEventListener("keydown", shortcut);
@@ -501,6 +666,330 @@ describe("ComposeHost never loses typing on the way out", () => {
 
     await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
     expect(savedSubjects()).toEqual(["Quarterly plan v2"]);
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
+  });
+
+  test("closing with a name that has no address says what the draft leaves out", async () => {
+    renderHost();
+    openNewMessage();
+    const to = await screen.findByLabelText("To");
+    fireEvent.change(to, { target: { value: "John Smith" } });
+    fireEvent.keyDown(to, { key: "Tab" });
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft", {
+      description: "“John Smith” has no email address. Only this computer keeps it with the draft.",
+    });
+  });
+
+  test("a message with nothing typed leaves no draft and says nothing", async () => {
+    api.startComposeSession.mockResolvedValue(
+      session({
+        revision: undefined,
+        bodyMarkdown: "",
+        frontmatter: { to: "", cc: "", bcc: "", subject: "", from: "me@example.com", attach: [] },
+      }),
+    );
+    renderHost();
+    openNewMessage();
+    await screen.findByLabelText("Subject");
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(savedSubjects()).toEqual([]);
+    expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  describe("a reply", () => {
+    const replying = (kind: "reply" | "reply_all") =>
+      act(() =>
+        useComposeUi
+          .getState()
+          .openCompose(
+            { key: `compose:${kind}:1`, title: "Reply", kind, messageId: "1" },
+            "overlay",
+          ),
+      );
+    const closeIt = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+      await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    };
+
+    test.each(["reply", "reply_all"] as const)(
+      "with nothing written leaves no draft: %s",
+      async (kind) => {
+        api.startComposeSession.mockResolvedValue(session({ kind, bodyMarkdown: "" }));
+        renderHost();
+        replying(kind);
+        await screen.findByLabelText("Subject");
+        await closeIt();
+        expect(api.discardComposeSession).toHaveBeenCalledExactlyOnceWith("/tmp/mxr-compose.md", 1);
+        expect(toasts.success).not.toHaveBeenCalled();
+      },
+    );
+
+    test("with nothing written leaves no draft when the page goes away", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      const view = renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      view.unmount();
+      expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    });
+
+    test("with nothing written leaves no draft when the tab closes", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      fireEvent(window, new Event("pagehide"));
+      expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["text", { bodyMarkdown: "Thanks, see you there." }],
+      ["an earlier save", { bodyMarkdown: "", revision: 2 }],
+    ])("with %s is kept", async (_, kept) => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", ...kept }));
+      renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      await closeIt();
+      expect(api.discardComposeSession).not.toHaveBeenCalled();
+    });
+
+    test("saved on purpose is kept, even with nothing written", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      renderHost();
+      replying("reply");
+      fireEvent.keyDown(await screen.findByLabelText("To"), {
+        key: "s",
+        ctrlKey: true,
+      });
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Draft saved locally"));
+      await closeIt();
+      expect(api.discardComposeSession).not.toHaveBeenCalled();
+    });
+  });
+
+  test("a draft that another window changed asks which text to keep, and close says so", async () => {
+    api.updateComposeSession.mockRejectedValue(
+      new BridgeRequestError(
+        409,
+        "This draft was changed in another window",
+        "draft_revision_conflict",
+        {
+          recovery_session: {
+            draft_path: "/tmp/mxr-kept.md",
+            draft_id: "draft-1",
+            revision: 1,
+            attachment_paths: [],
+          },
+        },
+      ),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+
+    expect(await screen.findByRole("button", { name: "Keep this text" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open the saved draft" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.info).toHaveBeenCalledWith(
+      "Your text is kept, but the saved draft has other text",
+      expect.anything(),
+    );
+  });
+
+  describe("a draft that is gone", () => {
+    const missing = (status: number, code: string) =>
+      new BridgeRequestError(status, "This draft was closed in another window", code);
+    const savedPaths = () =>
+      api.updateComposeSession.mock.calls.map(
+        ([input]) => (input as { draftPath: string }).draftPath,
+      );
+    const openReply = async (code: string) => {
+      api.startComposeSession
+        .mockResolvedValueOnce(session({ draftIntent: "reply", kind: "reply", bodyMarkdown: "" }))
+        .mockResolvedValue(
+          session({
+            draftIntent: "reply",
+            kind: "reply",
+            bodyMarkdown: "",
+            draftId: "draft-2",
+            draftPath: "/tmp/mxr-second.md",
+          }),
+        );
+      api.updateComposeSession.mockImplementation(async (input) => {
+        const { draftPath, body } = input as { draftPath: string; body: string };
+        if (draftPath !== "/tmp/mxr-second.md") throw missing(410, "draft_gone");
+        return session({ draftPath, draftId: "draft-2", revision: 2, bodyMarkdown: body });
+      });
+      api.restoreComposeSession.mockRejectedValue(missing(404, code));
+      renderHost();
+      act(() => {
+        useComposeUi
+          .getState()
+          .openCompose(
+            { key: "compose:reply:m1", title: "Reply", kind: "reply", messageId: "m1" },
+            "overlay",
+          );
+      });
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message body" }), {
+        target: { value: "My answer" },
+      });
+    };
+    const save = () => fireEvent.keyDown(screen.getByLabelText("To"), { key: "s", ctrlKey: true });
+
+    test("goes on in a new draft with the text on the screen", async () => {
+      await openReply("draft_not_found");
+      save();
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Draft saved locally"));
+      expect(savedPaths()).toEqual(["/tmp/mxr-compose.md", "/tmp/mxr-second.md"]);
+      expect(api.startComposeSession).toHaveBeenLastCalledWith("reply", "m1", undefined);
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveValue("My answer");
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    test("says it was sent, sends nothing again, and keeps the text as a new draft", async () => {
+      await openReply("draft_sent");
+      save();
+      const keep = await screen.findByRole("button", { name: "Keep as a new draft" });
+      expect(screen.getByText(/already sent/)).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
+      await waitFor(() =>
+        expect(toasts.error).toHaveBeenCalledWith("Already sent", expect.anything()),
+      );
+      expect(api.checkComposeSafety).not.toHaveBeenCalled();
+      expect(api.sendComposeSession).not.toHaveBeenCalled();
+
+      fireEvent.click(keep);
+      await waitFor(() => expect(savedPaths()).toContain("/tmp/mxr-second.md"));
+      await waitFor(() => expect(keep).not.toBeInTheDocument());
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveValue("My answer");
+    });
+
+    test("closing after it was sent keeps the text in a new draft", async () => {
+      await openReply("draft_sent");
+      fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+      await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+      expect(savedPaths()).toContain("/tmp/mxr-second.md");
+      expect(toasts.success).toHaveBeenCalledWith("Your text is in a new draft", expect.anything());
+    });
+  });
+
+  test("closing a saved reply that was not changed does not wait for the server", async () => {
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "Saved" }));
+    let answer: ((value: ComposeSessionResponse) => void) | undefined;
+    api.restoreComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "overlay");
+    });
+    await screen.findByLabelText("To");
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("To")).not.toBeInTheDocument());
+    expect(toasts.success).not.toHaveBeenCalled();
+    answer?.(session({ kind: "reply", bodyMarkdown: "Saved" }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Saved as draft"));
+  });
+
+  test("an empty reply that another window has open is not deleted", async () => {
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    const otherWindow = new BroadcastChannel("mxr.openDrafts");
+    otherWindow.addEventListener("message", ({ data }: MessageEvent<{ kind: string }>) => {
+      if (data.kind === "open")
+        // eslint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
+        otherWindow.postMessage({ draftId: "draft-1", editor: "other", kind: "here" });
+    });
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "overlay");
+    });
+    await screen.findByLabelText("To");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("To")).not.toBeInTheDocument());
+    otherWindow.close();
+    expect(api.discardComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("Escape closes a reply below the email and keeps the text", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    api.updateComposeSession.mockResolvedValue(
+      session({ kind: "reply", revision: 2, bodyMarkdown: "Half an answer" }),
+    );
+    const slot = document.createElement("div");
+    slot.id = "inline-composer-slot";
+    slot.scrollIntoView = () => undefined;
+    document.body.append(slot);
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "inline");
+    });
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    fireEvent.change(body, { target: { value: "Half an answer" } });
+    fireEvent.keyDown(body, { key: "Escape" });
+    await waitFor(() => expect(body).not.toBeInTheDocument());
+    slot.remove();
+    vi.unstubAllGlobals();
+    expect(api.updateComposeSession.mock.calls[0]?.[0]).toMatchObject({ body: "Half an answer" });
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
+  });
+
+  test("in Focus, Escape leaves the letter and keeps it open", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    const slot = document.createElement("div");
+    slot.id = "inline-composer-slot";
+    slot.scrollIntoView = () => undefined;
+    document.body.append(slot);
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose(
+          { key: "compose:reply:m1", title: "Reply", kind: "reply", staysOnEscape: true },
+          "inline",
+        );
+    });
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    act(() => body.focus());
+    fireEvent.keyDown(body, { key: "Escape" });
+    expect(body).not.toHaveFocus();
+    expect(body).toBeInTheDocument();
+    slot.remove();
+    vi.unstubAllGlobals();
   });
 
   test("a failed save on close keeps the composer open with the text", async () => {
@@ -653,12 +1142,61 @@ describe("saved draft discard preview", () => {
       key: "Backspace",
       metaKey: true,
     });
-    expect(await screen.findByText(/saved draft and any linked provider copy/)).toBeVisible();
+    expect(
+      await screen.findByText(/draft and its attachments, here and in your mail account/),
+    ).toBeVisible();
     expect(api.discardComposeSession).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(api.discardComposeSession).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Subject")).toBeVisible();
   });
+
+  test.each([
+    ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))],
+    ["Escape", () => fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" })],
+    ["n", () => fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "n" })],
+  ])("keeping the draft with %s puts the cursor back in the text", async (_name, keepDraft) => {
+    api.restoreComposeSession.mockResolvedValue(session({ draftId: "kept-draft", revision: 1 }));
+    renderHost();
+    act(() => useComposeUi.getState().openCompose(draftIntent("kept-draft"), "overlay"));
+    await screen.findByLabelText("Subject");
+    fireEvent.keyDown(screen.getByRole("button", { name: "More compose actions" }), {
+      key: "Backspace",
+      metaKey: true,
+    });
+    await screen.findByText("Discard draft?");
+    keepDraft();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
+    );
+  });
+
+  test("nothing is saved again while mxr discards the draft", async () => {
+    api.restoreComposeSession.mockResolvedValue(session({ draftId: "slow-discard", revision: 1 }));
+    let answer!: (value: unknown) => void;
+    api.discardComposeSession.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderHost();
+    act(() => useComposeUi.getState().openCompose(draftIntent("slow-discard"), "overlay"));
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "Last words" } });
+    fireEvent.keyDown(screen.getByRole("button", { name: "More compose actions" }), {
+      key: "Backspace",
+      metaKey: true,
+    });
+    await screen.findByText("Discard draft?");
+    fireEvent.click(screen.getByRole("button", { name: /^Discard/ }));
+    await waitFor(() => expect(api.discardComposeSession).toHaveBeenCalledOnce());
+    const saves = api.updateComposeSession.mock.calls.length;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_500)));
+    expect(api.updateComposeSession.mock.calls).toHaveLength(saves);
+    await act(async () => answer({ ok: true }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(api.updateComposeSession.mock.calls).toHaveLength(saves);
+  });
+
   test("editor deletion chords never ask to delete a saved draft", async () => {
     api.restoreComposeSession.mockResolvedValue(
       session({ draftId: "editing-delete", revision: 1 }),

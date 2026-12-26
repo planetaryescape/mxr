@@ -49,6 +49,11 @@ jobs:
           cache-dependency-path: clients/desktop/package-lock.json
       - name: Install the Tauri CLI
         run: npm ci --ignore-scripts
+      - name: Known vulnerabilities
+        working-directory: clients/desktop/src-tauri
+        run: |
+          brew install cargo-deny
+          cargo deny --config ../../../deny.toml check advisories
       - name: Format
         working-directory: clients/desktop/src-tauri
         run: cargo fmt --check

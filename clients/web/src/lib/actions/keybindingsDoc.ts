@@ -121,7 +121,7 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   {
     scope: "label-picker",
     title: "Labels",
-    intro: "`l` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.",
+    intro: "`T` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.",
   },
   {
     scope: "categories",
@@ -154,7 +154,7 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   },
   {
     scope: "not-now",
-    title: "Not now",
+    title: "Snooze",
     intro: "`b` opens it on Later. Letters type a time of your own.",
   },
   { scope: "correct-todo", title: "Correct a to-do", intro: "`X` on a to-do." },

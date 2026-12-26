@@ -38,7 +38,7 @@ export function explainError(error: unknown, subject?: string): ErrorExplanation
       heading: "mxr doesn't recognise this browser",
       body: browserSession
         ? "Mail already on screen is still readable. Sign in again with your host access key or mxr web to reconnect."
-        : "Mail already on screen is still readable. A fresh bridge token reconnects it.",
+        : "Mail already on screen is still readable. A new access key reconnects it.",
       fix: browserSession ? "sign-in" : "token",
       generic: false,
       technical,

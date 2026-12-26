@@ -2,14 +2,26 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { UndoLabel } from "@/components/ui/sonner";
+import { useWaitingSends, type SendOutcome, type WaitingSend } from "@/state/waitingSendsStore";
 
-export function SendCountdownTitle({ deadline }: { deadline: number }) {
+const OUTCOME_WORDS = {
+  sent: "Sent",
+  stopped: "Stopped. In Drafts",
+} satisfies Record<SendOutcome, string>;
+
+let lastId = 0;
+
+function useSecondsLeft(deadline: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
-  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
+export function SendCountdownTitle({ deadline }: { deadline: number }) {
+  const seconds = useSecondsLeft(deadline);
   return (
     <span data-testid="send-countdown" className="tabular-nums">
       {seconds > 0 ? `Sending in ${seconds}s` : "Sending…"}
@@ -17,7 +29,7 @@ export function SendCountdownTitle({ deadline }: { deadline: number }) {
   );
 }
 
-export function SendCountdownBar({ seconds }: { seconds: number }) {
+function SendCountdownBar({ seconds }: { seconds: number }) {
   return (
     <span aria-hidden className="mt-2 block h-0.5 w-full overflow-hidden bg-muted">
       <span
@@ -29,24 +41,124 @@ export function SendCountdownBar({ seconds }: { seconds: number }) {
   );
 }
 
+function WaitingRow({ send, takesU }: { send: WaitingSend; takesU: boolean }) {
+  return (
+    <li className="flex items-center gap-2">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{send.label ?? send.summary}</span>
+        <SendCountdownTitle deadline={send.deadline} />
+      </span>
+      <button
+        type="button"
+        data-button
+        aria-label={`Undo send. ${send.label ?? send.summary}`}
+        onClick={send.onUndo}
+      >
+        {takesU ? <UndoLabel /> : "Undo"}
+      </button>
+    </li>
+  );
+}
+
+function SendsList() {
+  const { waiting, settled } = useWaitingSends();
+  return (
+    <ul data-testid="waiting-sends" className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-2">
+      {waiting.toReversed().map((send, at) => (
+        <WaitingRow key={send.id} send={send} takesU={at === 0} />
+      ))}
+      {settled.map((send) => (
+        <li key={send.id}>
+          <span className="block truncate">{send.label ?? send.summary}</span>
+          {OUTCOME_WORDS[send.outcome]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function present(toastId: string): void {
+  const { waiting, settled } = useWaitingSends.getState();
+  const options = {
+    id: toastId,
+    duration: Infinity,
+    onDismiss: () => {
+      if (useWaitingSends.getState().toastId === toastId)
+        useWaitingSends.setState({ toastId: null });
+    },
+  };
+  const [only] = waiting;
+  if (only && waiting.length === 1 && settled.length === 0) {
+    toast(<SendCountdownTitle deadline={only.deadline} />, {
+      ...options,
+      description: (
+        <>
+          <span className="block">{only.summary}</span>
+          <SendCountdownBar seconds={only.seconds} />
+        </>
+      ),
+      action: { label: <UndoLabel />, onClick: only.onUndo },
+    });
+    return;
+  }
+  toast(waiting.length === 1 ? "1 email waiting" : `${waiting.length} emails waiting`, {
+    ...options,
+    description: <SendsList />,
+    action: undefined,
+  });
+}
+
+function refresh(): void {
+  const { toastId, waiting } = useWaitingSends.getState();
+  if (waiting.length === 0) {
+    useWaitingSends.setState({ toastId: null, settled: [] });
+    if (toastId) toast.dismiss(toastId);
+  } else if (toastId) present(toastId);
+}
+
+export interface SendCountdown {
+  close: () => void;
+  tellBesideOthers: (outcome: SendOutcome) => boolean;
+}
+
 export function showSendCountdown({
   seconds,
   summary,
+  label,
+  draftId,
+  deadline = Date.now() + seconds * 1000,
   onUndo,
 }: {
   seconds: number;
   summary: string;
+  label?: string;
+  draftId: string;
+  deadline?: number;
   onUndo: () => void;
-}): string | number {
-  const deadline = Date.now() + seconds * 1000;
-  return toast(<SendCountdownTitle deadline={deadline} />, {
-    duration: seconds * 1000,
-    description: (
-      <>
-        <span className="block">{summary}</span>
-        <SendCountdownBar seconds={seconds} />
-      </>
-    ),
-    action: { label: <UndoLabel />, onClick: onUndo },
+}): SendCountdown {
+  const id = ++lastId;
+  const before = useWaitingSends.getState();
+  const toastId = `waiting-sends-${id}`;
+  if (before.toastId) toast.dismiss(before.toastId);
+  const send = { id, summary, label, draftId, seconds, deadline, onUndo };
+  useWaitingSends.setState({
+    toastId,
+    waiting: [...before.waiting, send].toSorted((a, b) => a.deadline - b.deadline),
   });
+  present(toastId);
+  return {
+    close: () => {
+      const { waiting } = useWaitingSends.getState();
+      if (!waiting.some((other) => other.id === id)) return;
+      useWaitingSends.setState({ waiting: waiting.filter((other) => other.id !== id) });
+      refresh();
+    },
+    tellBesideOthers: (outcome) => {
+      const { toastId: shown, waiting, settled } = useWaitingSends.getState();
+      if (!shown || waiting.length === 0) return false;
+      useWaitingSends.setState({ settled: [...settled, { id, summary, label, outcome }] });
+      refresh();
+      return true;
+    },
+  };
 }

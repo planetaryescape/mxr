@@ -171,6 +171,18 @@ impl App {
                                 status,
                             );
                         }
+                        UndoAction::TodoSchedule { todo_id, previous } => {
+                            self.queue_mutation(
+                                Command::ScheduleTodo(ops::ScheduleTodo {
+                                    todo_id,
+                                    when: previous.map(|at| at.to_rfc3339()),
+                                    time_zone: None,
+                                    dry_run: false,
+                                }),
+                                MutationEffect::Todo("Date put back".into()),
+                                status,
+                            );
+                        }
                         UndoAction::TodoCorrection {
                             todo_id,
                             correction_id,

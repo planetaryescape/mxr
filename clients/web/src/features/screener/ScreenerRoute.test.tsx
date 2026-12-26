@@ -42,7 +42,9 @@ vi.mock("sonner", () => ({
     success: vi.fn<(message: string) => void>(),
     error: vi.fn<(message: string, options?: unknown) => void>(),
     info: vi.fn<(message: string, options?: unknown) => void>(),
+    loading: vi.fn<(message: string) => void>(),
     dismiss: vi.fn<(id?: string) => void>(),
+    getToasts: vi.fn<() => { id: string }[]>(() => []),
   },
 }));
 
@@ -163,7 +165,7 @@ describe("ScreenerRoute", () => {
     screener.fetchScreenerQueue.mockResolvedValue({ entries: [] });
     answer?.({ ok: true });
     await waitFor(() => expect(useUndo.getState().lastUndo).not.toBeNull());
-    await screen.findByText("Queue empty");
+    await screen.findByText("Nobody is waiting");
     screener.fetchScreenerQueue.mockReturnValue(new Promise(() => {}));
     void useUndo.getState().lastUndo?.();
 
@@ -185,7 +187,7 @@ describe("ScreenerRoute", () => {
     screener.fetchScreenerQueue.mockResolvedValue({ entries: [] });
     fireEvent.keyDown(window, { key: "a" });
     await waitFor(() => expect(useUndo.getState().lastUndo).toBeTypeOf("function"));
-    await screen.findByText("Queue empty");
+    await screen.findByText("Nobody is waiting");
     screener.fetchScreenerQueue.mockClear();
 
     let finishCancellation!: () => void;
@@ -203,7 +205,7 @@ describe("ScreenerRoute", () => {
     expect(setQueryData).not.toHaveBeenCalled();
     expect(screener.clearScreenerDecision).not.toHaveBeenCalled();
     expect(screener.fetchScreenerQueue).toHaveBeenCalled();
-    expect(screen.getByText("Queue empty")).toBeVisible();
+    expect(screen.getByText("Nobody is waiting")).toBeVisible();
   });
 
   test("a second key for a sender being decided sends nothing", async () => {
@@ -220,14 +222,14 @@ describe("ScreenerRoute", () => {
     );
   });
 
-  test("Decisions tab lists decisions and clears one", async () => {
+  test("a decided sender can go back to waiting", async () => {
     renderWithQueryClient(<ScreenerRoute />);
 
-    const decisionsTab = await screen.findByRole("tab", { name: /decisions/i });
+    const decisionsTab = await screen.findByRole("tab", { name: "Decided" });
     fireEvent.click(decisionsTab);
 
     expect(await screen.findByText("spammer@example.com")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /^clear$/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Decide again about spammer@example.com" }));
 
     await waitFor(() => {
       expect(screener.clearScreenerDecision).toHaveBeenCalledWith({

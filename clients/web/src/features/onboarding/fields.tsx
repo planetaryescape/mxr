@@ -7,6 +7,7 @@ import { explainConnectionError } from "@/features/accounts/connectionErrors";
 export function Text({
   label,
   hint,
+  problem,
   onChange,
   ...input
 }: Omit<InputProps, "onChange" | "id" | "value"> & {
@@ -14,9 +15,11 @@ export function Text({
   value: string;
   onChange?: (value: string) => void;
   hint?: string;
+  problem?: string | null;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
+  const problemId = `${id}-problem`;
   return (
     <div className="space-y-1">
       <Label htmlFor={id}>{label}</Label>
@@ -27,10 +30,15 @@ export function Text({
         autoCorrect="off"
         spellCheck={false}
         {...input}
-        aria-describedby={hint ? hintId : undefined}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? problemId : hint ? hintId : undefined}
         onChange={(event) => onChange?.(event.target.value)}
       />
-      {hint ? (
+      {problem ? (
+        <p id={problemId} role="alert" className="text-xs text-destructive">
+          {problem}
+        </p>
+      ) : hint ? (
         <p id={hintId} className="text-2xs text-muted-foreground">
           {hint}
         </p>

@@ -92,7 +92,7 @@
       "stale": 0,
       "truncated": true
     },
-    "clear_line": "Clear. All 524 emails since 00:00 are accounted for.",
+    "clear_line": "All 524 emails since 00:00 are accounted for.",
     "counts": [
       {
         "bucket": "messages",

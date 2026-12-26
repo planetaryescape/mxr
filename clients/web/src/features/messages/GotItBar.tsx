@@ -20,7 +20,7 @@ export function GotItBar({ pending, onUndo }: { pending: PendingAck; onUndo: () 
     <section
       aria-label="Got it, about to send"
       data-testid="got-it-preview"
-      className="mx-4 mb-3 rounded-none border border-primary/50 bg-surface px-4 py-3"
+      className="mx-4 mb-3 rounded-xl border border-primary/50 bg-surface px-4 py-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0 text-xs text-muted-foreground">
@@ -35,7 +35,7 @@ export function GotItBar({ pending, onUndo }: { pending: PendingAck; onUndo: () 
           data-testid="got-it-countdown"
           role="timer"
           aria-live="off"
-          className="font-mono text-xs tabular-nums text-muted-foreground"
+          className="tabular-nums text-xs text-muted-foreground"
         >
           {countdownLabel(pending.endsAt, now)}
         </p>

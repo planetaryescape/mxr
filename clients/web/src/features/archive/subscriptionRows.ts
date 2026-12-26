@@ -1,12 +1,12 @@
 import type { RecordSubscription } from "./api";
-import { longDate } from "./ledger";
+import { formatDate } from "@/lib/format";
 
 export function whenLabel(subscription: RecordSubscription): string {
   if (subscription.status === "overdue" && subscription.next_expected)
-    return `overdue since ${longDate(subscription.next_expected)}`;
+    return `overdue since ${formatDate(subscription.next_expected)}`;
   if (subscription.status === "ended" || !subscription.next_expected)
-    return `ended, last ${longDate(subscription.last_charge)}`;
-  return `next ${longDate(subscription.next_expected)}`;
+    return `ended, last ${formatDate(subscription.last_charge)}`;
+  return `next ${formatDate(subscription.next_expected)}`;
 }
 
 export function splitLive(subscriptions: readonly RecordSubscription[]) {

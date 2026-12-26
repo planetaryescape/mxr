@@ -910,12 +910,15 @@ pub struct AppState {
     reload_tx: watch::Sender<u64>,
     runtime_tasks: RuntimeTasks,
     draft_sync_notify: Arc<Notify>,
+    provider_push_notify: Arc<Notify>,
+    search_reindex_notify: Arc<Notify>,
     admin_blocking: Arc<Semaphore>,
     /// Held from snapshot to install by everything that rewrites the
     /// in-memory config, so one writer's stale snapshot can never replace
     /// another's change (a revoked cloud-data setting above all).
     pub(crate) config_write: tokio::sync::Mutex<()>,
     pub(crate) attachment_prefetch: tokio::sync::Mutex<()>,
+    pub(crate) retitled_accounts: ParkingMutex<HashSet<AccountId>>,
     pub(crate) delivery_prefetch_backoff:
         ParkingMutex<HashMap<String, chrono::DateTime<chrono::Utc>>>,
     pub(crate) auth_sessions: ParkingMutex<HashMap<AuthSessionId, AuthSessionRuntime>>,
@@ -1290,9 +1293,12 @@ impl AppState {
             reload_tx,
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
+            provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
+            retitled_accounts: Default::default(),
             delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
@@ -2486,6 +2492,19 @@ impl AppState {
         self.draft_sync_notify.notify_one();
     }
 
+    pub(crate) fn provider_push_notify(&self) -> Arc<Notify> {
+        self.provider_push_notify.clone()
+    }
+
+    pub(crate) fn search_reindex_notify(&self) -> Arc<Notify> {
+        self.search_reindex_notify.clone()
+    }
+
+    pub(crate) fn notify_mail_changed_here(&self) {
+        self.provider_push_notify.notify_one();
+        self.search_reindex_notify.notify_one();
+    }
+
     pub fn register_startup_maintenance(&self, handle: JoinHandle<()>) {
         self.runtime_tasks.set_startup_maintenance(handle);
     }
@@ -3076,9 +3095,12 @@ impl AppState {
             reload_tx,
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
+            provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
+            retitled_accounts: Default::default(),
             delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
@@ -3193,9 +3215,12 @@ impl AppState {
             reload_tx,
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
+            provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
+            retitled_accounts: Default::default(),
             delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
@@ -3358,9 +3383,12 @@ impl AppState {
                 reload_tx,
                 runtime_tasks,
                 draft_sync_notify: Arc::new(Notify::new()),
+                provider_push_notify: Arc::new(Notify::new()),
+                search_reindex_notify: Arc::new(Notify::new()),
                 admin_blocking,
                 config_write: Default::default(),
                 attachment_prefetch: Default::default(),
+                retitled_accounts: Default::default(),
                 delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
                 auth_sessions: ParkingMutex::new(HashMap::new()),
                 sync_runs: ParkingMutex::new(HashMap::new()),

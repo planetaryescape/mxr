@@ -117,6 +117,36 @@ async fn snooze_on_folder_provider_reanchors_to_reconciled_message_copy() {
 }
 
 #[tokio::test]
+async fn two_windows_that_snooze_one_email_at_once_snooze_it_once_and_it_comes_back_to_the_inbox() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let id = sync_and_get_first_id(&state).await;
+    let labels = state.store.get_message_label_ids(&id).await.unwrap();
+    let account_id = state
+        .store
+        .get_envelope(&id)
+        .await
+        .unwrap()
+        .unwrap()
+        .account_id;
+    let wake_at = chrono::Utc::now() + chrono::Duration::hours(4);
+
+    let busy = state.acquire_provider_operation(&account_id).await;
+    let windows = [(); 2].map(|()| {
+        let (state, id) = (state.clone(), id.clone());
+        tokio::spawn(async move { super::super::apply_snooze(&state, &id, &wake_at).await })
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    drop(busy);
+    for window in windows {
+        window.await.unwrap().unwrap();
+    }
+
+    let snoozed = state.store.list_snoozed().await.unwrap();
+    assert_eq!(snoozed.len(), 1);
+    assert_eq!(snoozed[0].original_labels, labels);
+}
+
+#[tokio::test]
 async fn snooze_waits_for_account_provider_lock() {
     let state = folder_copy_state().await;
     let original_id = sync_and_get_first_id(&state).await;
@@ -739,7 +769,14 @@ async fn a_failed_search_read_skips_only_that_message_and_marks_it_for_repair() 
 
     assert_eq!(lexical_hits(&state, "unreadablereindex in:inbox").await, 1);
     assert_eq!(
-        state.store.list_search_reindex_pending(10).await.unwrap(),
+        state
+            .store
+            .list_search_reindex_pending(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|mark| mark.message_id)
+            .collect::<Vec<_>>(),
         vec![unreadable.clone()]
     );
 
@@ -1125,6 +1162,7 @@ async fn draft_only_safety_policy_blocks_send_but_allows_local_draft() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft: draft.clone(),
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     match handle_request(&state, &send).await.payload {
@@ -1360,6 +1398,7 @@ async fn mcp_profile_send_gate_blocks_provider_send() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     match handle_request(&state, &msg).await.payload {
@@ -1416,6 +1455,7 @@ async fn dispatch_send_draft_preserves_keychain_repair_error() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     let resp = handle_request(&state, &msg).await;
@@ -1622,6 +1662,7 @@ async fn send_uses_registered_alias_from_override() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     )
     .await;
@@ -1660,6 +1701,7 @@ async fn send_rejects_unowned_from_override() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     )
     .await;
@@ -2521,6 +2563,101 @@ async fn unsubscribe_preview_token_allows_only_one_parallel_commit() {
         1
     );
     assert_eq!(fake.sent_drafts().len(), 1);
+}
+
+async fn unsubscribes_in_activity(state: &Arc<AppState>) -> Vec<(String, Option<String>)> {
+    crate::activity::settle(&state.activity).await;
+    let request = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::ListActivity {
+            filter: mxr_protocol::ActivityFilter {
+                target_kind: Some("sender".into()),
+                ..Default::default()
+            },
+            limit: 10,
+            cursor: None,
+        }),
+    };
+    let IpcPayload::Response(Response::Ok {
+        data: ResponseData::ActivityEntries { entries, .. },
+    }) = handle_request(state, &request).await.payload
+    else {
+        panic!("expected activity entries");
+    };
+    entries
+        .into_iter()
+        .map(|entry| (entry.action, entry.about))
+        .collect()
+}
+
+#[tokio::test]
+async fn activity_says_unsubscribed_only_after_an_unsubscribe_that_worked() {
+    let (state, fake) = AppState::in_memory_with_fake().await.unwrap();
+    state
+        .sync_engine
+        .sync_account(state.default_provider().as_ref())
+        .await
+        .unwrap();
+    let state = Arc::new(state);
+    let initial = sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+    for id in &initial.message_ids {
+        let mut envelope = state.store.get_envelope(id).await.unwrap().unwrap();
+        envelope.from.name = Some("Alice Rivers".into());
+        envelope.unsubscribe = mxr_core::types::UnsubscribeMethod::Mailto {
+            address: "off@example.test".into(),
+            subject: None,
+        };
+        state.store.upsert_envelope(&envelope).await.unwrap();
+    }
+
+    let preview = sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+    assert_eq!(unsubscribes_in_activity(&state).await, []);
+
+    fake.fail_sends_after_accepting(true);
+    let failed = sender_unsubscribe_result(
+        sender_unsubscribe(&state, false, true, preview.preview_token).await,
+    );
+    assert_eq!(
+        failed.status,
+        mxr_protocol::UnsubscribePurgeStatusData::Failed
+    );
+    assert_eq!(unsubscribes_in_activity(&state).await, []);
+}
+
+#[tokio::test]
+async fn activity_names_the_sender_and_says_if_old_mail_was_cleared() {
+    for (archive, action) in [
+        (false, "mail.unsubscribe"),
+        (true, "mail.unsubscribe_purge"),
+    ] {
+        let (state, _fake) = AppState::in_memory_with_fake().await.unwrap();
+        state
+            .sync_engine
+            .sync_account(state.default_provider().as_ref())
+            .await
+            .unwrap();
+        let state = Arc::new(state);
+        let initial =
+            sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+        for id in &initial.message_ids {
+            let mut envelope = state.store.get_envelope(id).await.unwrap().unwrap();
+            envelope.from.name = Some("Alice Rivers".into());
+            envelope.unsubscribe = mxr_core::types::UnsubscribeMethod::Mailto {
+                address: "off@example.test".into(),
+                subject: None,
+            };
+            state.store.upsert_envelope(&envelope).await.unwrap();
+        }
+        let preview =
+            sender_unsubscribe_result(sender_unsubscribe(&state, true, archive, None).await);
+        sender_unsubscribe(&state, false, archive, preview.preview_token).await;
+        assert_eq!(
+            unsubscribes_in_activity(&state).await,
+            [(action.to_string(), Some("Alice Rivers".to_string()))]
+        );
+    }
 }
 
 fn config_account(key: &str, name: &str, is_default: bool) -> AccountConfigData {

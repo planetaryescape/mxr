@@ -7,11 +7,12 @@ import type { RuleForm, TreatmentPreview } from "../src/features/rules/api";
 test("sorting draft preview, apply and a preserved personal correction share daemon decisions", async ({
   page,
 }) => {
-  const accounts = await bridge<{ accounts: { account_id: string }[] }>(
+  const accounts = await bridge<{ accounts: { account_id: string; name: string }[] }>(
     page,
     "/api/v1/platform/accounts",
   );
   const account = accounts.accounts[0]?.account_id;
+  const accountName = accounts.accounts[0]?.name ?? "";
   if (!account) throw new Error("Synthetic sorting account missing");
   const unique = `sorting-${Date.now()}`;
   const sender = `${unique}@sorting.example.com`;
@@ -44,11 +45,12 @@ test("sorting draft preview, apply and a preserved personal correction share dae
   let correctionId: number | undefined;
   try {
     await openApp(page, "/rules/new");
-    await page.getByLabel("Account", { exact: true }).selectOption(account);
     await page.getByLabel("Name", { exact: true }).fill(name);
     await page.getByLabel("When a message matches").fill(form.condition);
-    await page.getByRole("button", { name: "Sort into Newsletters", exact: true }).click();
-    await expect(page.getByText(/historical placements remain/)).toBeVisible();
+    await page.getByRole("combobox", { name: "Do this" }).click();
+    await page.getByRole("option", { name: "Show it in Newsletters" }).click();
+    await page.getByRole("combobox", { name: "Account" }).click();
+    await page.getByRole("option", { name: accountName, exact: true }).click();
     const applyButton = page.getByRole("button", { name: /^Apply to 1 message$/ });
     await expect(applyButton).toBeEnabled();
     await applyButton.click();

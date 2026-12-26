@@ -15,6 +15,7 @@ mod admin;
 mod alert_todos;
 mod archive_ask;
 mod archive_recovery;
+mod arrival_item;
 mod arrival_placement;
 mod arrival_rules;
 pub(crate) mod arrivals;
@@ -71,6 +72,7 @@ mod error;
 mod expert;
 mod exports;
 mod feature_gate;
+mod folder_copy;
 mod forward;
 mod freshness;
 mod gist_kind;
@@ -83,6 +85,7 @@ mod job_activity;
 mod job_records;
 pub(crate) mod job_recovery;
 mod keymap;
+mod label_group;
 mod llm_routes;
 pub(crate) mod local_read;
 mod mail_kind;
@@ -101,6 +104,7 @@ mod mode_done;
 mod mode_guide;
 mod mode_marks;
 mod mode_rules;
+mod mode_undo;
 mod modes;
 pub(crate) mod mutations;
 mod neural_mode;
@@ -111,6 +115,8 @@ mod owed;
 pub(crate) mod places;
 mod platform;
 mod promises;
+mod provider_call;
+pub(crate) mod provider_push;
 mod rail;
 pub(crate) mod reading;
 mod reading_item_key;
@@ -135,6 +141,7 @@ mod runtime;
 mod safety_llm;
 mod safety_timing;
 mod screener;
+mod search_reindex;
 pub(crate) mod selection_jobs;
 pub(crate) mod send_recovery;
 mod sender_context;
@@ -156,11 +163,13 @@ mod time;
 mod todo_payment;
 mod todo_resolution;
 mod todo_timing;
+mod todo_titles;
 mod todo_view;
 pub(crate) mod todos;
 mod triage;
 mod turn_units;
 mod undo_policy;
+mod undo_restore;
 mod unsubscribe_plan;
 mod update_schedule;
 pub(crate) mod updates;
@@ -208,7 +217,8 @@ pub(crate) use draft_sync::process_pending_draft_sync;
 pub(crate) use helpers::should_fallback_to_tantivy;
 pub use helpers::{dir_size_sync, file_size_sync, recent_log_lines_sync};
 pub(crate) use mutations::{
-    drain_search_reindex_pending, reconcile_provider_drafts, send_stored_draft_reviewed_locked,
+    drain_search_reindex_pending, reconcile_provider_drafts, search_loop,
+    send_stored_draft_reviewed_locked,
 };
 pub use status_helpers::{
     build_doctor_findings, doctor_data_stats, latest_successful_sync_at, no_error_findings,
@@ -224,6 +234,7 @@ pub(crate) fn evict_idle_caches(state: &AppState) {
     mail_kind::evict_idle_authored_cache();
     neural_mode::evict_idle();
     neural_parcel::evict_idle();
+    state.store.evict_facets();
     {
         let mut reply_cache = state.reply_context_cache.lock();
         reply_cache.clear();
@@ -378,7 +389,7 @@ pub async fn handle_request_with_peer(
                     account_id_for_activity.as_deref(),
                     ok,
                 ) {
-                    crate::activity::mapper::attach_undo(&mut entry, &response);
+                    crate::activity::mapper::attach_outcome(&mut entry, &response);
                     state.activity.record(entry);
                 }
                 crate::chimes::play_for_request_response(state, msg.source, req, &response);
@@ -692,9 +703,10 @@ async fn dispatch(
             account_id,
             message_ids,
             category_ids,
-        } => categories::membership_states(state, account_id.as_ref(), message_ids, category_ids)
-            .await
-            .map_err(Into::into),
+        } => {
+            categories::membership_states(state, account_id.as_ref(), message_ids, category_ids)
+                .await
+        }
         Request::CreateCategory { name } => {
             categories::create(state, name).await.map_err(Into::into)
         }
@@ -714,15 +726,16 @@ async fn dispatch(
             message_ids,
             add_category_ids,
             remove_category_ids,
-        } => Box::pin(categories::preview_membership(
-            state,
-            account_id.as_ref(),
-            message_ids,
-            add_category_ids,
-            remove_category_ids,
-        ))
-        .await
-        .map_err(Into::into),
+        } => {
+            Box::pin(categories::preview_membership(
+                state,
+                account_id.as_ref(),
+                message_ids,
+                add_category_ids,
+                remove_category_ids,
+            ))
+            .await
+        }
         Request::ApplyCategoryMembership { preview_token } => {
             Box::pin(categories::apply_membership(state, preview_token))
                 .await
@@ -1993,16 +2006,20 @@ async fn dispatch(
             account_id,
             cut,
             source_key,
+            line_id,
             selection_token,
             dry_run,
         } => {
             Box::pin(updates::let_go(
                 state,
-                account_id.as_ref(),
-                *cut,
-                source_key.as_deref(),
-                selection_token.as_deref(),
-                *dry_run,
+                &updates::LetGo {
+                    account_id: account_id.as_ref(),
+                    cut: *cut,
+                    source_key: source_key.as_deref(),
+                    line_id: line_id.as_deref(),
+                    selection_token: selection_token.as_deref(),
+                    dry_run: *dry_run,
+                },
             ))
             .await
         }
@@ -2235,12 +2252,14 @@ async fn dispatch(
             draft,
             send_identity,
             override_safety_token,
+            only_if_held,
         } => {
             mutations::send_draft_reviewed(
                 state,
                 draft,
                 send_identity.as_ref(),
                 override_safety_token.as_deref(),
+                *only_if_held,
             )
             .await
         }
@@ -2531,6 +2550,14 @@ fn response_succeeded(response: &Response) -> bool {
         Response::Ok {
             data: ResponseData::AccountOperation { result },
         } => result.ok || result.saved,
+        Response::Ok {
+            data: ResponseData::UnsubscribePurgeResult { result },
+        } => !matches!(
+            result.status,
+            mxr_protocol::UnsubscribePurgeStatusData::Preview
+                | mxr_protocol::UnsubscribePurgeStatusData::NoMethod
+                | mxr_protocol::UnsubscribePurgeStatusData::Failed
+        ),
         Response::Ok { .. } => true,
         _ => false,
     }
@@ -2654,11 +2681,50 @@ impl LabelRefs {
     }
 }
 
+/// The id an account's mail server uses for its Inbox: `INBOX` on Gmail and
+/// IMAP, and any string on JMAP.
+pub(crate) fn inbox_provider_id(labels: &[mxr_core::types::Label]) -> String {
+    LabelRefs::IdsOrNames
+        .find(labels, "INBOX")
+        .map_or_else(|| "INBOX".to_string(), |label| label.provider_id.clone())
+}
+
+/// The Archive mailbox of a server that keeps archived mail in one, for a
+/// message that `prior` says was already there.
+///
+/// A message that only comes back to the Inbox leaves Archive on JMAP. Undo
+/// names Archive as well when the message was in both, and so keeps it there.
+pub(crate) fn archive_held_before<'a>(
+    labels: &'a [mxr_core::types::Label],
+    prior: &[String],
+) -> Option<&'a mxr_core::types::Label> {
+    labels
+        .iter()
+        .find(|label| label.role == Some(mxr_core::types::Role::Archive))
+        .filter(|label| prior.contains(&label.provider_id))
+}
+
 fn is_flag_only_label_ref(reference: &str) -> bool {
     matches!(
         reference.to_ascii_uppercase().as_str(),
         "READ" | "SEEN" | "UNREAD" | "ANSWERED"
     )
+}
+
+fn system_flag_effects(add: &[String], remove: &[String]) -> (Option<bool>, Option<bool>) {
+    let mut read = None;
+    let mut starred = None;
+    for (references, wanted) in [(remove, false), (add, true)] {
+        for reference in references {
+            match reference.to_ascii_uppercase().as_str() {
+                "READ" | "SEEN" => read = Some(wanted),
+                "UNREAD" => read = Some(!wanted),
+                "STARRED" | "FLAGGED" => starred = Some(wanted),
+                _ => {}
+            }
+        }
+    }
+    (read, starred)
 }
 
 async fn apply_local_system_flag_effects(
@@ -2667,34 +2733,14 @@ async fn apply_local_system_flag_effects(
     add: &[String],
     remove: &[String],
 ) -> Result<(), sqlx::Error> {
-    let mut read_override: Option<bool> = None;
-    let mut starred_override: Option<bool> = None;
-
-    for reference in remove {
-        match reference.to_ascii_uppercase().as_str() {
-            "READ" | "SEEN" => read_override = Some(false),
-            "UNREAD" => read_override = Some(true),
-            "STARRED" | "FLAGGED" => starred_override = Some(false),
-            _ => {}
-        }
-    }
-
-    for reference in add {
-        match reference.to_ascii_uppercase().as_str() {
-            "READ" | "SEEN" => read_override = Some(true),
-            "UNREAD" => read_override = Some(false),
-            "STARRED" | "FLAGGED" => starred_override = Some(true),
-            _ => {}
-        }
-    }
-
-    if let Some(read) = read_override {
+    let (read, starred) = system_flag_effects(add, remove);
+    if let Some(read) = read {
         state
             .store
             .set_read(message_id, read, mxr_core::EventSource::User)
             .await?;
     }
-    if let Some(starred) = starred_override {
+    if let Some(starred) = starred {
         state
             .store
             .set_starred(message_id, starred, mxr_core::EventSource::User)
@@ -2959,43 +3005,23 @@ pub(crate) async fn apply_snooze(
     message_id: &mxr_core::MessageId,
     wake_at: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), String> {
-    if let Some(existing) = state
-        .store
-        .get_snooze(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        state
-            .store
-            .remove_snooze(message_id)
-            .await
-            .map_err(|e| e.to_string())?;
-        return state
-            .store
-            .insert_snooze(&Snoozed {
-                wake_at: *wake_at,
-                ..existing
-            })
-            .await
-            .map_err(|e| e.to_string());
+    if moved_existing_snooze(state, message_id, wake_at).await? {
+        return Ok(());
     }
-    let envelope = state
-        .store
-        .get_envelope(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Message not found: {message_id}"))?;
-    let provider_id = state
-        .store
-        .get_provider_id(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Missing provider id for message: {message_id}"))?;
+    let account_id = envelope_now(state, message_id).await?.account_id;
     let original_labels = state
         .store
         .get_message_label_ids(message_id)
         .await
         .map_err(|e| e.to_string())?;
+    let provider = state.get_provider(Some(&account_id))?;
+    let provider_guard = state.acquire_provider_operation(&account_id).await;
+    if moved_existing_snooze(state, message_id, wake_at).await? {
+        return Ok(());
+    }
+    provider_push::settle(state, provider.as_ref(), &provider_guard, message_id).await?;
+    let envelope = envelope_now(state, message_id).await?;
+    let provider_id = envelope.provider_id.clone();
     let original_provider_ids: std::collections::HashSet<String> = state
         .store
         .list_message_provider_ids(&envelope.account_id, message_id)
@@ -3003,8 +3029,6 @@ pub(crate) async fn apply_snooze(
         .map_err(|e| e.to_string())?
         .into_iter()
         .collect();
-    let provider = state.get_provider(Some(&envelope.account_id))?;
-    let _provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
     let snooze_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(
@@ -3046,16 +3070,46 @@ pub(crate) async fn apply_snooze(
         .map_err(|e| e.to_string())
 }
 
+async fn moved_existing_snooze(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    wake_at: &chrono::DateTime<chrono::Utc>,
+) -> Result<bool, String> {
+    let existing = state
+        .store
+        .get_snooze(message_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(existing) = existing else {
+        return Ok(false);
+    };
+    state
+        .store
+        .insert_snooze(&Snoozed {
+            wake_at: *wake_at,
+            ..existing
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+async fn envelope_now(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+) -> Result<mxr_core::Envelope, String> {
+    state
+        .store
+        .get_envelope(message_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Message not found: {message_id}"))
+}
+
 pub(crate) async fn restore_snoozed_message(
     state: &AppState,
     snoozed: &Snoozed,
 ) -> Result<(), String> {
-    let provider_id = state
-        .store
-        .get_provider_id(&snoozed.message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Missing provider id for message: {}", snoozed.message_id))?;
     let labels = state
         .store
         .list_labels_by_account(&snoozed.account_id)
@@ -3068,7 +3122,15 @@ pub(crate) async fn restore_snoozed_message(
         .collect();
 
     let provider = state.get_provider(Some(&snoozed.account_id))?;
-    let _provider_guard = state.acquire_provider_operation(&snoozed.account_id).await;
+    let provider_guard = state.acquire_provider_operation(&snoozed.account_id).await;
+    provider_push::settle(
+        state,
+        provider.as_ref(),
+        &provider_guard,
+        &snoozed.message_id,
+    )
+    .await?;
+    let provider_id = envelope_now(state, &snoozed.message_id).await?.provider_id;
     let wake_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(
@@ -3495,7 +3557,7 @@ async fn set_private_file_permissions(_path: &Path) -> Result<(), mxr_core::MxrE
 }
 
 fn sanitized_attachment_filename(filename: &str, attachment_id: &mxr_core::AttachmentId) -> String {
-    const MAX_ATTACHMENT_FILENAME_BYTES: usize = 220;
+    const MAX_ATTACHMENT_FILENAME_BYTES: usize = 200;
     const MAX_EXTENSION_BYTES: usize = 16;
 
     let candidate = std::path::Path::new(filename)

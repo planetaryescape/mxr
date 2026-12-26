@@ -180,11 +180,18 @@ ranking and filters stay live. List previews read
 body text in a batch without attachment metadata. Conversation detail keeps its
 complete read.
 
-The short-lived mode-response cache is a separate layer. It validates the
-daemon mutation generation, store change feed, local hour and age, and renews
-recently read views before they expire. A response-cache hit does not prove
-that an independently rebuilt view meets its budget. Prepared history facts do
-not prove it either.
+The store keeps decoded home and asks facets per message until an assessment,
+an assessment input or the time zone changes. A Done changes none of them, so
+the next rail or Now build reads no facet again.
+
+The mode-response cache is a separate layer. It validates the daemon mutation
+generation, store change feed and local hour, so an answer never predates a
+change. Age alone does not make a reader wait: a view older than 60 seconds is
+served as it is and rebuilt behind the answer. Clients get `modes_changed` if
+the rebuild says something different. After 15 minutes without a rebuild the
+reader waits for a new one. A response-cache hit does not prove that an
+independently rebuilt view meets its budget. Prepared history facts do not
+prove it either.
 
 Verify those boundaries with the commands and cache-state checklist in
 [Measure local mail views](../contributing/mail-view-performance.md). The

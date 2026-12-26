@@ -112,6 +112,44 @@ describe("NotNowDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  test.each([
+    [false, "Q4 plan leaves the inbox and comes back at the time you pick."],
+    [true, "3 conversations leave the inbox and come back at the time you pick."],
+  ])("the sentence fits one or several conversations: %s", (several, sentence) => {
+    const subject = several ? "3 conversations" : "Q4 plan";
+    expect(messageNotNow({ messageIds: ["m1"], subject, several }).description).toBe(sentence);
+  });
+
+  test("two presets at the same time appear once", async () => {
+    api.fetchSnoozePresets.mockResolvedValue({
+      presets: [
+        { id: "in_3_days", label: "In 3 days", wakeAt: "2026-05-14T09:00:00Z" },
+        { id: "monday", label: "Next Monday", wakeAt: "2026-05-14T09:00:00Z" },
+        { id: "weekend", label: "Weekend", wakeAt: "2026-05-16T09:00:00Z" },
+      ],
+    });
+    renderWithQueryClient(<SnoozeDialog messageIds={["msg-1"]} onOpenChange={() => undefined} />);
+    expect(await screen.findByText("In 3 days")).toBeTruthy();
+    expect(screen.getByText("Weekend")).toBeTruthy();
+    expect(screen.queryByText("Next Monday")).toBeNull();
+  });
+
+  test("a time after the due date says so", async () => {
+    renderWithQueryClient(
+      <NotNowDialog
+        picker={{
+          title: "Snooze",
+          description: "Pay the bill comes back at the time you pick.",
+          warn: (until) => (until > "2026-05-11" ? "After it is due" : undefined),
+          timeVerb: "Snooze",
+          at: () => undefined,
+        }}
+        onClose={() => undefined}
+      />,
+    );
+    expect(await screen.findByText("After it is due")).toBeTruthy();
+  });
+
   test("a preset stores the wake time it showed", async () => {
     const onOpenChange = vi.fn<(open: boolean) => void>();
     renderWithQueryClient(<SnoozeDialog open messageIds={["msg-1"]} onOpenChange={onOpenChange} />);

@@ -200,7 +200,7 @@ pub(crate) async fn record_location_labels_and_replace_tx(
     Ok((effective_label_ids, location_count as usize))
 }
 
-async fn sync_location_labels_after_local_mutation_tx(
+pub(crate) async fn sync_location_labels_after_local_mutation_tx(
     conn: &mut sqlx::SqliteConnection,
     message_id: &MessageId,
     label_ids: &[LabelId],
@@ -315,33 +315,122 @@ pub(crate) struct StoredEnvelope {
     pub(crate) vacated_thread_id: Option<ThreadId>,
 }
 
-pub(crate) async fn upsert_envelope_tx(
+async fn is_another_message_tx(
+    conn: &mut sqlx::SqliteConnection,
+    stored_id: &str,
+    envelope: &Envelope,
+    message_id_header_norm: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let made_from_the_address =
+        MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id);
+    if stored_id == envelope.id.as_str() && envelope.id != made_from_the_address {
+        return Ok(false);
+    }
+    let (stored_norm, date, from_email, subject, size): (Option<String>, i64, String, String, i64) =
+        sqlx::query_as(
+            "SELECT message_id_header_norm, date, from_email, subject, size_bytes
+             FROM messages WHERE id = ?",
+        )
+        .bind(stored_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    if let (Some(stored), Some(incoming)) = (&stored_norm, message_id_header_norm) {
+        return Ok(stored != incoming);
+    }
+    Ok(date != envelope.date.timestamp()
+        || !from_email.eq_ignore_ascii_case(&envelope.from.email)
+        || subject != envelope.subject
+        || size != envelope.size_bytes as i64)
+}
+
+async fn renumbered_message_tx(
     conn: &mut sqlx::SqliteConnection,
     envelope: &Envelope,
-    direction: MessageDirection,
-) -> Result<StoredEnvelope, sqlx::Error> {
+    folder_was_renumbered: bool,
+) -> Result<Option<(String, String, String)>, sqlx::Error> {
+    let Some((mailbox, _)) = envelope.provider_id.rsplit_once(':') else {
+        return Ok(None);
+    };
+    let mut same: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT id, thread_id, provider_id FROM messages
+         WHERE account_id = ? AND date = ? AND +message_id_header_norm IS NULL
+           AND from_email = ? COLLATE NOCASE AND subject = ? AND size_bytes = ?
+           AND substr(provider_id, 1, length(?) + 1) = ? || ':'
+         LIMIT 2",
+    )
+    .bind(envelope.account_id.as_str())
+    .bind(envelope.date.timestamp())
+    .bind(&envelope.from.email)
+    .bind(&envelope.subject)
+    .bind(envelope.size_bytes as i64)
+    .bind(mailbox)
+    .bind(mailbox)
+    .fetch_all(&mut *conn)
+    .await?;
+    if same.len() != 1 {
+        return Ok(None);
+    }
+    Ok(same.pop().filter(|(_, _, provider_id)| {
+        folder_was_renumbered || provider_id.starts_with(&format!("{mailbox}:{NO_ADDRESS}"))
+    }))
+}
+
+const NO_ADDRESS: &str = "unknown-";
+
+/// Take a provider id away from the message that had it.
+///
+/// A renumbered IMAP folder gives old UIDs to other messages. The old holder
+/// keeps its row and everything attached to it. It gets another copy's id, or
+/// one that no server uses until a sync finds the message again.
+async fn release_location_tx(
+    conn: &mut sqlx::SqliteConnection,
+    newcomer: &Envelope,
+    holder: &str,
+) -> Result<(), sqlx::Error> {
+    let account_id = newcomer.account_id.as_str();
+    sqlx::query("DELETE FROM message_provider_locations WHERE account_id = ? AND provider_id = ?")
+        .bind(&account_id)
+        .bind(&newcomer.provider_id)
+        .execute(&mut *conn)
+        .await?;
+    let mailbox = newcomer
+        .provider_id
+        .rsplit_once(':')
+        .map_or(newcomer.provider_id.as_str(), |(mailbox, _)| mailbox);
+    sqlx::query(
+        "UPDATE messages SET provider_id = COALESCE(
+             (SELECT l.provider_id FROM message_provider_locations l
+              WHERE l.message_id = messages.id
+                AND NOT EXISTS (SELECT 1 FROM messages other
+                                WHERE other.account_id = messages.account_id
+                                  AND other.provider_id = l.provider_id)
+              ORDER BY l.updated_at DESC, l.provider_id LIMIT 1),
+             ?)
+         WHERE id = ? AND provider_id = ?",
+    )
+    .bind(format!("{mailbox}:{NO_ADDRESS}{holder}"))
+    .bind(holder)
+    .bind(&newcomer.provider_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub(crate) struct Place {
+    pub(crate) id: MessageId,
+    existing: Option<(String, String, String)>,
+    matched_via_legacy_bridge: bool,
+    record_identity_alias: bool,
+}
+
+pub(crate) async fn find_place_tx(
+    conn: &mut sqlx::SqliteConnection,
+    envelope: &Envelope,
+) -> Result<Place, sqlx::Error> {
     let id = envelope.id.as_str();
     let account_id = envelope.account_id.as_str();
-    let thread_id = envelope.thread_id.as_str();
-    let from_name = envelope.from.name.as_deref();
-    let to_addrs = encode_json(&envelope.to)?;
-    let cc_addrs = encode_json(&envelope.cc)?;
-    let bcc_addrs = encode_json(&envelope.bcc)?;
-    let refs = encode_json(&envelope.references)?;
-    let date = envelope.date.timestamp();
-    let sort_date = clamp_sort_date(date);
     let message_id_header_norm =
         mxr_core::text::normalize_optional_message_id_header(envelope.message_id_header.as_deref());
-    let in_reply_to_norm =
-        mxr_core::text::normalize_optional_message_id_header(envelope.in_reply_to.as_deref());
-    let flags = envelope.flags.bits() as i64;
-    let answered_bit = MessageFlags::ANSWERED.bits() as i64;
-    let draft_bit = MessageFlags::DRAFT.bits() as i64;
-    let unsub = encode_json(&envelope.unsubscribe)?;
-    let has_attachments = envelope.has_attachments;
-    let size_bytes = envelope.size_bytes as i64;
-    let direction_str = direction.as_db_str();
-    let now = chrono::Utc::now().timestamp();
 
     let mut existing: Option<(String, String, String)> = sqlx::query_as(
         "SELECT id, thread_id, provider_id FROM messages WHERE account_id = ? AND provider_id = ?",
@@ -367,6 +456,8 @@ pub(crate) async fn upsert_envelope_tx(
     let mut matched_via_legacy_bridge = false;
     let mut record_identity_alias = false;
     let mut colliding_distinct_message = false;
+    let mut folder_was_renumbered = false;
+    let from_a_folder = envelope.provider_id.contains(':');
 
     let is_msgid_derived = message_id_header_norm.as_deref().is_some_and(|norm| {
         envelope.id == MessageId::from_scoped_provider_id(&envelope.account_id, "imap:msgid", norm)
@@ -378,6 +469,17 @@ pub(crate) async fn upsert_envelope_tx(
             && envelope.provider_id.contains(':')
             && (!cfrom.eq_ignore_ascii_case(&envelope.from.email) || csubject != envelope.subject)
     };
+
+    if let Some((holder, _, _)) = &existing {
+        if from_a_folder
+            && is_another_message_tx(conn, holder, envelope, message_id_header_norm.as_deref())
+                .await?
+        {
+            release_location_tx(conn, envelope, holder).await?;
+            existing = None;
+            folder_was_renumbered = true;
+        }
+    }
 
     if existing.is_none() {
         let by_id: Option<(String, String, String, String, String)> = sqlx::query_as(
@@ -391,12 +493,20 @@ pub(crate) async fn upsert_envelope_tx(
         .await?;
 
         if let Some((cid, cthread, cprovider, cfrom, csubject)) = by_id {
-            if is_distinct_collision(&cprovider, &cfrom, &csubject) {
+            if is_distinct_collision(&cprovider, &cfrom, &csubject)
+                || (from_a_folder
+                    && message_id_header_norm.is_none()
+                    && is_another_message_tx(conn, &cid, envelope, None).await?)
+            {
                 colliding_distinct_message = true;
             } else {
                 existing = Some((cid, cthread, cprovider));
             }
         }
+    }
+
+    if existing.is_none() && message_id_header_norm.is_none() {
+        existing = renumbered_message_tx(conn, envelope, folder_was_renumbered).await?;
     }
 
     if existing.is_none() && !colliding_distinct_message {
@@ -463,6 +573,76 @@ pub(crate) async fn upsert_envelope_tx(
             }
         }
     }
+
+    let id = if let Some((stored, _, _)) = &existing {
+        decode_stored_id(stored, "id", &account_id, &envelope.provider_id)?
+    } else if colliding_distinct_message {
+        let fallback =
+            MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id);
+        let fallback_occupied: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?)")
+                .bind(fallback.as_str())
+                .fetch_one(&mut *conn)
+                .await?;
+        if fallback_occupied {
+            MessageId::new()
+        } else {
+            fallback
+        }
+    } else {
+        envelope.id.clone()
+    };
+    Ok(Place {
+        id,
+        existing,
+        matched_via_legacy_bridge,
+        record_identity_alias,
+    })
+}
+
+pub(crate) async fn upsert_envelope_tx(
+    conn: &mut sqlx::SqliteConnection,
+    envelope: &Envelope,
+    direction: MessageDirection,
+) -> Result<StoredEnvelope, sqlx::Error> {
+    let place = find_place_tx(conn, envelope).await?;
+    write_envelope_tx(conn, envelope, direction, place).await
+}
+
+pub(crate) async fn write_envelope_tx(
+    conn: &mut sqlx::SqliteConnection,
+    envelope: &Envelope,
+    direction: MessageDirection,
+    place: Place,
+) -> Result<StoredEnvelope, sqlx::Error> {
+    let Place {
+        id: stored_id,
+        existing,
+        matched_via_legacy_bridge,
+        record_identity_alias,
+    } = place;
+    let id = envelope.id.as_str();
+    let account_id = envelope.account_id.as_str();
+    let thread_id = envelope.thread_id.as_str();
+    let from_name = envelope.from.name.as_deref();
+    let to_addrs = encode_json(&envelope.to)?;
+    let cc_addrs = encode_json(&envelope.cc)?;
+    let bcc_addrs = encode_json(&envelope.bcc)?;
+    let refs = encode_json(&envelope.references)?;
+    let date = envelope.date.timestamp();
+    let sort_date = clamp_sort_date(date);
+    let message_id_header_norm =
+        mxr_core::text::normalize_optional_message_id_header(envelope.message_id_header.as_deref());
+    let in_reply_to_norm =
+        mxr_core::text::normalize_optional_message_id_header(envelope.in_reply_to.as_deref());
+    let flags = envelope.flags.bits() as i64;
+    let answered_bit = MessageFlags::ANSWERED.bits() as i64;
+    let draft_bit = MessageFlags::DRAFT.bits() as i64;
+    let unsub = encode_json(&envelope.unsubscribe)?;
+    let has_attachments = envelope.has_attachments;
+    let size_bytes = envelope.size_bytes as i64;
+    let direction_str = direction.as_db_str();
+    let now = chrono::Utc::now().timestamp();
 
     let link_count = envelope.link_count as i64;
     let body_word_count_persist: Option<i64> = if envelope.body_word_count == 0 {
@@ -643,7 +823,7 @@ pub(crate) async fn upsert_envelope_tx(
         };
         return Ok(StoredEnvelope {
             existed: true,
-            id: decode_stored_id(&existing_id, "id", &account_id, &envelope.provider_id)?,
+            id: stored_id,
             provider_id: next_provider_id,
             thread_id: stored_thread_id.clone(),
             vacated_thread_id: (previous_thread_id != stored_thread_id)
@@ -651,23 +831,7 @@ pub(crate) async fn upsert_envelope_tx(
         });
     }
 
-    let insert_id = if colliding_distinct_message {
-        let fallback =
-            MessageId::from_scoped_provider_id(&envelope.account_id, "imap", &envelope.provider_id);
-        let fallback_occupied: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id = ?)")
-                .bind(fallback.as_str())
-                .fetch_one(&mut *conn)
-                .await?;
-        if fallback_occupied {
-            MessageId::new()
-        } else {
-            fallback
-        }
-    } else {
-        envelope.id.clone()
-    };
-    let insert_id_str = insert_id.as_str();
+    let insert_id_str = stored_id.as_str();
 
     sqlx::query(
         "INSERT INTO messages
@@ -722,7 +886,7 @@ pub(crate) async fn upsert_envelope_tx(
     .await?;
 
     Ok(StoredEnvelope {
-        id: insert_id,
+        id: stored_id,
         provider_id: envelope.provider_id.clone(),
         thread_id: envelope.thread_id.clone(),
         vacated_thread_id: None,
@@ -1244,14 +1408,24 @@ impl super::Store {
     }
 
     /// The stored thread of each of these provider ids that is already stored.
+    /// The stored threads of these messages, found by provider id. A stored
+    /// message with a different Message-ID is a different message.
     pub async fn thread_ids_by_provider_id(
         &self,
         account_id: &AccountId,
-        provider_ids: &[&str],
+        messages: &[(&str, Option<&str>)],
     ) -> Result<HashMap<String, ThreadId>, sqlx::Error> {
         let account_id = account_id.as_str();
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT provider_id, thread_id FROM messages
+        let headers: HashMap<&str, Option<String>> = messages
+            .iter()
+            .map(|(provider_id, header)| {
+                let header = mxr_core::text::normalize_optional_message_id_header(*header);
+                (*provider_id, header)
+            })
+            .collect();
+        let provider_ids: Vec<&str> = headers.keys().copied().collect();
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT provider_id, thread_id, message_id_header_norm FROM messages
              WHERE account_id = ? AND provider_id IN (SELECT value FROM json_each(?))",
         )
         .bind(&account_id)
@@ -1259,7 +1433,11 @@ impl super::Store {
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
-            .map(|(provider_id, thread_id)| {
+            .filter(|(provider_id, _, stored)| {
+                let incoming = headers.get(provider_id.as_str()).and_then(Option::as_ref);
+                stored.is_none() || stored.as_ref() == incoming
+            })
+            .map(|(provider_id, thread_id, _)| {
                 let thread_id =
                     decode_stored_id(&thread_id, "thread_id", &account_id, &provider_id)?;
                 Ok((provider_id, thread_id))
@@ -1416,8 +1594,8 @@ impl super::Store {
     /// Set the read flag on a message.
     ///
     /// Detects the (was X) -> (is Y) transition. When Y differs from X the row
-    /// is updated AND a `message_events` row is appended attributing the
-    /// change to `source`. No-op repeats are silent (no UPDATE, no event).
+    /// is updated, the unread count of its labels follows, AND a
+    /// `message_events` row is appended attributing the change to `source`. No-op repeats are silent (no UPDATE, no event).
     pub async fn set_read(
         &self,
         message_id: &MessageId,
@@ -1433,21 +1611,32 @@ impl super::Store {
         .await?;
 
         let Some(r) = row else { return Ok(()) };
-        let mut flags = MessageFlags::from_bits_truncate(r.flags as u32);
-        let was_read = flags.contains(MessageFlags::READ);
-        if was_read == read {
+        let flags = MessageFlags::from_bits_truncate(r.flags as u32);
+        if flags.contains(MessageFlags::READ) == read {
             return Ok(());
         }
 
-        if read {
-            flags.insert(MessageFlags::READ);
-        } else {
-            flags.remove(MessageFlags::READ);
+        let mut tx = self.writer().begin().await?;
+        let changed = sqlx::query(
+            "UPDATE messages SET flags = flags + ?1 WHERE id = ?2 AND (flags & 1) <> (?1 > 0)",
+        )
+        .bind(if read { 1_i64 } else { -1 })
+        .bind(&mid)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed == 0 {
+            return Ok(());
         }
-        let flags_val = flags.bits() as i64;
-        sqlx::query!("UPDATE messages SET flags = ? WHERE id = ?", flags_val, mid)
-            .execute(self.writer())
-            .await?;
+        sqlx::query(
+            "UPDATE labels SET unread_count = MAX(0, unread_count - ?1)
+             WHERE id IN (SELECT label_id FROM message_labels WHERE message_id = ?2)",
+        )
+        .bind(if read { 1_i64 } else { -1 })
+        .bind(&mid)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
 
         let event = MessageEvent {
             message_id: message_id.clone(),
@@ -1836,7 +2025,10 @@ impl super::Store {
                     COUNT(*) OVER (
                         PARTITION BY account_id, LOWER(from_email)
                     ) AS message_count,
-                    SUM(CASE WHEN (flags & ?) = ? THEN 1 ELSE 0 END) OVER (
+                    SUM(CASE WHEN (flags & ?) = ? OR EXISTS (
+                            SELECT 1 FROM reading_state rs
+                            WHERE rs.message_id = messages.id AND rs.opened_at IS NOT NULL
+                        ) THEN 1 ELSE 0 END) OVER (
                         PARTITION BY account_id, LOWER(from_email)
                     ) AS opened_count,
                     SUM(CASE

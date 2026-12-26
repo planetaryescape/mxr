@@ -1229,6 +1229,13 @@
     },
     "ActivityEntry": {
       "properties": {
+        "about": {
+          "description": "The mail that the action touched, looked up when the log is read:\n\"Lease renewal, Sam Okafor\" or \"Lease renewal, Sam Okafor and 4 more\".\nAbsent when the details were erased or the mail is gone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "account_id": {
           "type": [
             "string",
@@ -1852,7 +1859,7 @@
           "type": "boolean"
         },
         "reason": {
-          "description": "\"has List-Unsubscribe\".",
+          "description": "\"has an unsubscribe link\".",
           "type": [
             "string",
             "null"
@@ -1955,11 +1962,18 @@
           ]
         },
         "clear_line": {
-          "description": "When nothing on Now waits: \"Clear. All 50 emails since 08:12 are\naccounted for.\" Absent when nothing arrived.",
+          "description": "When nothing on Now waits: \"All 50 emails since 08:12 are\naccounted for.\" Absent when nothing arrived.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "clock_times": {
+          "description": "The clock times in `since_label`, `line` and `clear_line`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
         },
         "counts": {
           "description": "Non-zero counts in the line's order. They sum to `total`.",
@@ -5176,6 +5190,25 @@
       ],
       "type": "string"
     },
+    "ClockTimeData": {
+      "description": "One clock time that a sentence beside it spells out. The sentence is\nalways 24-hour, for clients that print it as it is. A client that writes\ntimes its own way rewrites every `text` it finds there. The day words\nbeside it are in the daemon's time zone, so keep the hour in that zone too.",
+      "properties": {
+        "at": {
+          "description": "The same moment, for a client that writes its own sentence.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "text": {
+          "description": "\"15:39\", exactly as the sentence has it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "at"
+      ],
+      "type": "object"
+    },
     "ClosenessData": {
       "description": "How close you are, from your history with them: reciprocity, recency\nand longevity (Whittaker, Jones and Terveen, CSCW 2002).",
       "enum": [
@@ -5921,6 +5954,33 @@
           },
           "required": [
             "envelopes",
+            "event"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unread mail that is from a person or became a to-do, sent once each\nemail has been sorted. `NewMessages` comes first and names everything\nthat arrived; a client that notifies only for people and to-dos\nlistens to this one instead.",
+          "properties": {
+            "account_id": {
+              "$ref": "#/$defs/AccountId"
+            },
+            "event": {
+              "enum": [
+                "PeopleAndTodosArrived"
+              ],
+              "type": "string"
+            },
+            "items": {
+              "description": "Newest first, at most 50.",
+              "items": {
+                "$ref": "#/$defs/ArrivalItemData"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "account_id",
+            "items",
             "event"
           ],
           "type": "object"
@@ -9302,6 +9362,13 @@
         "text": {
           "description": "One sentence that names its key.",
           "type": "string"
+        },
+        "touch_text": {
+          "description": "The same tip for a touch screen: it names no key.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -10021,6 +10088,37 @@
           },
           "required": [
             "id",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change several actions as one: the keys for each id, or null for its\ndefault keys. Two actions can exchange keys this way.",
+          "properties": {
+            "keys": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "kind": {
+              "enum": [
+                "actions"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "keys",
             "kind"
           ],
           "type": "object"
@@ -11028,7 +11126,7 @@
           "$ref": "#/$defs/SenderKindData"
         },
         "reason": {
-          "description": "A short human reason, e.g. \"automated sender, has List-Unsubscribe\".",
+          "description": "A short human reason, e.g. \"automated sender, with an unsubscribe link\".",
           "type": "string"
         },
         "rule": {
@@ -11732,7 +11830,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: Samir asked you a question, and you write to him\noften (rule).\"",
+          "description": "\"Here because: Samir asked you a question, and you write to him\noften.\"",
           "type": "string"
         },
         "your_turn": {
@@ -12185,7 +12283,7 @@
           "type": "string"
         },
         "why_template": {
-          "description": "How every row's why line reads: `{evidence}` and `{source}` are\nfilled per row.",
+          "description": "How every row's why line reads: `{evidence}` is filled per row.",
           "type": "string"
         }
       },
@@ -12240,6 +12338,13 @@
           "description": "The line other modes show: \"Also in Todos: Sign the lease, act by\nMon 13 Oct · due Wed 15 Oct\".",
           "type": "string"
         },
+        "clock_times": {
+          "description": "The clock times in `also_in`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "early": {
           "description": "The mode's view is an early version built on an existing one.",
           "type": "boolean"
@@ -12256,7 +12361,7 @@
           "type": "string"
         },
         "reason": {
-          "description": "\"Here because: Sam wrote to you and you've written to them (rule).\"",
+          "description": "\"Here because: Sam wrote to you and you've written to them.\"",
           "type": "string"
         },
         "tag": {
@@ -13029,6 +13134,13 @@
           },
           "type": "array"
         },
+        "clock_times": {
+          "description": "The clock times in `empty_state`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "coming_up": {
           "description": "Records with a moment soon (a trip in 72 hours, a ticket\ntoday, a return window closing, a warranty ending), soonest first,\nat most three. One line on Now, never a badge.",
           "items": {
@@ -13040,7 +13152,7 @@
           "$ref": "#/$defs/NowDueData"
         },
         "empty_state": {
-          "description": "Set when every section is empty: \"Clear. The next to-do surfaces\nMon 19 Oct 09:00.\" or the never-had-any line.",
+          "description": "Set when every section is empty: \"Clear. The next to-do shows up\nMon 19 Oct 09:00.\" or the never-had-any line.",
           "type": [
             "string",
             "null"
@@ -13325,15 +13437,22 @@
           "description": "\"1 needs a look, 2 changed. 23 routine from 9 sources.\"",
           "type": "string"
         },
+        "let_go_detail": {
+          "description": "\"It also clears 1 that this page does not show. 2 are in Todos too\nand stay there.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "let_go_line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "line": {
-          "description": "\"23 updates from 9 sources. Most from GitHub, Vercel and Stripe.\"",
+          "description": "\"23 notices from 9 sources. Most from GitHub, Vercel and Stripe.\"",
           "type": "string"
         },
         "lines": {
@@ -13997,6 +14116,16 @@
             "$ref": "#/$defs/RailLinkData"
           },
           "type": "array"
+        },
+        "waiting_threads": {
+          "description": "Threads on the desk's Waiting lane. A client words \"Not now\" for one\nas \"bring back if nobody replies\" without reading the desk.",
+          "items": {
+            "$ref": "#/$defs/ThreadId"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
@@ -14081,6 +14210,26 @@
     "RailLinkData": {
       "description": "A page under More.",
       "properties": {
+        "account_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AccountId",
+              "description": "The account whose queue `count` counts and the page opens."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "description": "What waits on the page. Only the Screener has one: the count of\n`account_id`'s queue, the same as the desk's.",
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -14620,7 +14769,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: you subscribed, and it has an unsubscribe link\n(rule). Fades Sunday unless you keep it.\"",
+          "description": " \"Here because: you subscribed, and it has an unsubscribe link\n. Fades Sunday unless you keep it.\"",
           "type": "string"
         },
         "words": {
@@ -15284,6 +15433,13 @@
           "description": "Every money and date field came from schema.org or you.",
           "type": "boolean"
         },
+        "clock_times": {
+          "description": "The clock times in `detail_line` and `fields`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "date": {
           "description": "The ledger date: the transaction's, else the newest email's.",
           "format": "date-time",
@@ -15484,7 +15640,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: order confirmation with schema.org markup (checked).\"",
+          "description": "\"Here because: order confirmation. Still to check: Paid, Date.\"\nNames the labels of `unchecked_fields`.",
           "type": "string"
         }
       },
@@ -15845,7 +16001,7 @@
           "type": "string"
         },
         "source_label": {
-          "description": "\"schema.org markup\", \"a pattern in the email\", \"you\".",
+          "description": "\"data the sender put in the email\", \"a pattern in the email\", \"you\".",
           "type": "string"
         },
         "value": {
@@ -16054,7 +16210,7 @@
       "description": "Returned in `ResponseData::RecordLedger`.",
       "properties": {
         "coming_up": {
-          "description": "Trips, tickets, return windows and warranties with a moment soon.",
+          "description": "Trips, tickets, return windows, warranties and yearly renewals with\na moment soon. Never something that already happened.",
           "items": {
             "$ref": "#/$defs/RecordMomentData"
           },
@@ -16109,6 +16265,13 @@
           },
           "type": "array"
         },
+        "recent": {
+          "description": "A subscription's new price, or a charge that did not come: what\nalready happened, under its own \"Recent changes\" heading.",
+          "items": {
+            "$ref": "#/$defs/RecordMomentData"
+          },
+          "type": "array"
+        },
         "records": {
           "description": "This page of the matching records, newest first.",
           "items": {
@@ -16136,7 +16299,7 @@
       "type": "object"
     },
     "RecordMomentData": {
-      "description": "A record with a moment coming up.",
+      "description": "A record with a moment coming up, or just passed.",
       "properties": {
         "at": {
           "format": "date-time",
@@ -23959,6 +24122,10 @@
             "draft": {
               "$ref": "#/$defs/Draft"
             },
+            "only_if_held": {
+              "description": "Send only while `ScheduleSend` still holds this draft. If the\nhold is gone, someone cancelled it, and nothing is sent.",
+              "type": "boolean"
+            },
             "override_safety_token": {
               "type": [
                 "string",
@@ -27658,7 +27825,7 @@
           "type": "object"
         },
         {
-          "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
+          "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only, and `line_id` narrows that to one line of the digest:\nthe emails in its `message_ids`. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
           "properties": {
             "account_id": {
               "oneOf": [
@@ -27685,6 +27852,12 @@
             },
             "dry_run": {
               "type": "boolean"
+            },
+            "line_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "selection_token": {
               "type": [
@@ -37127,7 +37300,7 @@
           "type": "integer"
         },
         "title": {
-          "description": "\"Catch up: 12 things from the last two weeks might still need you.\"",
+          "description": "\"12 older to-dos from the last two weeks might need you.\"",
           "type": "string"
         },
         "todos": {
@@ -37336,6 +37509,13 @@
             "null"
           ]
         },
+        "clock_times": {
+          "description": "The clock times in `when_label`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "counterparty": {
           "type": [
             "string",
@@ -37494,6 +37674,12 @@
             }
           ]
         },
+        "source_subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "state": {
           "$ref": "#/$defs/TodoStateData"
         },
@@ -37549,7 +37735,7 @@
           "type": "string"
         },
         "why": {
-          "description": "\"Here because: \\\"payment due 9 October\\\" (rule).\"",
+          "description": "\"Here because: \\\"payment due 9 October\\\".\"",
           "type": "string"
         }
       },
@@ -37962,7 +38148,7 @@
           "type": "array"
         },
         "empty_state": {
-          "description": "Set when Now is empty: what lands here, or when the next thing does.",
+          "description": "Set when Now is empty: what still waits in the other groups, when\nthe next thing shows up, or what lands here.",
           "type": [
             "string",
             "null"
@@ -37986,7 +38172,7 @@
           "type": "string"
         },
         "headline": {
-          "description": "\"3 things need you this week. Council tax first, act by Wed.\" Empty\nwhen Now is.",
+          "description": "\"3 things need you. Pay council tax first, act by Wed. 4 older\nto-dos and 9 emails might need you too.\" The counts are\n`catchup_count` and `might_need_you`. Empty when Now is.",
           "type": "string"
         },
         "later": {
@@ -37997,7 +38183,7 @@
           "type": "array"
         },
         "might_need_you": {
-          "description": "Eligible ask uncertainty only; collapsed by clients and never a Now task.",
+          "description": "Emails that might ask something of you, never one that already has\na to-do. Collapsed by clients and never a Now task.",
           "items": {
             "$ref": "#/$defs/TodoUncertainData"
           },
@@ -38064,6 +38250,26 @@
       "properties": {
         "asks": {
           "$ref": "#/$defs/AskSummary"
+        },
+        "date": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender_email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender_name": {
+          "description": "Omitted by older daemons, like `sender_email` and `date`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "subject": {
           "type": "string"
@@ -38618,6 +38824,13 @@
             }
           ]
         },
+        "clock_times": {
+          "description": "The clock times in `time_label`, `why` and the tracker's `detail`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "code": {
           "description": "The one-time code the newest message gives, to copy: \"482913\".\nOnly while the code is in its window; expired lines never show.",
           "type": [
@@ -38790,7 +39003,7 @@
           ]
         },
         "todo_suggestion": {
-          "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert (rule). t adds it.\" mxr\nmakes it automatically only with verified receiver evidence.",
+          "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert. t adds it.\" mxr\nmakes it automatically only with verified receiver evidence.",
           "type": [
             "string",
             "null"
@@ -38818,7 +39031,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: automated sender, not a person (rule). In the 08:00\ndigest.\"",
+          "description": "\"Here because: automated sender, not a person. In the 08:00\ndigest.\"",
           "type": "string"
         }
       },
@@ -39063,6 +39276,7 @@
           "type": "string"
         },
         "next_label": {
+          "description": "\"16:30\", or \"08:00 tomorrow\" when the next digest is not today.",
           "type": "string"
         },
         "previous_at": {
@@ -39091,6 +39305,13 @@
         "changed": {
           "items": {
             "$ref": "#/$defs/UpdateLineData"
+          },
+          "type": "array"
+        },
+        "clock_times": {
+          "description": "The clock times in `cut`, `since.label` and `empty_state`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
           },
           "type": "array"
         },
@@ -39136,21 +39357,28 @@
           "type": "string"
         },
         "hidden_line": {
-          "description": "\"4 from muted sources, 2 from changes-only sources not shown.\"",
+          "description": "\"3 more notices are hidden: 1 from sources you muted; 2 out of date.\nLetting go of the digest clears them too.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "let_go_detail": {
+          "description": "What `let_go_line` leaves out: \"It also clears 1 that this page does\nnot show. 2 are in Todos too and stay there.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "let_go_line": {
-          "description": "What letting go of this digest would do: \"Let go of 31 updates from\n12 sources; 2 also in Todos stay there.\"",
+          "description": "What letting go of this digest would do: \"Let go of 31 notices from\n12 sources.\" Counts what the digest shows.",
           "type": [
             "string",
             "null"
           ]
         },
         "message_count": {
-          "description": "Messages in the digest that are shown.",
+          "description": "Notices on the page. Hidden ones are in `hidden_line`.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39216,11 +39444,18 @@
           "format": "date-time",
           "type": "string"
         },
+        "detail": {
+          "description": "What `line` leaves out: \"It also clears 1 that this page does not\nshow. 2 are in Todos too and stay there.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "dry_run": {
           "type": "boolean"
         },
         "hidden_count": {
-          "description": "Of those, hidden from the digest by tuning or past their window.",
+          "description": "Of `message_count`, those the page hides.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39239,10 +39474,11 @@
           "type": "array"
         },
         "line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources.\" Counts what the digest shows.",
           "type": "string"
         },
         "message_count": {
+          "description": "Every message it clears, `hidden_count` included.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39263,6 +39499,7 @@
           "type": "string"
         },
         "source_count": {
+          "description": "Sources with a notice on the page.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39296,7 +39533,7 @@
       "description": "What arrived after the cut: always current, quiet and uncounted.",
       "properties": {
         "label": {
-          "description": "\"arriving for 16:30\".",
+          "description": "\"arriving for 16:30\", or \"arriving for 08:00 tomorrow\".",
           "type": "string"
         },
         "lines": {

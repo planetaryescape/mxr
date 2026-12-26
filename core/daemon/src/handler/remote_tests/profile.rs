@@ -171,6 +171,7 @@ async fn broad_registration_cannot_bypass_profiles_on_preview_send_or_attachment
                     draft: draft.clone(),
                     send_identity: None,
                     override_safety_token: None,
+                    only_if_held: false,
                 },
                 Request::SendStoredDraft {
                     draft_id: draft.id.clone(),

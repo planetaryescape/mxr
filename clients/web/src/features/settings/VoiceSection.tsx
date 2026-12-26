@@ -3,8 +3,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { SettingRow } from "./settingsParts";
-import { mxr } from "@/api/client";
-import { FactList, PageError, PageSkeleton } from "@/components/PageParts";
+import { BridgeRequestError, mxr } from "@/api/client";
+import { Details } from "@/components/Details";
+import { FactList, PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { fetchAccounts } from "@/features/accounts/api";
 import { formatRelative, plural } from "@/lib/format";
+import { tone } from "@/lib/tone";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 function fetchVoice(accountId: string) {
@@ -43,74 +45,106 @@ export function VoiceSection() {
   const rebuild = useMutation({
     mutationFn: () => rebuildVoice(accountId ?? ""),
     onSuccess: () => {
-      toast.success("Voice profile rebuilt");
+      toast.success("Your writing style is up to date");
       void voice.refetch();
     },
-    onError: (error) => toast.error("Voice rebuild failed", { description: error.message }),
+    onError: (error) =>
+      toast.error("Couldn't learn your writing style", { description: error.message }),
   });
   const profile = voice.data?.profile;
+  const relearn = (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={!accountId || rebuild.isPending}
+      onClick={() => rebuild.mutate()}
+    >
+      {rebuild.isPending ? "Reading your sent mail…" : "Learn from my sent mail"}
+    </Button>
+  );
+
+  const choices = accounts.data?.accounts ?? [];
 
   return (
-    <div className="space-y-6">
-      <SettingRow label="Account" description="Each account has its own voice profile.">
-        <div className="flex items-center gap-2">
+    <>
+      <SettingRow
+        label="Learned from"
+        description="mxr reads the mail you sent from this account. Each account has its own style."
+      >
+        {choices.length > 1 ? (
           <Select value={accountId ?? ""} onValueChange={setPicked}>
-            <SelectTrigger className="h-8 w-56 text-xs" aria-label="Voice profile account">
-              <SelectValue placeholder={accounts.isPending ? "Loading…" : "No accounts"} />
+            <SelectTrigger className="h-8 w-56 text-sm" aria-label="Learned from">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(accounts.data?.accounts ?? []).map((account) => (
-                <SelectItem key={account.account_id} value={account.account_id} className="text-xs">
+              {choices.map((account) => (
+                <SelectItem key={account.account_id} value={account.account_id} className="text-sm">
                   {account.email}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!accountId || rebuild.isPending}
-            onClick={() => rebuild.mutate()}
-          >
-            {rebuild.isPending ? "Rebuilding…" : "Rebuild"}
-          </Button>
-        </div>
+        ) : (
+          <span className="type-body text-text-2">{choices[0]?.email ?? ""}</span>
+        )}
       </SettingRow>
       {!accountId ? null : voice.isPending || voiceHeld ? (
-        <PageSkeleton rows={3} label="Loading voice profile" />
-      ) : voice.isError ? (
-        <PageError
-          title="No voice profile yet"
-          error={
-            new Error(
-              `${voice.error.message}. A profile needs about 20 sent messages; rebuild once you have them.`,
-            )
-          }
-          onRetry={() => void voice.refetch()}
-        />
+        <PageSkeleton rows={3} label="Loading your writing style" />
       ) : profile ? (
-        <div className="space-y-5">
-          <p className="font-mono text-2xs text-muted-foreground">
-            Built {formatRelative(profile.computed_at)} from{" "}
-            {plural(profile.msg_count_used, "sent message")}
-          </p>
-          <FactList
-            facts={[
-              ["Formality", formality(profile.formality_score)],
-              ["Sentence length", `${profile.avg_sentence_len.toFixed(1)} words`],
-              ...(profile.register_modes ?? []).map((mode): [string, string] => [
-                mode.register,
-                `${formality(mode.formality_score)}, ${mode.avg_sentence_len.toFixed(1)} words`,
-              ]),
-            ]}
+        <>
+          <SettingRow label="Tone">
+            <span className="type-body text-text-2">{tone(profile.formality_score)}</span>
+          </SettingRow>
+          <SettingRow label="Sentence length">
+            <span className="type-body text-text-2">
+              About {plural(Math.round(profile.avg_sentence_len), "word")}
+            </span>
+          </SettingRow>
+          <SettingRow
+            label="Last updated"
+            description={`From ${plural(profile.msg_count_used, "message")} you sent.`}
+          >
+            <span className="type-body text-text-2">{formatRelative(profile.computed_at)}</span>
+          </SettingRow>
+          <div className="mt-4 flex flex-col items-start gap-4">
+            {relearn}
+            {(profile.register_modes ?? []).length > 0 ? (
+              <Details>
+                <FactList
+                  columns={1}
+                  facts={[
+                    ["Formality score", profile.formality_score.toFixed(2)],
+                    ...(profile.register_modes ?? []).map((mode): [string, string] => [
+                      mode.register,
+                      `${mode.formality_score.toFixed(2)}, ${mode.avg_sentence_len.toFixed(1)} words a sentence`,
+                    ]),
+                  ]}
+                />
+              </Details>
+            ) : null}
+          </div>
+        </>
+      ) : voice.isError && !isMissing(voice.error) ? (
+        <div className="py-4">
+          <PageError
+            title="Couldn't load your writing style"
+            error={voice.error}
+            onRetry={() => void voice.refetch()}
           />
         </div>
-      ) : null}
-    </div>
+      ) : (
+        <div className="py-4">
+          <PageEmpty
+            title="Nothing learned yet"
+            body="Your tone and sentence length appear here. mxr needs about 20 messages you sent."
+            action={relearn}
+          />
+        </div>
+      )}
+    </>
   );
 }
 
-function formality(score: number): string {
-  const tone = score >= 0.68 ? "formal" : score <= 0.38 ? "casual" : "neutral";
-  return `${tone} (${score.toFixed(2)})`;
+function isMissing(error: Error): boolean {
+  return error instanceof BridgeRequestError && (error.status === 404 || error.status === 400);
 }

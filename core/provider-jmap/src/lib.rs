@@ -137,6 +137,44 @@ impl JmapProvider {
             .map(|label| label.provider_id.clone())
     }
 
+    /// The mailbox ids to add and remove for a label change.
+    ///
+    /// JMAP mailbox ids are opaque, so `INBOX` and the other system names are
+    /// found by role. An email must always be in a mailbox (RFC 8621 section
+    /// 4.1.1), so one that only leaves the Inbox goes to the Archive mailbox,
+    /// and one that only comes back leaves it.
+    async fn mailbox_changes(
+        &self,
+        add: &[String],
+        remove: &[String],
+    ) -> mxr_core::provider::Result<(Vec<String>, Vec<String>)> {
+        if self.mailbox_cache.read().await.is_empty() {
+            self.sync_labels().await?;
+        }
+        let mailboxes = self.mailbox_cache.read().await;
+        let ids = |references: &[String]| -> mxr_core::provider::Result<Vec<String>> {
+            references
+                .iter()
+                .map(|reference| mailbox_id(&mailboxes, reference))
+                .collect()
+        };
+        let of_role = |role| {
+            mailboxes
+                .iter()
+                .find(|mailbox| mailbox.role == Some(role))
+                .map(|mailbox| mailbox.provider_id.clone())
+        };
+        let (mut add, mut remove) = (ids(add)?, ids(remove)?);
+        if let (Some(inbox), Some(archive)) = (of_role(Role::Inbox), of_role(Role::Archive)) {
+            if add.is_empty() && remove.contains(&inbox) && !remove.contains(&archive) {
+                add.push(archive);
+            } else if remove.is_empty() && add.contains(&inbox) && !add.contains(&archive) {
+                remove.push(archive);
+            }
+        }
+        Ok((add, remove))
+    }
+
     async fn ensure_mailbox_cache_best_effort(&self) {
         let is_empty = self.mailbox_cache.read().await.is_empty();
         if is_empty {
@@ -476,11 +514,7 @@ impl JmapProvider {
             .and_then(Value::as_object)
             .and_then(|map| map.get(provider_message_id))
         {
-            return Err(MxrError::Provider(format_set_error(
-                "Email/set update",
-                provider_message_id,
-                err,
-            )));
+            return Err(set_error("Email/set update", provider_message_id, err));
         }
         Ok(())
     }
@@ -703,14 +737,15 @@ impl MailSyncProvider for JmapProvider {
                 add,
                 remove,
             } => {
+                let (add, remove) = self.mailbox_changes(add, remove).await?;
                 let mut patch = Map::new();
-                for label_id in add {
+                for label_id in &add {
                     patch.insert(
                         format!("mailboxIds/{}", escape_json_pointer_segment(label_id)),
                         Value::Bool(true),
                     );
                 }
-                for label_id in remove {
+                for label_id in &remove {
                     patch.insert(
                         format!("mailboxIds/{}", escape_json_pointer_segment(label_id)),
                         Value::Null,
@@ -762,11 +797,7 @@ impl MailSyncProvider for JmapProvider {
                         .and_then(Value::as_object)
                         .and_then(|map| map.get(provider_message_id))
                     {
-                        return Err(MxrError::Provider(format_set_error(
-                            "Email/set destroy",
-                            provider_message_id,
-                            err,
-                        )));
+                        return Err(set_error("Email/set destroy", provider_message_id, err));
                     }
                     Ok(())
                 }
@@ -1717,8 +1748,40 @@ fn parse_email_list(
     parsed
 }
 
+fn mailbox_id(mailboxes: &[Label], reference: &str) -> mxr_core::provider::Result<String> {
+    if mailboxes.iter().any(|m| m.provider_id == reference) {
+        return Ok(reference.to_string());
+    }
+    let role = match reference.to_ascii_uppercase().as_str() {
+        "INBOX" => Role::Inbox,
+        "TRASH" => Role::Trash,
+        "SPAM" => Role::Spam,
+        "ARCHIVE" => Role::Archive,
+        "SENT" => Role::Sent,
+        "DRAFTS" => Role::Drafts,
+        _ => return Ok(reference.to_string()),
+    };
+    mailboxes
+        .iter()
+        .find(|mailbox| mailbox.role == Some(role))
+        .map(|mailbox| mailbox.provider_id.clone())
+        .ok_or_else(|| MxrError::Refused(format!("this mail server has no {reference} mailbox")))
+}
+
 fn escape_json_pointer_segment(segment: &str) -> String {
     segment.replace('~', "~0").replace('/', "~1")
+}
+
+fn set_error(op: &str, id: &str, err: &Value) -> MxrError {
+    let message = format_set_error(op, id, err);
+    match err.get("type").and_then(Value::as_str) {
+        Some("notFound") => MxrError::NotFound(message),
+        Some(
+            "forbidden" | "invalidPatch" | "invalidProperties" | "singleton" | "tooLarge"
+            | "tooManyKeywords" | "tooManyMailboxes" | "willDestroy",
+        ) => MxrError::Refused(message),
+        _ => MxrError::Provider(message),
+    }
 }
 
 fn format_set_error(op: &str, id: &str, err: &Value) -> String {
@@ -1839,8 +1902,10 @@ mod tests {
                                 "state": "m1",
                                 "list": [
                                     { "id": "mb-inbox", "name": "Inbox", "role": "inbox" },
+                                    { "id": "mb-archive", "name": "Archive", "role": "archive" },
                                     { "id": "mb-drafts", "name": "Drafts", "role": "drafts" },
-                                    { "id": "mb-sent", "name": "Sent", "role": "sent" }
+                                    { "id": "mb-sent", "name": "Sent", "role": "sent" },
+                                    { "id": "mb-bills", "name": "Bills" }
                                 ]
                             },
                             call_id
@@ -2213,5 +2278,131 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(unknown, SendFailure::Unknown(_)));
+    }
+
+    #[tokio::test]
+    async fn a_refused_label_change_says_whether_the_message_is_gone_or_never_will_change() {
+        for (error_type, gone, refused) in [
+            ("notFound", true, false),
+            ("invalidProperties", false, true),
+            ("forbidden", false, true),
+            ("rateLimit", false, false),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/.well-known/jmap"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(session_json(&server.uri())))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/jmap/api"))
+                .and(wiremock::matchers::body_string_contains("Mailbox/get"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "methodResponses": [[
+                        "Mailbox/get",
+                        { "list": [{ "id": "mb-inbox", "name": "Inbox", "role": "inbox" }] },
+                        "m0"
+                    ]],
+                    "sessionState": "s1"
+                })))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/jmap/api"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "methodResponses": [[
+                        "Email/set",
+                        {
+                            "accountId": "acc-1",
+                            "notUpdated": { "m1": { "type": error_type } }
+                        },
+                        "u0"
+                    ]],
+                    "sessionState": "s1"
+                })))
+                .mount(&server)
+                .await;
+            let provider = JmapProvider::new(AccountId::new(), loopback_config(&server)).unwrap();
+
+            let error = provider
+                .apply_mutation(
+                    "mut-1",
+                    &Mutation::ModifyLabels {
+                        provider_message_id: "m1".into(),
+                        add: vec![],
+                        remove: vec!["mb-inbox".into()],
+                    },
+                )
+                .await
+                .unwrap_err();
+
+            assert_eq!(matches!(error, MxrError::NotFound(_)), gone, "{error:?}");
+            assert_eq!(matches!(error, MxrError::Refused(_)), refused, "{error:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn system_label_names_reach_the_server_as_its_own_mailbox_ids() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jmap"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(session_json(&server.uri())))
+            .mount(&server)
+            .await;
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        Mock::given(method("POST"))
+            .and(path("/jmap/api"))
+            .respond_with(JmapWireResponder {
+                recorded: recorded.clone(),
+                submission_not_created: false,
+                submission_http_500: false,
+            })
+            .mount(&server)
+            .await;
+        let provider = JmapProvider::new(AccountId::new(), loopback_config(&server)).unwrap();
+
+        for (add, remove, patch) in [
+            (
+                vec![],
+                vec!["INBOX"],
+                json!({ "mailboxIds/mb-inbox": null, "mailboxIds/mb-archive": true }),
+            ),
+            (
+                vec!["INBOX"],
+                vec![],
+                json!({ "mailboxIds/mb-inbox": true, "mailboxIds/mb-archive": null }),
+            ),
+            (
+                vec!["mb-bills"],
+                vec!["mb-inbox"],
+                json!({ "mailboxIds/mb-bills": true, "mailboxIds/mb-inbox": null }),
+            ),
+        ] {
+            provider
+                .apply_mutation(
+                    "mut-1",
+                    &Mutation::ModifyLabels {
+                        provider_message_id: "m1".into(),
+                        add: add.into_iter().map(String::from).collect(),
+                        remove: remove.into_iter().map(String::from).collect(),
+                    },
+                )
+                .await
+                .unwrap();
+            let sent = recorded.lock().unwrap().last().unwrap().clone();
+            assert_eq!(sent["methodCalls"][0][1]["update"]["m1"], patch);
+        }
+
+        let missing = provider
+            .apply_mutation(
+                "mut-2",
+                &Mutation::ModifyLabels {
+                    provider_message_id: "m1".into(),
+                    add: vec!["SPAM".into()],
+                    remove: vec![],
+                },
+            )
+            .await;
+        assert!(matches!(missing, Err(MxrError::Refused(_))), "{missing:?}");
     }
 }

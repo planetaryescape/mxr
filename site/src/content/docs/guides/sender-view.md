@@ -1,6 +1,6 @@
 ---
 title: Sender view
-description: Per-sender relationship aggregates — volume, response cadence, open commitments. The unfair advantage of having SQLite locally.
+description: See how much mail you and one person exchange, how fast you reply, and what still waits for your answer.
 ---
 
 Other email clients reason over messages. mxr also reasons over **people**. The sender view answers questions like:
@@ -20,12 +20,17 @@ mxr sender alice@example.com
 
 Prints a profile:
 
-- **Volume** — messages over time, inbound vs outbound
-- **Cadence** — median response latency in both directions, both clock-time and business-hours
-- **Open threads** — threads where the most recent message is theirs and you haven't replied
-- **Open commitments** — questions you've asked them, sorted by age
-- **Recent activity** — the last N messages from that sender, including thread ids for direct navigation in clients
-- **Relationship memory** — local style, summaries, known topics, and open commitments when the background profile has been built
+- **list-sender**: the mailing list, when the address is one
+- **volume**: how many messages came in and went out
+- **replied**: how many times you replied
+- **cadence**: the median time you take to reply, in days
+- **last in** and **last out**: when the latest message came in and went out
+- **open**: how many conversations wait for your answer
+- **question**: the subject of a question you have not answered, and how many days it has waited
+- **replies**: how many of your replies took less than a minute, less than an hour, and so on
+- **weeks**: a small chart of the messages each week
+
+mxr leaves out a line when it has nothing to show for it.
 
 ```bash
 mxr sender alice@example.com --format json | jq .
@@ -33,14 +38,12 @@ mxr sender alice@example.com --format json | jq .
 
 ## Web app
 
-In the web app, click **Sender** while reading a message. The right rail shows the sender profile as structured sections:
+In the web app, click **Sender** while reading a message. A panel beside the email shows:
 
-- Identity and relationship stats
-- Inbound/outbound volume and reply cadence
-- Storage and attachment-heavy context when available
-- **Other emails from sender** — recent messages from the same sender, excluding the currently open thread
-
-Each item in **Other emails from sender** links directly to that conversation, so you can jump to the mail you remember without building a manual search query.
+- A short summary and the topics you talk about, when mxr has built them
+- **Promises** you or they made that are still open. **Done** closes one, and you can undo it.
+- **Your mail with them**: emails each way, conversations you have not answered, how fast you usually reply, the first and last emails, attachments and the space they use
+- **Other emails**: recent emails with this person, without the one you are reading. Select one to open it.
 
 ## Common workflows
 
@@ -80,12 +83,11 @@ mxr search 'newer_than:1d' --format json \
 
 ## TUI
 
-Inside the TUI, open the **sender profile modal** for the focused message:
+In the terminal app, press `p` on a message to open the sender profile. It has three tabs:
 
-- `Ctrl-p` (palette) → "Sender View"
-- The modal shows the same profile sections plus **Other emails from sender**.
-- Use `j` / `k` to move through that list, then `Enter` or `o` to open the selected conversation.
-- "Open in CLI" copies the equivalent `mxr sender ...` invocation to the clipboard.
+- `1` **Overview**: volume, reply time and open conversations
+- `2` **Relationship**: the summary and topics, when mxr has built them
+- `3` **Messages**: recent emails with this person. Use `j` and `k` to move, and `Enter` or `o` to open the conversation.
 
 ## Why this matters for agents
 

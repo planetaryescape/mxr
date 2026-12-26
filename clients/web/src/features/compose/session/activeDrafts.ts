@@ -185,7 +185,7 @@ function findActiveDraftByCanonicalId(
   return undefined;
 }
 
-function readActiveDraft(key: string): ActiveDraftEntry | undefined {
+export function readActiveDraft(key: string): ActiveDraftEntry | undefined {
   if (typeof window === "undefined") return undefined;
   try {
     const raw = window.localStorage.getItem(activeDraftStorageKey);

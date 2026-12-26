@@ -18,8 +18,8 @@ import { useHeldPending } from "@/hooks/useDelayedPending";
 type Perspective = "mine" | "theirs";
 
 const PERSPECTIVES: { id: Perspective; label: string }[] = [
-  { id: "mine", label: "I owe" },
-  { id: "theirs", label: "They owe" },
+  { id: "mine", label: "On me" },
+  { id: "theirs", label: "On them" },
 ];
 
 export function StaleDashboard({ range }: { range: AnalyticsRange }) {
@@ -33,36 +33,37 @@ export function StaleDashboard({ range }: { range: AnalyticsRange }) {
 
   return (
     <PageSection
-      title="Stale threads"
-      description={stale.data ? plural(stale.data.rows.length, "thread") : undefined}
+      title={perspective === "mine" ? "Waiting for you" : "Waiting for them"}
+      description={stale.data ? plural(stale.data.rows.length, "conversation") : undefined}
       actions={
         <Segmented
           value={perspective}
           options={PERSPECTIVES}
           onChange={setPerspective}
-          label="Whose reply is overdue"
+          label="Who should answer"
         />
       }
     >
       <PageNote>
-        Conversations silent for more than 14 days where{" "}
-        {perspective === "mine" ? "the last message came to you" : "you sent the last message"}.
+        {perspective === "mine"
+          ? "They wrote last, more than two weeks ago."
+          : "You wrote last, more than two weeks ago."}
       </PageNote>
       {stale.isPending || staleHeld ? (
-        <PageSkeleton label="Loading stale threads" />
+        <PageSkeleton label="Loading conversations" />
       ) : stale.isError ? (
         <PageError
-          title="Stale threads unavailable"
+          title="Couldn't load these conversations"
           error={stale.error}
           onRetry={() => void stale.refetch()}
         />
       ) : stale.data.rows.length === 0 ? (
         <PageEmpty
-          title="Nothing stale in this window"
-          body="Every conversation in range has moved in the last two weeks."
+          title="Nobody is waiting"
+          body="A conversation appears here after two weeks without an answer."
         />
       ) : (
-        <RuledList label="Stale threads">
+        <RuledList label="Waiting conversations">
           {stale.data.rows.map((row) => (
             <RuledRow
               key={row.thread_id}

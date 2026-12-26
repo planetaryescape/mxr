@@ -7,19 +7,24 @@ vi.mock("@/features/mailbox/api", () => ({
 }));
 vi.mock("./mailQueryInvalidation", () => ({
   invalidateMailQueries: vi.fn<() => Promise<void>>(async () => {}),
+  beginMailChange: () => ({ settled: async () => {}, abandoned: () => {} }),
 }));
 const toastError = vi.fn<(...args: unknown[]) => void>();
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn<() => void>(), {
     success: vi.fn<() => void>(),
+    info: vi.fn<() => void>(),
+    message: vi.fn<() => void>(),
     loading: vi.fn<() => void>(),
     error: (...args: unknown[]) => toastError(...args),
     dismiss: vi.fn<() => void>(),
   }),
 }));
 
+import { toast } from "sonner";
+import { NoAnswerError } from "@/api/client";
 import { useUndo } from "@/state/undoStore";
-import { performUndo, undoAll, undoDeadline } from "./mailUndo";
+import { announcePending, claimUndo, performUndo, undoAll, undoDeadline } from "./mailUndo";
 
 describe("a partly failed undo", () => {
   beforeEach(() => {
@@ -46,6 +51,17 @@ describe("a partly failed undo", () => {
     expect(await retry?.()).toBe(true);
     expect(undoMutation.mock.calls.map(([id]) => id)).toEqual(["m-1", "m-1"]);
   });
+});
+
+it("an undo without an answer says so, and offers it again", async () => {
+  undoMutation.mockReset();
+  toastError.mockReset();
+  undoMutation.mockRejectedValueOnce(new NoAnswerError());
+  expect(await performUndo("m-2", undoDeadline())).toBe(false);
+  expect(toastError).toHaveBeenCalledWith(
+    "mxr didn't answer the undo",
+    expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
+  );
 });
 
 it("an undo that starts in time reverses every part, however long it takes", async () => {
@@ -82,4 +98,17 @@ it("a part that lost its connection can be retried, and a lost part is never cal
     "Part of the batch couldn't be undone",
     expect.anything(),
   );
+});
+
+it("u says Undoing at once while the change is still being made", async () => {
+  vi.mocked(toast.loading).mockClear();
+  const claim = claimUndo({ touchesMail: false });
+  announcePending("archive", "Archived: Lunch, Ada", claim);
+  const undone = useUndo.getState().lastUndo?.();
+  expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Undoing…", expect.anything());
+
+  const reverse = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  claim.settle(reverse);
+  expect(await undone).toBe(true);
+  expect(reverse).toHaveBeenCalledOnce();
 });

@@ -11,7 +11,7 @@ describe("protocol compatibility", () => {
     expect(evaluateProtocolCompatibility({ protocol_version: protocolVersion })).toMatchObject({
       actualProtocol: protocolVersion,
       requiredProtocol: PROTOCOL_VERSION,
-      detail: "mxr Web needs a compatible bridge before it can safely use daemon APIs.",
+      detail: "This page and the mxr on this computer are different versions. Update mxr.",
     });
   });
 

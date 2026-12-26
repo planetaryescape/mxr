@@ -27,9 +27,11 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { cn } from "@/lib/utils";
+import { setLetterControls } from "@/state/letterControlsStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
-import { ComposeActionBar } from "./ComposeActionBar";
+import { ComposeActionBar, type TextChoice } from "./ComposeActionBar";
 import { ComposeIssueSummary } from "./ComposeIssueSummary";
 import { ComposeTopBar, FromControl } from "./ComposeTopBar";
 import { DraftHelpLine } from "./DraftHelpLine";
@@ -41,6 +43,7 @@ import { SendConfirmDialog } from "./SendConfirmDialog";
 import { SendLaterDialog } from "./SendLaterDialog";
 import { SignaturePicker } from "./SignaturePicker";
 import { SnippetPicker } from "./SnippetPicker";
+import { droppedFiles } from "./session/useComposeAttachments";
 import type { ComposeController, ComposeUploadProgress } from "./useComposeSession";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
@@ -62,6 +65,19 @@ const REMIND_DIALOG_PRESETS = [
   { label: "Next monday 9am", input: "next monday 9am" },
 ] as const;
 
+function textChoices(controller: ComposeController): readonly TextChoice[] | undefined {
+  if (controller.sentElsewhere)
+    return [{ label: "Keep as a new draft", onChoose: controller.keepAsNewDraft }];
+  if (!controller.draft?.recoverySourcePath) return undefined;
+  return [
+    { label: "Keep this text", onChoose: controller.keepThisText },
+    {
+      label: "Open the saved draft",
+      onChoose: () => void controller.handleRefreshClick(),
+    },
+  ];
+}
+
 export function ComposeEditorPanel({
   controller,
   inline = false,
@@ -69,6 +85,7 @@ export function ComposeEditorPanel({
   controller: ComposeController;
   inline?: boolean;
 }) {
+  const canWrite = useLlmStatus().enabled;
   useKeymapVersion();
   const editorPreference = useUiPrefs((state) => {
     const key = controller.draft?.draftId ?? controller.draft?.draftPath ?? controller.intent.key;
@@ -78,6 +95,7 @@ export function ComposeEditorPanel({
 
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
+  const [returns, setReturns] = useState(0);
   const quiet = controller.intent.quiet === true;
   const [headersOpen, setHeadersOpen] = useState(false);
   const headersId = useId();
@@ -114,7 +132,8 @@ export function ComposeEditorPanel({
     event.preventDefault();
     dragDepth.current = 0;
     setDragActive(false);
-    void controller.addFiles(event.dataTransfer.files);
+    const { files, folders } = droppedFiles(event.dataTransfer);
+    void controller.addFiles(files, folders);
   }
 
   const folded = quiet && !headersOpen;
@@ -130,23 +149,23 @@ export function ComposeEditorPanel({
     controller.intent.kind === "reply" ||
     controller.intent.kind === "reply_all";
   const replyAudienceControl = isReply ? (
-    <select
-      aria-label="Reply type"
-      className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-      value={replyKind === "Reply all" ? "all" : "single"}
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-7 px-2 text-xs font-normal text-text-2 pointer-coarse:h-11"
       disabled={controller.busy || controller.changingAudience}
-      onChange={(event) =>
-        void controller.requestReplyAudience(event.currentTarget.value === "all")
-      }
+      onClick={() => void controller.requestReplyAudience(!replyAll)}
     >
-      <option value="single">Reply</option>
-      <option value="all">Reply all</option>
-    </select>
+      {replyAll ? "Reply to sender only" : "Reply to all"}
+    </Button>
   ) : null;
 
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col overflow-hidden"
+      className={cn(
+        "flex min-w-0 flex-1 flex-col",
+        inline ? "overflow-hidden" : "scroll-pb-28 overflow-x-hidden overflow-y-auto",
+      )}
       onKeyDown={controller.handleComposeKeyDown}
       inert={controller.changingAudience || undefined}
     >
@@ -157,12 +176,12 @@ export function ComposeEditorPanel({
           role="group"
           aria-label="Reply audience and sender"
         >
-          <div className="mx-auto flex min-h-10 w-full max-w-[860px] items-center gap-2 px-4 py-1.5 text-xs">
+          <div className="mx-auto flex min-h-10 w-full max-w-[860px] flex-wrap items-center gap-x-2 px-4 py-1.5 text-xs">
             <Button
               ref={editRecipientsButton}
               variant="ghost"
               size="sm"
-              className="min-w-0 flex-1 justify-start truncate px-1 text-left font-normal"
+              className="h-auto min-h-7 min-w-0 flex-[1_1_18rem] justify-start px-1 text-left font-normal pointer-coarse:min-h-11"
               onClick={() => {
                 setHeadersOpen(true);
                 controller.setShowCc(Boolean(draft.frontmatter.cc.trim()));
@@ -172,10 +191,12 @@ export function ComposeEditorPanel({
               aria-label={`Edit recipients: To ${audience}, ${replyKind}`}
               aria-expanded={headersOpen}
             >
-              <span className="truncate text-foreground">To {audience}</span>
+              <span className="line-clamp-2 min-w-0 whitespace-normal text-foreground [overflow-wrap:anywhere]">
+                To {audience}
+              </span>
               <span className="shrink-0 text-muted-foreground">· {replyKind}</span>
             </Button>
-            <div aria-label="From account" className="max-w-[45%] shrink-0">
+            <div aria-label="From account" className="min-w-0 max-w-full max-sm:flex-[1_1_10rem]">
               <FromControl
                 accounts={controller.runtimeAccounts}
                 value={draft.accountId}
@@ -189,7 +210,7 @@ export function ComposeEditorPanel({
           </div>
         </div>
       ) : null}
-      {draft.draftId && !draft.recoverySourcePath ? (
+      {draft.draftId && draft.revision != null && !draft.recoverySourcePath ? (
         <DraftSyncBanner
           draftId={draft.draftId}
           revision={draft.revision}
@@ -241,23 +262,6 @@ export function ComposeEditorPanel({
                   >
                     Done
                   </Button>
-                </div>
-              ) : null}
-              {controller.collaboratorSuggestions.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1 text-2xs text-muted-foreground">
-                  <span>Maybe cc:</span>
-                  {controller.collaboratorSuggestions.map((suggestion) => (
-                    <button
-                      key={suggestion.email}
-                      type="button"
-                      className="rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-2xs text-foreground hover:border-primary/50 hover:bg-muted"
-                      title={suggestion.reason}
-                      aria-label={`Add ${suggestion.email} to Cc`}
-                      onClick={() => controller.addCc(suggestion.email)}
-                    >
-                      {suggestion.display_name || suggestion.email}
-                    </button>
-                  ))}
                 </div>
               ) : null}
               <RecipientField
@@ -338,6 +342,7 @@ export function ComposeEditorPanel({
       )}
 
       <DraftHelpLine
+        offered={canWrite}
         open={controller.helpOpen}
         onOpen={controller.openHelp}
         onClose={controller.closeHelp}
@@ -364,8 +369,8 @@ export function ComposeEditorPanel({
         aria-label="Message body"
         className={
           inline
-            ? "relative min-h-[320px] flex-none overflow-visible"
-            : "relative min-h-0 flex-1 overflow-hidden"
+            ? "relative flex min-h-40 flex-[1_0_auto] flex-col overflow-visible sm:min-h-[320px]"
+            : "relative min-h-24 flex-1 overflow-hidden"
         }
         onKeyDownCapture={(event) => {
           if (!controller.canUndoAccept || !isUndoChord(event)) return;
@@ -405,7 +410,7 @@ export function ComposeEditorPanel({
           </div>
         ) : null}
         <div
-          className={cn("mx-auto w-full max-w-[860px]", inline ? "h-auto" : "h-full")}
+          className={cn("mx-auto w-full max-w-[860px]", inline ? "flex flex-1 flex-col" : "h-full")}
           hidden={controller.proofOpen}
         >
           <Suspense
@@ -417,18 +422,20 @@ export function ComposeEditorPanel({
           >
             {editorPreference === "tiptap" ? (
               <TiptapComposeEditor
-                focusNonce={controller.editorFocusNonce}
+                focusNonce={controller.editorFocusNonce + returns}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
                 onSend={controller.requestSend}
                 onDiscard={controller.requestDiscard}
                 inline={inline}
-                readOnly={controller.changingAudience}
+                readOnly={controller.changingAudience || controller.sendLocked}
               />
             ) : (
               <CodeMirrorComposeEditor
-                focusNonce={controller.editorFocusNonce}
+                key={editorPreference}
+                vimKeys={editorPreference === "codemirror-vim"}
+                focusNonce={controller.editorFocusNonce + returns}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
@@ -439,7 +446,7 @@ export function ComposeEditorPanel({
                 modelSpans={draft.modelSpans}
                 quiet={quiet}
                 inline={inline}
-                readOnly={controller.changingAudience}
+                readOnly={controller.changingAudience || controller.sendLocked}
               />
             )}
           </Suspense>
@@ -457,84 +464,115 @@ export function ComposeEditorPanel({
         ) : null}
       </div>
 
-      <Collapsible
-        open={controller.signatureFoldOpen}
-        onOpenChange={controller.setSignatureFoldOpen}
-        className="shrink-0 border-t border-border"
-      >
-        <div className="mx-auto w-full max-w-[860px] px-5">
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 px-1 text-xs text-muted-foreground">
-              Signature
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="flex flex-wrap gap-2 pb-2" aria-label="Saved signatures">
-              {controller.signatureList.length ? (
-                controller.signatureList.map((signature) => (
-                  <Button
-                    key={signature.id}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => controller.insertSignature(signature.body)}
-                  >
-                    {signature.name}
-                  </Button>
-                ))
-              ) : (
-                <p className="py-1 text-xs text-muted-foreground">No saved signatures.</p>
-              )}
-              <Button
+      {controller.collaboratorSuggestions.length > 0 ? (
+        <div className={cn("shrink-0 border-t border-border", inline && "max-sm:hidden")}>
+          <div className="mx-auto flex w-full max-w-[860px] flex-wrap items-center gap-1.5 px-5 py-1.5 text-2xs text-muted-foreground">
+            <span>Maybe cc:</span>
+            {controller.collaboratorSuggestions.map((suggestion) => (
+              <button
+                key={suggestion.email}
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => controller.setSignaturePickerOpen(true)}
+                className="rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-2xs text-foreground hover:border-primary/50 hover:bg-muted"
+                title={suggestion.reason}
+                aria-label={`Add ${suggestion.email} to Cc`}
+                onClick={() => controller.addCc(suggestion.email)}
               >
-                Browse signatures…
-              </Button>
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
-
-      {draft.frontmatter.attach.length > 0 ||
-      controller.uploadProgress.length > 0 ||
-      controller.visibleIssues.length > 0 ? (
-        <div className="shrink-0 border-t border-border">
-          <div className="mx-auto w-full max-w-[860px] space-y-2 px-5 py-2">
-            {draft.frontmatter.attach.length > 0 || controller.uploadProgress.length > 0 ? (
-              <AttachmentList
-                attachments={draft.frontmatter.attach}
-                uploads={controller.uploadProgress}
-                onRemove={controller.removeAttachment}
-              />
-            ) : null}
-            <ComposeIssueSummary issues={controller.visibleIssues} />
+                {suggestion.display_name || suggestion.email}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}
 
-      <ComposeActionBar
-        onSend={controller.requestSend}
-        onSendLater={controller.requestSendLater}
-        onSendAndArchive={
-          controller.intent.messageId ? controller.requestSendAndArchive : undefined
-        }
-        onSendAndRemind={controller.requestSendAndRemind}
-        onSendAndRemindCustom={() => controller.setRemindDialogOpen(true)}
-        onAttach={controller.handleAttachShortcut}
-        uploading={controller.uploading}
-        busy={controller.busy}
-        saveStatus={controller.saveStatus}
-        dirty={controller.dirty}
-        saveError={controller.saveError}
-        onRetrySave={controller.retrySave}
-        editorPreference={editorPreference}
-        onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
-        onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
-        onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
-      />
+      <div
+        ref={setLetterControls}
+        className={cn("shrink-0", !inline && "sticky bottom-0 z-10 bg-ink-overlay")}
+      >
+        <Collapsible
+          open={controller.signatureFoldOpen}
+          onOpenChange={controller.setSignatureFoldOpen}
+          className={cn(
+            "shrink-0 border-t border-border",
+            !inline && "[@media(max-height:600px)]:hidden",
+          )}
+        >
+          <div className="mx-auto w-full max-w-[860px] px-5">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-8 px-1 text-xs text-muted-foreground">
+                Signature
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="flex flex-wrap gap-2 pb-2" aria-label="Saved signatures">
+                {controller.signatureList.length ? (
+                  controller.signatureList.map((signature) => (
+                    <Button
+                      key={signature.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => controller.insertSignature(signature.body)}
+                    >
+                      {signature.name}
+                    </Button>
+                  ))
+                ) : (
+                  <p className="py-1 text-xs text-muted-foreground">No saved signatures.</p>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => controller.setSignaturePickerOpen(true)}
+                >
+                  Browse signatures…
+                </Button>
+              </div>
+            </CollapsibleContent>
+          </div>
+        </Collapsible>
+
+        {draft.frontmatter.attach.length > 0 ||
+        controller.uploadProgress.length > 0 ||
+        controller.visibleIssues.length > 0 ? (
+          <div className="shrink-0 border-t border-border">
+            <div className="mx-auto w-full max-w-[860px] space-y-2 px-5 py-2">
+              {draft.frontmatter.attach.length > 0 || controller.uploadProgress.length > 0 ? (
+                <AttachmentList
+                  attachments={draft.frontmatter.attach}
+                  uploads={controller.uploadProgress}
+                  onRemove={controller.removeAttachment}
+                />
+              ) : null}
+              <ComposeIssueSummary issues={controller.visibleIssues} />
+            </div>
+          </div>
+        ) : null}
+
+        <ComposeActionBar
+          onSend={controller.requestSend}
+          onSendLater={controller.requestSendLater}
+          onSendAndArchive={
+            controller.intent.messageId ? controller.requestSendAndArchive : undefined
+          }
+          onSendAndRemind={controller.requestSendAndRemind}
+          onSendAndRemindCustom={() => controller.setRemindDialogOpen(true)}
+          onAttach={controller.handleAttachShortcut}
+          uploading={controller.uploading}
+          busy={controller.busy}
+          saveStatus={controller.saveStatus}
+          dirty={controller.dirty}
+          saveError={controller.saveError}
+          onRetrySave={controller.retrySave}
+          choices={textChoices(controller)}
+          editorPreference={editorPreference}
+          onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
+          onReturnToLetter={() => setReturns((count) => count + 1)}
+          onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
+          onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
+          onDiscard={folded ? controller.requestDiscard : undefined}
+        />
+      </div>
 
       <input
         ref={controller.fileInputRef}
@@ -640,6 +678,7 @@ export function ComposeEditorPanel({
         onOpenChange={controller.setDiscardConfirmOpen}
         discarding={controller.discarding}
         onConfirm={controller.discardDraft}
+        onKept={controller.focusEditor}
       />
     </div>
   );
@@ -658,22 +697,21 @@ function AttachmentList({
     return <div className="text-2xs text-muted-foreground">No attachments</div>;
   }
   return (
-    <div className="flex flex-1 flex-wrap gap-1.5">
+    <div
+      aria-live="polite"
+      className="flex max-h-28 flex-1 flex-wrap gap-1.5 overflow-y-auto [@media(max-height:600px)]:flex-nowrap [@media(max-height:600px)]:overflow-x-auto [@media(max-height:600px)]:*:shrink-0"
+    >
       {uploads.map((upload) => (
         <Badge
           key={upload.id}
           variant="outline"
           className="max-w-full bg-background py-1 text-muted-foreground"
         >
-          {upload.done ? (
-            <Paperclip className="size-3" />
-          ) : (
-            <Loader2 className="size-3 animate-spin" />
-          )}
+          <Loader2 className="size-3 animate-spin" />
           <span className="max-w-[220px] truncate" title={upload.name}>
             {upload.name}
           </span>
-          <span className="text-2xs">{upload.done ? "uploaded" : "uploading…"}</span>
+          <span className="text-2xs">uploading…</span>
         </Badge>
       ))}
       {attachments.map((path) => (
@@ -707,6 +745,7 @@ function DiscardConfirmDialog({
   onOpenChange,
   discarding,
   onConfirm,
+  onKept,
 }: {
   saved: boolean;
   recovery: boolean;
@@ -714,10 +753,22 @@ function DiscardConfirmDialog({
   onOpenChange: (open: boolean) => void;
   discarding: boolean;
   onConfirm: () => void;
+  onKept: () => void;
 }) {
+  const kept = useRef(false);
+  const changeOpen = (next: boolean) => {
+    kept.current = !next;
+    onOpenChange(next);
+  };
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={changeOpen}>
       <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          if (!kept.current) return;
+          kept.current = false;
+          event.preventDefault();
+          onKept();
+        }}
         onKeyDown={(event) => {
           if (discarding || event.ctrlKey || event.metaKey || event.altKey) return;
           if (pressedOverlayKey(event, "overlay.yes")) {
@@ -725,7 +776,7 @@ function DiscardConfirmDialog({
             onConfirm();
           } else if (pressedOverlayKey(event, "overlay.no")) {
             event.preventDefault();
-            onOpenChange(false);
+            changeOpen(false);
           }
         }}
       >
@@ -733,10 +784,10 @@ function DiscardConfirmDialog({
           <AlertDialogTitle>Discard draft?</AlertDialogTitle>
           <AlertDialogDescription>
             {recovery
-              ? "This deletes only your local recovery file and its attachments. The saved draft and provider copy are kept."
+              ? "This deletes only the newer text and attachments that this computer kept. The saved draft stays."
               : saved
-                ? "This deletes the saved draft and any linked provider copy, along with this compose file and its attachments."
-                : "This deletes the local compose file and attachments for this draft."}
+                ? "This deletes the draft and its attachments, here and in your mail account."
+                : "This deletes the message and its attachments."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -5,10 +5,16 @@ use super::draft_content::{
 pub(super) use super::draft_content::{get_draft, send_command_hash};
 use super::draft_sender::{account_owned_addresses, reply_from_default};
 pub(crate) use super::draft_sender::{resolve_from_address, resolve_send_from};
+use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
+use super::provider_call::{rate_limit_wait, PROVIDER_MUTATION_TIMEOUT};
+pub(super) use super::search_reindex::reindex_messages_in_search;
+pub(crate) use super::search_reindex::{drain_search_reindex_pending, search_loop};
 use super::sent_mail::reply_parent_thread_id;
+use super::undo_restore::{restore_account, SnapshotError};
 use super::{
-    apply_snooze, build_reply_references, get_or_render_reply_context, reconcile_label_mutation,
+    apply_snooze, build_reply_references, get_or_render_reply_context,
     reconcile_label_mutation_deferred, restore_snoozed_message, HandlerError, HandlerResult,
+    LabelRefs,
 };
 use crate::state::AppState;
 use lettre::message::Mailbox;
@@ -23,7 +29,9 @@ use mxr_protocol::{
     MutationCommand, MutationResultData, ReplyContext, ResponseData, SelectionData,
     UnsubscribePurgeResultData, UnsubscribePurgeStatusData,
 };
-use mxr_store::{Claim, EventLogRefs, UndoEntry, UndoEntrySnapshot, UndoableMutationKind};
+use mxr_store::{
+    Claim, DeskUndo, EventLogRefs, UndoEntry, UndoEntrySnapshot, UndoableMutationKind,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,11 +42,6 @@ const MUTATION_JOB_CHUNK_SIZE: usize = 100;
 const MAX_RETAINED_JOBS: usize = 100;
 pub(super) use super::job_records::MAX_JOB_FAILURES;
 pub(super) const MAX_CONSECUTIVE_RATE_LIMIT_WAITS: u32 = 20;
-const MAX_RATE_LIMIT_WAIT_SECS: u64 = 15 * 60;
-#[cfg(not(test))]
-const PROVIDER_MUTATION_TIMEOUT: Duration = Duration::from_secs(60);
-#[cfg(test)]
-const PROVIDER_MUTATION_TIMEOUT: Duration = Duration::from_millis(50);
 
 pub(crate) fn check_draft_safety(draft: &Draft) -> DraftSafetyReport {
     let mut issues = Vec::new();
@@ -962,65 +965,117 @@ async fn apply_mutation_batch_with(
             _ => None,
         };
 
-        for (index, envelope) in envelopes.iter().enumerate() {
-            let snapshot = undoable.then(|| UndoEntrySnapshot {
-                message_id: envelope.id.clone(),
-                account_id: envelope.account_id.clone(),
-                provider_id: envelope.provider_id.clone(),
-                prior_flags_bits: envelope.flags.bits(),
-                prior_label_provider_ids: envelope.label_provider_ids.clone(),
-                uncertain: false,
-            });
-
-            let applied = match check.as_deref_mut() {
-                None if resolved.is_none() => {
-                    apply_mutation_to_envelope(state, provider.as_ref(), mutation_id, cmd, envelope)
-                        .await
+        let refs = if resolved.is_some() {
+            LabelRefs::ProviderIds
+        } else {
+            LabelRefs::IdsOrNames
+        };
+        let group = if check.is_none() && envelopes.len() > 1 {
+            LabelGroup::open(state, provider.as_ref(), &account_id, refs).await?
+        } else {
+            None
+        };
+        if let Some(group) = group {
+            let edit = group_edit(cmd, &group.labels, resolved);
+            let mut left = envelopes.len();
+            for chunk in envelopes.chunks(group.size) {
+                left -= chunk.len();
+                let outcome =
+                    change_group(&group, &account_id, mutation_id, cmd, &edit, chunk).await;
+                account_result.succeeded += outcome.changed.len() as u32;
+                touched_ids.extend(outcome.changed.iter().map(|s| s.message_id.clone()));
+                touched_ids.extend(outcome.unclear.iter().map(|s| s.message_id.clone()));
+                if undoable {
+                    succeeded_snapshots.extend(outcome.changed);
+                    failed_snapshots.extend(outcome.unclear);
                 }
-                None => {
-                    let provider_guard =
-                        state.acquire_provider_operation(&envelope.account_id).await;
+                let failed = outcome.failures.len();
+                if let Some(retry_after_secs) = outcome.retry_after_secs {
+                    if mode.is_job() && failed == 0 {
+                        let untried = envelopes[envelopes.len() - left..].iter();
+                        let stop = rate_limit.get_or_insert_with(|| RateLimitStop {
+                            retry_after_secs,
+                            unprocessed: Vec::new(),
+                        });
+                        stop.retry_after_secs = stop.retry_after_secs.max(retry_after_secs);
+                        stop.unprocessed.extend(outcome.rate_limited);
+                        stop.unprocessed.extend(untried.map(|e| e.id.clone()));
+                        break;
+                    }
+                }
+                let refused = outcome.rate_limited.len();
+                if failed + refused > 0 {
+                    account_result.error = outcome
+                        .failures
+                        .first()
+                        .map_or(outcome.rate_limit_message, |failure| {
+                            Some(failure.error.clone())
+                        });
+                    if mode.is_job() {
+                        account_result.failed += failed as u32;
+                        account_result.skipped += (refused + left) as u32;
+                        failures.extend(outcome.failures);
+                    } else {
+                        account_result.skipped += (failed + refused + left) as u32;
+                    }
+                    break;
+                }
+            }
+            label_changed_in.insert(account_id.clone());
+            accounts.push(account_result);
+            continue;
+        }
+
+        for (index, envelope) in envelopes.iter().enumerate() {
+            #[cfg(test)]
+            if check.is_some() {
+                state.sweep_gate.before_provider.notify_one();
+            }
+            let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
+            let mut sweep_hold = None;
+            let allowed = match check.as_deref_mut() {
+                None => Ok(true),
+                Some(check) => {
+                    let generation = state.sweep_gate.hold(&envelope.account_id).await;
+                    let allowed = check
+                        .allows(state, &envelope.account_id, *generation, &envelope.id)
+                        .await
+                        .map_err(|error| error.to_string());
+                    sweep_hold = Some(generation);
+                    allowed
+                }
+            };
+            let current = match allowed {
+                Ok(false) => {
+                    left_out += 1;
+                    continue;
+                }
+                Ok(true) => {
+                    settled_envelope(state, provider.as_ref(), &provider_guard, &envelope.id).await
+                }
+                Err(error) => Err(error),
+            };
+            let (snapshot, applied) = match current {
+                Ok(current) => (
+                    undoable.then(|| UndoEntrySnapshot {
+                        flags_named_as_labels: flags_named_as_labels(cmd).bits(),
+                        ..undo_snapshot(&current)
+                    }),
                     apply_resolved_under_guard(
                         state,
                         provider.as_ref(),
                         &provider_guard,
                         mutation_id,
                         cmd,
-                        envelope,
+                        &current,
                         resolved,
                     )
-                    .await
-                }
-                Some(check) => {
-                    #[cfg(test)]
-                    state.sweep_gate.before_provider.notify_one();
-                    let provider_guard =
-                        state.acquire_provider_operation(&envelope.account_id).await;
-                    let generation = state.sweep_gate.hold(&envelope.account_id).await;
-                    match check
-                        .allows(state, &envelope.account_id, *generation, &envelope.id)
-                        .await
-                    {
-                        Ok(false) => {
-                            left_out += 1;
-                            continue;
-                        }
-                        Ok(true) => {
-                            apply_resolved_under_guard(
-                                state,
-                                provider.as_ref(),
-                                &provider_guard,
-                                mutation_id,
-                                cmd,
-                                envelope,
-                                resolved,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(ApplyError::Failed(error.to_string())),
-                    }
-                }
+                    .await,
+                ),
+                Err(error) => (None, Err(ApplyError::Failed(error))),
             };
+            drop(sweep_hold);
+            drop(provider_guard);
             touched_ids.push(envelope.id.clone());
             if changes_labels(cmd) {
                 label_changed_in.insert(envelope.account_id.clone());
@@ -1106,6 +1161,184 @@ async fn apply_mutation_batch_with(
         rate_limit,
         stale_label_counts,
     })
+}
+
+pub(super) fn undo_snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
+    UndoEntrySnapshot {
+        message_id: envelope.id.clone(),
+        account_id: envelope.account_id.clone(),
+        provider_id: envelope.provider_id.clone(),
+        prior_flags_bits: envelope.flags.bits(),
+        prior_label_provider_ids: envelope.label_provider_ids.clone(),
+        uncertain: false,
+        flags_named_as_labels: 0,
+        was_going_to_inbox: false,
+        waiting: None,
+    }
+}
+
+fn flags_named_as_labels(cmd: &MutationCommand) -> MessageFlags {
+    let named: Vec<&String> = match cmd {
+        MutationCommand::ModifyLabels { add, remove, .. } => add.iter().chain(remove).collect(),
+        MutationCommand::Move { target_label, .. } => vec![target_label],
+        _ => Vec::new(),
+    };
+    named
+        .into_iter()
+        .map(|label| match label.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" | "UNREAD" => MessageFlags::READ,
+            "STARRED" | "FLAGGED" => MessageFlags::STARRED,
+            _ => MessageFlags::empty(),
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct GroupOutcome {
+    changed: Vec<UndoEntrySnapshot>,
+    unclear: Vec<UndoEntrySnapshot>,
+    failures: Vec<JobFailureData>,
+    rate_limited: Vec<mxr_core::MessageId>,
+    retry_after_secs: Option<u64>,
+    rate_limit_message: Option<String>,
+}
+
+async fn change_group(
+    group: &LabelGroup<'_>,
+    account_id: &mxr_core::AccountId,
+    mutation_id: &str,
+    cmd: &MutationCommand,
+    edit: &GroupEdit,
+    envelopes: &[Envelope],
+) -> GroupOutcome {
+    let guard = group.state.acquire_provider_operation(account_id).await;
+    let ids: Vec<mxr_core::MessageId> = envelopes.iter().map(|e| e.id.clone()).collect();
+    let mut outcome = GroupOutcome::default();
+    let mut current = Vec::with_capacity(ids.len());
+    let ready = match group.ready(&guard, &ids).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            outcome
+                .failures
+                .extend(ids.into_iter().map(|message_id| JobFailureData {
+                    message_id,
+                    error: error.to_string(),
+                }));
+            return outcome;
+        }
+    };
+    for (id, ready) in ids.iter().zip(ready) {
+        let error = match ready {
+            Ok(envelope) => {
+                current.push(envelope);
+                continue;
+            }
+            Err(NotReady::Missing) => format!("Message not found: {id}"),
+            Err(NotReady::HeldBack(reason)) => reason,
+        };
+        outcome.failures.push(JobFailureData {
+            message_id: id.clone(),
+            error,
+        });
+    }
+    let targets: Vec<_> = current
+        .iter()
+        .map(|envelope| (envelope, Some(mutation_log_entry(cmd, envelope))))
+        .collect();
+    let results = group.change(&guard, mutation_id, edit, &targets).await;
+    let before = |envelope: &Envelope| UndoEntrySnapshot {
+        flags_named_as_labels: flags_named_as_labels(cmd).bits(),
+        ..undo_snapshot(envelope)
+    };
+    for (envelope, result) in current.iter().zip(results) {
+        let error = match result {
+            Ok(()) => {
+                outcome.changed.push(before(envelope));
+                continue;
+            }
+            Err(GroupError::RateLimited {
+                retry_after_secs,
+                message,
+            }) => {
+                outcome.retry_after_secs = outcome.retry_after_secs.max(Some(retry_after_secs));
+                outcome.rate_limit_message = Some(message);
+                outcome.rate_limited.push(envelope.id.clone());
+                continue;
+            }
+            Err(GroupError::Refused(error)) => error,
+            Err(GroupError::Unknown(error)) => {
+                outcome.unclear.push(UndoEntrySnapshot {
+                    uncertain: true,
+                    ..before(envelope)
+                });
+                error
+            }
+        };
+        outcome.failures.push(JobFailureData {
+            message_id: envelope.id.clone(),
+            error,
+        });
+    }
+    outcome
+}
+
+fn group_edit(
+    cmd: &MutationCommand,
+    labels: &[mxr_core::types::Label],
+    resolved: Option<&ResolvedLabelEdit>,
+) -> GroupEdit {
+    match cmd {
+        MutationCommand::Archive { .. } => GroupEdit::labels(&[], &["INBOX"]),
+        MutationCommand::ReadAndArchive { .. } => GroupEdit {
+            read: Some(true),
+            ..GroupEdit::labels(&[], &["INBOX"])
+        },
+        MutationCommand::Trash { .. } => GroupEdit::labels(&["TRASH"], &["INBOX"]),
+        MutationCommand::Spam { .. } => GroupEdit::labels(&["SPAM"], &["INBOX"]),
+        MutationCommand::Star { starred, .. } => GroupEdit {
+            starred: Some(*starred),
+            ..GroupEdit::default()
+        },
+        MutationCommand::SetRead { read, .. } => GroupEdit {
+            read: Some(*read),
+            ..GroupEdit::default()
+        },
+        MutationCommand::ModifyLabels { add, remove, .. } => match resolved {
+            Some(edit) => GroupEdit {
+                add: edit.add.clone(),
+                remove: edit.remove.clone(),
+                ..GroupEdit::default()
+            },
+            None => GroupEdit {
+                add: resolve_to_provider_ids(labels, add),
+                remove: resolve_to_provider_ids(labels, remove),
+                ..GroupEdit::default()
+            },
+        },
+        MutationCommand::Move { target_label, .. } => GroupEdit {
+            add: resolve_to_provider_ids(labels, std::slice::from_ref(target_label)),
+            ..GroupEdit::labels(&[], &["INBOX"])
+        },
+        MutationCommand::Route {
+            to_label,
+            from_queue_label,
+            archive,
+            ..
+        } => GroupEdit {
+            add: resolve_to_provider_ids(labels, std::slice::from_ref(to_label)),
+            remove: resolve_to_provider_ids(labels, &route_leaves(from_queue_label, *archive)),
+            read: archive.then_some(true),
+            starred: None,
+        },
+    }
+}
+
+fn route_leaves(from_queue_label: &str, archive: bool) -> Vec<String> {
+    let mut leaves = vec![from_queue_label.to_string()];
+    if archive && !from_queue_label.eq_ignore_ascii_case("INBOX") {
+        leaves.push("INBOX".to_string());
+    }
+    leaves
 }
 
 const fn changes_labels(cmd: &MutationCommand) -> bool {
@@ -1309,18 +1542,6 @@ pub(super) async fn get_job(state: &AppState, job_id: &str) -> HandlerResult {
     Ok(ResponseData::Job {
         job: super::job_records::job_detail(job),
     })
-}
-
-pub(super) fn rate_limit_wait(retry_after_secs: u64) -> Duration {
-    let secs = retry_after_secs.clamp(1, MAX_RATE_LIMIT_WAIT_SECS);
-    #[cfg(test)]
-    {
-        Duration::from_millis(secs * 10)
-    }
-    #[cfg(not(test))]
-    {
-        Duration::from_secs(secs)
-    }
 }
 
 async fn run_mutation_job(state: Arc<AppState>, mut job: JobData, spec: JobSpec) {
@@ -1699,7 +1920,8 @@ pub(super) fn mutation_job_kind(cmd: &MutationCommand) -> &'static str {
         MutationCommand::Trash { .. } => "mutation.trash",
         MutationCommand::Spam { .. } => "mutation.spam",
         MutationCommand::Star { .. } => "mutation.star",
-        MutationCommand::SetRead { .. } => "mutation.set_read",
+        MutationCommand::SetRead { read: true, .. } => "mutation.mark_read",
+        MutationCommand::SetRead { read: false, .. } => "mutation.mark_unread",
         MutationCommand::ModifyLabels { .. } => "mutation.modify_labels",
         MutationCommand::Move { .. } => "mutation.move",
         MutationCommand::Route { .. } => "mutation.route",
@@ -1752,9 +1974,18 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
 
     let mut restored = 0u32;
     let mut last_error: Option<String> = None;
+    let by_mode = entry.kind == UndoableMutationKind::ModeDone;
     if let Some(desk) = entry.desk.as_ref() {
+        let restored_first = DeskUndo {
+            mode_done: if by_mode {
+                Vec::new()
+            } else {
+                desk.mode_done.clone()
+            },
+            ..desk.clone()
+        };
         if let Err(error) =
-            super::desk_undo::restore_desk_state(state, desk, entry.applied_at).await
+            super::desk_undo::restore_desk_state(state, &restored_first, entry.applied_at).await
         {
             return_undo_claim(state, &entry).await;
             return Err(error);
@@ -1782,6 +2013,31 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
     let mut irreversible = 0u32;
     let mut retryable: Vec<UndoEntrySnapshot> = Vec::new();
     let mut reindex: Vec<mxr_core::MessageId> = Vec::new();
+    let done_given = matches!(
+        entry.kind,
+        UndoableMutationKind::Archive
+            | UndoableMutationKind::ReadAndArchive
+            | UndoableMutationKind::Trash
+            | UndoableMutationKind::Spam
+            | UndoableMutationKind::Labels
+    )
+    .then(|| entry.applied_at..=chrono::Utc::now().timestamp());
+    if by_mode {
+        match super::mode_undo::restore_mail(state, &entry).await {
+            Ok(mail) => {
+                restored += mail.restored.len() as u32;
+                irreversible += mail.irreversible;
+                last_error = mail.last_error.or(last_error);
+                retryable = mail.retryable;
+                reindex = mail.moved_on_server;
+            }
+            Err(error) => {
+                return_undo_claim(state, &entry).await;
+                return Err(error);
+            }
+        }
+        by_account.clear();
+    }
     for (account_id, snapshots) in by_account {
         let provider = match state.get_provider(Some(&account_id)) {
             Ok(p) => p,
@@ -1791,11 +2047,17 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                 continue;
             }
         };
-        for snapshot in snapshots {
-            let provider_guard = state.acquire_provider_operation(&account_id).await;
-            let outcome = restore_snapshot(state, provider.as_ref(), entry.kind, snapshot).await;
-            drop(provider_guard);
-            match outcome {
+        let attempts = restore_account(
+            state,
+            provider.as_ref(),
+            &account_id,
+            entry.kind,
+            &snapshots,
+            done_given.as_ref(),
+        )
+        .await;
+        for (snapshot, attempt) in snapshots.into_iter().zip(attempts) {
+            match attempt.outcome {
                 Ok(()) => {
                     restored += 1;
                     reindex.push(snapshot.message_id.clone());
@@ -1805,22 +2067,34 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                     last_error = Some(msg);
                 }
                 Err(SnapshotError::Other(msg)) => {
-                    retryable.push(snapshot.clone());
+                    retryable.push(UndoEntrySnapshot {
+                        was_going_to_inbox: attempt.to_inbox,
+                        ..snapshot.clone()
+                    });
                     last_error = Some(msg);
                 }
             }
         }
     }
 
-    log_non_fatal(
-        "undo: search reindex failed; the messages are marked for the next reindex",
-        reindex_messages_in_search(state, &reindex).await,
-    );
+    if !reindex.is_empty() {
+        log_non_fatal(
+            "undo: search reindex failed; the messages are marked for the next reindex",
+            reindex_messages_in_search(state, &reindex).await,
+        );
+    }
 
     if retryable.is_empty() {
         if restored == 0 {
             let detail = last_error.unwrap_or_else(|| "no messages restored".into());
             return Err(undo_irreversible(irreversible, &detail).into());
+        }
+        if irreversible > 0 {
+            let detail = last_error.unwrap_or_default();
+            return Err(format!(
+                "undo: partly done: restored {restored}, {irreversible} cannot be restored ({detail})"
+            )
+            .into());
         }
         return Ok(ResponseData::Ack);
     }
@@ -1837,7 +2111,10 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             ..entry
         })
         .await?;
-    let detail = last_error.unwrap_or_default();
+    let mut detail = last_error.unwrap_or_default();
+    if irreversible > 0 {
+        detail = format!("{irreversible} more cannot be restored; {detail}");
+    }
     Err(format!(
         "undo: partly done: restored {restored}, {failed} failed and can be retried with the same undo ({detail})"
     )
@@ -2001,305 +2278,6 @@ pub(crate) fn undo_not_found(mutation_id: &str) -> String {
     format!("undo: mutation `{mutation_id}` not found (expired or already undone)")
 }
 
-enum SnapshotError {
-    Irreversible(String),
-    Other(String),
-}
-
-async fn restore_snapshot(
-    state: &AppState,
-    provider: &dyn mxr_core::MailSyncProvider,
-    kind: UndoableMutationKind,
-    snapshot: &UndoEntrySnapshot,
-) -> Result<(), SnapshotError> {
-    let current = state
-        .store
-        .get_envelope(&snapshot.message_id)
-        .await
-        .map_err(|e| SnapshotError::Other(e.to_string()))?
-        .ok_or_else(|| {
-            SnapshotError::Irreversible(format!(
-                "message `{}` no longer exists locally",
-                snapshot.message_id
-            ))
-        })?;
-
-    let undo_mutation_id = uuid::Uuid::now_v7().to_string();
-
-    if kind == UndoableMutationKind::Star {
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &current.provider_id,
-            current.flags,
-            mxr_core::MessageFlags::STARRED,
-        )
-        .await?;
-        return Ok(());
-    }
-
-    let prior_labels: std::collections::HashSet<&str> = snapshot
-        .prior_label_provider_ids
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let current_labels: std::collections::HashSet<&str> = current
-        .label_provider_ids
-        .iter()
-        .map(String::as_str)
-        .collect();
-
-    let mut to_add: Vec<String> = prior_labels
-        .difference(&current_labels)
-        .map(|s| (*s).to_string())
-        .collect();
-    let mut to_remove: Vec<String> = current_labels
-        .difference(&prior_labels)
-        .map(|s| (*s).to_string())
-        .collect();
-    if snapshot.uncertain {
-        let (may_remove, may_add) =
-            uncertain_label_changes(kind, &snapshot.prior_label_provider_ids);
-        for label in may_remove {
-            if !to_add.contains(&label) {
-                to_add.push(label);
-            }
-        }
-        for label in may_add {
-            if !to_remove.contains(&label) {
-                to_remove.push(label);
-            }
-        }
-    }
-
-    if !to_add.is_empty() || !to_remove.is_empty() {
-        let target_provider_id = if provider.mutates_labels_in_place() || to_remove.is_empty() {
-            current.provider_id.clone()
-        } else {
-            let matches_exact_folder = |pid: &str| -> bool {
-                let Some((mailbox, _)) = pid.rsplit_once(':') else {
-                    return false;
-                };
-                to_remove.iter().any(|label| {
-                    if label.eq_ignore_ascii_case("INBOX") {
-                        mailbox.eq_ignore_ascii_case("INBOX")
-                    } else {
-                        mailbox == label
-                    }
-                })
-            };
-            let matches_archive_alias = |pid: &str| -> bool {
-                let Some((mailbox, _)) = pid.rsplit_once(':') else {
-                    return false;
-                };
-                to_remove
-                    .iter()
-                    .any(|label| label.eq_ignore_ascii_case("ARCHIVE"))
-                    && {
-                        let leaf = mailbox
-                            .rsplit(['/', '.'])
-                            .next()
-                            .unwrap_or(mailbox)
-                            .trim()
-                            .to_ascii_lowercase();
-                        matches!(leaf.as_str(), "archive" | "archives")
-                    }
-            };
-            if matches_exact_folder(&current.provider_id) {
-                current.provider_id.clone()
-            } else {
-                let stored_pids = state
-                    .store
-                    .list_message_provider_ids(&snapshot.account_id, &snapshot.message_id)
-                    .await
-                    .map_err(|e| SnapshotError::Other(e.to_string()))?;
-                stored_pids
-                    .iter()
-                    .find(|pid| matches_exact_folder(pid))
-                    .or_else(|| {
-                        if matches_archive_alias(&current.provider_id) {
-                            Some(&current.provider_id)
-                        } else {
-                            stored_pids.iter().find(|pid| matches_archive_alias(pid))
-                        }
-                    })
-                    .cloned()
-                    .unwrap_or_else(|| current.provider_id.clone())
-            }
-        };
-        provider
-            .apply_mutation(
-                &undo_mutation_id,
-                &mxr_core::Mutation::ModifyLabels {
-                    provider_message_id: target_provider_id.clone(),
-                    add: to_add.clone(),
-                    remove: to_remove.clone(),
-                },
-            )
-            .await
-            .map_err(classify_provider_error)?;
-        let now = chrono::Utc::now().timestamp();
-        if let Err(error) = state
-            .store
-            .record_mutation_applied(
-                &undo_mutation_id,
-                &target_provider_id,
-                &snapshot.account_id,
-                now,
-            )
-            .await
-        {
-            tracing::warn!(%error, "undo failed to record dedup row");
-        }
-        reconcile_label_mutation(state, provider, &snapshot.message_id, &to_add, &to_remove)
-            .await
-            .map_err(SnapshotError::Other)?;
-    }
-
-    if matches!(
-        kind,
-        UndoableMutationKind::SetRead
-            | UndoableMutationKind::ReadAndArchive
-            | UndoableMutationKind::DeskDone
-            | UndoableMutationKind::ModeDone
-    ) {
-        let refreshed = state
-            .store
-            .get_envelope(&snapshot.message_id)
-            .await
-            .map_err(|e| SnapshotError::Other(e.to_string()))?;
-        let (flag_provider_id, flag_current_flags) = match refreshed {
-            Some(env) => (env.provider_id, env.flags),
-            None => (current.provider_id.clone(), current.flags),
-        };
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &flag_provider_id,
-            flag_current_flags,
-            mxr_core::MessageFlags::READ,
-        )
-        .await?;
-    }
-
-    Ok(())
-}
-
-async fn restore_flag(
-    state: &AppState,
-    provider: &dyn mxr_core::MailSyncProvider,
-    undo_mutation_id: &str,
-    snapshot: &UndoEntrySnapshot,
-    current_provider_id: &str,
-    current: MessageFlags,
-    flag: MessageFlags,
-) -> Result<(), SnapshotError> {
-    let prior = MessageFlags::from_bits_truncate(snapshot.prior_flags_bits).contains(flag);
-    if prior == current.contains(flag) && !snapshot.uncertain {
-        return Ok(());
-    }
-    let provider_message_id = current_provider_id.to_string();
-    let starred = flag == MessageFlags::STARRED;
-    let (mutation, dedup_suffix) = if starred {
-        (
-            mxr_core::Mutation::SetStarred {
-                provider_message_id,
-                starred: prior,
-            },
-            "starred",
-        )
-    } else {
-        (
-            mxr_core::Mutation::SetRead {
-                provider_message_id,
-                read: prior,
-            },
-            "read",
-        )
-    };
-    provider
-        .apply_mutation(undo_mutation_id, &mutation)
-        .await
-        .map_err(classify_provider_error)?;
-    let now = chrono::Utc::now().timestamp();
-    if let Err(error) = state
-        .store
-        .record_mutation_applied(
-            undo_mutation_id,
-            &format!("{current_provider_id}#{dedup_suffix}"),
-            &snapshot.account_id,
-            now,
-        )
-        .await
-    {
-        tracing::warn!(%error, "undo failed to record dedup row");
-    }
-    let stored = if starred {
-        state
-            .store
-            .set_starred(&snapshot.message_id, prior, mxr_core::EventSource::User)
-            .await
-    } else {
-        state
-            .store
-            .set_read(&snapshot.message_id, prior, mxr_core::EventSource::User)
-            .await
-    };
-    stored.map_err(|e| SnapshotError::Other(e.to_string()))
-}
-
-fn uncertain_label_changes(
-    kind: UndoableMutationKind,
-    prior: &[String],
-) -> (Vec<String>, Vec<String>) {
-    let had = |label: &str| prior.iter().any(|l| l == label);
-    let inbox = || {
-        if had("INBOX") {
-            vec!["INBOX".to_string()]
-        } else {
-            Vec::new()
-        }
-    };
-    let added = |label: &str| {
-        if had(label) {
-            Vec::new()
-        } else {
-            vec![label.to_string()]
-        }
-    };
-    match kind {
-        UndoableMutationKind::Archive
-        | UndoableMutationKind::ReadAndArchive
-        | UndoableMutationKind::DeskDone
-        | UndoableMutationKind::ModeDone => (inbox(), Vec::new()),
-        UndoableMutationKind::Trash => (inbox(), added("TRASH")),
-        UndoableMutationKind::Spam => (inbox(), added("SPAM")),
-        UndoableMutationKind::Labels => (prior.to_vec(), Vec::new()),
-        UndoableMutationKind::SetRead
-        | UndoableMutationKind::Star
-        | UndoableMutationKind::Deferral
-        | UndoableMutationKind::Highlight => (Vec::new(), Vec::new()),
-    }
-}
-
-fn classify_provider_error(error: mxr_core::MxrError) -> SnapshotError {
-    let message = error.to_string();
-    let lower = message.to_lowercase();
-    let irreversible = lower.contains("not found")
-        || lower.contains("expunge")
-        || lower.contains("does not exist")
-        || lower.contains("no such message");
-    if irreversible {
-        SnapshotError::Irreversible(message)
-    } else {
-        SnapshotError::Other(message)
-    }
-}
-
 fn mutation_message_ids(cmd: &MutationCommand) -> &[mxr_core::MessageId] {
     match cmd {
         MutationCommand::Archive { message_ids }
@@ -2312,17 +2290,6 @@ fn mutation_message_ids(cmd: &MutationCommand) -> &[mxr_core::MessageId] {
         | MutationCommand::Move { message_ids, .. }
         | MutationCommand::Route { message_ids, .. } => message_ids,
     }
-}
-
-async fn apply_mutation_to_envelope(
-    state: &AppState,
-    provider: &dyn mxr_core::MailSyncProvider,
-    mutation_id: &str,
-    cmd: &MutationCommand,
-    envelope: &Envelope,
-) -> Result<(), ApplyError> {
-    let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
-    apply_mutation_under_guard(state, provider, &provider_guard, mutation_id, cmd, envelope).await
 }
 
 async fn apply_resolved_under_guard(
@@ -2352,6 +2319,21 @@ async fn apply_resolved_under_guard(
                 .await
         }
     }
+}
+
+async fn settled_envelope(
+    state: &AppState,
+    provider: &dyn mxr_core::MailSyncProvider,
+    provider_guard: &tokio::sync::OwnedMutexGuard<()>,
+    message_id: &mxr_core::MessageId,
+) -> Result<Envelope, String> {
+    super::provider_push::settle(state, provider, provider_guard, message_id).await?;
+    state
+        .store
+        .get_envelope(message_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Message not found: {message_id}"))
 }
 
 async fn apply_label_edit(
@@ -2636,11 +2618,8 @@ async fn apply_mutation_under_guard(
                 .await
                 .map_err(|e| e.to_string())?;
             let resolved_add = resolve_to_provider_ids(&labels, std::slice::from_ref(to_label));
-            let mut remove_refs = vec![from_queue_label.clone()];
-            if *archive && !from_queue_label.eq_ignore_ascii_case("INBOX") {
-                remove_refs.push("INBOX".to_string());
-            }
-            let resolved_remove = resolve_to_provider_ids(&labels, &remove_refs);
+            let resolved_remove =
+                resolve_to_provider_ids(&labels, &route_leaves(from_queue_label, *archive));
             apply_one_mutation(
                 state,
                 provider,
@@ -2746,144 +2725,6 @@ async fn reindex_message_in_search(
     message_id: &mxr_core::MessageId,
 ) -> Result<(), String> {
     reindex_messages_in_search(state, std::slice::from_ref(message_id)).await
-}
-
-const PENDING_REINDEX_BATCH: u32 = 500;
-
-pub(super) async fn reindex_messages_in_search(
-    state: &AppState,
-    message_ids: &[mxr_core::MessageId],
-) -> Result<(), String> {
-    let mut unrecorded = state.search_reindex.lock().await;
-    let pending = state
-        .store
-        .list_search_reindex_pending(PENDING_REINDEX_BATCH)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "failed to list messages waiting for a search reindex");
-            Vec::new()
-        });
-
-    let mut seen = HashSet::new();
-    let targets: Vec<mxr_core::MessageId> = message_ids
-        .iter()
-        .chain(&pending)
-        .chain(unrecorded.iter())
-        .filter(|id| seen.insert((*id).clone()))
-        .cloned()
-        .collect();
-    if targets.is_empty() {
-        return Ok(());
-    }
-
-    let mut batch = mxr_search::SearchUpdateBatch::default();
-    let mut read = Vec::new();
-    let mut skipped = Vec::new();
-    let mut first_error = None;
-    for message_id in targets {
-        match search_entry_from_store(state, &message_id).await {
-            Ok(Some(entry)) => batch.entries.push(entry),
-            Ok(None) => batch.removed_message_ids.push(message_id.clone()),
-            Err(error) => {
-                first_error.get_or_insert(error);
-                skipped.push(message_id);
-                continue;
-            }
-        }
-        read.push(message_id);
-    }
-
-    if let Err(error) = state.search.apply_batch(batch).await {
-        skipped.extend(read);
-        mark_for_reindex(state, &mut unrecorded, skipped).await;
-        return Err(error.to_string());
-    }
-
-    let read: HashSet<_> = read.into_iter().collect();
-    unrecorded.retain(|id| !read.contains(id));
-    let done: Vec<_> = pending.into_iter().filter(|id| read.contains(id)).collect();
-    if let Err(error) = state.store.clear_search_reindex_pending(&done).await {
-        tracing::warn!(%error, "failed to clear reindexed messages from the pending list");
-    }
-
-    match first_error {
-        None => Ok(()),
-        Some(error) => {
-            let count = skipped.len();
-            mark_for_reindex(state, &mut unrecorded, skipped).await;
-            Err(format!(
-                "{count} message(s) left for the next search reindex after a failed read: {error}"
-            ))
-        }
-    }
-}
-
-async fn mark_for_reindex(
-    state: &AppState,
-    unrecorded: &mut HashSet<mxr_core::MessageId>,
-    message_ids: Vec<mxr_core::MessageId>,
-) {
-    match state.store.mark_search_reindex_pending(&message_ids).await {
-        Ok(()) => {
-            for message_id in &message_ids {
-                unrecorded.remove(message_id);
-            }
-        }
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                messages = message_ids.len(),
-                "failed to mark messages for a search reindex; retrying them from memory"
-            );
-            unrecorded.extend(message_ids);
-        }
-    }
-}
-
-async fn search_entry_from_store(
-    state: &AppState,
-    message_id: &mxr_core::MessageId,
-) -> Result<Option<mxr_search::SearchIndexEntry>, String> {
-    let Some(envelope) = state
-        .store
-        .get_envelope(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
-        return Ok(None);
-    };
-    let body = state
-        .store
-        .get_body(message_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    let reply_later = state
-        .store
-        .is_reply_later(message_id)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(Some(mxr_search::SearchIndexEntry {
-        envelope,
-        body,
-        reply_later,
-    }))
-}
-
-pub(crate) async fn drain_search_reindex_pending(state: &AppState) {
-    loop {
-        match state.store.list_search_reindex_pending(1).await {
-            Ok(pending) if pending.is_empty() => return,
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(%error, "startup: failed to list messages waiting for a search reindex");
-                return;
-            }
-        }
-        if let Err(error) = reindex_messages_in_search(state, &[]).await {
-            tracing::warn!(%error, "startup: search reindex of marked messages did not finish");
-            return;
-        }
-    }
 }
 
 pub(super) fn mutation_log_entry(
@@ -3145,19 +2986,14 @@ pub(super) async fn update_draft(state: &AppState, draft: &Draft) -> HandlerResu
         return get_draft(state, &draft.id).await;
     }
     match state.store.get_draft_status(&draft.id).await? {
-        None => Err(crate::handler::HandlerError::Message(format!(
-            "Draft not found: {}",
-            draft.id
-        ))),
+        None => Err(super::draft_content::missing_draft(state, &draft.id).await?),
         Some(DraftStatus::Draft) => Err(crate::handler::HandlerError::Message(
             "draft state changed during edit; retry".to_string(),
         )),
         Some(DraftStatus::Sending) => Err(crate::handler::HandlerError::Message(
             "draft is sending and cannot be edited".to_string(),
         )),
-        Some(DraftStatus::Sent) => Err(crate::handler::HandlerError::Message(
-            "draft has been sent and cannot be edited".to_string(),
-        )),
+        Some(DraftStatus::Sent) => Err(crate::handler::HandlerError::DraftSent),
     }
 }
 
@@ -3715,7 +3551,7 @@ pub(super) async fn send_draft(
     override_safety_token: Option<&str>,
 ) -> HandlerResult {
     let identity = mxr_core::SendIdentity::for_draft(draft);
-    send_draft_reviewed(state, draft, Some(&identity), override_safety_token).await
+    send_draft_reviewed(state, draft, Some(&identity), override_safety_token, false).await
 }
 
 pub(super) async fn send_draft_reviewed(
@@ -3723,8 +3559,13 @@ pub(super) async fn send_draft_reviewed(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
+    only_if_held: bool,
 ) -> HandlerResult {
-    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, false).await
+    let limits = SendLimits {
+        portable: false,
+        only_if_held,
+    };
+    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, limits).await
 }
 
 pub(super) async fn send_draft_remote(
@@ -3732,8 +3573,21 @@ pub(super) async fn send_draft_remote(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
+    only_if_held: bool,
 ) -> HandlerResult {
-    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, true).await
+    let limits = SendLimits {
+        portable: true,
+        only_if_held,
+    };
+    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, limits).await
+}
+
+/// `portable`: the request came from another machine, so the draft may not
+/// name local files. `only_if_held`: a cancel that came first wins.
+#[derive(Debug, Clone, Copy, Default)]
+struct SendLimits {
+    portable: bool,
+    only_if_held: bool,
 }
 
 async fn send_draft_reviewed_scoped(
@@ -3741,8 +3595,9 @@ async fn send_draft_reviewed_scoped(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
-    portable: bool,
+    limits: SendLimits,
 ) -> HandlerResult {
+    let portable = limits.portable;
     let identity = identity.ok_or("Reviewed send identity is required; upgrade the client")?;
     if identity.expected_revision != draft.revision.unwrap_or(0) {
         return Err("Reviewed draft revision does not match send identity".into());
@@ -3815,7 +3670,7 @@ async fn send_draft_reviewed_scoped(
             .insert_draft_if_absent(&materialize_text_alternative(draft))
             .await?;
     }
-    send_stored_draft_locked(state, &draft.id, identity, override_safety_token, portable).await
+    send_stored_draft_locked(state, &draft.id, identity, override_safety_token, limits).await
 }
 
 pub(super) async fn check_before_send(state: &AppState, draft: &Draft) -> Result<(), HandlerError> {
@@ -3873,7 +3728,15 @@ pub(super) async fn cancel_scheduled_send(
     if state.store.cancel_scheduled_send(draft_id).await? {
         return Ok(ResponseData::Ack);
     }
-    Err(if state.store.send_has_started(draft_id).await? {
+    Err(stopped_send(state, draft_id).await?)
+}
+
+/// Why a draft is no longer held: its send started, or someone cancelled it.
+async fn stopped_send(
+    state: &AppState,
+    draft_id: &mxr_core::DraftId,
+) -> Result<HandlerError, HandlerError> {
+    Ok(if state.store.send_has_started(draft_id).await? {
         HandlerError::ScheduledSendStarted
     } else {
         HandlerError::SendNotScheduled
@@ -3915,7 +3778,14 @@ pub(crate) async fn send_stored_draft_reviewed(
         return Err("A saved draft's reviewed revision is required".into());
     }
     let _draft_guard = state.acquire_draft_operation(draft_id).await;
-    send_stored_draft_locked(state, draft_id, identity, override_safety_token, false).await
+    send_stored_draft_locked(
+        state,
+        draft_id,
+        identity,
+        override_safety_token,
+        SendLimits::default(),
+    )
+    .await
 }
 
 pub(crate) async fn send_stored_draft_reviewed_locked(
@@ -3926,7 +3796,7 @@ pub(crate) async fn send_stored_draft_reviewed_locked(
     if identity.expected_revision <= 0 {
         return Err("A saved draft's reviewed revision is required".into());
     }
-    send_stored_draft_locked(state, draft_id, identity, None, false).await
+    send_stored_draft_locked(state, draft_id, identity, None, SendLimits::default()).await
 }
 
 pub(super) async fn send_stored_draft_remote(
@@ -3940,7 +3810,11 @@ pub(super) async fn send_stored_draft_remote(
         return Err("A saved draft's reviewed revision is required".into());
     }
     let _guard = state.acquire_draft_operation(draft_id).await;
-    send_stored_draft_locked(state, draft_id, identity, override_safety_token, true).await
+    let limits = SendLimits {
+        portable: true,
+        only_if_held: false,
+    };
+    send_stored_draft_locked(state, draft_id, identity, override_safety_token, limits).await
 }
 
 async fn send_stored_draft_locked(
@@ -3948,8 +3822,9 @@ async fn send_stored_draft_locked(
     draft_id: &mxr_core::DraftId,
     identity: &mxr_core::SendIdentity,
     override_safety_token: Option<&str>,
-    portable: bool,
+    limits: SendLimits,
 ) -> HandlerResult {
+    let portable = limits.portable;
     state
         .ensure_effects_allowed()
         .map_err(HandlerError::Message)?;
@@ -4077,7 +3952,12 @@ async fn send_stored_draft_locked(
     .await?;
     let advanced = match state
         .store
-        .claim_approved_send(identity, &approval, &rfc2822_message_id)
+        .claim_approved_send(
+            identity,
+            &approval,
+            &rfc2822_message_id,
+            limits.only_if_held,
+        )
         .await
     {
         Ok(advanced) => advanced,
@@ -4088,6 +3968,9 @@ async fn send_stored_draft_locked(
     };
     if !advanced {
         super::send_recovery::discard_files(state, identity, &approval).await;
+        if limits.only_if_held && !state.store.is_send_held(draft_id).await? {
+            return Err(stopped_send(state, draft_id).await?);
+        }
         return Err("Draft send is blocked or the reviewed revision changed; inspect its send outcome before retrying".into());
     }
     draft = approval.draft;
@@ -4393,7 +4276,7 @@ struct SenderFootprintSelection {
     envelopes: Vec<Envelope>,
 }
 
-fn is_from_a_list(envelope: &Envelope) -> bool {
+pub(super) fn is_from_a_list(envelope: &Envelope) -> bool {
     !matches!(envelope.unsubscribe, UnsubscribeMethod::None)
 }
 
@@ -4440,7 +4323,8 @@ async fn select_sender_footprint(
             _ => break,
         }
     }
-    if envelopes.iter().any(is_from_a_list) {
+    let sends_a_list = envelopes.iter().any(is_from_a_list);
+    if sends_a_list {
         envelopes.retain(is_from_a_list);
     }
     Ok(SenderFootprintSelection {
@@ -4706,6 +4590,8 @@ pub(super) async fn set_flags(
     }
 
     let provider = state.get_provider(Some(&envelope.account_id))?;
+    let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
+    let envelope = settled_envelope(state, provider.as_ref(), &provider_guard, message_id).await?;
     let provider_id = envelope.provider_id.clone();
     let mutation_id = uuid::Uuid::now_v7().to_string();
 
@@ -4893,6 +4779,17 @@ mod mutation_dedup_invariant_tests {
     };
     use std::time::Duration;
 
+    async fn apply_alone(
+        state: &AppState,
+        provider: &dyn mxr_core::MailSyncProvider,
+        mutation_id: &str,
+        cmd: &MutationCommand,
+        envelope: &Envelope,
+    ) -> Result<(), ApplyError> {
+        let guard = state.acquire_provider_operation(&envelope.account_id).await;
+        apply_resolved_under_guard(state, provider, &guard, mutation_id, cmd, envelope, None).await
+    }
+
     struct SlowMutationProvider {
         account_id: AccountId,
         calls: AtomicUsize,
@@ -5015,8 +4912,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = cmd.clone();
             let envelope = envelope.clone();
             tokio::spawn(async move {
-                apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, &envelope)
-                    .await
+                apply_alone(&state, provider.as_ref(), mutation_id, &cmd, &envelope).await
             })
         };
         let second = {
@@ -5025,8 +4921,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = cmd.clone();
             let envelope = envelope.clone();
             tokio::spawn(async move {
-                apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, &envelope)
-                    .await
+                apply_alone(&state, provider.as_ref(), mutation_id, &cmd, &envelope).await
             })
         };
 
@@ -5099,7 +4994,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = MutationCommand::Archive {
                 message_ids: vec![envelope.id.clone()],
             };
-            apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, envelope)
+            apply_alone(&state, provider.as_ref(), mutation_id, &cmd, envelope)
                 .await
                 .unwrap();
         }
@@ -5735,6 +5630,7 @@ mod sent_append_tests {
             .subject("Filed by an older release")
             .build();
         legacy.id = legacy_id.clone();
+        legacy.message_id_header = Some("<append-existing@example.com>".to_string());
         state.store.upsert_envelope(&legacy).await.unwrap();
 
         let draft = sent_draft(&account_id);

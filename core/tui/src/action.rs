@@ -134,6 +134,7 @@ pub enum Action {
     TodoPrimary,
     TodoDone,
     TodoSchedule,
+    TodoLater(crate::app::SnoozePreset),
     TodoEdit,
     TodoDismiss,
     TodoMightNeedYou,

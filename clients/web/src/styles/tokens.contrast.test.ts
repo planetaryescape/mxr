@@ -82,8 +82,8 @@ describe("the contrast helper", () => {
   });
 
   test("matches the figures in docs/blueprint/27 for Midnight's faint text", () => {
-    expect(contrast("#808fa0", "#0d161f")).toBeCloseTo(5.52, 1);
-    expect(contrast("#808fa0", "#17202a")).toBeCloseTo(4.98, 1);
+    expect(contrast("#8e8e92", "#0c0c0e")).toBeCloseTo(6, 1);
+    expect(contrast("#8e8e92", "#17263d")).toBeCloseTo(4.66, 1);
   });
 
   test("reads hsl() and oklch() values", () => {
@@ -93,7 +93,7 @@ describe("the contrast helper", () => {
 });
 
 describe.each(Object.keys(THEMES) as Theme[])("%s text tiers", (theme) => {
-  test.each(["ink-room", "ink-desk", "ink-lamp"])(
+  test.each(["ink-room", "ink-desk", "ink-lamp", "selection"])(
     "text-1, text-2 and text-3 pass 4.5:1 on %s",
     (ink) => {
       for (const tier of ["text-1", "text-2", "text-3"]) {

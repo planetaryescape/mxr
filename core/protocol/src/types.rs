@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 mod arrivals;
 mod assistant;
 mod classify;
+mod clock;
 mod compose_assist;
 mod desk;
 mod draft_provenance;
@@ -34,6 +35,7 @@ mod updates;
 pub use arrivals::*;
 pub use assistant::*;
 pub use classify::*;
+pub use clock::*;
 pub use compose_assist::*;
 pub use desk::*;
 pub use draft_provenance::*;
@@ -552,6 +554,11 @@ pub struct ActivityEntry {
     pub redacted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutation_id: Option<String>,
+    /// The mail that the action touched, looked up when the log is read:
+    /// "Lease renewal, Sam Okafor" or "Lease renewal, Sam Okafor and 4 more".
+    /// Absent when the details were erased or the mail is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1928,6 +1935,10 @@ pub enum Request {
         draft: Draft,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         override_safety_token: Option<String>,
+        /// Send only while `ScheduleSend` still holds this draft. If the
+        /// hold is gone, someone cancelled it, and nothing is sent.
+        #[serde(default)]
+        only_if_held: bool,
     },
     GetSendOutcome {
         account_id: AccountId,
@@ -3091,7 +3102,8 @@ pub enum Request {
     /// hidden by tuning or expiry, and nothing that arrived after it. A
     /// thread no other mode holds is archived at the provider when
     /// `modes.archive_on_last_done` is on. `source_key` lets go of one
-    /// source only. `dry_run` returns the same selection; pass its
+    /// source only, and `line_id` narrows that to one line of the digest:
+    /// the emails in its `message_ids`. `dry_run` returns the same selection; pass its
     /// `selection_token` back and the run refuses if the cut changed in
     /// between. Returns `ResponseData::UpdatesLetGo`.
     LetGoDigest {
@@ -3101,6 +3113,8 @@ pub enum Request {
         cut: Option<chrono::DateTime<chrono::Utc>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection_token: Option<String>,
         #[serde(default)]
@@ -6908,6 +6922,15 @@ pub enum DaemonEvent {
         #[serde(default)]
         total: usize,
     },
+    /// Unread mail that is from a person or became a to-do, sent once each
+    /// email has been sorted. `NewMessages` comes first and names everything
+    /// that arrived; a client that notifies only for people and to-dos
+    /// listens to this one instead.
+    PeopleAndTodosArrived {
+        account_id: AccountId,
+        /// Newest first, at most 50.
+        items: Vec<ArrivalItemData>,
+    },
     MessageUnsnoozed {
         message_id: MessageId,
     },
@@ -7041,6 +7064,7 @@ impl DaemonEvent {
             Self::SyncCompleted { .. }
             | Self::SyncError { .. }
             | Self::NewMessages { .. }
+            | Self::PeopleAndTodosArrived { .. }
             | Self::MessageUnsnoozed { .. }
             | Self::ReminderTriggered { .. }
             | Self::LabelCountsUpdated { .. }

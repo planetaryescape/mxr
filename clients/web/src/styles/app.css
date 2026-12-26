@@ -10,6 +10,12 @@
 @import "./shadcn.css";
 @import "tw-animate-css";
 
+@media (min-width: 640px) {
+  :root {
+    --shell-topbar-h: 0px;
+  }
+}
+
 /* `dark:` utilities follow the resolved theme scheme, not a `.dark` class. */
 @custom-variant dark (&:where([data-scheme="dark"], [data-scheme="dark"] *));
 
@@ -49,6 +55,11 @@
 @utility countdown-drain {
   animation: countdown-drain var(--countdown-duration) linear forwards;
   transform-origin: left;
+}
+
+[data-sonner-toaster]:hover .undo-drain,
+[data-sonner-toaster]:focus-within .undo-drain {
+  animation-play-state: paused;
 }
 
 :root[data-motion="reduced"] .countdown-drain {
@@ -226,7 +237,7 @@
 
 /*
  * App shell. A resizable sidebar beside the shell grid (AppShell.tsx):
- * topbar, main and status bar bands, and the right rail as a second
+ * main and status bar bands (a top bar on phones), and the right rail as a second
  * column when open. Below 1280px the sidebar is pinned to its icon rail,
  * with no handle, so list and reader keep their width; below 1024px the
  * right rail becomes an overlay sheet instead of a column. The pins beat
@@ -246,9 +257,8 @@
   min-width: 0;
   height: 100%;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--shell-topbar-h) minmax(0, 1fr) var(--shell-statusbar-h);
+  grid-template-rows: minmax(0, 1fr) var(--shell-statusbar-h);
   grid-template-areas:
-    "topbar"
     "main"
     "statusbar";
 }
@@ -256,7 +266,6 @@
 .app-shell[data-rightrail-open="true"] {
   grid-template-columns: minmax(0, 1fr) var(--shell-rightrail-w);
   grid-template-areas:
-    "topbar topbar"
     "main rightrail"
     "statusbar statusbar";
 }
@@ -274,17 +283,16 @@
   }
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1439px) {
   .app-shell[data-rightrail-open="true"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "topbar"
       "main"
       "statusbar";
   }
   .app-shell-rightrail {
     position: fixed;
-    inset: var(--shell-topbar-h) 0 var(--shell-statusbar-h) auto;
+    inset: 0 var(--shell-assistant-w, 0px) var(--shell-statusbar-h) auto;
     width: min(var(--shell-rightrail-w), 92vw);
     z-index: 40;
     box-shadow: -16px 0 40px -12px rgb(0 0 0 / 0.45);
@@ -331,7 +339,6 @@
 
 .app-shell-topbar {
   grid-area: topbar;
-  border-bottom: 1px solid var(--border);
   background-color: var(--background);
   display: flex;
   align-items: center;
@@ -471,6 +478,9 @@
       "main"
       "tabs";
   }
+  .app-shell-rightrail {
+    top: var(--shell-topbar-h);
+  }
   .app-frame > [data-shell-pane="sidebar"] {
     display: none !important;
   }
@@ -491,17 +501,15 @@
 .app-shell-statusbar {
   grid-area: statusbar;
   position: relative;
-  border-top: 1px solid var(--border);
-  background-color: var(--sidebar);
+  border-top: 1px solid var(--rule-soft);
+  background-color: var(--background);
   display: flex;
   align-items: center;
   min-width: 0;
   padding: 0 calc(var(--spacing) * 3);
   gap: calc(var(--spacing) * 3);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
-  font-family: var(--font-mono);
-  font-variation-settings: var(--rec-mono);
 }
 
 /*
@@ -536,6 +544,10 @@
   max-width: 44rem;
 }
 
+.mode-frame[data-frame="focus"] {
+  max-width: 52rem;
+}
+
 .mode-frame[data-frame="full"] {
   max-width: none;
 }
@@ -556,7 +568,7 @@
 }
 
 @container mode-page (min-width: 1280px) {
-  .mode-frame[data-frame="wide"] {
+  .mode-frame:is([data-frame="wide"], [data-frame="focus"]) {
     max-width: var(--frame-wide);
   }
   .mode-columns[data-split="true"] {
@@ -665,18 +677,9 @@ svg.low-tide {
   }
 }
 
-/*
- * Avatar initials on a tint of their hue (see components/avatarTone.ts).
- * On light themes the hue alone is too pale for 11px text on its own tint,
- * so the ink is pulled toward the foreground.
- */
 .avatar-tone {
-  background-color: color-mix(in oklab, var(--tone) 20%, transparent);
-  color: var(--tone);
-}
-
-[data-scheme="light"] .avatar-tone {
-  color: color-mix(in oklab, var(--tone) 55%, var(--foreground));
+  background-color: var(--subtle);
+  color: var(--text-2);
 }
 
 /*
@@ -716,14 +719,32 @@ svg.low-tide {
   pointer-events: auto;
 }
 
+[data-sonner-toast][data-removed="true"] {
+  pointer-events: none;
+}
+
+section:has(
+    > [data-sonner-toaster][data-y-position="bottom"]:not([data-x-position="center"])
+      > [data-sonner-toast]:not([data-removed="true"])
+  )
+  > [data-sonner-toaster][data-y-position="bottom"][data-x-position="center"] {
+  margin-bottom: 6.5rem;
+}
+section:has(
+    > [data-sonner-toaster][data-y-position="bottom"][data-x-position="left"]
+      > [data-sonner-toast]:not([data-removed="true"])
+  )
+  > [data-sonner-toaster][data-y-position="bottom"][data-x-position="center"] {
+  left: calc(var(--offset-left) + var(--width) / 2);
+}
+
 /*
- * Toasts (D140): a confirmation sits on the overlay surface in the first text
+ * Toasts (D208): a confirmation sits on the overlay surface in the first text
  * tier, with a small status-coloured icon and a quiet Undo; the page's loudest
- * thing is never the thing you just did. Sonner's rich colours stay on for
- * warning and error only, mapped to the theme's solid tone and that tone's
- * foreground (AA in every theme; sonner's own light defaults are 3.1:1), and
- * their Undo inverts the pair so it keeps the same contrast. Success and info
- * take the normal pair, so no filled block. Neutral changes with an undo are
+ * thing is never the thing you just did. Only an error is a filled block, in
+ * the theme's solid tone and that tone's foreground (AA in every theme;
+ * sonner's own light defaults are 3.1:1), and its Undo inverts the pair so it
+ * keeps the same contrast. Success, info and warning take the normal pair. Neutral changes with an undo are
  * info.
  */
 :root [data-sonner-toaster][data-sonner-theme] {
@@ -737,9 +758,9 @@ svg.low-tide {
   --info-bg: var(--normal-bg);
   --info-border: var(--normal-border);
   --info-text: var(--normal-text);
-  --warning-bg: var(--warning);
-  --warning-border: var(--warning);
-  --warning-text: var(--warning-foreground);
+  --warning-bg: var(--normal-bg);
+  --warning-border: var(--normal-border);
+  --warning-text: var(--normal-text);
   --error-bg: var(--destructive);
   --error-border: var(--destructive);
   --error-text: var(--destructive-foreground);
@@ -747,32 +768,40 @@ svg.low-tide {
 
 :root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   font-family: var(--font-sans);
-  /* A short drop-in and fade: sonner's own times, on the motion tokens. */
+  /* A toast fades where it stands. Sliding in would cross the lit row. */
   transition-duration: var(--motion-duration-slow);
   transition-timing-function: var(--motion-ease);
 }
 
+:root [data-sonner-toaster] [data-sonner-toast][data-mounted="false"],
+:root
+  [data-sonner-toaster]
+  [data-sonner-toast][data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  --y: translateY(0);
+}
+
 :root [data-sonner-toast][data-type="success"] [data-icon] {
   color: var(--success);
+}
+:root [data-sonner-toast][data-type="warning"] [data-icon] {
+  color: var(--warning);
 }
 :root [data-sonner-toast][data-type="info"] [data-icon] {
   color: var(--text-2);
 }
 
 /* Undo on a confirmation: a quiet outlined button, not a filled block. */
-:root [data-sonner-toast][data-type="success"] [data-button],
-:root [data-sonner-toast][data-type="info"] [data-button] {
+:root [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+:root [data-sonner-toast][data-styled="true"] [data-button] {
   background: transparent;
   color: var(--text-1);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
-:root [data-sonner-toast][data-type="success"] [data-button]:hover,
-:root [data-sonner-toast][data-type="info"] [data-button]:hover {
+:root [data-sonner-toast][data-styled="true"] [data-button]:hover {
   background: var(--accent);
-}
-:root [data-sonner-toast][data-rich-colors="true"][data-type="warning"] [data-button] {
-  background: var(--warning-text);
-  color: var(--warning-bg);
 }
 :root [data-sonner-toast][data-rich-colors="true"][data-type="error"] [data-button] {
   background: var(--error-text);
@@ -841,4 +870,169 @@ svg.low-tide {
   font: 11px/18px var(--font-sans);
   color: var(--reader-muted);
   white-space: nowrap;
+}
+
+/*
+ * Touch targets on the settings and tools pages: at least 44px tall (WCAG
+ * 2.5.5). Small marks (switch, checkbox) keep their size and grow only the
+ * area that takes the tap.
+ */
+@media (pointer: coarse) {
+  :is([data-page-pane], [data-touch-pane]) {
+    :is(button, [role="combobox"], select, summary, [role="tab"], [data-slot="button"]):not(
+      [role="switch"],
+      [role="checkbox"]
+    ),
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]) {
+      min-height: 2.75rem;
+    }
+    summary {
+      padding-block: 0.875rem;
+    }
+    [role="tablist"],
+    div:has(> [data-choice-controls]) {
+      height: 2.75rem;
+    }
+    :is(button, [data-slot="button"]):not([role="switch"], [role="checkbox"]) {
+      min-width: 2.75rem;
+    }
+    input[type="range"] {
+      height: 2.75rem;
+    }
+    [role="switch"],
+    [role="checkbox"] {
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 50% auto auto 50%;
+        width: 2.75rem;
+        height: 2.75rem;
+        transform: translate(-50%, -50%);
+      }
+    }
+  }
+}
+
+/*
+ * The Mac app draws its close, minimise and zoom buttons over the page.
+ * These rules keep that corner clear; the app falls back to a normal title
+ * bar when `--desktop-titlebar` is not `overlay`.
+ */
+html[data-desktop="macos"] {
+  --desktop-titlebar: overlay;
+  --desktop-titlebar-h: 48px;
+  --desktop-buttons-w: 88px;
+}
+
+html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
+  --shell-sidebar-collapsed-w: var(--desktop-buttons-w);
+
+  & .app-shell-sidebar {
+    padding-top: var(--desktop-titlebar-h);
+  }
+
+  @media (min-width: 640px) {
+    & [data-from-left] {
+      padding-top: var(--desktop-titlebar-h);
+    }
+  }
+
+  & header.app-shell-topbar,
+  & header:not(.app-shell-topbar):has(+ #main) {
+    padding-left: var(--desktop-buttons-w);
+  }
+
+  & [data-window-size] {
+    top: var(--desktop-titlebar-h);
+  }
+
+  @media (max-width: 639px) {
+    & [role="dialog"]:not([data-window-size]) > [data-compose-surface] > :first-child {
+      padding-left: var(--desktop-buttons-w);
+    }
+  }
+}
+
+/*
+ * On a phone a long menu opens as a sheet from the bottom edge. The menu
+ * library sets its place with inline styles, so these need to win over them.
+ */
+@media (max-width: 639px) {
+  [data-radix-popper-content-wrapper]:has(> [data-phone-sheet]) {
+    inset: auto 0 0 !important;
+    min-width: 0 !important;
+    transform: none !important;
+
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-color: var(--scrim);
+    }
+
+    & > [data-phone-sheet] {
+      position: relative;
+      width: 100%;
+      max-height: 80dvh;
+      padding: 0.5rem 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+      border-width: 1px 0 0;
+      border-radius: 0.75rem 0.75rem 0 0;
+      transform-origin: bottom;
+    }
+  }
+}
+
+/*
+ * A strip that scrolls sideways fades at the edge that hides more of it. A
+ * browser without scroll timelines shows the strip without the fade.
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-x {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 2rem;
+  }
+  10%,
+  90% {
+    --fade-start: 2rem;
+    --fade-end: 2rem;
+  }
+  100% {
+    --fade-start: 2rem;
+    --fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .scroll-fade-x {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+  }
+  .scroll-fade-y {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self block);
+  }
 }

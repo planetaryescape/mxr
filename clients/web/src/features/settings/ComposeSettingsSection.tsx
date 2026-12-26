@@ -2,15 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { ConfirmDelete, Field, SelectSetting } from "./settingsParts";
+import {
+  ConfirmDelete,
+  Field,
+  SelectSetting,
+  SettingGroup,
+  SettingItem,
+  SettingItems,
+  SettingNote,
+} from "./settingsParts";
 import { mxr } from "@/api/client";
-import { Badge } from "@/components/ui/badge";
+import { PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { fetchAccounts, setDefaultAccount } from "@/features/accounts/api";
 import { useUiPrefs, type ComposeEditor, type UndoSendSeconds } from "@/state/uiPrefsStore";
-import { SectionHeading } from "@/components/SectionHeading";
 
 export function ComposeSettingsSection() {
   const qc = useQueryClient();
@@ -44,18 +51,18 @@ export function ComposeSettingsSection() {
   const saveComposeModel = useMutation({
     mutationFn: (model: string) => {
       const config = llmConfig.data?.config;
-      if (!config) throw new Error("Language model settings are not loaded");
+      if (!config) throw new Error("These settings have not loaded yet");
       return mxr().post("/api/v1/platform/llm/config", {
         body: { ...config, compose_model: model },
       });
     },
     onSuccess: () => {
-      toast.success("Drafting model saved");
+      toast.success("Saved");
       void qc.invalidateQueries({ queryKey: ["llm-config"] });
       void qc.invalidateQueries({ queryKey: ["compose-models"] });
     },
     onError: (error) =>
-      toast.error("Drafting model could not be saved", {
+      toast.error("Couldn't save that", {
         description: error.message,
       }),
   });
@@ -68,7 +75,7 @@ export function ComposeSettingsSection() {
       void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (error) =>
-      toast.error("Default account update failed", {
+      toast.error("Couldn't change the default account", {
         description: error.message,
       }),
   });
@@ -80,7 +87,7 @@ export function ComposeSettingsSection() {
       setSignatureBody("");
       void qc.invalidateQueries({ queryKey: ["signatures"] });
     },
-    onError: (error) => toast.error("Signature save failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't save the signature", { description: error.message }),
   });
   const remove = useMutation({
     mutationFn: deleteSignature,
@@ -89,206 +96,177 @@ export function ComposeSettingsSection() {
       void qc.invalidateQueries({ queryKey: ["signatures"] });
       void qc.invalidateQueries({ queryKey: ["signature-defaults"] });
     },
-    onError: (error) => toast.error("Signature delete failed", { description: error.message }),
+    onError: (error) =>
+      toast.error("Couldn't delete the signature", { description: error.message }),
   });
   const setDefaultSignature = useMutation({
     mutationFn: setSignatureDefault,
     onSuccess: () => {
-      toast.success("Signature default updated");
+      toast.success("Signature updated");
       void qc.invalidateQueries({ queryKey: ["signature-defaults"] });
     },
     onError: (error) =>
-      toast.error("Signature default update failed", { description: error.message }),
+      toast.error("Couldn't change the signature", { description: error.message }),
   });
 
   const rows = accounts.data?.accounts ?? [];
   const signatureRows = signatures.data?.signatures ?? [];
   const defaultRows = defaults.data?.defaults ?? [];
 
+  const defaultAccount = rows.find((account) => account.is_default);
+  const usedFor = (name: string, kind: "new" | "reply") =>
+    defaultRows.some((item) => item.signature.name === name && item.kind === kind);
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-4">
-        <section>
-          <SelectSetting
-            label="Draft with"
-            description="Default model for each new draft. You can choose another model for an individual draft."
-            value={llmConfig.data?.config?.compose_model || "__default"}
-            options={[
-              {
-                value: "__default",
-                label: `Use language model default (${llmConfig.data?.config?.model ?? "not set"})`,
-              },
-              ...(composeModels.data?.models?.choices ?? [])
-                .filter((choice) => choice.available)
-                .map((choice) => ({ value: choice.id, label: choice.label })),
-            ]}
-            onChange={(model) => saveComposeModel.mutate(model === "__default" ? "" : model)}
-          />
-          <SelectSetting<ComposeEditor>
-            label="Editor"
-            description="CodeMirror with vim keys, or a rich-text editor."
-            value={composeEditor}
-            options={[
-              { value: "codemirror-vim", label: "CodeMirror (vim)" },
-              { value: "tiptap", label: "Rich text" },
-            ]}
-            onChange={setComposeEditor}
-          />
-          <SelectSetting
-            label="Undo send window"
-            description="Time to cancel after pressing send, with undo or from the toast."
-            value={String(undoSendSeconds)}
-            options={[
-              { value: "0", label: "Send immediately" },
-              { value: "5", label: "5 seconds" },
-              { value: "10", label: "10 seconds" },
-              { value: "30", label: "30 seconds" },
-            ]}
-            onChange={(value) => setUndoSendSeconds(Number(value) as UndoSendSeconds)}
-          />
-        </section>
+    <>
+      <SelectSetting<ComposeEditor>
+        label="Editor"
+        description="How you type a message."
+        value={composeEditor}
+        options={[
+          { value: "markdown", label: "Plain text" },
+          { value: "tiptap", label: "Rich text" },
+          { value: "codemirror-vim", label: "Vim keys" },
+        ]}
+        onChange={setComposeEditor}
+      />
+      <SelectSetting
+        label="Time to undo a send"
+        description="How long mxr waits before a message leaves."
+        value={String(undoSendSeconds)}
+        options={[
+          { value: "0", label: "Send at once" },
+          { value: "5", label: "5 seconds" },
+          { value: "10", label: "10 seconds" },
+          { value: "30", label: "30 seconds" },
+        ]}
+        onChange={(value) => setUndoSendSeconds(Number(value) as UndoSendSeconds)}
+      />
+      {rows.length > 0 ? (
+        <SelectSetting
+          label="Default account"
+          description="New messages start from this address. You can change it in any message."
+          value={defaultAccount ? (defaultAccount.key ?? defaultAccount.account_id) : ""}
+          options={rows.map((account) => ({
+            value: account.key ?? account.account_id,
+            label: account.email,
+          }))}
+          onChange={(key) => makeDefault.mutate(key)}
+        />
+      ) : null}
+      <SelectSetting
+        label="Draft with"
+        description="What writes a first draft when you ask for one. You can change it in any message."
+        value={llmConfig.data?.config?.compose_model || "__default"}
+        options={[
+          { value: "__default", label: "Same as summaries" },
+          ...(composeModels.data?.models?.choices ?? [])
+            .filter((choice) => choice.available)
+            .map((choice) => ({ value: choice.id, label: choice.label })),
+        ]}
+        onChange={(model) => saveComposeModel.mutate(model === "__default" ? "" : model)}
+      />
 
-        <section className="space-y-3 border-b border-border/60 pb-6">
+      <SettingGroup
+        label="Signatures"
+        description="The same signatures work everywhere you use mxr."
+      >
+        {signatures.isLoading ? (
+          <PageSkeleton rows={2} label="Loading signatures" />
+        ) : signatureRows.length === 0 ? (
+          <SettingNote className="py-3">Signatures you save below appear here.</SettingNote>
+        ) : (
+          <SettingItems label="Signatures">
+            {signatureRows.map((signature) => {
+              const uses = [
+                usedFor(signature.name, "new") ? "new messages" : null,
+                usedFor(signature.name, "reply") ? "replies" : null,
+              ].filter(Boolean);
+              return (
+                <SettingItem
+                  key={signature.id}
+                  title={signature.name}
+                  meta={
+                    <>
+                      <span className="block whitespace-pre-wrap">{signature.body}</span>
+                      {uses.length > 0 ? (
+                        <span className="mt-1 block text-text-1">
+                          Used for {uses.join(" and ")}
+                        </span>
+                      ) : null}
+                    </>
+                  }
+                  actions={
+                    <>
+                      {(["new", "reply"] as const)
+                        .filter((kind) => !usedFor(signature.name, kind))
+                        .map((kind) => (
+                          <Button
+                            key={kind}
+                            variant="outline"
+                            size="sm"
+                            disabled={setDefaultSignature.isPending}
+                            aria-label={`Use ${signature.name} for ${kind === "new" ? "new messages" : "replies"}`}
+                            onClick={() =>
+                              setDefaultSignature.mutate({ name: signature.name, kind })
+                            }
+                          >
+                            {kind === "new" ? "Use for new messages" : "Use for replies"}
+                          </Button>
+                        ))}
+                      <ConfirmDelete
+                        what={`signature ${signature.name}`}
+                        description="New drafts stop using it. Drafts that already contain it keep their text."
+                        disabled={remove.isPending}
+                        onConfirm={() => remove.mutate(signature.name)}
+                      />
+                    </>
+                  }
+                />
+              );
+            })}
+          </SettingItems>
+        )}
+      </SettingGroup>
+      <SettingGroup label="Add a signature">
+        <form
+          className="grid gap-4 py-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (signatureName.trim() && signatureBody.trim()) save.mutate();
+          }}
+        >
+          <Field label="Name" htmlFor="signature-name">
+            <Input
+              id="signature-name"
+              autoComplete="off"
+              value={signatureName}
+              onChange={(event) => setSignatureName(event.target.value)}
+              placeholder="Work"
+              className="h-8 max-w-60 text-sm"
+            />
+          </Field>
+          <Field label="Text" htmlFor="signature-body">
+            <Textarea
+              id="signature-body"
+              value={signatureBody}
+              onChange={(event) => setSignatureBody(event.target.value)}
+              className="min-h-24 text-sm"
+              placeholder={"Best,\nYou"}
+            />
+          </Field>
           <div>
-            <SectionHeading>Default account</SectionHeading>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Used for new drafts unless a reply or sender choice overrides it.
-            </p>
-          </div>
-          <div className="divide-y divide-border">
-            {accounts.isLoading ? (
-              <div className="py-2 text-xs text-muted-foreground">Loading accounts...</div>
-            ) : rows.length === 0 ? (
-              <div className="py-2 text-xs text-muted-foreground">No accounts configured.</div>
-            ) : (
-              rows.map((account) => {
-                const key = account.key ?? account.account_id;
-                return (
-                  <div
-                    key={account.account_id}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-medium">{account.name || account.email}</div>
-                      <div className="font-mono text-2xs text-muted-foreground">
-                        {account.email}
-                      </div>
-                    </div>
-                    {account.is_default ? (
-                      <Badge variant="secondary">default</Badge>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={makeDefault.isPending}
-                        aria-label={`Use ${account.name || account.email} as compose default`}
-                        onClick={() => makeDefault.mutate(key)}
-                      >
-                        Use default
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
-
-        <section className="space-y-4">
-          <div>
-            <SectionHeading>Signatures</SectionHeading>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Signature blocks are stored in the daemon and shared with CLI compose.
-            </p>
-          </div>
-          <div className="grid max-w-xl gap-3 [&>button]:justify-self-start">
-            <Field label="Signature name">
-              <Input
-                aria-label="Signature name"
-                value={signatureName}
-                onChange={(event) => setSignatureName(event.target.value)}
-                placeholder="sig"
-              />
-            </Field>
-            <Field label="Signature body">
-              <Textarea
-                aria-label="Signature body"
-                value={signatureBody}
-                onChange={(event) => setSignatureBody(event.target.value)}
-                className="min-h-24"
-                placeholder={"Best,\nYou"}
-              />
-            </Field>
             <Button
+              type="submit"
+              size="sm"
               disabled={!signatureName.trim() || !signatureBody.trim() || save.isPending}
-              onClick={() => save.mutate()}
             >
               Save signature
             </Button>
           </div>
-          <div className="divide-y divide-border">
-            {signatures.isLoading ? (
-              <div className="py-2 text-xs text-muted-foreground">Loading signatures...</div>
-            ) : signatureRows.length === 0 ? (
-              <div className="py-2 text-xs text-muted-foreground">No signatures yet.</div>
-            ) : (
-              signatureRows.map((signature) => (
-                <div
-                  key={signature.id}
-                  className="grid gap-3 py-3 text-xs md:grid-cols-[1fr_auto] md:items-center"
-                >
-                  <div>
-                    <div className="font-medium">{signature.name}</div>
-                    <pre className="mt-1 whitespace-pre-wrap text-2xs text-muted-foreground">
-                      {signature.body}
-                    </pre>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {defaultRows
-                        .filter((item) => item.signature.name === signature.name)
-                        .map((item) => (
-                          <Badge key={item.kind} variant="outline">
-                            default {item.kind}
-                          </Badge>
-                        ))}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={setDefaultSignature.isPending}
-                      aria-label={`New default: ${signature.name}`}
-                      onClick={() =>
-                        setDefaultSignature.mutate({ name: signature.name, kind: "new" })
-                      }
-                    >
-                      New default
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={setDefaultSignature.isPending}
-                      aria-label={`Reply default: ${signature.name}`}
-                      onClick={() =>
-                        setDefaultSignature.mutate({ name: signature.name, kind: "reply" })
-                      }
-                    >
-                      Reply default
-                    </Button>
-                    <ConfirmDelete
-                      what={`signature ${signature.name}`}
-                      description="New drafts stop using it. Drafts that already contain it keep their text."
-                      disabled={remove.isPending}
-                      onConfirm={() => remove.mutate(signature.name)}
-                    />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      </div>
-    </div>
+        </form>
+      </SettingGroup>
+    </>
   );
 }
 

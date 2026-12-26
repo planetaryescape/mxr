@@ -8,10 +8,14 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Tip } from "@/components/Tip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { rowAge, rowPerson } from "@/features/desk/deskCopy";
+import { waitLabel } from "@/features/messages/messagesView";
+import { dueFace, URGENCY_CLASS, type Urgency } from "@/features/todo/todoFacts";
 import { rowParty } from "@/features/todo/todoRows";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
-import { displaySourceName } from "@/features/updates/digestView";
+import type { UpdateLine } from "@/features/updates/api";
+import { displaySourceName, splitSourceName } from "@/features/updates/digestView";
+import { inReaderClock } from "@/lib/readerClock";
 import { useClockLabel } from "@/lib/minuteClock";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
@@ -46,6 +50,7 @@ function NowRow({
   trail,
   time,
   verbs,
+  verbsKeepPlace,
   unread,
 }: {
   item: NowItem;
@@ -58,6 +63,7 @@ function NowRow({
   trail?: ReactNode;
   time?: ReactNode;
   verbs?: ReactNode;
+  verbsKeepPlace?: boolean;
   unread?: boolean;
 }) {
   const mark = useRowAccountMark(nowRowAccount(item));
@@ -80,6 +86,8 @@ function NowRow({
       trail={trail}
       time={time}
       verbs={verbs}
+      verbsKeepPlace={verbsKeepPlace}
+      wrap
       onClick={() => state.onSelect(item, "pointer")}
       renderMain={(content, className) => (
         <Link
@@ -115,7 +123,9 @@ export const PersonRow = memo(function PersonRow({
   useKeymapVersion();
   const row = item.person.row;
   const who = rowPerson(row);
-  const age = useClockLabel((now) => rowAge(row, now).label);
+  const age = useClockLabel((now) =>
+    row.lane === "due" ? rowAge(row, now).label : waitLabel(row.since, now),
+  );
   const subject = row.subject.trim();
   const newSender = item.person.new_sender;
   return (
@@ -164,15 +174,6 @@ export const PersonRow = memo(function PersonRow({
   );
 });
 
-function dueByToday(due: Due["todo"]["todo"]): boolean {
-  if (due.overdue) return true;
-  const at = due.due_at ?? due.act_by_at;
-  if (!at) return false;
-  const tomorrow = new Date();
-  tomorrow.setHours(24, 0, 0, 0);
-  return new Date(at).getTime() < tomorrow.getTime();
-}
-
 export const TodoRow = memo(function TodoRow({
   item,
   modes,
@@ -180,11 +181,16 @@ export const TodoRow = memo(function TodoRow({
 }: RowState & { item: Due; modes?: ThreadModes }) {
   useKeymapVersion();
   const todo = item.todo.todo;
+  const whenLabel = inReaderClock(todo.when_label, todo.clock_times);
+  const [urgency, dueText] = useClockLabel((now) => {
+    const due = dueFace(todo, now);
+    return `${due.urgency}|${due.text}`;
+  }).split("|") as [Urgency, string];
   return (
     <NowRow
       item={item}
       state={state}
-      label={`Open in Todos: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
+      label={`Open in Todos: ${todo.title}, ${whenLabel}. ${inReaderClock(item.todo.why, todo.clock_times)}`}
       leadControl
       lead={
         <Tip label={withKey("Tick off", "now.done")}>
@@ -207,10 +213,8 @@ export const TodoRow = memo(function TodoRow({
       }
       primary={
         <>
-          <span>{todo.title}</span>
-          {todo.amount ? (
-            <span className="type-meta ml-2 text-text-2">{todo.amount.display}</span>
-          ) : null}
+          <span className="text-text-1">{todo.title}</span>
+          {todo.amount ? <span className="ml-2 text-text-2">{todo.amount.display}</span> : null}
         </>
       }
       secondary={rowParty(todo) || undefined}
@@ -218,14 +222,13 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="now-due"
-          className={cn(
-            "whitespace-nowrap",
-            todo.overdue ? "text-danger" : dueByToday(todo) && "text-cue",
-          )}
+          title={whenLabel}
+          className={cn("whitespace-nowrap", URGENCY_CLASS[urgency])}
         >
-          {todo.when_label}
+          {dueText}
         </span>
       }
+      verbsKeepPlace
       verbs={
         <RowVerb
           keys={shownShortcut("now.done")}
@@ -239,6 +242,8 @@ export const TodoRow = memo(function TodoRow({
   );
 });
 
+const sourceName = (line: UpdateLine) => displaySourceName(splitSourceName(line).name);
+
 export const UpdatesRow = memo(function UpdatesRow({
   item,
   onLetGo,
@@ -247,6 +252,10 @@ export const UpdatesRow = memo(function UpdatesRow({
   useKeymapVersion();
   const card = item.card;
   const lines = card.lines ?? [];
+  const [first, ...rest] = lines;
+  const others = [...new Set(rest.map(sourceName))].filter(
+    (name) => !first || name !== sourceName(first),
+  );
   const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
   const headlineCountsLook = /\bneeds?\s+a\s+look\b/i.test(card.headline || card.line);
   return (
@@ -258,7 +267,7 @@ export const UpdatesRow = memo(function UpdatesRow({
       primary={<span data-testid="now-updates-line">{card.headline || card.line}</span>}
       secondary={
         lines.length > 0 ? (
-          <>
+          <span className="block whitespace-normal">
             {needsLook > 0 && !headlineCountsLook ? (
               <span data-testid="now-updates-look" className="text-cue">
                 {needsLook} need{needsLook === 1 ? "s" : ""} a look
@@ -270,22 +279,28 @@ export const UpdatesRow = memo(function UpdatesRow({
                 {" · "}
               </span>
             ) : null}
-            {lines.map((line, at) => (
-              <span key={line.id} data-testid="now-updates-item">
-                {at > 0 ? " · " : null}
-                <span className="text-text-1">{displaySourceName(line.source_name)}</span>:{" "}
-                {line.fact}
+            {first ? (
+              <span data-testid="now-updates-item">
+                <span className="text-text-1">{sourceName(first)}</span>: {first.fact}
               </span>
-            ))}
+            ) : null}
+            {others.length > 0 ? (
+              <span data-testid="now-updates-others" className="text-text-1">
+                {" · "}
+                {others.join(", ")}
+              </span>
+            ) : null}
             {card.more_line ? ` · ${card.more_line}` : null}
-          </>
+          </span>
         ) : (
           card.more_line || undefined
         )
       }
       time={
         <span className="whitespace-nowrap">
-          {card.cut_label ? card.cut_label : sinceLabel(card.since)}
+          {card.cut_label
+            ? inReaderClock(card.cut_label, [{ text: card.cut_label, at: card.since }])
+            : sinceLabel(card.since)}
         </span>
       }
       verbs={
@@ -328,6 +343,7 @@ export const ReadingRow = memo(function ReadingRow({
       primary={pick.subject}
       secondary={from}
       trail={<ModeMarks modes={marksOf(modes, "reading")} />}
+      verbsKeepPlace
       verbs={
         <RowVerb
           keys={shownShortcut("now.done")}

@@ -49,6 +49,9 @@ thread in the TUI and act on it through MCP without syncing each client.
 - [Sweep jobs](core/daemon/src/handler/sweep_job.rs) connect selection to
   mutations. [Desk undo](core/daemon/src/handler/desk_undo.rs) restores
   the state saved by the command.
+- Done in a mode commits locally first. The
+  [push loop](core/daemon/src/handler/provider_push.rs) then
+  [tells the mail server](docs/blueprint/04-sync.md#changes-made-in-a-mode-reach-the-mail-server-from-a-queue).
 
 ## Check dependency direction
 

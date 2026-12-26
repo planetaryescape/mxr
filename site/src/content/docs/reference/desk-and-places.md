@@ -231,7 +231,7 @@ can still go to Messages. An automatic reply and a mailing list from outside
 your organisation never do.
 
 When no place is clearly ahead, mxr still picks one, marks the message
-**Not sure** and gives the reason "No rule decided". `rule` is then
+**Not sure** and gives the reason "I couldn't tell if this needs you". `rule` is then
 `fallback`. `mxr why MESSAGE_ID` prints the place, the rule and the reason.
 
 ### A message can be in two places
@@ -387,7 +387,7 @@ carry `resolved_commitment_id` (Due) and `error` (it could not be put away).
       "kind": {
         "kind": "paper_trail",
         "rule": "automated_domain",
-        "reason": "automated sending domain",
+        "reason": "automated sender",
         "corrected": false
       },
       "message_count": 1,
@@ -431,7 +431,7 @@ through bundles. `--format jsonl` prints one bundle per line and
   "mail_kind": {
     "kind": "paper_trail",
     "rule": "automated_domain",
-    "reason": "automated sending domain",
+    "reason": "automated sender",
     "corrected": false
   }
 }

@@ -3,11 +3,11 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const alertVariants = cva("relative w-full rounded-none border px-4 py-3 text-sm", {
+const alertVariants = cva("relative w-full rounded-xl border px-4 py-3 text-sm", {
   variants: {
     variant: {
       default: "border-border bg-surface text-foreground",
-      destructive: "border-destructive/30 bg-destructive/10 text-destructive",
+      destructive: "border-destructive/30 bg-destructive/10 text-danger-ink",
       warning: "border-warning/30 bg-warning/10 text-warning",
       muted: "border-border bg-muted text-muted-foreground",
     },

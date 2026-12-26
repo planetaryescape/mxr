@@ -5,6 +5,7 @@ import { splitAddresses, type ComposeDraftState } from "./composeDraft";
 
 export function useCollaboratorSuggestions(
   draft: ComposeDraftState | null,
+  unsaved: boolean,
 ): SuggestedCollaborator[] {
   const [collaboratorSuggestions, setCollaboratorSuggestions] = useState<SuggestedCollaborator[]>(
     [],
@@ -15,7 +16,7 @@ export function useCollaboratorSuggestions(
   const collaboratorAccountId = draft?.accountId;
   const collaboratorTo = draft?.frontmatter.to ?? "";
   useEffect(() => {
-    if (!collaboratorDraftPath || !collaboratorAccountId) return;
+    if (unsaved || !collaboratorDraftPath || !collaboratorAccountId) return;
     if (collaboratorsFetchedRef.current.has(collaboratorDraftPath)) return;
     if (splitAddresses(collaboratorTo).length === 0) return;
     const handle = window.setTimeout(() => {
@@ -25,7 +26,7 @@ export function useCollaboratorSuggestions(
         .catch(() => {});
     }, 1000);
     return () => window.clearTimeout(handle);
-  }, [collaboratorDraftPath, collaboratorAccountId, collaboratorTo]);
+  }, [collaboratorDraftPath, collaboratorAccountId, collaboratorTo, unsaved]);
 
   return draft
     ? collaboratorSuggestions.filter(

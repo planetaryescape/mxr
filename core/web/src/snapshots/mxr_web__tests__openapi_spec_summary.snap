@@ -345,6 +345,7 @@ expression: summary
     "ClearSignatureDefaultBody",
     "ClientKind",
     "ClientShellResponse",
+    "ClockTimeData",
     "ClosenessData",
     "CollaboratorSuggestionsResponse",
     "CommitUnsubscribePreviewRequest",

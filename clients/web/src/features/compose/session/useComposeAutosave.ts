@@ -17,16 +17,21 @@ import { useDaemonDown } from "@/lib/daemonAvailability";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import { updateComposeSession, type ComposeSessionResponse, type ComposeFrontmatter } from "../api";
 import { acceptedDraftRevision, recoveredComposeSession } from "./acceptedDraftRevision";
-import { rememberActiveDraft } from "./activeDrafts";
+import { forgetActiveDraft, rememberActiveDraft } from "./activeDrafts";
 import {
   captureSaveSnapshot,
   composeQueueKey,
   draftFingerprint,
   draftFromSession,
+  keepTyped,
+  withFinishedAddresses,
   errorMessage,
   type ComposeDraftState,
 } from "./composeDraft";
+import { keepUnfinished } from "./unfinishedRecipients";
+import { isGoneDraft, SentElsewhereError } from "./goneDraft";
 
+const SAVE_DELAY_MS = 1000;
 const DAEMON_DOWN_NOTE = "mxr is unavailable. Your text stays here and saves when it reconnects.";
 
 interface ComposeAutosaveInput {
@@ -36,9 +41,12 @@ interface ComposeAutosaveInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   operationLockRef?: MutableRefObject<boolean>;
   operationPaused?: boolean;
+  uploadsRef?: MutableRefObject<Promise<void> | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   dirty: boolean;
   setDirty: Dispatch<SetStateAction<boolean>>;
+  dropUntouched?: () => boolean;
+  replaceGone?: (draft: ComposeDraftState, evenIfSent: boolean) => Promise<ComposeDraftState>;
 }
 
 export function useComposeAutosave({
@@ -48,9 +56,12 @@ export function useComposeAutosave({
   draftRef,
   operationLockRef,
   operationPaused = false,
+  uploadsRef,
   setDraft,
   dirty,
   setDirty,
+  dropUntouched,
+  replaceGone,
 }: ComposeAutosaveInput) {
   const defaultOperationLockRef = useRef(false);
   const activeOperationLockRef = operationLockRef ?? defaultOperationLockRef;
@@ -75,7 +86,64 @@ export function useComposeAutosave({
   const updateSession = useMutation({ mutationFn: updateComposeSession });
   const sessionFinishedRef = useRef(false);
 
-  const saveCurrentDraft = useCallback(async () => {
+  const [sentDraftId, setSentDraftId] = useState<string | null>(null);
+  const sentDraftIdRef = useRef<string | null>(null);
+  const replacingRef = useRef<Promise<void> | null>(null);
+  const replaceGoneRef = useRef(replaceGone);
+  replaceGoneRef.current = replaceGone;
+
+  const moveToNewDraft = useCallback(
+    async (from: ComposeDraftState, evenIfSent: boolean) => {
+      const next = await replaceGoneRef.current?.(from, evenIfSent);
+      const latest = draftRef.current;
+      if (!next || !latest || latest.draftPath !== from.draftPath) return;
+      if (next.draftPath === from.draftPath) return;
+      if (next.draftId !== from.draftId) forgetActiveDraft(intentKey, from.binding);
+      const move = (current: ComposeDraftState): ComposeDraftState => ({
+        ...next,
+        bodyMarkdown: current.bodyMarkdown,
+        modelSpans: current.modelSpans,
+        frontmatter: { ...current.frontmatter, attach: next.frontmatter.attach },
+      });
+      const moved = move(latest);
+      lastSavedFingerprintRef.current = null;
+      preservedFingerprintRef.current = null;
+      attemptedFingerprintRef.current = null;
+      recoveryTargetRef.current = undefined;
+      draftRef.current = moved;
+      rememberActiveDraft(intentKey, moved);
+      setDraft((current) => (current?.draftPath === from.draftPath ? move(current) : current));
+      setDirty(true);
+      setSaveError(null);
+      if (from.frontmatter.attach.length > next.frontmatter.attach.length)
+        toast.info("Add the attachments again", {
+          description: "They belonged to the draft that is gone.",
+        });
+    },
+    [draftRef, intentKey, setDirty, setDraft],
+  );
+
+  const replaceDraft = useCallback(
+    async (from: ComposeDraftState, evenIfSent = false) => {
+      replacingRef.current ??= moveToNewDraft(from, evenIfSent).finally(() => {
+        replacingRef.current = null;
+      });
+      try {
+        await replacingRef.current;
+      } catch (error) {
+        if (error instanceof SentElsewhereError) {
+          sentDraftIdRef.current = from.draftId ?? null;
+          setSentDraftId(from.draftId ?? null);
+          setSaveError(error.message);
+        }
+        throw error;
+      }
+    },
+    [moveToNewDraft],
+  );
+
+  const saveOnce = useCallback(async () => {
+    if (uploadsRef?.current) await uploadsRef.current;
     const current = draftRef.current;
     if (!current) return undefined;
     const snapshot = captureSaveSnapshot(current);
@@ -134,7 +202,10 @@ export function useComposeAutosave({
               return await updateSession.mutateAsync({
                 accountId: snapshot.accountId,
                 draftPath: submittedPath,
-                frontmatter: { ...snapshot.frontmatter, attach: submittedAttachments },
+                frontmatter: {
+                  ...withFinishedAddresses(snapshot.frontmatter),
+                  attach: submittedAttachments,
+                },
                 body: snapshot.body,
                 expectedRevision,
               });
@@ -215,8 +286,7 @@ export function useComposeAutosave({
                         }
                       : recovered,
                   );
-                if (belongsToActive)
-                  setSaveError(`${errorMessage(error)} Your edits are preserved locally.`);
+                if (belongsToActive) setSaveError(errorMessage(error));
                 const preserved: ComposeSessionResponse = {
                   session: {
                     draftPath: recovery.draft_path,
@@ -333,6 +403,7 @@ export function useComposeAutosave({
         preservedFingerprintRef.current = `${response.session.draftPath}:${savedFingerprint}`;
       else lastSavedFingerprintRef.current = savedFingerprint;
       if (snapshot.binding) assertWorkspaceBinding(snapshot.binding);
+      keepUnfinished(response.session.draftId ?? snapshot.draftId, snapshot.frontmatter);
       const latest = draftRef.current;
       if (latest && draftFingerprint(latest) === savedFingerprint) {
         const savedSession = {
@@ -340,11 +411,7 @@ export function useComposeAutosave({
           binding: snapshot.binding,
           draftIntent: response.session.draftIntent ?? latest.draftIntent,
         };
-        const next = {
-          ...draftFromSession(savedSession, snapshot.accountId),
-          bodyMarkdown: latest.bodyMarkdown,
-          modelSpans: latest.modelSpans,
-        };
+        const next = keepTyped(draftFromSession(savedSession, snapshot.accountId), latest);
         next.recoverySourcePath = recoverySource;
         next.preservedRecoveryPath = latest.preservedRecoveryPath;
         setDraft(next);
@@ -369,14 +436,47 @@ export function useComposeAutosave({
       if (
         draftRef.current &&
         composeQueueKey(draftRef.current.draftPath, draftRef.current.recoverySourcePath) ===
-          queueKey
+          queueKey &&
+        !(replaceGoneRef.current && isGoneDraft(error))
       )
         setSaveError(message);
       throw error;
     } finally {
       pendingSavesRef.current -= 1;
     }
-  }, [draftRef, intentKey, queryClient, setDirty, setDraft, updateSession]);
+  }, [draftRef, intentKey, queryClient, setDirty, setDraft, updateSession, uploadsRef]);
+
+  const saveCurrentDraft = useCallback(async () => {
+    const target = draftRef.current;
+    if (target?.draftId && target.draftId === sentDraftIdRef.current)
+      throw new SentElsewhereError();
+    try {
+      return await saveOnce();
+    } catch (error) {
+      if (!target || !replaceGoneRef.current || !isGoneDraft(error)) throw error;
+      if (draftRef.current?.draftPath === target.draftPath) await replaceDraft(target);
+      return saveOnce();
+    }
+  }, [draftRef, replaceDraft, saveOnce]);
+
+  async function keepAsNewDraft() {
+    const current = draftRef.current;
+    if (!current) return;
+    await replaceDraft(current, true);
+    await saveCurrentDraft();
+  }
+
+  async function carryOnIfGone(error: unknown): Promise<boolean> {
+    const current = draftRef.current;
+    if (!current || !replaceGoneRef.current || !isGoneDraft(error)) return false;
+    try {
+      await replaceDraft(current);
+      await saveCurrentDraft();
+      return true;
+    } catch (failure) {
+      return failure instanceof SentElsewhereError;
+    }
+  }
 
   const daemonDown = useDaemonDown();
   useEffect(() => {
@@ -387,38 +487,61 @@ export function useComposeAutosave({
   }, [daemonDown]);
 
   useEffect(() => {
-    if (!dirty || !draft || activeOperationLockRef.current) return;
+    if (!dirty || !draft || activeOperationLockRef.current || uploadsRef?.current) return;
+    if (draft.draftId && draft.draftId === sentDraftId) return;
     if (daemonDown) {
       if (!draft.recoverySourcePath) setSaveError(DAEMON_DOWN_NOTE);
       return;
     }
     if (`${draft.draftPath}:${draftFingerprint(draft)}` === attemptedFingerprintRef.current) return;
     const handle = window.setTimeout(() => {
-      if (activeOperationLockRef.current) return;
+      if (activeOperationLockRef.current || uploadsRef?.current) return;
       void saveCurrentDraft().catch((error: Error) => {
-        if (error instanceof DaemonUnavailableError) return;
+        if (error instanceof DaemonUnavailableError || error instanceof SentElsewhereError) return;
         toast.error("Autosave failed", { description: error.message });
       });
-    }, 3000);
+    }, SAVE_DELAY_MS);
     return () => window.clearTimeout(handle);
-  }, [daemonDown, dirty, draft, operationPaused, activeOperationLockRef, saveCurrentDraft]);
+  }, [
+    daemonDown,
+    dirty,
+    draft,
+    operationPaused,
+    activeOperationLockRef,
+    saveCurrentDraft,
+    sentDraftId,
+    uploadsRef,
+  ]);
 
   useEffect(() => {
-    const flush = () => {
-      if (document.visibilityState !== "hidden") return;
+    const save = () => {
       if (activeOperationLockRef.current) return;
       if (!draftRef.current) return;
       void saveCurrentDraft().catch(() => {});
     };
-    document.addEventListener("visibilitychange", flush);
-    return () => document.removeEventListener("visibilitychange", flush);
+    const saveWhenHidden = () => {
+      if (document.visibilityState === "hidden") save();
+    };
+    document.addEventListener("visibilitychange", saveWhenHidden);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      document.removeEventListener("visibilitychange", saveWhenHidden);
+      window.removeEventListener("beforeunload", save);
+    };
   }, [draftRef, activeOperationLockRef, saveCurrentDraft]);
 
-  const saveOnUnmountRef = useRef(saveCurrentDraft);
-  saveOnUnmountRef.current = saveCurrentDraft;
+  const saveOnUnmountRef = useRef<() => Promise<unknown>>(saveCurrentDraft);
+  saveOnUnmountRef.current = () =>
+    saveCurrentDraft().catch((error: unknown) => {
+      if (error instanceof SentElsewhereError) return keepAsNewDraft();
+      throw error;
+    });
+  const dropUntouchedRef = useRef(dropUntouched);
+  dropUntouchedRef.current = dropUntouched;
   useEffect(
     () => () => {
       if (sessionFinishedRef.current || activeOperationLockRef.current) return;
+      if (dropUntouchedRef.current?.()) return;
       void saveOnUnmountRef.current().catch((error: Error) => {
         toast.error("Couldn't save your last edits", { description: error.message });
       });
@@ -446,6 +569,9 @@ export function useComposeAutosave({
     setSaveError,
     saving: updateSession.isPending,
     markSessionFinished,
+    sentElsewhere: draft?.draftId !== undefined && draft.draftId === sentDraftId,
+    keepAsNewDraft,
+    carryOnIfGone,
   };
 }
 

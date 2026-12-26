@@ -45,32 +45,28 @@ export function BarList({
         const body = (
           <>
             <div className="flex items-baseline gap-3">
-              <span className="min-w-0 flex-1 truncate text-sm">{row.label}</span>
-              {row.meta ? (
-                <span className="shrink-0 font-mono text-2xs text-muted-foreground">
-                  {row.meta}
-                </span>
-              ) : null}
-              <span className="w-20 shrink-0 text-right font-mono text-2xs tabular-nums">
+              <span className="min-w-0 flex-1 type-body truncate text-text-1">{row.label}</span>
+              {row.meta ? <span className="shrink-0 type-meta text-text-2">{row.meta}</span> : null}
+              <span className="type-meta shrink-0 text-right tabular-nums text-text-1">
                 {row.display}
               </span>
             </div>
-            <div className="mt-1 h-1.5 bg-muted/60" aria-hidden="true">
-              <div className="h-1.5 bg-chart-1" style={{ width }} />
+            <div className="mt-1.5 h-1 bg-ink-lamp" aria-hidden="true">
+              <div className="h-1 bg-chart-1" style={{ width }} />
             </div>
           </>
         );
         return (
           <li
             key={row.id}
-            className="border-b border-border/60"
+            className="border-b border-rule-soft"
             title={`${row.label}: ${row.display}`}
           >
             {row.onSelect ? (
               <button
                 type="button"
                 onClick={row.onSelect}
-                className="block w-full px-2 py-2 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+                className="block w-full px-2 py-2 text-left outline-none hover:bg-ink-lamp focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal"
               >
                 {body}
               </button>
@@ -95,26 +91,30 @@ export function Figure({
 }) {
   return (
     <div className="min-w-0">
-      <div className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
-        {label}
-      </div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
-      {caption ? <div className="mt-0.5 text-xs text-muted-foreground">{caption}</div> : null}
+      <div className="type-meta font-semibold text-text-2">{label}</div>
+      <div className="type-display mt-1 tabular-nums text-text-1">{value}</div>
+      {caption ? <div className="mt-0.5 type-meta text-text-2">{caption}</div> : null}
     </div>
   );
 }
 
+export const NO_FIGURE = "Not enough mail yet";
+
+function amount(value: number, one: string): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${rounded.toLocaleString()} ${rounded === 1 ? one : `${one}s`}`;
+}
+
 export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds == null || !Number.isFinite(seconds)) return "n/a";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-  if (seconds < 86_400) return `${(seconds / 3600).toFixed(1).replace(/\.0$/, "")}h`;
-  return `${(seconds / 86_400).toFixed(1).replace(/\.0$/, "")}d`;
+  if (seconds == null || !Number.isFinite(seconds)) return NO_FIGURE;
+  if (seconds < 60) return amount(Math.round(seconds), "second");
+  if (seconds < 3600) return amount(Math.round(seconds / 60), "minute");
+  if (seconds < 86_400) return amount(seconds / 3600, "hour");
+  return amount(seconds / 86_400, "day");
 }
 
 export function formatDays(days: number): string {
-  const rounded = Math.round(days * 10) / 10;
-  return `${rounded.toLocaleString()}d`;
+  return amount(days, "day");
 }
 
 export function Segmented<T extends string>({

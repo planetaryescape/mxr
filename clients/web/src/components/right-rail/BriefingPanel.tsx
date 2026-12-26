@@ -1,44 +1,36 @@
-import { Badge } from "@/components/ui/badge";
+import { SectionHeading } from "@/components/SectionHeading";
+import { MarkdownView } from "@/features/assistant/MarkdownView";
+import { formatDayTime } from "@/lib/format";
+
 import { extractBriefing } from "./railPayloads";
-import { formatDate } from "./railFormat";
 
 export function BriefingPanel({ payload }: { payload: unknown }) {
   const briefing = extractBriefing(payload);
-  if (!briefing) {
-    return (
-      <div className="rounded-md border border-border bg-muted/40 px-3 py-4 text-sm text-foreground">
-        No briefing available.
-      </div>
-    );
-  }
+  const body = briefing?.body_markdown.trim();
+  if (!briefing || !body) return <p className="type-body text-text-2">There is no summary yet.</p>;
+  const quotes = (briefing.citations ?? []).filter((citation) => citation.quote.trim());
   return (
-    <div className="space-y-3 text-foreground">
-      <div className="flex items-center gap-2">
-        <Badge variant={briefing.from_cache ? "secondary" : "outline"}>
-          {briefing.from_cache ? "Cached" : "Fresh"}
-        </Badge>
-        <span className="text-2xs text-muted-foreground">{formatDate(briefing.generated_at)}</span>
+    <div className="space-y-6 text-text-1">
+      <div>
+        <MarkdownView text={body} className="type-body max-w-[65ch] break-words" />
+        <p className="type-meta mt-3 text-text-3">Written {formatDayTime(briefing.generated_at)}</p>
       </div>
-      {/* Reader-first: render the markdown body as plain wrapped text rather
-          than pulling in a markdown renderer the app doesn't already ship. */}
-      <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground">
-        {briefing.body_markdown.trim() || "No briefing content."}
-      </p>
-      {briefing.citations && briefing.citations.length > 0 ? (
-        <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3">
-          <h4 className="text-xs font-medium">Sources</h4>
-          <ul className="space-y-1">
-            {briefing.citations.slice(0, 12).map((citation, index) => (
+      {quotes.length > 0 ? (
+        <section>
+          <SectionHeading as="h3" className="mb-1.5">
+            From these emails
+          </SectionHeading>
+          <ul className="space-y-2">
+            {quotes.slice(0, 12).map((citation) => (
               <li
-                key={citation.message_id ?? index}
-                className="truncate text-2xs text-muted-foreground"
-                title={citation.quote}
+                key={`${citation.message_id}:${citation.quote}`}
+                className="type-meta line-clamp-3 text-text-2"
               >
-                {citation.quote.trim() || "(source)"}
+                {citation.quote.trim()}
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
     </div>
   );

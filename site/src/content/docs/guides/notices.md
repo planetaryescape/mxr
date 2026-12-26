@@ -166,7 +166,7 @@ show where the parcel is on its way under the fact, such as "Shipped ·
 next: out for delivery". Their available item names, tracking or order
 references, and delivery estimates sit in the details.
 
-In the web app, the page says its count once ("31 updates from 12 sources")
+In the web app, the page says its count once ("31 notices from 12 sources")
 and names the cut in its header ("16:30 digest"). A line is the source and
 its fact on one row. The lit line shows its keys, `Space` peek, `e` let go,
 `t` to-do and `o` email, with a **⋯** menu for the rest, and the same keys
@@ -185,9 +185,9 @@ The digest holds everything that arrived by the latest cut and that you
 haven't let go of. Anything left from an earlier digest folds into this
 one instead of stacking. Active importance breakthroughs bypass the cut and
 surface straight in **Needs a look** as soon as they arrive. Other mail that
-arrives after the cut sits below the digest as "arriving for 16:30" until the
-next cut, and you can expand and open those post-cut items early in the web
-app, iPhone app and Raycast.
+arrives after the cut sits below the digest as "arriving for 16:30" until the next cut. When that cut is on another day, the
+label names it: "arriving for 08:00 tomorrow". You can expand and open those
+post-cut items early in the web app, iPhone app and Raycast.
 
 ```bash
 mxr notices --cut 08:00                    # the 08:00 cut, today or yesterday
@@ -204,8 +204,10 @@ cuts = ["07:30", "12:00", "18:00"]
 
 ## Let go of the digest in one key
 
-Letting go takes every update in the cut out of Notices. Shown or hidden,
-the whole cut goes, and nothing that arrived after it. A conversation no
+Letting go takes every notice in the cut out of Notices. Shown or hidden,
+the whole cut goes, and nothing that arrived after it. The page counts the
+notices it shows, and says under them how many more are hidden and why:
+from sources you muted, with no change, or out of date. A conversation no
 other mode holds is archived at your provider, the same rule as
 [done here](/guides/now/#act-on-a-row-in-its-own-mode); one that Todos
 still holds stays in the inbox.
@@ -216,9 +218,9 @@ Preview first:
 mxr notices let-go --dry-run
 ```
 
-The preview says how many updates from how many sources, how many of
-those the digest wasn't showing (tuned away or past their window), and how
-many Todos keeps. Without `--dry-run`, `mxr notices let-go` previews and
+The preview gives the same count as the page. Then it names the exceptions:
+how many more it clears that the page does not show, and how many are in
+Todos too and stay there. Without `--dry-run`, `mxr notices let-go` previews and
 then lets go of exactly the set it previewed, and prints an id for
 `mxr undo`. If mail landed in the cut between the two, it refuses and asks
 you to preview again.
@@ -236,7 +238,7 @@ The keys:
 | `Enter` | Open Routine, when it is collapsed (web) |
 | `Space` | Open or close the details under this line |
 | `E` | Let go of the digest, after a preview |
-| `e` | Let go of this source, after a preview when it holds more than 20 emails |
+| `e` | Let go of the emails in this row, after a preview when it holds more than 20. Other rows from the same source stay |
 | `t` | This needs me: make a to-do from the line |
 | `P` | Tune this source |
 | `L` | Open the line's link (a tracker page, a build). Never a pay link |
@@ -400,7 +402,7 @@ with you.
   the rules call a person goes to Messages; move it with
   `mxr sender kind ADDRESS notices`.
 - **A source shows nothing:** it may be muted or changes-only. The digest
-  says how many updates tuning hid.
+  says how many notices tuning hid.
 - **A parcel vanished:** delivered parcels leave a day after delivery, and
   a parcel with no news goes quiet. See [Deliveries](/guides/deliveries/).
 - **A code isn't there:** it expired. `mxr notices --expired` lists it, and

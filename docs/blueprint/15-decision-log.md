@@ -963,6 +963,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D126: Recursive with all its axes, and a type scale that is actually used
 
+**Replaced 2026-12-24**: the font and the sizes, by D271; the use of type roles stays.
+
 **Chosen**: The app loads Recursive's full variable font (`@fontsource-variable/recursive/full.css`, about 305 KB for Latin, served locally and cached by the PWA) instead of `mono.css` (about 73 KB, `wght` and `MONO` only), so the reading voice can use the `CASL` axis DESIGN.md describes. Six roles replace ad hoc sizes: display 28px (page titles on wide screens, the reader title), title 20px, heading 15px semibold, body 14px, reading 16px (`CASL` 0.3), meta 12px mono, and eyebrow 11px mono caps with one tracking value (0.08em). `scripts/check-type-scale.mjs` gains a check that pages use the role classes, not raw scale steps, for titles and headings. Details in [27](27-web-design-system.md#type).
 
 **Considered**: Keeping `mono.css` and adding `casl.css` (two font files and two faces for one family); switching families (DESIGN.md forbids Inter-class defaults and the brand is Recursive); leaving the scale and fixing pages one by one (the 2026-10-14 pass did this and hierarchy stayed flat).
@@ -972,6 +974,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 **Trade-offs accepted**: A larger first load of the font on a fresh install. Spike S2 measures it and checks for layout shift.
 
 ## D127: Square by default, round only for people and dots
+
+**Replaced 2026-12-24**: by D206.
 
 **Chosen**: Surfaces, panes, rows and the reader page have square corners. Controls (buttons, inputs, segmented controls, chips, menus) use a 3px radius. Only avatars, unread dots and count badges are round. Archive's round filter pills become the shared square segmented control.
 
@@ -1095,6 +1099,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D139: Four themes from one generator, Midnight first
 
+**Replaced 2026-12-24**: the Midnight and Light colours, by D271; the generator stays.
+
 **Chosen**: Midnight stays the default, with Light, Paper and Eclipse. All four are generated from three inputs each (base, accent, contrast) in OKLCH, as Linear did, so a new theme is three values. Every theme is checked at the same widths in the design gate. Paper stops using its accent for unread and badges (they read as error red today). Editor themes (BK's April list: catppuccin, gruvbox, nightfox, kanagawa) wait for Q4.
 
 **Considered**: Hand-tuned variables per theme (510 lines in `tokens.css` today); adding editor themes now.
@@ -1104,6 +1110,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 **Trade-offs accepted**: The generator must reproduce today's Midnight closely enough that it doesn't feel like a different app; S3 checks it.
 
 ## D140: Toasts confirm and undo, one at a time, in one corner
+
+**Replaced 2026-12-24**: the place and the wording, by D208; one toast at a time stays.
 
 **Chosen**: Toasts stay bottom-right (top-right in Focus, where the composer sits at the bottom), one at a time; a new toast replaces the old one. They say what happened and offer Undo when the change can be undone, auto-dismiss after 5 seconds (8 with Undo) and never cover the lit row. Errors that need a decision are not toasts.
 
@@ -1397,7 +1405,7 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D169: One key definition, dispatched by action id, served by the daemon
 
-**Chosen**: `crates/keymap` holds `keymap.toml` and its lint. The TUI and web dispatch keys to action ids from it; help, hints, palette, tooltips, docs and parity are generated from it. The daemon serves the effective map (defaults plus `keys.toml`) through `GetKeymap`, and `mxr keys` lists, checks and explains it. Every client (TUI, web, desktop, Raycast) binds the same key to the same action. A client differs only where it cannot deliver the key (no Cmd in a terminal, `Tab` kept for browser focus) or lacks the feature (TUI compose in `$EDITOR`), and the definition records which. Clients that need a modifier use `Mod` plus the verb's letter with its Shift (Raycast `⌘E` done here, `⌘⇧E` done for all), except where Raycast's own common shortcut exists for the same action (`⌘⇧C` copy, `⌘.` pin). (Amended 2026-10-28: the desktop app's menu gives a shortcut only to actions already on a `Mod` chord, such as `⌘K` palette and `⌘.` assistant. Every other verb is listed in the menu without one, and its single key still works in the page. A native menu shortcut fires whenever the page leaves the key alone, so `⌘B`, `⌘Z` or `⌘A` would be taken from the composer and text fields. People can still add their own through macOS App Shortcuts.)
+**Chosen**: `crates/keymap` holds `keymap.toml` and its lint. The TUI and web dispatch keys to action ids from it; help, hints, palette, tooltips, docs and parity are generated from it. The daemon serves the effective map (defaults plus `keys.toml`) through `GetKeymap`, and `mxr keys` lists, checks and explains it. Every client (TUI, web, desktop, Raycast) binds the same key to the same action. A client differs only where it cannot deliver the key (no Cmd in a terminal, `Tab` kept for browser focus) or lacks the feature (TUI compose in `$EDITOR`), and the definition records which. Clients that need a modifier use `Mod` plus the verb's letter with its Shift (Raycast `⌘E` done here, `⌘⇧E` done for all), except where Raycast's own common shortcut exists for the same action (`⌘⇧C` copy, `⌘.` pin). (Amended 2026-10-28: the desktop app's menu gives a shortcut only to actions already on a `Mod` chord, such as `⌘K` palette and `⌘.` assistant. Every other verb is listed in the menu without one, and its single key still works in the page. A native menu shortcut fires whenever the page leaves the key alone, so `⌘B`, `⌘Z` or `⌘A` would be taken from the composer and text fields. People can still add their own through macOS App Shortcuts. Amended 2026-12-26: ⌘Z outside a text field is `u`, see D281.)
 
 **Considered**: Keeping two definitions with a probe-and-compare parity test (#252); a TypeScript source the TUI reads.
 
@@ -1795,6 +1803,58 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: The TUI has no page for this, because a person in a terminal can run `mxr apps`. MCP has no tool for it, because an agent must not install software without the person. A failed install gives one general reason unless the installer could not be downloaded; the daemon log has the details.
 
+## D206: Controls, rows and panels have soft corners
+
+**Chosen**: Controls use a 6px radius, rows 8px, panels 10px and dialogs 14px. `scripts/check-shape.mjs` holds the scale. Round shapes stay for people, dots and counts. This replaces D127.
+
+**Considered**: Square surfaces with 3px controls, as D127 had.
+
+**Why**: The app now runs in a Mac window beside native apps, and square full-width bars made it look like a web page in a frame. BK asked for square corners in March 2026 for a terminal look; the later work on the iOS and to-do apps moved away from that look.
+
+**Trade-offs accepted**: It goes against the March request. It is one set of tokens, so it can go back in one edit.
+
+## D207: The sidebar holds search and new message, and a list shares the page with what you open
+
+**Chosen**: There is no top bar. Search and New message are at the top of the sidebar, and the account menu is above them. On a wide window, the list and an open item each take half of the page. You can drag the divider. Todos always shows the selected to-do beside the list, with its facts, the sentence from the email and its actions. Messages, Inbox and the other mail lists use the full width until you open something: nothing opens by itself (D195), and moving with `j` and `k` opens nothing while the conversation is closed.
+
+**Considered**: A top bar with search, assistant and compose; a list of 36% of the page; opening the first conversation on a wide window, which was built and then removed because D195 rules it out.
+
+**Why**: The top bar used 48px on each page for three buttons. The review found that Messages left most of the page blank. In the email to-do app, BK asked for the facts and the actions beside the list, so that a to-do can be done without opening the email.
+
+**Trade-offs accepted**: The assistant opens from its key, the palette and the sidebar, not from a button on every page.
+
+## D208: A toast names the item, shows at once, and sits over the list
+
+**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. When a toast would cover the buttons of an open letter, it moves up above them. A toast with Undo stays until the daemon answers, and its 8 seconds start then. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays. Only an error is a filled block; a warning has a coloured icon.
+
+**Considered**: Waiting for the reply, which took up to 5 seconds on a large let go; "Archived 1 message"; the bottom right corner, where the toast covered the reply actions.
+
+**Why**: The review could not tell from "Archived 1 message" which message went. A person who acts by key needs the confirmation before the next key.
+
+**Trade-offs accepted**: For a moment, the toast says that something is done while the daemon still works on it. The counts in the sidebar are dimmed until the change is confirmed.
+
+**Changed 2026-12-26**: how a toast keeps clear of the selected row, by D288.
+
+## D209: When mxr stops, the page says so in its own row and keeps the mail
+
+**Chosen**: A strip at the top of the page says "mxr isn't running. Showing mail as of 14:32." and how to start it. It takes its own row and does not float over the page. The status bar does not show a "fresh" mark while mxr is stopped. A page whose code did not load shows a message and tries again when mxr is back; before, the whole app went blank. Pages keep the mail that they already loaded and show an error page only when they have nothing. This replaces the floating banner in [27](27-web-design-system.md#states).
+
+**Considered**: The banner that covered the page header; a full-page error.
+
+**Why**: The floating banner hid the page title and its buttons. The green mark was false while mxr was stopped.
+
+**Trade-offs accepted**: The page moves down by one row when mxr stops and up again when it returns.
+
+## D210: A new email opens in a plain editor
+
+**Chosen**: The default editor is Markdown with normal typing. Vim keys are a choice in Settings > Compose. A browser that already used the vim editor keeps it, and it now starts ready to type. Closing a new message with nothing typed keeps no draft. Closing one with text says "Saved as draft".
+
+**Considered**: Keeping vim keys as the default.
+
+**Why**: The editor opened in a command mode, so the first typed words were lost for anyone who does not use vim (R1-03 in the review of 24 December 2026).
+
+**Trade-offs accepted**: A vim user on a new browser must set the option once.
+
 ## D211: Select all is always visible above a list
 
 **Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection, but an email that you ticked yourself keeps its row until you untick it or act on it (D275). Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
@@ -1807,7 +1867,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D212: A large change shows one toast with a progress bar
 
-**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
+**Chosen**: A change to 50 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. You can also ask for Undo while the change still runs: it starts when the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
 
 **Considered**: One toast for each change; a page for background work only.
 
@@ -1825,6 +1885,616 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: While text is selected, `/` does not open an empty search box.
 
+## D214: To-do titles stand alone, and four common times take one key
+
+**Chosen**: A to-do title must make sense without its email. When the quoted request leaves out what it is about ("Please sign and send it back by 26 December 2026"), mxr takes that from the email's subject and drops the deadline it has already read as the due date: "Sign and send back Lease renewal". When the words do not fit together, the title shows both parts: "Call me · Your claim". The exact quote stays as evidence. Open to-dos get the new titles the next time mxr checks for to-dos. Edited, scheduled and closed to-dos keep theirs, and so do those linked to Microsoft To Do. In the to-do list, `v` puts a to-do off until this evening, `m` until tomorrow, `d` for 3 days and `w` until next week. Undo puts the old date back.
+
+**Considered**: Asking the model to write each title. Showing the subject on a second line. Opening the Not now list for every to-do.
+
+**Why**: A list of "send it back" and "let me know" makes you open every email to learn what it asks. Putting a to-do off is the most common answer to one, and it took a key, a list and a choice.
+
+**Trade-offs accepted**: `v`, `m`, `d` and `w` do other things in mail. The keyboard rules allow that for these four keys, in to-dos only, and a test holds the list to four. Titles come from rules, so some read as two parts. After the evening hour, `v` means tomorrow evening.
+
+## D215: A sentence never claims more than mxr knows
+
+**Chosen**: Todos and Now say "Nothing needs you" only when no open, older, possible or undated to-do waits. Otherwise they say what does: "Nothing is due now. 4 older to-dos and 9 emails might need you." A question you asked someone is never stored as a promise they made. The Notices page, its let-go sentence and Now count only the notices on the page, and hidden ones are counted apart. A digest time names its day unless it is today. In Records, what already happened (a new price, a missed charge) sits under "Recent changes", not "Coming up". Words from inside the code, such as "schema.org markup" and "No rule decided", become plain ones.
+
+**Considered**: Keeping the short, cheerful lines and adding the counts somewhere else on the page. Counting hidden notices in the main number.
+
+**Why**: One false "Nothing needs you" is enough to stop someone trusting the page, and then they read every email again.
+
+**Trade-offs accepted**: The lines are longer. `message_count` in the let-go answer still includes the hidden notices, because the web and iPhone apps read 0 as "nothing to do".
+
+## D216: Lowercase h, j, k and l only navigate
+
+**Chosen**: In every view of the web and terminal apps, lowercase `h`, `j`, `k` and `l` do the same as the arrow keys. Labels moves from `l` to `T`. Skip in Focus & reply moves from `j` to `n`. In the terminal export picker, JSON is `s` and LLM context is `c`. Capitals keep their jobs. The old Labels and skip keys say where they moved until 0.6.424.
+
+**Considered**: Keeping `l` for labels because Gmail uses it.
+
+**Why**: A key that moves the cursor in one view and changes mail in the next is easy to press by mistake.
+
+**Trade-offs accepted**: People who know `l` from Gmail must learn `T`.
+
+## D217: The Mac app gives its page four fixed requests, and the page draws under the window buttons
+
+**Chosen**: The page can ask the Mac app for a fixed list of things: move the window, refresh the Dock badge, and read or change the shortcut for a new message. Each request is a navigation that the app refuses and reads, with a token made for that launch. No page gets access to Tauri. The window has no separate title bar: the page keeps the top left corner clear, and any empty space in the top 48px moves the window. If the page does not say it can do that, the app uses a normal title bar. The shortcut in Settings > Keyboard > New message from any app wins over `MXR_DESKTOP_SHORTCUT`, and needs two of ⌃ ⌥ ⇧ ⌘. Single keys show in the menus as badges, because a real menu shortcut would take the key while you type.
+
+**Considered**: Giving the page Tauri's own commands; a normal title bar above the page; single keys as real menu shortcuts.
+
+**Why**: The page shows other people's email, so it must not reach the computer. The normal title bar used a row for one word and made the app look like a browser window.
+
+**Trade-offs accepted**: With the window buttons in view, the collapsed sidebar is 88px wide, not 56px.
+
+## D218: The filter "Past your pace" is called "Later than usual"
+
+**Chosen**: In every app, the Messages filter for people you usually answer sooner is **Later than usual**. The command-line option and the stored name do not change. This renames the filter of D162.
+
+**Considered**: Keeping the name; "Overdue", which sounds like a deadline.
+
+**Why**: The review of 24 December 2026 read "Past your pace" and could not tell what it filters.
+
+**Trade-offs accepted**: The name in the app and the option `--past-pace` differ.
+
+## D219: Notifications in the web and Mac apps default to people and to-dos
+
+**Chosen**: **Notify me about** has three choices: **People and to-dos**, **VIPs only** and **All new mail**. New installs start with People and to-dos: mail from a person, mail that became a to-do, and VIPs. Several emails that arrive together make one notification. Someone who chose all new mail, or listed a VIP, keeps that choice.
+
+**Considered**: Keeping VIPs only as the default; moving everyone, people with a VIP list too.
+
+**Why**: With an empty VIP list, notifications were on and nothing ever arrived. The iPhone app already sends people and to-dos.
+
+**Trade-offs accepted**: Someone with notifications on and no VIPs starts to get them after the update.
+
+## D220: Lists outside the Inbox say which mail is still in it
+
+**Chosen**: In search, saved searches, labels, Starred and All Mail, a row that is in the Inbox shows the word **Inbox** beside its time. The word goes as soon as you archive, snooze or move the conversation, and Undo brings it back. The Inbox, Trash and Spam do not show it.
+
+**Considered**: A mark on archived mail; to hide archived rows from the results.
+
+**Why**: Select all, then Archive, is the most used action on search results. The rows stay in the results, so nothing on them showed that the action worked.
+
+**Trade-offs accepted**: One more word on some rows.
+
+## D221: Done and let go answer from this computer, and a queue tells the mail server
+
+**Chosen**: Done in a mode and letting go of a digest save everything in one local transaction and answer. A queue on disk then sends each change to the mail server and tries again until the server takes it. If the server refuses for good, mxr puts the message back and says so.
+
+**Considered**: Waiting for the mail server before the answer, as before.
+
+**Why**: Letting go of 75 notices took 3 to 7 seconds. The person had finished; only the mail server had not. mxr is local-first, so its own store is the truth between syncs.
+
+**Trade-offs accepted**: For a short time another mail app can still show the message in the Inbox. A refusal comes after the answer, not with it.
+
+## D222: Archive, trash, mark read and their undo go to Gmail in groups
+
+**Chosen**: A bulk change goes to the mail server in groups where the server has a grouped call. A message whose result is unknown is never sent a second time without a check. The progress count moves after each group.
+
+**Considered**: Several single calls at the same time.
+
+**Why**: 400 messages took more than a minute, and a long undo ran out of time and brought back only half of them. Groups also use fewer of the calls that Gmail allows.
+
+**Trade-offs accepted**: Only Gmail has a grouped call today. IMAP, JMAP and POP3 accounts still change one message at a time.
+
+## D223: A view up to 15 minutes old is shown at once and refreshed behind it
+
+**Chosen**: Age alone does not make a page wait. mxr shows the view it has, rebuilds it, and updates the page if something changed. A change to your mail still makes the view new before it is shown.
+
+**Considered**: Rebuilding every view older than a minute while the person waits.
+
+**Why**: Coming back to mxr after a break was the slowest moment of the day, and most of the time nothing had changed.
+
+**Trade-offs accepted**: A label that depends on the time, such as "2h", can be old for a moment.
+
+## D224: Putting something off is called Snooze everywhere
+
+**Chosen**: `b` is **Snooze** in mail, Messages, Newsletters and Todos. The first choice has no time, and its name says what it does: **Reply later** in mail, **Read later** in Newsletters. Two choices that fall on the same time show once. A snoozed to-do keeps its due date beside the day it comes back, and a time after the due date says so. This renames D173's "Not now" and "Later".
+
+**Considered**: Keeping "Not now" for the act and "Snoozed" for the page.
+
+**Why**: One act had five names: not now, later, schedule, pick a day and snooze. "Later" was also the reply queue and the newsletter shelf. BK's own word for it is snooze.
+
+**Trade-offs accepted**: The iPhone app says "Not now" in two places until its next change. "Not now" stays as the answer that turns down an offer.
+
+## D225: Escape closes a new message from anywhere in it
+
+**Chosen**: Escape in the message text saves the draft and closes the window. A reply below an email does the same. If vim keys are on, Escape stays with vim. An open list of suggestions takes Escape first.
+
+**Considered**: Escape only from the address and subject fields, as before.
+
+**Why**: The same key closed the window from one field and did nothing in another. The draft is saved first, so nothing is lost.
+
+**Trade-offs accepted**: A person who presses Escape by habit must open the draft again.
+
+## D226: The Mac app can start mxr when it has stopped
+
+**Chosen**: In the Mac app, the strip that says mxr has stopped has one button, **Start mxr**. It runs the normal launch and leaves the page open. If mxr comes back at a new address, the app opens the same page there. If text is unsaved, it warns once first, because the old address can no longer save it. A click on the Dock icon only shows the window.
+
+**Considered**: Starting mxr without asking. Showing the command to type, as the browser does.
+
+**Why**: A person in a Mac app does not have a terminal open. Starting without asking would undo a stop that the person chose.
+
+**Trade-offs accepted**: A browser tab still shows the command, because a web page cannot start a program.
+
+## D227: The finishing sound is offered once, when a list is first finished
+
+**Chosen**: Sound stays off until the person turns it on. The first time a list is finished, the page asks "Hear a soft sound when you finish something?" with **Turn on** and **No thanks**. Either answer ends the question on that device.
+
+**Considered**: Sound on from the start. A setting only, as before.
+
+**Why**: Finishing something should feel good, and a setting that nobody finds does not help. A mail app that makes a sound without asking is a surprise in an office.
+
+**Trade-offs accepted**: The answer is kept on each device, so a second computer asks again.
+
+## D228: Undo still works after the page reloads
+
+**Chosen**: The page keeps the last mail change that can be undone until its minute ends. After a reload, `u` undoes it. If undo is waiting for a large change to finish, the browser asks before it closes the page.
+
+**Considered**: Showing the toast again after a reload.
+
+**Why**: mxr can undo the change for a minute, but the page forgot it. Before this, closing the page dropped an undo that the person had asked for.
+
+**Trade-offs accepted**: Only mail changes are kept. An undo of a setting or a sender choice still ends with the page.
+
+## D229: A send that waits for its undo time survives a reload
+
+**Chosen**: If the page reloads while it says "Sending in 10s", the countdown comes back with the time that is left, and Undo still works. When the countdown ends, the page sends the email. If the page comes back more than 20 seconds late, it leaves the send to mxr, which holds a copy.
+
+**Considered**: Leaving the send to mxr after every reload, as before.
+
+**Why**: The person asked for 10 seconds. After a reload the email went out about a minute later, and nothing on the page said so.
+
+**Trade-offs accepted**: "Send and archive" and "Send and remind" still ask before the page closes, because the archive and the reminder are not kept.
+
+## D230: Loading placeholders give way as soon as the mail is there
+
+**Chosen**: Placeholders still wait 150 ms before they show. Once shown, they stay for 120 ms, not 400 ms.
+
+**Considered**: Keeping 400 ms. No minimum time at all.
+
+**Why**: The mail was ready, and the page hid it for up to 0.35 seconds on every slow start. The placeholders have the shape of the rows, so the change is not a flash.
+
+**Trade-offs accepted**: On some connections the placeholders show for a very short time.
+
+## D231: Opening Now does not wait for all new mail to be sorted
+
+**Chosen**: A page that needs sorted mail sorts it first only when 100 conversations or fewer are waiting, and waits half a second at most. When more wait, the page answers at once with what is sorted. Arrivals sorts for half a second at most too. The background sorter takes the Inbox newest first, and the page updates as it goes.
+
+**Considered**: Sorting everything first, as before. Letting each page sort for a short time: every page then waited in line behind the background sorter, and Now still took 5 to 15 seconds.
+
+**Why**: After the first sync of a large mailbox, Now and the sidebar counts were empty for 47 seconds.
+
+**Trade-offs accepted**: For the first minutes after a large sync, the counts go up while mxr sorts. The page already says "Sorting your mail, newest first".
+
+## D232: Sentences from mxr carry their clock times as data
+
+**Chosen**: mxr writes 24-hour times in its sentences and sends those times beside the sentence. The web and Mac apps show them in the reader's own style, such as 3:30 PM. They keep mxr's time zone.
+
+**Considered**: Letting each app build its own sentences. Asking the app for its time style in each request.
+
+**Why**: One page showed 15:30 in one line and 3:30 PM in the next. The words for the day, such as "today", are only true in the time zone where mxr wrote them.
+
+**Trade-offs accepted**: A person who reads in another time zone than their mxr sees mxr's times in these sentences.
+
+## D233: A reason never names a header or a rule
+
+**Chosen**: The reason for a place says in plain words what mxr saw. The header, and what decided it, stay in the data for tools.
+
+**Considered**: Keeping "(rule)" and header names for people who know email well.
+
+**Why**: "List-Unsubscribe (rule)" does not help a person decide if the place is right.
+
+**Trade-offs accepted**: To see the technical cause, use the JSON output.
+
+## D234: Notes in the keymap are for readers
+
+**Chosen**: In the keymap file, `note` is text for the person who uses the keys, and `why` is for developers. Only `note` goes to the keyboard reference and the app.
+
+**Considered**: Rewriting every note for readers.
+
+**Why**: About 100 notes explained code history, and people saw them in the keyboard reference.
+
+**Trade-offs accepted**: Two fields to choose between when you add a key.
+
+## D235: The Notices line on Now gives the same totals as Notices
+
+**Chosen**: Now says how many things need a look and how many changed, then the totals that the Notices page shows.
+
+**Considered**: Showing only what needs a look.
+
+**Why**: Now and Notices gave different numbers for the same mail, so neither could be trusted.
+
+**Trade-offs accepted**: The line is longer.
+
+## D236: The first page asks for its mail before it is drawn
+
+**Chosen**: When Now or Inbox is the first page, the app asks for its mail as soon as its script starts. The page then uses that answer.
+
+**Considered**: Waiting for the page to be drawn, as before. Asking from the small script that runs before the app: that is faster still, but it needs a second copy of the sign-in and request code.
+
+**Why**: Drawing the frame takes about 0.2 seconds on a slow computer, and the request waited for it. The first mail now shows in about 2.5 seconds on a slow phone profile, not 2.7.
+
+**Trade-offs accepted**: The other pages still ask when they are drawn.
+
+## D237: A tip waits for the click to finish
+
+**Chosen**: A tip can appear only after a key press, or 0.3 seconds after the mouse button or finger is lifted. It appears at the foot of the page, so it never moves a row (D251). On a touch screen, each tip has its own words, with "tap" in place of a key.
+
+**Considered**: A tip that floats above the page. It would cover the rows that it explains.
+
+**Why**: The tip appeared when the button went down. It moved the rows, so the release landed on another row and the first click did nothing.
+
+**Trade-offs accepted**: The tip appears slightly later, and further from the row that it explains.
+
+## D238: Only a mouse that moves chooses a row
+
+**Chosen**: In the search box, the address field, the list of links and the assistant's history, the row under the mouse is chosen only when the mouse moves.
+
+**Considered**: Choosing the row whenever it appears under the mouse, as before.
+
+**Why**: Results appear under a mouse that nobody touched. Enter then opened that email, not the search that the person typed.
+
+**Trade-offs accepted**: The first small movement of the mouse is needed before the row under it lights up.
+
+## D239: A reply that nobody wrote leaves no draft
+
+**Chosen**: mxr deletes a reply draft when the person closes it or leaves it with no text, no attachment and no change since it opened. It says nothing. A reply that the person saved on purpose stays.
+
+**Considered**: Keeping each opened reply, as before.
+
+**Why**: Drafts filled with empty replies that hid the real ones.
+
+**Trade-offs accepted**: mxr must ask the engine to delete the draft each time someone looks at a reply and leaves.
+
+## D240: A reply opens below the email it answers
+
+**Chosen**: When the email is open beside the list, `r` opens the reply below it, wherever the focus is. The reply opens in its own window only when that email is not open.
+
+**Considered**: A separate window for a reply that starts from the list.
+
+**Why**: The window covered the email that the person was answering.
+
+**Trade-offs accepted**: None.
+
+## D241: Activity names the email
+
+**Chosen**: Each line in Activity gives the subject and the sender, and "and 4 more" for a larger change. mxr looks the name up when the page opens and does not store it in the log. An undo is its own action and names what it undid. Opening a reply is not an action.
+
+**Considered**: Storing the subject in the log. Erased details would then stay in a second place.
+
+**Why**: "Archived" without a name does not help anyone find what they changed.
+
+**Trade-offs accepted**: A line has no name after its email is gone.
+
+## D242: On a phone, the email toolbar shows only what fits
+
+**Chosen**: On a phone the toolbar has Close, Archive, Snooze, the context and More, each at least 44 pixels high. The next and previous email and the way the email is shown are in More.
+
+**Considered**: Making every button smaller.
+
+**Why**: More ran off the screen, and it holds the actions that have no button.
+
+**Trade-offs accepted**: The next email takes two taps.
+
+## D243: Two texts for one draft are a choice, not a retry
+
+**Chosen**: When another window saved other text in the same draft, the composer says so and gives two choices: "Keep this text" or "Open the saved draft". Save never replaces the other text. After the person opens the saved draft, they can go back to their own text. Close no longer says "Saved as draft" when it saved nothing.
+
+**Considered**: Retry, as before, which could never work. Joining the two texts automatically.
+
+**Why**: The only way out was in a menu, and the message on close was false.
+
+**Trade-offs accepted**: "Keep this text" replaces the text from the other window. If that window is still open, it keeps its own text and gets the same choice.
+
+## D244: A large change continues on the page after a reload
+
+**Chosen**: The tab remembers a change to 50 or more emails while it runs. After a reload, the page shows the progress again, hides the emails that are leaving, and offers Undo at the end. mxr sends a large snooze one email at a time from the page, so the browser asks before the person leaves.
+
+**Considered**: Asking before every reload.
+
+**Why**: The change continued in the engine, but the page showed nothing and Undo was gone.
+
+**Trade-offs accepted**: Another tab does not show the progress. If the page reloads before the engine has answered the first request, the page does not know about the change.
+
+## D245: All Mail leaves out Trash and Spam
+
+**Chosen**: The All Mail list and its counts leave out emails in Trash and Spam. An action on a conversation in All Mail does not touch its messages in Trash or Spam.
+
+**Considered**: Showing them with a mark.
+
+**Why**: Search already leaves them out. The same email was in All Mail and missing from a search.
+
+**Trade-offs accepted**: The check runs when the list is read, so a conversation keeps its place by its newest message even when that message is in Trash.
+
+## D246: The page asks for its first mail before its code has loaded
+
+**Chosen**: The small script that chooses the code for a page also sends that page's first requests. The app then uses those answers. Now, Todos, Messages, the Inbox and an email opened from it do this. The app waits up to 60 milliseconds for those answers, so that it draws the page once.
+
+**Considered**: Waiting for the main file, as before. Putting the mail in the HTML.
+
+**Why**: On a slow connection the main file takes two seconds, and the requests started only after it.
+
+**Trade-offs accepted**: The script repeats a few request addresses that the app also builds. A test compares the two. When they differ, the app sends its own request, so the only cost is a request that nothing uses.
+
+## D247: A waiting send moves to the next tab
+
+**Chosen**: If the tab closes in the ten seconds before a message goes out, the next mxr tab shows the countdown and Undo again. A browser lock makes sure that only one tab does this.
+
+**Considered**: The countdown in the same tab only (D229).
+
+**Why**: The engine keeps the message for some seconds more, and Undo was only in Drafts.
+
+**Trade-offs accepted**: Browser locks need a secure address. On a plain http address other than this computer, only a reload brings the countdown back.
+
+## D248: A reply that nobody wrote in is not a draft
+
+**Chosen**: mxr removes a reply when the person closes it, or closes the tab, and has not changed it. It keeps the reply if another window has the same one open.
+
+**Considered**: Keeping each reply that was opened.
+
+**Why**: Drafts filled with empty replies.
+
+**Trade-offs accepted**: The choice of Reply or Reply all is lost with it.
+
+## D249: One filled button for each task
+
+**Chosen**: On a mail page, Compose is the only button with the full accent colour. While a letter is open, Compose is grey and Send has the colour. Done, on an open to-do, has the colour of a selected row. A page with a task of its own, such as setup, an empty Rules page or a reply in Focus, has one filled button for that task. A choice between two texts has none.
+
+**Considered**: A filled Done button.
+
+**Why**: Two filled buttons on Todos competed, and neither was clearly first.
+
+**Trade-offs accepted**: Done is quieter than on the phone app.
+
+## D250: Keys pressed while the page starts are kept
+
+**Chosen**: The web app keeps keys pressed before its key list has loaded, then runs them in order. It runs only keys that move, open, search or start an email. A key that changes mail, such as `e`, is dropped with every key after it.
+
+**Considered**: Loading the key list before the page draws, which delays the first page. Running every kept key.
+
+**Why**: The page now draws before the key list has loaded, so a fast first `j` did nothing. A late `e` could archive an email that was not on the screen when the key was pressed.
+
+**Trade-offs accepted**: In the first moments, an early `e` does nothing. Kept keys expire after three seconds.
+
+## D251: Nothing on a page moves a row under the mouse
+
+**Chosen**: A tip shows at the foot of the page. The buttons of a two-line row show over the row, so its height stays the same. "Maybe cc" shows below the text of the email, not above its fields.
+
+**Considered**: Space kept above the list for a tip. It would be empty almost always.
+
+**Why**: On Todos, a row grew when the mouse entered it, and the click missed the tick box. A tip above the list moved every row by about 50 pixels.
+
+**Trade-offs accepted**: The buttons cover the end of the row while the mouse is on it.
+
+## D252: Only list mail counts as an issue
+
+**Chosen**: "Unsubscribe and clear" lets go of mail that the sender sent to a list. A personal email from the same address stays. Newsletters counts issues in the same way. When nothing from the address is list mail, all of it counts, as before.
+
+**Considered**: A second question about the personal emails.
+
+**Why**: A shop's delivery problem or a reply from a writer can come from the newsletter's address. The dialog said "12 issues" and archived those too.
+
+**Trade-offs accepted**: A sender that marks only some of its newsletters as list mail leaves the others in the inbox.
+
+## D253: Subscriptions says "read"
+
+**Chosen**: Subscriptions counts an email as read when it is marked as read or was opened in Newsletters.
+
+**Considered**: Counting only what was opened in mxr, as the Newsletters reader does. It starts at zero for mail that was read in another app.
+
+**Why**: The page said "You have not opened mail from any of them" to a person who had just opened an issue.
+
+**Trade-offs accepted**: Mail that was marked as read without being opened counts as read.
+
+## D254: An open tab takes over a waiting send
+
+**Chosen**: When the tab that counts down a send closes, a tab that is already open shows the countdown and its Undo. It waits three seconds first, so a tab that only reloads keeps its own countdown.
+
+**Considered**: Only the next new tab, as in D247.
+
+**Why**: Undo said "Nothing to undo" while an email still waited to go.
+
+**Trade-offs accepted**: None that a person sees.
+
+## D255: On a phone, Focus shows the email first
+
+**Chosen**: On a narrow screen, the email fills the page and a reply bar is below it. The writing area opens when you tap it. A long menu opens as a sheet from the bottom, with rows of 44 pixels.
+
+**Considered**: The desktop order, with the writing area open.
+
+**Why**: The page opened at the empty reply, with the email above the screen.
+
+**Trade-offs accepted**: Replying takes one more tap on a phone.
+
+## D256: Text whose draft is gone goes into a new draft
+
+**Chosen**: When another window deleted the draft that an editor has open, the editor saves its text as a new draft and continues. When the message was already sent, the editor says so. It never sends it again by itself, and it offers "Keep as a new draft". Closing the editor keeps the text the same way.
+
+**Considered**: An error with a Retry button, as before.
+
+**Why**: Retry could never work, so the person could not save what they had typed.
+
+**Trade-offs accepted**: Files attached to the old draft must be added again.
+
+## D257: Each waiting message has its own countdown
+
+**Chosen**: The browser remembers each waiting send by its draft. After a reload or a closed tab, all of them come back with their own countdown.
+
+**Considered**: One remembered send, as in D247.
+
+**Why**: With two tabs, the second send replaced the first, and the first lost its Undo.
+
+**Trade-offs accepted**: None that a person sees.
+
+## D258: The page asks once more after its early requests
+
+**Chosen**: One second after the first connection, the page asks again for the mail it had asked for early (D246).
+
+**Considered**: Trusting the early answers until the next event.
+
+**Why**: Mail that arrived between the early answer and the connection stayed hidden until something else changed.
+
+**Trade-offs accepted**: One more small request on each start.
+
+## D259: The code for one kind of email loads with that email
+
+**Chosen**: The page that opens an email loads the HTML view only for HTML mail, and the link finder only for plain text. Links in plain text turn on a moment after the text shows. When the first page is ready, mxr loads both for the next emails.
+
+**Considered**: Loading both before the first text, as before.
+
+**Why**: On a slow connection they delayed the first text of an opened email by about 0.15 seconds.
+
+**Trade-offs accepted**: On a slow connection, the first HTML email shows its heading about 0.15 seconds before its text.
+
+## D260: A reply shows Discard and Send without more steps
+
+**Chosen**: "Discard draft" is in the menu beside Attach in a reply. When the reply opens, the page scrolls until Send is in view.
+
+**Considered**: Discard only in the menu behind the recipients, as before.
+
+**Why**: Nobody could find Discard in a reply, and Send opened below the edge of the window.
+
+**Trade-offs accepted**: None.
+
+## D261: Search and Records start their lists higher
+
+**Chosen**: On a wide list, Search puts the search box, the kind of search and Filters on one line, and drops the sentence under a typed search. Records puts its kinds directly under its box. "Coming up" and "Recent changes" follow the kinds, and show only when nothing is filtered.
+
+**Considered**: Moving "Coming up" to the side pane.
+
+**Why**: The first email in Search was 249 px down the page. In Records, "Coming up" stood above the filter that it did not follow, so a person who chose Bills still saw a trip.
+
+**Trade-offs accepted**: A person who filters Records does not see what is coming up until they choose All.
+
+## D262: Amber means that something needs a look, and a star is not amber
+
+**Chosen**: A star is filled with the secondary text colour. Amber is for warnings only.
+
+**Considered**: Keeping the yellow star of other mail apps.
+
+**Why**: A starred email is one that the person marked. In amber it looked like a problem.
+
+**Trade-offs accepted**: A star stands out less in a long list.
+
+## D263: No text is smaller than 12 px, and a page uses at most five sizes
+
+**Chosen**: The 11 px step is now 12 px. The title of an open to-do uses the page title size (20 px).
+
+**Considered**: Keeping 11 px for key chips.
+
+**Why**: Todos showed seven sizes and Records showed six.
+
+**Trade-offs accepted**: Key chips are slightly wider.
+
+## D264: The assistant does not reopen over a page
+
+**Chosen**: Where the assistant covers the page (under 1024 px wide), a reload starts with it closed. The conversation is kept. Beside the page, on a wide window, it comes back open as before.
+
+**Considered**: Remembering the open state at every width.
+
+**Why**: On a phone, every link opened behind the assistant until the person closed it.
+
+**Trade-offs accepted**: On a phone, a person opens the assistant again after a reload.
+
+## D265: One toast holds every email that waits to go out
+
+**Chosen**: When two or more emails wait, one toast lists them. Each has its recipient, its subject, its own countdown and its own Undo. `u` stops the newest. While another email still waits, a stopped one stays in Drafts and does not open. The last one opens in the composer, as before.
+
+**Considered**: One toast for each email.
+
+**Why**: The countdown of the second email took the place of the first, so the first could not be stopped. "Send and next" in Focus makes this common.
+
+**Trade-offs accepted**: A person who stops one of two emails opens it from Drafts.
+
+## D266: A narrow to-do row shows no buttons over its title
+
+**Chosen**: When the list is narrow, a row keeps only its Done box. "email" and "details" are in the to-do itself and on their keys.
+
+**Considered**: Cutting the title to make room.
+
+**Why**: At 1024 px the buttons covered the title.
+
+**Trade-offs accepted**: On a narrow list, a mouse user opens the to-do first.
+
+## D267: Activity records what happened, not what was asked
+
+**Chosen**: Looking at the unsubscribe box makes no entry. A failed unsubscribe makes no "Unsubscribed" entry. A page that only opened says so. A success names the sender, and says if old mail was cleared. Opening the same conversation several times in a row is one line with a count.
+
+**Considered**: Recording each request, as before.
+
+**Why**: Activity said "Unsubscribed and cleared old mail" to a person who chose "Keep it".
+
+**Trade-offs accepted**: Activity does not list a failed unsubscribe. The toast tells the person at the time.
+
+## D268: "Help sort" counts the emails that it shows
+
+**Chosen**: The line on Now counts only the emails that mxr asks about today. With none to ask about, it shows the normal line about new mail.
+
+**Considered**: Counting every unsure email of the last 14 days, as before.
+
+**Why**: It said "Help sort 11 emails" and opened an empty list.
+
+**Trade-offs accepted**: The older unsure emails show only on their rows, with "Not sure".
+
+## D269: Keys act on the open email, or on nothing
+
+**Chosen**: When an email is open, `r`, `e` and the other mail keys act on it, even when the list beside it does not hold it. They never fall back to the first row.
+
+**Considered**: Moving to the first row when the list does not hold the open email, as before.
+
+**Why**: With an old email open from Analytics, `r` started a reply to a different person and `e` archived a different email.
+
+**Trade-offs accepted**: In that state no row is highlighted until the person presses `j` or `k`.
+
+## D270: In a narrow list, a row's buttons are icons
+
+**Chosen**: The buttons that show on hover show their key and name when the list is 768 pixels wide or more. Below that each is an icon, and a tooltip gives the name and the key.
+
+**Considered**: Names from 576 pixels, as before.
+
+**Why**: Beside an open email, "archive" came up under the middle of the row, so a click to open the email archived it.
+
+**Trade-offs accepted**: On a narrow list, the keys of the buttons show only in the tooltip.
+
+## D271: The desktop and web apps use the computer's own font, and colour is quiet
+
+**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber is for warnings only (D262). An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
+
+**Considered**: Keeping Recursive and its mono labels; keeping navy and cyan; one colour per person.
+
+**Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
+
+**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.
+
+## D272: mxr keeps its hold on a waiting email until the send takes it
+
+**Chosen**: When the countdown ends, the page asks mxr if it still holds the email, and then sends it. The send itself ends the hold, in one database step, and it goes only if the hold is still there. If the send is refused, the page lets the hold go, so mxr does not try again by itself. This changes the end of the countdown in D254 and the web send in D195.
+
+**Considered**: Taking the hold back first and sending after that, as before. Placing the hold again when the tab closes.
+
+**Why**: Between the two steps, for 10 to 170 ms, nobody had the email. When the tab closed in that time, the email stayed in Drafts and nothing told the person.
+
+**Trade-offs accepted**: If the tab closes at that moment, the email can leave up to two minutes after Send: mxr holds it for one minute, and then looks for it once each minute. If a person stops the send somewhere else at the same moment, one of the two comes first. A stop that comes first wins, and a stop that comes second says that it is too late.
+
+## D273: A letter cannot change after it is sent
+
+**Chosen**: From the moment a person presses Send until the composer closes, nothing changes the letter: not keys, paste, cut, drop, the Edit menu or a click in it. Escape, Tab and the shortcuts still work.
+
+**Considered**: Sending the later text too. Letting the change stop the send, as before.
+
+**Why**: A key pressed 250 ms after ⌘Enter changed the draft. The page showed "Sending in 10s", and then mxr refused the send because the draft was not the one that was checked.
+
+**Trade-offs accepted**: Letters typed in that time are lost.
+
+## D274: Focus & reply says which keys need Esc first, and how many are left
+
+**Chosen**: While the caret is in the letter, the bar shows the keys that work there, then "Esc then", then Skip, Done and Snooze. The line at the bottom of the window shows Send and Esc, and the page keys after Esc. The heading says "3 left" and not "1 of 3".
+
+**Considered**: New keys for Skip and Done that work while a person types.
+
+**Why**: The bar showed `n` as Skip while `n` typed a letter into the reply. "1 of 3" did not change after a skip, because the skipped person goes to the end.
+
+**Trade-offs accepted**: Skip takes two keys while a person writes.
+
 ## D275: An open email closes or gives way only to a change made in this window
 
 **Chosen**: The web app opens the next email when a person archives, trashes, snoozes, moves or finishes the open one in this window. When the open email leaves its list for another reason, it stays open and its row keeps its place. A search also keeps each email that was opened in it, until the search changes. While a letter is open, only an action on that same conversation can close it.
@@ -1834,3 +2504,255 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: In a search for unread mail, opening an email marks it as read, so it left the list and the next one opened. One Enter opened 22 emails in 25 seconds. When a second tab archived a conversation, the letter closed in the first tab and the rest of the sentence ran as shortcuts, which archived four other conversations.
 
 **Trade-offs accepted**: A search for unread mail can show emails that are read now. An email that was archived somewhere else stays in the list until the person leaves it.
+
+## D276: Drafts shows an email that counts down, and its "Cancel send" is Undo
+
+**Chosen**: An email moves to "Scheduled" in Drafts as soon as mxr holds it. In the window that sends it, "Cancel send" there does the same as Undo in the countdown: the countdown ends and the letter opens again. In other windows it cancels the send and keeps the letter in Drafts. The countdown in the first window then ends at once.
+
+**Considered**: Hiding the email in Drafts until it leaves. Cancelling the send in Drafts but leaving the countdown on the screen.
+
+**Why**: The email stayed under "Not sent yet" for the whole countdown. A person could open it there and type, or delete it, and then the send failed with an error about revisions.
+
+**Trade-offs accepted**: The countdown and Drafts show the same email at the same time.
+
+## D277: A draft is saved without an address that is not finished
+
+**Chosen**: When a field holds text that is not an address yet, such as a name, mxr saves the draft without that text. The browser or Mac app keeps the text for that draft and puts it back when the draft opens again on the same computer, if the other recipients did not change. mxr keeps it for the last 20 such drafts, and removes it when the person finishes, removes or discards it. Send stays off until the person finishes or removes it, and the message says which text it is.
+
+**Considered**: Refusing to save, as before. Saving the text as an address.
+
+**Why**: A name in To stopped every save of the letter, and the reason was in internal words. A person could lose a long letter because of one field.
+
+**Trade-offs accepted**: On another computer the unfinished text is not there. The letter is.
+
+## D278: Undo goes back through the changes of the last minute
+
+**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. For an email that has left, the first press says that it is already sent. The next press goes on to the change before it. After a reload, only the last change can be undone (D228). Undo puts back only the change that it names. If the list still held other changes that were not finished, mxr waits for the new list and does not show the old one. A command that changed nothing leaves the last undo as it was.
+
+**Considered**: Undo for the last change only, as before.
+
+**Why**: A person who archives fast sees a mistake one email too late. In the review, three archives in five seconds gave one undo, and then "Nothing to undo".
+
+**Trade-offs accepted**: A person who presses `u` too often takes back more than they wanted. There is no redo.
+
+## D279: The reader goes on at once after Archive
+
+**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, or a different email opens, mxr drops them and says so. Deleting a word or a line works on the kept words. Escape ends the wait. Tab, a click, a paste or another shortcut also ends it: mxr says that no letter started, and the words that follow change no mail. If the archive fails, a message says so, and the email is back in its list. The reader goes back to it only when the next email has not opened yet.
+
+**Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
+
+**Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing. A short wait of 150 ms was also wrong: `e` and then a fast `r` opened a reply to the archived email, and in Inbox to the next one.
+
+**Trade-offs accepted**: After a failure that comes late, the person is on the next email and must go back.
+
+## D280: Text size is zoom, and the Mac app keeps it
+
+**Chosen**: The Mac app has Zoom In (⌘+ or ⌘=), Zoom Out (⌘−) and Actual Size (⌘0) in the View menu, from 80% to 200%. It keeps the size after a restart. The space for the close, minimise and zoom buttons of the window stays the same size on the screen. Settings has a "Text size" line that names these keys. In a browser, the same line points to the zoom of the browser.
+
+**Considered**: A list of text sizes in Settings that changes only the letters. Leaving it out, because the Mac has its own zoom.
+
+**Why**: ⌘+ did nothing in the Mac app, and a search in Settings for "font size" led to Row height, which does not change the text. Zoom keeps text, icons and rows in proportion, and it is what ⌘+ does in Mac apps that show pages.
+
+**Trade-offs accepted**: At a large size in a small window, the app changes to its phone layout, as a browser does.
+
+## D281: ⌘Z takes back a mail change when you are not writing
+
+**Chosen**: In the web and Mac apps, ⌘Z (Ctrl+Z on Windows and Linux) does what `u` does when the caret is in no text field. In a text field it takes back typing, as before. ⌘⇧Z is Redo on a Mac, so it never takes back a mail change. The page handles the key, so the Edit menu keeps its own Undo for text.
+
+**Considered**: `u` and `z` only, as before (D169).
+
+**Why**: ⌘Z is the first key that a Mac user presses after a wrong archive, and it did nothing. The concern in D169 was a menu shortcut that takes ⌘Z from the composer. The page knows where the caret is, so that cannot happen here.
+
+**Trade-offs accepted**: The terminal app cannot have this key.
+
+## D282: The bottom line follows the caret
+
+**Chosen**: While the caret is in a letter, the bottom line shows Send and the key that leaves the letter. The keys of the page come back when the caret leaves.
+
+**Considered**: The keys of the page at all times.
+
+**Why**: The line offered "e archive" while `e` typed the letter e.
+
+**Trade-offs accepted**: The line changes each time that you go into or out of a letter.
+
+## D283: The side panel lies over the email in a window under 1440px
+
+**Chosen**: The panel for attachments, the sender and similar details takes its own column at 1440px and wider. In a smaller window it lies over the right side of the email, takes the keyboard focus, and keeps Tab inside until it closes. The list keeps its width.
+
+**Considered**: Its own column from 1024px, as before.
+
+**Why**: In a Mac window of 1061px the panel left about 240px for a list of search results. The title was one letter and the search words were not visible.
+
+**Trade-offs accepted**: The panel covers part of the email until the person closes it.
+
+## D284: Send works while a draft saves
+
+**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft. No new save starts during a discard. When a save failed, Send says that the email is not saved, gives the reason, and offers Retry.
+
+**Considered**: Buttons that are off during each save, as before.
+
+**Why**: The automatic save starts one second after the last key press. A click on Send at that moment did nothing and gave no message.
+
+**Trade-offs accepted**: On a slow connection, Send takes longer by the time that the save needs.
+
+## D285: A count is exact only when the whole list is fresh
+
+**Chosen**: While an undo runs, the lists keep the mail that they had before the change, and read it again once when the undo ends. They wait 30 seconds at most. An undo with no answer after 20 seconds (longer for a large one) says so and offers Retry. A list of up to 600 rows is always read again as a whole. In a longer list, the page reads only the part that you see. Until it has read the rest, the count shows a plus ("750+ conversations"), and Select all reads the rest before it says "All".
+
+**Considered**: Reading only the rows in view for each list, as before.
+
+**Why**: After the undo of a large archive, the page counted old rows. It said 222 conversations when there were 239, and "All 233 selected" was false.
+
+**Trade-offs accepted**: A change in a list of 151 to 600 rows needs up to three more requests. New mail does not show during the first 30 seconds of an undo.
+
+## D286: A reply key starts a letter, or says why not
+
+**Chosen**: `r`, `a` and `f` have two results. A letter starts, or a message says "You can't reply from here" and how to go on. The words typed after a refused key do nothing. In Messages, the letter counts as started from the key press: the words typed while the conversation loads go into it. Esc or a click stops a letter that has not opened yet. After five seconds mxr gives up and says so.
+
+**Considered**: A reply from a to-do on Now to its email. That would differ from Todos, where the same key refuses.
+
+**Why**: On Now, `r` on a to-do did nothing, and "Hi please" then marked the to-do as done. In Messages on a slow connection, the same words pinned the person.
+
+**Trade-offs accepted**: A person who wants to answer from a to-do opens the email first.
+
+## D287: Let go of a notice takes the row and nothing else
+
+**Chosen**: `e` on Notices lets go of the emails in the selected row. Other rows stay, also when they come from the same source. A row with more than one email shows how many it holds, and the toast says what went. The request names the row (`line_id`). An older engine ignores that and lets go of the whole source.
+
+**Considered**: Telling the person before the key press how many rows go; one row for each source, which hides the different senders.
+
+**Why**: A source is a web domain, and a row is a sender name. `e` on "Payroll Notice" let go of five rows and 18 emails, and nothing said so first.
+
+**Trade-offs accepted**: To clear all the rows of one domain, the person presses `e` on each, or lets go of all.
+
+## D288: A toast never covers the selected row
+
+**Chosen**: The toast takes the first of these places that keeps the selected row and the letter's buttons free: the bottom left, the bottom right, just above the row, the top right. It stays where it is while that place is free, and it looks again when the page scrolls or the selection moves.
+
+**Considered**: A toast that is always at the top right, over the actions of an open email.
+
+**Why**: After the first screen of Inbox, the selected row is the last one on the page. The toast hid the sender and the subject of the next email for 10 seconds, and each `e` started that time again.
+
+**Trade-offs accepted**: The toast can show in different places during one session.
+
+## D289: The list keys work after a refused reply key
+
+**Chosen**: After "You can't reply from here", the arrow keys always work. `j`, `k`, Enter, `o` and `?` work until the person types a word. Other letters do nothing until there is a pause of one second. This narrows D286.
+
+**Considered**: A wait of one second from the refused key, whatever comes next. A person who types a sentence would then change mail after the first second.
+
+**Why**: Each key in the first second started the second again. So a person who kept pressing `j` could not move, just after the message told them to open an email.
+
+**Trade-offs accepted**: A sentence that starts with `j`, `k` or `o` can move the selection or open an email. It cannot change mail.
+
+**Changed 2026-12-26**: when a reply key answers after such a key, by D293.
+
+## D290: Several shortcuts change as one
+
+**Chosen**: The form in Settings, Keyboard asks about all its fields in one request and saves them in one write (`actions` in `POST /platform/keymap`). Two actions can exchange keys. The form refuses the same key in two fields before it asks.
+
+**Considered**: One request for each field, as before. A swap was refused, and a failure in the second request left the first one saved.
+
+**Why**: "Undo last action" has two sets of keys in one form, so the form must save or refuse as one.
+
+**Trade-offs accepted**: An older engine refuses the new request. The app and its engine come in one download.
+
+## D291: mxr says nothing about your history with a person until it has counted it
+
+**Chosen**: The engine counts the emails between you and each person every five minutes. Until it has counted a person, Messages leaves out the line about your history and gives only the reason that it knows ("Samir replied to your message"). When the count is ready, Messages reads it again.
+
+**Considered**: "You and Samir are new to each other", as before; a count at the moment the page opens.
+
+**Why**: The old line was false for a person you had written to for years, and it stayed until you opened another person.
+
+**Trade-offs accepted**: The line appears a little after the page on a new mailbox. The command line and the terminal app still print the word "new" in their lists for a person who is not counted.
+
+## D292: The Mac app says that a file is saved only when it is
+
+**Chosen**: The Mac app tells the page how each download ended: saved, failed, or no Downloads folder. The page says "Downloading…" until then. A failure names the file and stays until you close it. If the Downloads folder is missing, the app makes it.
+
+**Considered**: "Attachment downloaded" as soon as the page hands the file to the app, as before, with a second message for a failure.
+
+**Why**: With no Downloads folder, the app said that the file was downloaded, and there was no file.
+
+**Trade-offs accepted**: A browser does not tell the page how a download ends, so there the message still comes when the browser takes the file.
+
+## D293: After a refused reply key, the next reply key waits for a pause
+
+**Chosen**: After "You can't reply from here", a reply key (`r`, `a` or `f`) starts a letter only when no other key follows it for 0.6 seconds. The list keys still work at once, as in D289.
+
+**Considered**: Reply keys that do nothing until a pause of one second. A person who presses `j` and then `r` would get no answer.
+
+**Why**: The words "okay I will be there" opened the email with `o`, moved with `k`, and started Reply all with `a`. Command-Enter then sent the rest of the sentence.
+
+**Trade-offs accepted**: The letter opens 0.6 seconds later, only in the moment after a refused reply key.
+
+## D294: A conversation never hides or denies the reply that you just sent
+
+**Chosen**: A send counts your history with that person at once. If mxr has a sent email that is not counted yet, Messages leaves out the line about your history (as in D291). When you come back to a conversation, the page keeps the newest copy that it has and asks the engine again.
+
+**Considered**: The exact count of sent emails each time a page opens. It costs a query for each person in a long list.
+
+**Why**: After "Message sent", the conversation could stay without the reply for up to 28 seconds. After a first reply, the page said "You haven't written to Noor yet" above that reply for minutes.
+
+**Trade-offs accepted**: The line about your history can go away for a moment after a send.
+
+## D295: A file over the limit does not stop the files beside it
+
+**Chosen**: When you add several files, mxr attaches each file that it can. One message names each file that it left out, with the reason: a folder, a file over 25 MB, or a file that it could not read.
+
+**Considered**: Attach nothing when one file is too large, as before.
+
+**Why**: A folder or a failed upload already left the other files alone. A large file did not.
+
+**Trade-offs accepted**: You must read the message to know that the large file is not in the letter. It stays until you close it.
+
+## D296: The Notices line on Now shows one fact and names the rest
+
+**Chosen**: The line gives the first notice in full, then only the names of the next senders and a count of the rest. It wraps, so nothing is cut.
+
+**Considered**: Every fact in one cut line, as before; only names.
+
+**Why**: The cut line showed one sender of five on every screen size.
+
+**Trade-offs accepted**: You read the other facts in Notices. The row is two or more lines high on a phone.
+
+## D297: A letter waits for its files
+
+**Chosen**: While a file uploads, no way to send works: not the button, not a key, not Send later. The page says "Not sent yet. Your files are still uploading." An upload and a save take turns, so a letter never conflicts with itself. If you close the letter during an upload, it closes when the files are attached, and says so.
+
+**Considered**: Send by itself when the upload ends. If a file then failed, the letter would leave without it, or it would wait with no one looking.
+
+**Why**: Command-Enter sent the letter without its files when an upload was slow. A save during an upload said "Not saved", and both of its buttons lost something: the file or the text.
+
+**Trade-offs accepted**: You press Send again when the files are attached. Text that you type during an upload is kept in the browser and goes to mxr when the upload ends.
+
+## D298: A failure stays on screen for its full time
+
+**Chosen**: A new toast no longer takes away a failure. The two newest failures stay above it, each for its full time or until you close it. All other toasts still show one at a time.
+
+**Considered**: One toast at a time for everything, as in D208; a list of failures on its own page.
+
+**Why**: In quick triage, "Couldn't archive" showed for 0.2 seconds, and then the next "Archived" took its place. The email was still in the inbox, and nothing said so.
+
+**Trade-offs accepted**: Up to three toasts can be on screen after two failures. They cover more of the list for five seconds.
+
+## D299: Archive recovery speaks in plain words
+
+**Chosen**: The window names each email, says how its archive stands ("2 of 3 archived. 1 message did not change."), and has the buttons Check again, Archive now and Archive the rest. The ids are under "Details for a bug report". A second snooze of an email that is snoozed already moves the time, also when two windows snooze it at once.
+
+**Considered**: Only a plainer error message, with the window as it was.
+
+**Why**: The message and the window showed ids, "undispatched items" and "Provider acceptance is uncertain". With two windows, the snooze showed a database error.
+
+**Trade-offs accepted**: An archive that started in an older version shows a count in place of the name of the email.
+
+## D300: Rich text keeps its formatting in the sent email
+
+**Chosen**: The Rich text editor reads and writes the letter as Markdown, the same text that the other editors use. Bold, italic, strike, code, links, lists, quotes, headings and line breaks stay when you change the editor, close the letter or send it. What this editor cannot draw, for example a table, stays as it was written. A small form in the letter asks for the address of a link. After you choose an editor, the cursor is in the letter.
+
+**Considered**: The Markdown add-on of the editor library. Removing Rich text.
+
+**Why**: Rich text saved the words only, so the recipient got no bold, no lists and no links. On a busy computer it stopped with "Something went wrong". The link button used a browser prompt, which the Mac app does not show. The add-on lost tables and images, made a heading from a typed `#`, and put `&amp;` in the plain text of the email.
+
+**Trade-offs accepted**: The first edit in Rich text can write the same formatting in another way, for example `*` bullets become `-`. A line break inside a paragraph becomes a line break in the sent email. Two formats that touch in the middle of a word can show their signs.

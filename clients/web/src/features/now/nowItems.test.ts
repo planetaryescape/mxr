@@ -30,7 +30,12 @@ function person(thread: string, name: string) {
 function todo(id: string, thread: string | null) {
   return {
     why: "act by Wed 7 Oct · due Fri 9 Oct",
-    todo: { id, thread_id: thread, title: `Pay ${id}`, when_label: "act by Wed 7" },
+    todo: {
+      id,
+      thread_id: thread,
+      title: `Pay ${id}`,
+      when_label: "act by Wed 7",
+    },
   } as unknown as Now["due_soon"]["todos"][number];
 }
 

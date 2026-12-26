@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -8,6 +8,7 @@ import {
   replyIntent,
   useComposeUi,
 } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import { onSendEvent } from "@/features/compose/session/sendEvents";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { describeTarget } from "@/features/mail-actions/mailVerbs";
@@ -15,7 +16,7 @@ import { conversationNotNow } from "@/features/mail-actions/notNow";
 import { ensureThread, targetFromThread } from "@/features/mail-actions/target";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { MessagesSkeleton } from "@/features/modes/ModeSkeletons";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { withDoneHereHint } from "@/features/hints/doneHereHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
@@ -29,7 +30,8 @@ import type { LeaveVia } from "@/lib/leaving";
 import { useLitReason } from "@/state/litReasonStore";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
-import { doneToast, markModeDone, useModeDone } from "@/features/modes/modeDone";
+import { itemName } from "@/features/mail-actions/undoNotice";
+import { doneNotice, markModeDone, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { letterIsOpen, useStayListed } from "@/hooks/useStayOpen";
 import { openMovePicker } from "@/features/arrivals/moves";
@@ -42,8 +44,10 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useScopeController } from "@/lib/keys/controllers";
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { HOLD_REPLY_MS } from "@/lib/keys/heldReply";
 
 import {
+  refreshAnswered,
   refreshMessages,
   LOADING_MESSAGES,
   setPinned,
@@ -62,12 +66,15 @@ import {
   type FilterSearch,
   type MessagesFilter,
 } from "./filters";
+import { ConversationSkeleton } from "./ConversationSkeleton";
 import { MessagesList } from "./MessagesList";
 import {
   afterDone,
   type Arrival,
   cursorRows,
-  doneLine,
+  listedPeople,
+  withListed,
+  withNext,
   newTopicAddress,
   openThreads,
   rowForThread,
@@ -75,16 +82,21 @@ import {
   stepTopic,
   topicsLeft,
 } from "./messagesView";
-import { PersonPane } from "./PersonPane";
 import { useGotIt } from "./useGotIt";
+import { ModeFrame } from "@/components/ModeFrame";
 import { FramePanesContext, PageFrame } from "@/components/PageFrame";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+import { whenIdle } from "@/lib/pageCode";
+
+export const loadPersonPane = loader(() => import("./PersonPane"));
+const PersonPane = lazyNamed(loadPersonPane, "PersonPane");
 
 const MESSAGES_SPLIT_QUERY = "(min-width: 768px)";
 const PEOPLE_PANE_SIZE = {
-  defaultSize: "22rem",
-  minSize: "16rem",
+  defaultSize: "50%",
+  minSize: "20rem",
   maxSize: "40rem",
 };
 
@@ -105,6 +117,7 @@ export function MessagesRoute({
 }) {
   const navigate = useNavigate();
   const messages = useMessagesQuery(filterOf(search));
+  useEffect(() => void whenIdle(() => void loadPersonPane().catch(() => undefined)), []);
   useShortcutScope("messages-filters");
   useScopeController("messages-filters", {
     cycleFilter: () => {
@@ -142,7 +155,7 @@ export function MessagesRoute({
       tabIndex={-1}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
-      {messages.isError ? (
+      {messages.isError && !messages.data ? (
         <>
           <MessagesHeader search={search} guide={guide.data} />
           <PageError
@@ -207,7 +220,7 @@ function unopenedSubject(
 }
 
 function MessagesBody({
-  data,
+  data: served,
   stale,
   loading,
   skeleton,
@@ -232,6 +245,16 @@ function MessagesBody({
     if (filterFocusRequest > 0) focusFilterBar();
   }, [filterFocusRequest]);
   const [asSent, setAsSent] = useState<string | null>(null);
+  const scope = useUiPrefs((s) => s.accountScope) ?? "all";
+  const answered = useMemo(() => listedPeople(served), [served]);
+  const { items: people } = useStayListed(answered, {
+    openId: search.person ?? null,
+    scope: `${scope}|${JSON.stringify(filterOf(search))}`,
+  });
+  const data = useMemo(
+    () => (people === answered ? served : withListed(served, people)),
+    [answered, people, served],
+  );
   const rows = useMemo(() => cursorRows(data, quietOpen), [data, quietOpen]);
   const firstTopics = useMemo(
     () =>
@@ -247,16 +270,6 @@ function MessagesBody({
     () => [...data.your_turn, ...data.pinned, ...data.recent, ...data.quiet],
     [data],
   );
-  const listedPeople = useMemo(
-    () =>
-      allRows.map((row) => ({ id: row.id, threadIds: row.topics.map((item) => item.thread_id) })),
-    [allRows],
-  );
-  const scope = useUiPrefs((s) => s.accountScope) ?? "all";
-  const { items: people } = useStayListed(listedPeople, {
-    openId: search.person ?? null,
-    scope,
-  });
   const peopleIds = useMemo(() => new Set(people.map((row) => row.id)), [people]);
   const selectedId = search.person ?? linked?.id ?? null;
   const selected: MessagesRow | undefined = allRows.find((row) => row.id === selectedId);
@@ -284,7 +297,8 @@ function MessagesBody({
     () => (settled.size === 0 ? hiddenDone : new Set([...hiddenDone, ...settled])),
     [hiddenDone, settled],
   );
-  const stillOpen = useMemo(() => openThreads(selected, excludedDone), [selected, excludedDone]);
+  const openedRow = selected ?? (page?.row.id === selectedId ? page?.row : undefined);
+  const stillOpen = useMemo(() => openThreads(openedRow, excludedDone), [openedRow, excludedDone]);
   const left = useMemo(
     () => (page ? topicsLeft(page.topics, stillOpen).length : 0),
     [stillOpen, page],
@@ -296,7 +310,9 @@ function MessagesBody({
     return () => clearTimeout(timer);
   }, [arrival]);
   const [replyAllOverride, setReplyAllOverride] = useState<boolean | null>(null);
+  const cursorMoves = useRef(new Set<string>());
   useEffect(() => {
+    if (search.person && cursorMoves.current.delete(search.person)) return;
     setPageOpen(Boolean(search.person || threadId));
   }, [search.person, threadId]);
   const replyAll = replyAllOverride ?? conversation?.composer.reply_all ?? false;
@@ -318,6 +334,7 @@ function MessagesBody({
         replace: true,
       });
       if (options.open) setPageOpen(true);
+      else if (id !== search.person) cursorMoves.current.add(id);
     },
     [navigate, search],
   );
@@ -337,7 +354,7 @@ function MessagesBody({
     if (threadId || !search.person || search.topic || !shownTopic || !page) return;
     const current = stillOpen.has(shownTopic) ? shownTopic : stillOpen.values().next().value;
     if (!current) return;
-    if (current === shownTopic) rememberTopicPage(search.person, current, page);
+    if (current === shownTopic) rememberTopicPage(search.person, current);
     select(search.person, { topic: current });
   }, [page, search.person, search.topic, select, shownTopic, stillOpen, threadId]);
 
@@ -421,8 +438,9 @@ function MessagesBody({
   // nothing else re-rendering (the daemon stopped) they would stay empty.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const split = useMediaQuery(MESSAGES_SPLIT_QUERY);
-  const pane = useSplitPane("messages", PEOPLE_PANE_SIZE, { active: split });
-  const frames = useMemo(() => ({ split: split && pageOpen, inset: 0 }), [pageOpen, split]);
+  const beside = split && pageOpen;
+  const pane = useSplitPane("messages", PEOPLE_PANE_SIZE, { active: beside });
+  const frames = useMemo(() => ({ split: beside }), [beside]);
   const selectedBand = selected?.band;
   useEffect(() => {
     if (!selectedId) return;
@@ -454,13 +472,14 @@ function MessagesBody({
     void gotIt.start(conversation.thread_id);
   };
 
-  const replyKeys = useRef(new Set<string>());
+  const repliedTo = useRef(new Map<string, string>());
   useEffect(
     () =>
       onSendEvent((event) => {
-        if (!replyKeys.current.has(event.intentKey)) return;
+        const thread = repliedTo.current.get(event.intentKey);
+        if (!thread) return;
         if (event.kind === "queued") nextYourTurn();
-        if (event.kind === "sent") void refreshMessages();
+        if (event.kind === "sent") void refreshAnswered(thread);
       }),
     [nextYourTurn],
   );
@@ -474,7 +493,7 @@ function MessagesBody({
         contextTitle: conversation.subject,
         quiet: true,
       };
-      replyKeys.current.add(intent.key);
+      repliedTo.current.set(intent.key, conversation.thread_id);
       setPageOpen(true);
       useComposeUi.getState().openCompose(intent, "inline");
     },
@@ -497,17 +516,38 @@ function MessagesBody({
   const replyTo = useCallback(
     (id: string, all: boolean | null) => {
       const row = allRows.find((candidate) => candidate.id === id);
-      if (!row || row.draft) {
+      if (!row) return;
+      if (row.draft) {
         openRow(id);
-        return;
+      } else {
+        const thread =
+          (id === selectedId ? topic : undefined) ??
+          openThreads(row, excludedDone).values().next().value ??
+          firstThread(row);
+        setResume({ person: id, thread, replyAll: all });
+        select(id, { open: true, topic: thread });
       }
-      const thread = openThreads(row, excludedDone).values().next().value ?? firstThread(row);
-      setResume({ person: id, thread, replyAll: all });
-      select(id, { open: true, topic: thread });
+      useComposeUi.getState().expectLetter(() => setResume(null));
     },
-    [allRows, excludedDone, openRow, select],
+    [allRows, excludedDone, openRow, select, selectedId, topic],
   );
   const pageReady = Boolean(page && page.row.id === selectedId && !person.isPlaceholderData);
+  useEffect(() => {
+    if (!resume) return;
+    const giveUp = setTimeout(() => {
+      const { expected, loseExpected } = useComposeUi.getState();
+      if (!expected) return;
+      loseExpected();
+      setResume(null);
+      toast.info("The conversation isn't open yet", {
+        description: "Reply again when you see it.",
+      });
+    }, HOLD_REPLY_MS);
+    return () => {
+      clearTimeout(giveUp);
+      useComposeUi.getState().stopExpecting();
+    };
+  }, [resume]);
   const resumeReached = useRef(false);
   useEffect(() => {
     if (!resume) {
@@ -555,7 +595,7 @@ function MessagesBody({
         hidden: excludedDone,
       });
       const what =
-        next.kind === "topic" ? { subject: conversation.subject } : { person: page.row.title };
+        next.kind === "topic" ? itemName(conversation.subject, page.row.title) : page.row.title;
       const from = selectedId;
       setSettled((prev) => (prev.has(thread) ? prev : new Set([...prev, thread])));
       const nextTopic =
@@ -576,10 +616,10 @@ function MessagesBody({
       else if (next.kind === "person") advanceTo(next.row.id, nextTopic);
       else clearSelection();
       const account = useUiPrefs.getState().accountScope;
-      const label = "subject" in what ? what.subject : what.person;
       void markModeDone("messages", [thread], {
         via: how,
-        message: withDoneHereHint((outcomes) => doneLine(what, doneToast(outcomes), next)),
+        name: what,
+        message: withDoneHereHint((outcomes) => withNext(doneNotice(outcomes, what), next)),
         onUndone: () => {
           setSettled((prev) => {
             if (!prev.has(thread)) return prev;
@@ -596,7 +636,7 @@ function MessagesBody({
             advanceTo(from, thread);
             return;
           }
-          toast.info(`Restored: ${label}`, {
+          toast.info(`Restored: ${what}`, {
             action: {
               label: "Open",
               onClick: () => {
@@ -646,15 +686,14 @@ function MessagesBody({
       if (!row || !thread) return;
       const leaving = row.topics.find((candidate) => candidate.thread_id === thread);
       const last = open.size === 1;
-      const what = last || !leaving ? { person: row.title } : { subject: leaving.subject };
+      const what = last || !leaving ? row.title : itemName(leaving.subject, row.title);
       const forget = () =>
         setSettled((prev) => new Set([...prev].filter((candidate) => candidate !== thread)));
       setSettled((prev) => new Set([...prev, thread]));
       void markModeDone("messages", [thread], {
         via: how,
-        message: withDoneHereHint((outcomes) =>
-          doneLine(what, doneToast(outcomes), { kind: "none" }),
-        ),
+        name: what,
+        message: withDoneHereHint((outcomes) => doneNotice(outcomes, what)),
         onUndone: forget,
       }).then((succeeded) => {
         if (!succeeded) forget();
@@ -746,8 +785,14 @@ function MessagesBody({
   };
   const newSender = litRow ? memberships?.get(firstThread(litRow))?.new_sender : undefined;
   useLitReason(litRow?.why, newSender ? newSenderNote() : null, litRow?.account_id);
-  usePageKeys(stripKeys(selectedId ? "messages" : litId ? "messages.lit" : "messages.empty"));
+  const opened = pageOpen && selectedId !== null;
+  usePageKeys(stripKeys(opened ? "messages" : litId ? "messages.lit" : "messages.empty"));
   useShortcutScope("messages", true);
+  const replyFromKey = (all: true | null) => {
+    if (opened && pageReady) openReply(all ?? replyAll);
+    else if (litId) replyTo(litId, all);
+    else sayNoLetter(all ? "all" : "single");
+  };
   useScopeController("messages", {
     down: () => move(1),
     up: () => move(-1),
@@ -774,10 +819,10 @@ function MessagesBody({
         (currentTopic ?? topicTrigger)?.focus();
       });
     },
-    reply: () => (selectedId ? openReply(replyAll) : litId && replyTo(litId, null)),
-    replyAll: () => (selectedId ? openReply(true) : litId && replyTo(litId, true)),
+    reply: () => replyFromKey(null),
+    replyAll: () => replyFromKey(true),
     gotIt: startGotIt,
-    done: () => (selectedId || !litId ? done("key") : doneUnopened(litId, "key")),
+    done: () => (opened || !litId ? done("key") : doneUnopened(litId, "key")),
     makeTodo: () => void makeTodo(),
     replyLater: () => void replyLater(),
     pin: () => void pin(),
@@ -790,7 +835,7 @@ function MessagesBody({
     },
     sendNext: () => {
       const commands = useComposeUi.getState().commands;
-      if (commands && replyKeys.current.has(commands.intentKey)) commands.send();
+      if (commands && repliedTo.current.has(commands.intentKey)) commands.send();
     },
     escape: () => {
       if (closeHint) {
@@ -820,7 +865,8 @@ function MessagesBody({
 
   const rowVerbs = {
     open: openRow,
-    reply: (id: string) => (id === selectedId ? openReply(replyAll) : replyTo(id, null)),
+    reply: (id: string) =>
+      id === selectedId && pageReady ? openReply(replyAll) : replyTo(id, null),
     done: (id: string) =>
       id === selectedId && pageReady ? done("pointer") : doneUnopened(id, "pointer"),
   };
@@ -878,7 +924,7 @@ function MessagesBody({
         onAdvance={advanceTo}
         onEmpty={clearSelection}
       />
-      <ResizablePanelGroup className="min-h-0 flex-1" {...pane.groupProps}>
+      <ResizablePanelGroup className="relative min-h-0 flex-1" {...pane.groupProps}>
         <ResizablePanel
           id="messages-people"
           hidden={!split && pageOpen}
@@ -887,102 +933,115 @@ function MessagesBody({
           elementRef={listRef}
         >
           <MessagesHeader search={search} guide={guide} header={data.header} />
-          {filterBar}
+          <ModeFrame>{filterBar}</ModeFrame>
           <div
             ref={setScroller}
             aria-busy={loading}
             className="@container/list min-h-0 flex-1 overflow-y-auto pb-6"
           >
-            {empty && emptyState ? (
-              <div data-testid="messages-empty" className="mx-5 mt-6">
-                {emptyState}
-              </div>
-            ) : null}
-            {loading ? (
-              <MessagesSkeleton shown={skeleton} />
-            ) : (
-              <MessagesList
-                data={data}
-                litId={litId}
-                selectedId={selectedId}
-                via={via.current}
-                quietOpen={quietOpen}
-                onToggleQuiet={() => setQuietOpen((open) => !open)}
-                scroller={scroller}
-                onSelect={onSelectRow}
-                onReply={onReplyRow}
-                onDone={onDoneRow}
-                memberships={memberships}
-                hidden={excludedDone}
-                arrival={arrival}
-              />
-            )}
+            <ModeFrame>
+              {empty && emptyState ? (
+                <div data-testid="messages-empty" className="mx-5 mt-6">
+                  {emptyState}
+                </div>
+              ) : null}
+              {loading ? (
+                <MessagesSkeleton shown={skeleton} />
+              ) : (
+                <MessagesList
+                  data={data}
+                  litId={litId}
+                  selectedId={selectedId}
+                  via={via.current}
+                  quietOpen={quietOpen}
+                  onToggleQuiet={() => setQuietOpen((open) => !open)}
+                  scroller={scroller}
+                  onSelect={onSelectRow}
+                  onReply={onReplyRow}
+                  onDone={onDoneRow}
+                  memberships={memberships}
+                  hidden={excludedDone}
+                  arrival={arrival}
+                />
+              )}
+            </ModeFrame>
           </div>
         </ResizablePanel>
-        {split ? <ResizableHandle aria-label="Resize people list" {...pane.handleProps} /> : null}
+        {split ? (
+          <ResizableHandle
+            aria-label="Resize people list"
+            data-parked={!beside || undefined}
+            {...pane.handleProps}
+          />
+        ) : null}
         {split || pageOpen ? (
           <ResizablePanel
             id="messages-conversation"
+            data-parked={!pageOpen || undefined}
             {...pane.otherPanelProps}
             className="flex min-h-0 min-w-0"
           >
             {page ? (
               <div className="reader-arrive flex min-h-0 min-w-0 flex-1">
-                <PersonPane
-                  page={page}
-                  topic={topic}
-                  asSent={asSent}
-                  replyAll={replyAll}
-                  left={left}
-                  hidden={excludedDone}
-                  arrival={arrival?.person === selectedId ? arrival : null}
-                  loading={person.isPlaceholderData}
-                  pending={gotIt.pending}
-                  ackLoading={gotIt.loading}
-                  onBack={clearSelection}
-                  onTopic={(thread) => {
-                    topicsHint.dismiss();
-                    if (selectedId) select(selectedId, { topic: thread });
-                  }}
-                  onToggleAsSent={(id) => setAsSent((open) => (open === id ? null : id))}
-                  onReplyAllChange={setReplyAllOverride}
-                  onReply={() => openReply(replyAll)}
-                  onGotIt={startGotIt}
-                  onGotItFocus={() => setGotItNeeded(true)}
-                  topicsHint={
-                    topicsHint.hint ? (
-                      <AnchoredHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
-                    ) : undefined
-                  }
-                  gotItHint={
-                    gotItHint.hint ? (
-                      <AnchoredHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
-                    ) : undefined
-                  }
-                  onUndoGotIt={gotIt.undo}
-                  onDone={() => done("pointer")}
-                  onTodo={() => void makeTodo()}
-                  onMoveToMode={() => {
-                    const theirs =
-                      conversation?.messages.findLast((message) => !message.from_me) ??
-                      conversation?.messages.at(-1);
-                    const subject =
-                      theirs && conversation
-                        ? {
-                            messageId: theirs.message_id,
-                            label: conversation.subject || "(no subject)",
-                            senderLabel: theirs.from.name || theirs.from.email,
-                            newSender: newSender
-                              ? { question: newSender, label: litRow?.title ?? "" }
-                              : undefined,
-                            here: "messages" as const,
-                          }
-                        : litRow
-                          ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
-                          : null;
-                    if (subject) openMovePicker(subject, false);
-                  }}
-                />
+                <Suspense
+                  fallback={<ConversationSkeleton name={page.row.title} onBack={clearSelection} />}
+                >
+                  <PersonPane
+                    page={page}
+                    topic={topic}
+                    asSent={asSent}
+                    replyAll={replyAll}
+                    left={left}
+                    hidden={excludedDone}
+                    arrival={arrival?.person === selectedId ? arrival : null}
+                    loading={person.isPlaceholderData}
+                    pending={gotIt.pending}
+                    ackLoading={gotIt.loading}
+                    onBack={clearSelection}
+                    onTopic={(thread) => {
+                      topicsHint.dismiss();
+                      if (selectedId) select(selectedId, { topic: thread });
+                    }}
+                    onToggleAsSent={(id) => setAsSent((open) => (open === id ? null : id))}
+                    onReplyAllChange={setReplyAllOverride}
+                    onReply={() => openReply(replyAll)}
+                    onGotIt={startGotIt}
+                    onGotItFocus={() => setGotItNeeded(true)}
+                    topicsHint={
+                      topicsHint.hint ? (
+                        <PageHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
+                      ) : undefined
+                    }
+                    gotItHint={
+                      gotItHint.hint ? (
+                        <PageHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
+                      ) : undefined
+                    }
+                    onUndoGotIt={gotIt.undo}
+                    onDone={() => done("pointer")}
+                    onTodo={() => void makeTodo()}
+                    onMoveToMode={() => {
+                      const theirs =
+                        conversation?.messages.findLast((message) => !message.from_me) ??
+                        conversation?.messages.at(-1);
+                      const subject =
+                        theirs && conversation
+                          ? {
+                              messageId: theirs.message_id,
+                              label: conversation.subject || "(no subject)",
+                              senderLabel: theirs.from.name || theirs.from.email,
+                              newSender: newSender
+                                ? { question: newSender, label: litRow?.title ?? "" }
+                                : undefined,
+                              here: "messages" as const,
+                            }
+                          : litRow
+                            ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
+                            : null;
+                      if (subject) openMovePicker(subject, false);
+                    }}
+                  />
+                </Suspense>
               </div>
             ) : person.isError ? (
               <PageError
@@ -995,13 +1054,7 @@ function MessagesBody({
                 backLabel="Back to Messages"
               />
             ) : selectedId ? (
-              <div className="flex-1" aria-busy="true" />
-            ) : allRows.length > 0 || loading ? (
-              <PageEmpty
-                framed
-                title="Choose a conversation"
-                body="Select someone from the list to open their conversations."
-              />
+              <ConversationSkeleton name={openedRow?.title} onBack={clearSelection} />
             ) : null}
           </ResizablePanel>
         ) : null}

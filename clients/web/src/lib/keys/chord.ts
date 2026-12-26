@@ -52,10 +52,20 @@ export function tokenFromEvent(
   }
   if (modifiers.length > 0) {
     const lower = key.toLowerCase();
-    if (event.shiftKey && lower !== key) modifiers.push("Shift");
+    if (event.shiftKey && lower !== key.toUpperCase()) modifiers.push("Shift");
     return [...modifiers, lower].join("+");
   }
   return key;
+}
+
+export function typesCharacter(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+  mac = isMacPlatform(),
+  altGraph = false,
+): boolean {
+  if ([...event.key].length !== 1 || event.metaKey) return false;
+  if (altGraph) return true;
+  return !event.ctrlKey && (mac || !event.altKey);
 }
 
 function isAltComposed(
@@ -94,7 +104,10 @@ function formatToken(token: KeyToken, mac: boolean): string {
   const parts = token.split("+");
   const key = parts.at(-1) === "" ? "+" : (parts.at(-1) ?? "");
   const modifiers = parts.slice(0, parts.at(-1) === "" ? -2 : -1);
-  const label = DISPLAY[key] ?? (modifiers.length > 0 ? key.toUpperCase() : key);
+  const label =
+    mac && key === "Enter" && modifiers.length > 0
+      ? "↵"
+      : (DISPLAY[key] ?? (modifiers.length > 0 ? key.toUpperCase() : key));
   const prefix = modifiers
     .map((modifier) => {
       if (modifier === "Mod") return mac ? "⌘" : "Ctrl+";

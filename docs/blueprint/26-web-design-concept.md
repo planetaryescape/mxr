@@ -57,10 +57,8 @@ The person thinks in a few nouns, and every surface uses these words and no othe
 ### The map
 
 ```
- ┌───────────────────────────────────────────────────────────────────────────┐
- │ top bar: account · breadcrumb ·········· search / · assistant ⌘. · compose c │
- ├──────────┬───────────────────────────────────────────┬────────────────────┤
- │ rail     │ the page (one PageFrame)                  │ assistant          │
+ ┌──────────┬───────────────────────────────────────────┬────────────────────┐
+ │ sidebar  │ the page (one PageFrame)                  │ assistant          │
  │ (dim)    │  list ─────────────┐  reader page         │ (copy desk,        │
  │ Now      │  rows, one lit ◀── │  slides in beside    │  opens beside      │
  │ Messages │                    │  the list; Esc       │  every page, keeps │
@@ -75,7 +73,7 @@ The person thinks in a few nouns, and every surface uses these words and no othe
  ├──────────┴───────────────────────────────────────────┴────────────────────┤
  │ status bar: freshness · this page's 3 to 5 keys ················ ? keys   │
  └───────────────────────────────────────────────────────────────────────────┘
- Always present: rail, top bar, status bar.   Replaces the page: a rail item.
+ Always present: sidebar, status bar (D207).  Replaces the page: a rail item.
  Opens beside: the reader (from a row), the assistant (⌘.).
  Opens on top: compose (c, bottom-right, with a scrim), search (/), palette (⌘K), ? sheet.
  Back: Esc closes the topmost layer and returns the light to where it was.
@@ -106,7 +104,7 @@ A new feature reuses these; it doesn't invent its own. Specs in [27](27-web-desi
 | Show it's also elsewhere | Mode marks in the row's trail; detail on the lit row. |
 | Act | The verb's key on the lit row, the status strip and `?`; the same verb names on every surface. The change shows at once and never pops back while it is retried (BK, 2026-03-22: "it breaks the blazing fast illussion"; 2026-05-19). |
 | Confirm | Only for what can't be undone or reaches another person: a proof sheet that lists exactly what will happen (the preview path, AGENTS.md), one apply with its key. |
-| Undo | Every reversible change: a toast with Undo (D140), and `u`. |
+| Undo | Every reversible change: a toast that names the item, with Undo (D208), and `u`. |
 | Show "this changed" | A brief cyan underline on the rows that changed, fading (D134). |
 | Say what's empty | One empty state per page: what would be here, and the action that fills it. |
 | Say it's loading | A skeleton in the shape of the page's rows. |
@@ -162,9 +160,9 @@ Without asking, the person always knows three things, each in one place:
 
 The tokens are in [27](27-web-design-system.md). In summary:
 
-- **Type.** Recursive only, with all axes (D126). Roles: display 28, title 20, heading 15 semibold, body 14, reading 16 (`CASL` 0.3, line height 1.6, 64 to 70ch), meta 12 mono, eyebrow 11 mono caps at 0.08em. A page has one display or title, its section headings, and body; meta and eyebrows never exceed the body in contrast.
-- **Colour.** Three ink depths per theme: room (rail and status bar), desk (the page), lamp (the lit item and the reader page). Three text tiers, not five: primary, secondary, faint. One accent, cyan, for focus, the one primary action, links and change. Yellow only for "needs you now" and due dates, under 3% of a screen. Red only for failure and destructive verbs, green only for success states. Light, Paper and Eclipse are generated from the same rules (D139); Midnight is the default.
-- **Shape and depth.** Square surfaces and rows; 3px controls; round only for people, dots and counts (D127). Depth is ink lightness on dark themes and one soft shadow token on light ones; overlays (compose, palette, sheets) sit on a scrim.
+- **Type.** The computer's own font (D271). Roles: display 26, title 20, heading 15 semibold, body 14, reading 16 (line height 1.6, 64 to 70ch), meta 12, eyebrow 12 semibold. Fixed-width type is only for codes, raw headers and the vim editor. A page has one display or title, its section headings, and body; meta and eyebrows never exceed the body in contrast.
+- **Colour.** Three ink depths per theme: room (rail and status bar), desk (the page), lamp (the lit item and the reader page). Three text tiers, not five: primary, secondary, faint. One accent, blue, for focus, selection, links and change; the one primary action uses a deeper blue (D271). Yellow only for "needs you now" and due dates, under 3% of a screen. Red only for failure and destructive verbs, green only for success states. Light, Paper and Eclipse are generated from the same rules (D139); Midnight is the default.
+- **Shape and depth.** Controls 6px, rows 8px, panels 10px, dialogs 14px; round only for people, dots and counts (D206). Depth is ink lightness on dark themes and one soft shadow token on light ones; overlays (compose, palette, sheets) sit on a scrim.
 - **Iconography.** lucide at 16px in rows and 14px in meta, one stroke weight, never decorative; every mode has one glyph used as its mark everywhere (rail, mode marks, toasts). No emoji.
 - **Density.** Work rhythm rows 44 to 56px with one secondary line; reading rhythm at the reading role. The existing compact/regular/comfortable setting scales the work rhythm only.
 
@@ -210,7 +208,7 @@ Deliberately left off: in-page key legends (D130), every-row reasons and Also-in
 | **Linear** (BK, 2026-03-21) | "Don't compete for attention you haven't earned"; navigation dimmer than content; structure felt, not seen; themes from three inputs. | All four rules (D124, D133, D139). | Its 2026 move to warm greys; mxr's identity is blue. |
 | **Superhuman** (BK, 2026-03-21) | Speed as the product; the next action obvious after every action; the command menu teaches shortcuts. | Advance-on-done, the palette's key column, optimistic changes with undo. | Hiding the list while reading; mxr keeps the list beside the reader. |
 | **The mxr TUI** (BK, 2026-03-21: "compare this to the terminal tui app") | One cursor, dense rows, keys for everything, no chrome. | The lamp is the TUI's cursor; the work rhythm is its density. | Its lack of a reading voice. |
-| **shadcn Lyra** (BK, 2026-03-21/22) | Boxy and sharp. | Square surfaces, 3px controls (D127). | n/a |
+| **shadcn Lyra** (BK, 2026-03-21/22) | Boxy and sharp. | Nothing now: D206 replaced the square surfaces of D127. | n/a |
 | **iMessage / WhatsApp** (BK, 2026-10-02) | One row per person; the conversation is the page. | Messages' shape (D112). | Bubbles for every message; mxr's letters are long. |
 | **Things 3** (research) | The open to-do lifts while the rest fades; whitespace and bold type. | The lamp; the fold-away-and-advance. | Its rounded, light material. |
 | **Dia** (research; BK uses it) | Novelty spent in one place, the rest plain. | The assistant gets the one new idea (the copy desk); the rest stays quiet. | Its animated flourishes. |

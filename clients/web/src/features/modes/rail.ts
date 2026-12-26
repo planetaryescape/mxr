@@ -19,6 +19,10 @@ export const RAIL_PATHS: Record<string, string> = {
   inbox: "/m/inbox",
 };
 
+export function railKey(account: string | null) {
+  return ["rail", account ?? "all"] as const;
+}
+
 export async function fetchRail(account: string | null): Promise<Rail> {
   return (
     await mxr().get("/api/v1/mail/rail", {
@@ -30,7 +34,7 @@ export async function fetchRail(account: string | null): Promise<Rail> {
 export function useRailQuery() {
   const account = useUiPrefs((s) => s.accountScope);
   return useQuery({
-    queryKey: ["rail", account ?? "all"],
+    queryKey: railKey(account),
     queryFn: () => fetchRail(account),
     staleTime: 15_000,
     refetchInterval: 60_000,

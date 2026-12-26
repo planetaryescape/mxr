@@ -117,9 +117,14 @@ fn g_capital_f_opens_the_webs_queue_in_its_order() {
 }
 
 #[test]
-fn j_skips_to_the_end_and_e_puts_it_away_with_undo() {
+fn n_skips_to_the_end_and_e_puts_it_away_with_undo() {
     let (mut app, owed, later) = focus_app();
-    press(&mut app, KeyCode::Char('j'));
+    let first = current_thread(&app);
+    for key in ['h', 'j', 'k', 'l'] {
+        press(&mut app, KeyCode::Char(key));
+        assert_eq!(current_thread(&app), first, "{key} only navigates");
+    }
+    press(&mut app, KeyCode::Char('n'));
     assert_eq!(current_thread(&app), Some(owed[1].thread_id.clone()));
     assert_eq!(
         app.mailbox.focus_page.queue.last(),

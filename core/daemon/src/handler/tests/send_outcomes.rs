@@ -241,6 +241,25 @@ async fn gmail_cooldown_defers_approved_send_without_dispatch_or_false_uncertain
     );
 }
 
+async fn assert_missing_draft(state: &Arc<AppState>, id: &mxr_core::DraftId, expected: &str) {
+    let get = Request::GetDraft {
+        draft_id: id.clone(),
+    };
+    let delete = Request::DeleteDraft {
+        draft_id: id.clone(),
+        expected_revision: Some(1),
+    };
+    for request in [get, delete] {
+        match call(state, request).await {
+            Response::Error { code, kind, .. } => {
+                assert_eq!(code, expected);
+                assert_eq!(kind, mxr_protocol::IpcErrorKind::NotFound);
+            }
+            other => panic!("expected a missing draft: {other:?}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_command_refuses() {
     let (state, fake, draft) = fixture().await;
@@ -265,6 +284,8 @@ async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_comman
         outcome(&state, &draft, &identity).await.state,
         SendOutcomeState::Accepted
     );
+    assert_missing_draft(&state, &draft.id, "draft_sent").await;
+    assert_missing_draft(&state, &mxr_core::DraftId::new(), "draft_not_found").await;
     let mut changed = draft.clone();
     changed.subject = "different payload".into();
     error_contains(
@@ -274,6 +295,7 @@ async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_comman
                 send_identity: Some(identity.clone()),
                 draft: changed,
                 override_safety_token: None,
+                only_if_held: false,
             },
         )
         .await,
@@ -393,4 +415,141 @@ async fn send_outcomes_safe_retry_requires_explicit_non_acceptance_and_a_new_rev
         outcome(&state, &draft, &new_identity).await.state,
         SendOutcomeState::NotAccepted
     );
+}
+
+async fn hold_for_undo(state: &Arc<AppState>, draft: &Draft) {
+    let response = call(
+        state,
+        Request::ScheduleSend {
+            managed_attachments_reviewed: true,
+            expected_revision: draft.revision,
+            draft_id: draft.id.clone(),
+            send_at: chrono::Utc::now(),
+            undo_window: true,
+        },
+    )
+    .await;
+    assert!(
+        matches!(
+            response,
+            Response::Ok {
+                data: ResponseData::Ack
+            }
+        ),
+        "{response:?}"
+    );
+}
+
+async fn send_long_after_the_hold(state: &Arc<AppState>) -> u32 {
+    crate::loops::process_due_scheduled_sends(
+        state,
+        chrono::Utc::now() + chrono::Duration::hours(1),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_send_takes_over_the_undo_hold_so_the_hold_never_sends_it_again() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send(&draft, identity.clone())).await;
+    assert_eq!(
+        outcome(&state, &draft, &identity).await.state,
+        SendOutcomeState::Accepted
+    );
+    assert_eq!(send_long_after_the_hold(&state).await, 0);
+    assert_eq!(fake.sent_drafts().len(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_send_does_not_leave_a_hold_that_tries_again_unasked() {
+    let (state, _, draft) = fixture_with_sender(Some(Arc::new(RejectedSender))).await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send(&draft, identity)).await;
+    assert_eq!(
+        state.store.get_draft_status(&draft.id).await.unwrap(),
+        Some(mxr_core::DraftStatus::Draft)
+    );
+    assert_eq!(
+        state.store.get_scheduled_send(&draft.id).await.unwrap(),
+        None
+    );
+    assert_eq!(send_long_after_the_hold(&state).await, 0);
+}
+
+fn send_if_held(draft: &Draft, identity: SendIdentity) -> Request {
+    Request::SendDraft {
+        send_identity: Some(identity),
+        draft: draft.clone(),
+        override_safety_token: None,
+        only_if_held: true,
+    }
+}
+
+async fn cancel_hold(state: &Arc<AppState>, draft: &Draft) -> Response {
+    call(
+        state,
+        Request::CancelScheduledSend {
+            draft_id: draft.id.clone(),
+            undo_window: false,
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_cancel_that_comes_first_stops_the_send_that_waited_for_it() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    assert!(matches!(
+        cancel_hold(&state, &draft).await,
+        Response::Ok { .. }
+    ));
+    match call(&state, send_if_held(&draft, identity)).await {
+        Response::Error {
+            kind,
+            code,
+            message,
+            ..
+        } => {
+            assert_eq!(kind, mxr_protocol::IpcErrorKind::NotFound, "{message}");
+            assert_eq!(code, "send_not_scheduled");
+        }
+        other => panic!("a cancelled send went out: {other:?}"),
+    }
+    assert!(fake.sent_drafts().is_empty());
+    assert_eq!(
+        state.store.get_draft_status(&draft.id).await.unwrap(),
+        Some(mxr_core::DraftStatus::Draft)
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_that_comes_after_the_send_says_it_is_too_late() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send_if_held(&draft, identity.clone())).await;
+    assert_eq!(
+        outcome(&state, &draft, &identity).await.state,
+        SendOutcomeState::Accepted
+    );
+    error_contains(cancel_hold(&state, &draft).await, "Too late to stop it");
+    assert_eq!(fake.sent_drafts().len(), 1);
 }

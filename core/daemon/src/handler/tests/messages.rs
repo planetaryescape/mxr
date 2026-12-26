@@ -373,6 +373,17 @@ async fn a_person_is_one_row_a_group_is_its_own_and_copied_mail_is_in_updates() 
     assert!(conversation.composer.label.starts_with("Reply to Samir · "));
     assert!(!conversation.composer.reply_all);
 
+    assert_eq!(page.relationship_line, "");
+    assert!(!page.row.why.contains("written"), "{}", page.row.why);
+    fx.state.store.refresh_contacts().await.unwrap();
+    let counted = person(&fx, SAMIR, None).await;
+    assert!(
+        counted.relationship_line.starts_with("You've written"),
+        "{}",
+        counted.relationship_line
+    );
+
+    let page = counted;
     let profile = match request(
         &fx,
         Request::GetPerson {
@@ -1233,6 +1244,14 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
         ResponseData::Draft { draft } => draft,
         other => panic!("expected a reply draft, got {other:?}"),
     };
+    fx.state.store.refresh_contacts().await.unwrap();
+    let mut counted = fx.state.contacts_refresh.subscribe_refreshed();
+    let before = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        before.relationship_line.starts_with("You haven't written"),
+        "{}",
+        before.relationship_line
+    );
     let mut edited = draft.clone();
     edited.content = mxr_core::types::DraftContent::markdown("Looks good, shipping today.");
     let saved = match request(&fx, Request::UpdateDraft { draft: edited }).await {
@@ -1247,6 +1266,7 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
             send_identity: Some(identity),
             draft: saved,
             override_safety_token: None,
+            only_if_held: false,
         },
     )
     .await
@@ -1277,6 +1297,12 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
     );
 
     let page = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        !page.relationship_line.contains("haven't"),
+        "the page never denies the reply it shows: {}",
+        page.relationship_line
+    );
+    assert!(!page.row.why.contains("haven't"), "{}", page.row.why);
     let conversation = page.conversation.expect("person conversation");
     assert!(
         conversation
@@ -1302,5 +1328,16 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
     assert!(
         thread_messages.iter().any(|msg| msg.id == sent_id),
         "sent reply appears in GetThread immediately"
+    );
+
+    tokio::time::timeout(std::time::Duration::from_secs(30), counted.recv())
+        .await
+        .expect("a send counts the history again by itself")
+        .unwrap();
+    let page = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        page.relationship_line.starts_with("You've written once"),
+        "{}",
+        page.relationship_line
     );
 }

@@ -39,7 +39,7 @@ async fn portable_backup_preserves_outcomes_without_exporting_runnable_approvals
         legacy_evidence_sha256: None,
     };
     assert!(store
-        .claim_approved_send(&identity, &approval, "<approved@example.test>")
+        .claim_approved_send(&identity, &approval, "<approved@example.test>", false)
         .await
         .unwrap());
     store
@@ -68,7 +68,7 @@ async fn portable_backup_preserves_outcomes_without_exporting_runnable_approvals
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 138);
+    assert_eq!(manifest.schema_version, 139);
     assert!(manifest
         .exclusions
         .iter()
@@ -107,7 +107,7 @@ async fn portable_backup_preserves_outcomes_without_exporting_runnable_approvals
         .unwrap()
         .is_none());
     assert!(!restored
-        .claim_approved_send(&identity, &approval, "<approved@example.test>")
+        .claim_approved_send(&identity, &approval, "<approved@example.test>", false)
         .await
         .unwrap());
 }

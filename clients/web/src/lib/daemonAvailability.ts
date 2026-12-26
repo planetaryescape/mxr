@@ -8,19 +8,23 @@ import { toast } from "sonner";
 import {
   BridgeRequestError,
   DaemonUnavailableError,
-  mxr,
   onDaemonReachability,
+  readDaemonStatus,
 } from "@/api/client";
 import { daemonEvents } from "@/lib/ws";
 import { useConnectionStore } from "@/state/connectionStore";
 
 const PROBE_MIN_DELAY_MS = 1_000;
 const PROBE_MAX_DELAY_MS = 8_000;
+const GAP_SETTLE_MS = 100;
+const STREAM_WAIT_MS = 1_500;
 
 let probing: Promise<void> | null = null;
 let probeAttempt = 0;
 let plannedStopUntil = 0;
 let probeTimer: ReturnType<typeof setTimeout> | undefined;
+let readAgainTimer: ReturnType<typeof setTimeout> | undefined;
+let streamWaitTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function isDaemonDown(): boolean {
   return useConnectionStore.getState().daemonDown;
@@ -58,8 +62,7 @@ function scheduleProbe(): void {
 }
 
 export function probeDaemon(): Promise<void> {
-  probing ??= mxr()
-    .get("/api/v1/admin/status")
+  probing ??= readDaemonStatus()
     .then(
       () => undefined,
       (error: unknown) => {
@@ -99,15 +102,20 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
     }
     clearTimeout(probeTimer);
     probeAttempt = 0;
-    void refetchAfterGap(queryClient, "none");
     setDown(false);
-    if (daemonEvents.getStatus().state !== "connected") daemonEvents.reconnectNow();
+    if (daemonEvents.getStatus().state === "connected") {
+      readAgainAfterGap(queryClient);
+      return;
+    }
+    clearTimeout(streamWaitTimer);
+    streamWaitTimer = setTimeout(() => readAgainAfterGap(queryClient), STREAM_WAIT_MS);
+    daemonEvents.reconnectNow();
   };
 
   onlineManager.setEventListener((setOnline) => {
     setOnline(!isDaemonDown());
     return useConnectionStore.subscribe((state, previous) => {
-      if (state.daemonDown !== previous.daemonDown) setOnline(!state.daemonDown);
+      if (state.daemonDown && !previous.daemonDown) setOnline(false);
     });
   });
 
@@ -127,9 +135,10 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
     if (dropped) eventGapOpen = true;
     if (recovered) {
       eventGapOpen = false;
-      void refetchAfterGap(queryClient);
+      readAgainAfterGap(queryClient);
     }
-    if (isDaemonDown() ? state === "connected" : dropped) void probeDaemon();
+    if (isDaemonDown() ? state === "connected" : dropped || state === "reconnecting")
+      void probeDaemon();
   });
 
   const offLifecycle = daemonEvents.subscribe((event) => {
@@ -153,12 +162,33 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
     offSocket();
     offLifecycle();
     window.removeEventListener("focus", onFocus);
-    clearTimeout(probeTimer);
+    stopTimers();
     daemonEvents.setPaused(false);
   };
 }
 
-export function refetchAfterGap(
+function stopTimers(): void {
+  clearTimeout(probeTimer);
+  clearTimeout(streamWaitTimer);
+  clearTimeout(readAgainTimer);
+  readAgainTimer = undefined;
+}
+
+export function readAgainAfterGap(queryClient: QueryClient): void {
+  clearTimeout(streamWaitTimer);
+  readAgainTimer ??= setTimeout(() => {
+    readAgainTimer = undefined;
+    if (isDaemonDown()) return;
+    if (onlineManager.isOnline()) {
+      void refetchAfterGap(queryClient);
+      return;
+    }
+    void refetchAfterGap(queryClient, "none");
+    onlineManager.setOnline(true);
+  }, GAP_SETTLE_MS);
+}
+
+function refetchAfterGap(
   queryClient: QueryClient,
   refetchType: "active" | "none" = "active",
 ): Promise<void> {
@@ -169,7 +199,8 @@ export function refetchAfterGap(
 }
 
 export function resetDaemonAvailabilityForTest(): void {
-  clearTimeout(probeTimer);
+  stopTimers();
+  onlineManager.setOnline(true);
   probeAttempt = 0;
   probing = null;
   plannedStopUntil = 0;

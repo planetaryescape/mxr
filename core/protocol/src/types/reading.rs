@@ -182,7 +182,7 @@ pub struct ReadingItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
     /// "Here because: you subscribed, and it has an unsubscribe link
-    /// (rule). Fades Sunday unless you keep it."
+    ///. Fades Sunday unless you keep it."
     pub why: String,
     /// "Fades Sunday unless you keep it."; absent on Later.
     #[serde(default, skip_serializing_if = "Option::is_none")]

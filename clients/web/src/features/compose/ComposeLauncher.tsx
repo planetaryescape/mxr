@@ -77,7 +77,7 @@ export function ComposeLauncher() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="top-[22vh] translate-y-0 gap-0 overflow-hidden rounded-none border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[640px]">
+      <DialogContent className="top-[22vh] translate-y-0 gap-0 overflow-hidden rounded-2xl border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[640px]">
         <DialogTitle className="sr-only">Compose message</DialogTitle>
         <div className="border-b border-border px-4 py-3">
           <div className="flex items-center gap-2 text-sm font-medium">
@@ -156,18 +156,18 @@ export function ComposeLauncher() {
                     <span className="block truncate font-medium">
                       {contact.display_name || contact.email}
                     </span>
-                    <span className="block truncate font-mono text-2xs text-muted-foreground">
+                    <span className="block truncate text-xs tabular-nums text-muted-foreground">
                       {contact.email}
                     </span>
                   </span>
-                  <span className="shrink-0 font-mono text-2xs text-muted-foreground">Tab</span>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">Tab</span>
                 </button>
               ))}
             </div>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-          <div className="font-mono text-2xs text-muted-foreground">
+          <div className="text-xs tabular-nums text-muted-foreground">
             Enter {isToStep ? "next" : "compose"} · Esc cancel
           </div>
           <div className="flex items-center gap-2">

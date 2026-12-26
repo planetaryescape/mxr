@@ -10,7 +10,29 @@ use mxr_test_support::daemon::{
     daemon_lock, instance_socket_path, run_json, spawn_fake_daemon, unique_instance_name,
     write_fake_account_config, DaemonGuard,
 };
+use std::path::Path;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
+
+fn wait_until_sorted(instance: &str, data_dir: &Path, config_dir: &Path, message_id: &str) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let output = assert_cmd::Command::cargo_bin("mxr")
+            .unwrap()
+            .env("MXR_INSTANCE", instance)
+            .env("MXR_DATA_DIR", data_dir)
+            .env("MXR_CONFIG_DIR", config_dir)
+            .args(["why", message_id, "--format", "json"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if !stderr.contains("still sorting") {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{stderr}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
 
 #[test]
 fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
@@ -74,6 +96,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
         daemon.pid.is_some(),
         "isolated test daemon must be owned by the guard"
     );
+    wait_until_sorted(&instance, &data_dir, &config_dir, &message_id);
     let why = run_json(
         &instance,
         &data_dir,
@@ -84,7 +107,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
     assert!(why["mail_kind"]["reason"]
         .as_str()
         .unwrap()
-        .contains("structured billing document"));
+        .contains("a bill with a reference"));
     let modes = run_json(
         &instance,
         &data_dir,
@@ -114,7 +137,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
     assert!(arrived["reason"]
         .as_str()
         .unwrap()
-        .contains("structured billing document"));
+        .contains("a bill with a reference"));
     let messages = run_json(
         &instance,
         &data_dir,

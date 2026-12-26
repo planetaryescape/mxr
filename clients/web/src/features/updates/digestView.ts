@@ -1,6 +1,14 @@
 import { plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 
-import type { UpdateLine, UpdateLink, UpdateSection, UpdateSetting, UpdatesDigest } from "./api";
+import type {
+  UpdateLine,
+  UpdateLink,
+  UpdateSection,
+  UpdateSetting,
+  UpdatesDigest,
+  UpdatesLetGo,
+} from "./api";
 
 export const SECTION_TITLE: Record<UpdateSection, string> = {
   needs_a_look: "Needs a look",
@@ -18,11 +26,19 @@ export interface DigestRows {
   rows: DigestRow[];
   bySection: Record<UpdateSection, DigestRow[]>;
   routine: { sources: number; messages: number };
+  shown: { sources: number; messages: number };
 }
+
+const sourceOf = (line: UpdateLine) => `${line.account_id}|${line.source_key}`;
 
 export function digestRows(
   digest: UpdatesDigest,
-  options: { routineOpen: boolean; hidden?: ReadonlySet<string> },
+  options: {
+    routineOpen: boolean;
+    hidden?: ReadonlySet<string>;
+    leaving?: ReadonlySet<string>;
+    letGo?: ReadonlyMap<string, number>;
+  },
 ): DigestRows {
   const hidden = options.hidden ?? new Set<string>();
   const visible = (lines: UpdateLine[]) => lines.filter((line) => !hidden.has(line.id));
@@ -41,9 +57,25 @@ export function digestRows(
       bySection[section].push(row);
     }
   }
+  const lines = [...digest.needs_a_look, ...digest.changed, ...digest.routine];
+  const leaving = options.leaving ?? new Set<string>();
+  const allAtOnce = leaving.size > 1;
+  const gone = lines.filter(
+    ({ id }) => hidden.has(id) || (leaving.has(id) && (allAtOnce || options.letGo?.has(id))),
+  );
+  const left = new Set(lines.filter((line) => !gone.includes(line)).map(sourceOf));
+  const goneSources = new Set(gone.map(sourceOf).filter((source) => !left.has(source)));
   return {
     rows,
     bySection,
+    shown: {
+      sources: Math.max(0, digest.source_count - goneSources.size),
+      messages: Math.max(
+        0,
+        digest.message_count -
+          gone.reduce((sum, line) => sum + (options.letGo?.get(line.id) ?? line.count), 0),
+      ),
+    },
     routine: {
       sources: routine.length,
       messages: routine.reduce((sum, line) => sum + line.count, 0),
@@ -51,16 +83,33 @@ export function digestRows(
   };
 }
 
+export function selectableIds(
+  rows: readonly DigestRow[],
+  leaving: ReadonlySet<string>,
+): readonly string[] {
+  return rows.flatMap(({ line }) => (leaving.has(line.id) ? [] : [line.id]));
+}
+
+export function firstStaying(
+  rows: readonly DigestRow[],
+  from: number,
+  isGoing: (id: string) => boolean,
+): UpdateLine | undefined {
+  return [...rows.slice(from), ...rows.slice(0, from).toReversed()].find(
+    ({ line }) => !isGoing(line.id),
+  )?.line;
+}
+
 export function routineLine(routine: DigestRows["routine"]): string {
   return `${SECTION_TITLE.routine} · ${plural(routine.sources, "source")}`;
 }
 
-export function cutLine(digest: UpdatesDigest): string {
-  return `${plural(digest.message_count, "notice")} from ${plural(digest.source_count, "source")}`;
+export function cutLine(shown: DigestRows["shown"]): string {
+  return `${plural(shown.messages, "notice")} from ${plural(shown.sources, "source")}`;
 }
 
 export function cutLabel(digest: UpdatesDigest): string {
-  return `${digest.cut.label} digest`;
+  return `${inReaderClock(digest.cut.label, digest.clock_times)} digest`;
 }
 
 export function isParcel(line: UpdateLine): boolean {
@@ -81,6 +130,20 @@ export function canSweepSource(line: UpdateLine): boolean {
 
 export function canPinSource(line: UpdateLine): boolean {
   return Boolean(line.latest_message_id);
+}
+
+export interface Refusal {
+  title: string;
+  description?: string;
+}
+
+export function letGoRefusal(line: UpdateLine): Refusal {
+  return isParcel(line)
+    ? {
+        title: "A parcel leaves Notices by itself",
+        description: "It goes a day after it arrives. To end it now, dismiss it in Deliveries.",
+      }
+    : { title: "Nothing to let go of." };
 }
 
 export function openableLink(line: UpdateLine): UpdateLink | undefined {
@@ -127,6 +190,13 @@ export function tuneToast(sourceName: string, setting: UpdateSetting): string {
     breakthrough: "always first, with a suggested to-do",
   };
   return `${sourceName}: ${effect[setting]}.`;
+}
+
+export function letGoTitle(line: UpdateLine, count: number): string {
+  const source = displaySourceName(line.source_name);
+  return count === 1 && line.fact
+    ? `Let go: ${line.fact}, ${source}`
+    : `Let go of ${plural(count, "notice")} from ${source}`;
 }
 
 export interface TrackState {
@@ -215,8 +285,41 @@ export function trailingItem(line: UpdateLine, shown = line.fact): TrailingItem 
   }
   const amount = numberNotInFact(line, shown);
   if (amount) return { kind: "amount", text: amount.raw };
-  if (line.section === "routine" && line.count > 1) {
+  if (!isParcel(line) && line.count > 1) {
     return { kind: "count", text: plural(line.count, "email") };
   }
   return null;
+}
+
+type LetGoCounts = Pick<
+  UpdatesLetGo,
+  "message_count" | "source_count" | "hidden_count" | "in_todo_count"
+>;
+
+export function letGoQuestion(counts: LetGoCounts): string {
+  const shown = counts.message_count - counts.hidden_count;
+  return shown > 0
+    ? `Let go of ${plural(shown, "notice")} from ${plural(counts.source_count, "source")}?`
+    : `Let go of ${plural(counts.hidden_count, "hidden notice")}?`;
+}
+
+export function letGoAllTitle(
+  counts: Pick<UpdatesLetGo, "message_count" | "source_count">,
+): string {
+  return `Let go of ${plural(counts.message_count, "notice")} from ${plural(counts.source_count, "source")}`;
+}
+
+export function letGoDetail(counts: LetGoCounts): string {
+  const { hidden_count: hidden, in_todo_count: inTodos } = counts;
+  return [
+    hidden > 0 && counts.message_count > hidden
+      ? `${plural(hidden, "hidden notice")} will go too.`
+      : "",
+    inTodos > 0
+      ? `${plural(inTodos, "email is", "emails are")} also in Todos and will stay there.`
+      : "",
+    "Mail that arrived after this digest stays. Undo puts it all back.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

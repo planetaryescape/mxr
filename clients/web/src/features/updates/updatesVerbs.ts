@@ -2,7 +2,13 @@ import { toast } from "sonner";
 import { create } from "zustand";
 
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
-import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import {
+  announcePending,
+  claimUndo,
+  offerUndo,
+  sayUndone,
+  performUndo,
+} from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { refreshModes } from "@/features/modes/modeDone";
 import { NOW_KEY } from "@/features/now/api";
@@ -11,6 +17,7 @@ import { playSound } from "@/features/sound/player";
 import { makeTodo } from "@/features/todo/todoVerbs";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { foldsFor } from "@/lib/leaving";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 import {
@@ -19,17 +26,26 @@ import {
   UPDATES_KEY,
   type LetGoInput,
   type UpdateLine,
+  type UpdatesDigest,
   type UpdateSetting,
   type UpdatesLetGo,
 } from "./api";
-import { displaySourceName, tuneToast } from "./digestView";
+import {
+  displaySourceName,
+  letGoAllTitle,
+  letGoTitle,
+  tuneToast,
+  type Refusal,
+} from "./digestView";
 
 interface UpdatesHiddenState {
   leaving: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
+  letGo: ReadonlyMap<string, number>;
   leave: (ids: readonly string[]) => void;
   hide: (ids: readonly string[]) => void;
   show: (ids: readonly string[]) => void;
+  count: (id: string, notices: number) => void;
 }
 
 const without = (set: ReadonlySet<string>, ids: readonly string[]) =>
@@ -38,15 +54,21 @@ const without = (set: ReadonlySet<string>, ids: readonly string[]) =>
 export const useUpdatesHidden = create<UpdatesHiddenState>((set) => ({
   leaving: new Set(),
   hidden: new Set(),
+  letGo: new Map(),
   leave: (ids) => set((s) => ({ leaving: new Set([...s.leaving, ...ids]) })),
   hide: (ids) =>
     set((s) => ({ leaving: without(s.leaving, ids), hidden: new Set([...s.hidden, ...ids]) })),
   show: (ids) =>
     set((s) =>
       ids.some((id) => s.hidden.has(id) || s.leaving.has(id))
-        ? { leaving: without(s.leaving, ids), hidden: without(s.hidden, ids) }
+        ? {
+            leaving: without(s.leaving, ids),
+            hidden: without(s.hidden, ids),
+            letGo: new Map([...s.letGo].filter(([id]) => !ids.includes(id))),
+          }
         : s,
     ),
+  count: (id, notices) => set((s) => ({ letGo: new Map([...s.letGo, [id, notices]]) })),
 }));
 
 function startLeaving(ids: readonly string[]): void {
@@ -63,53 +85,81 @@ export async function refreshUpdates(): Promise<void> {
     qc?.invalidateQueries({ queryKey: ["mode-guide"] }).catch(() => undefined),
     refreshModes(),
   ]);
+  await listsLoaded({ queryKey: UPDATES_KEY });
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export function refuse({ title, description }: Refusal): void {
+  toast.info(title, { id: "updates-refused", description });
+}
+
 export const LET_GO_ASKS_ABOVE = 20;
 
-type Selected = string | (() => Promise<string | null>);
+export type LetGoSelection = Pick<
+  UpdatesLetGo,
+  "selection_token" | "source_count" | "message_count"
+>;
+type Selected = LetGoSelection | (() => Promise<LetGoSelection | null>);
 
+const NOTHING_TO_LET_GO = "Nothing to let go of.";
 const inFlightLetGo = new Set<string>();
 
 export async function letGo(
-  input: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selectionToken: Selected },
+  { selection, ...input }: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selection: Selected },
   lineIds: readonly string[],
+  titleFor?: (count: number) => string,
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
-  const flightKey = `${input.account ?? "all"}:${input.sourceKey ?? "all"}:${input.cut}`;
+  const flightKey = `${input.account ?? "all"}:${input.lineId ?? "all"}:${input.cut}`;
   if (inFlightLetGo.has(flightKey)) return null;
   inFlightLetGo.add(flightKey);
   startLeaving(lineIds);
   let settled = false;
   let claimed: ReturnType<typeof claimUndo> | null = null;
   try {
-    const selectionToken =
-      typeof input.selectionToken === "string"
-        ? input.selectionToken
-        : await input.selectionToken();
-    if (selectionToken === null) return null;
+    const selected = typeof selection === "function" ? await selection() : selection;
+    if (selected === null) return null;
+    if (selected.message_count === 0) {
+      settled = true;
+      toast.info(NOTHING_TO_LET_GO);
+      return null;
+    }
+    if (lineIds.length === 1 && lineIds[0])
+      useUpdatesHidden.getState().count(lineIds[0], selected.message_count);
     claimed = claimUndo();
-    const result = await letGoRequest({ ...input, selectionToken, dryRun: false });
+    announcePending(
+      "digest-let-go",
+      titleFor?.(selected.message_count) ?? letGoAllTitle(selected),
+      claimed,
+    );
+    const result = await letGoRequest({
+      ...input,
+      selectionToken: selected.selection_token,
+      dryRun: false,
+    });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async (expiresAt: number) => {
-          const undone = await performUndo(mutationId, expiresAt);
+      ? async (expiresAt: number, toastId?: string) => {
+          const undone = await performUndo(mutationId, expiresAt, toastId);
           await refreshUpdates();
           return undone;
         }
       : null;
-    if (result.message_count > 0) {
-      const sound = soundFor("digest-let-go");
-      if (sound) playSound(sound);
+    if (result.message_count === 0) {
+      claimed.settle(null);
+      settled = true;
+      toast.info(NOTHING_TO_LET_GO);
+      return result;
     }
+    const sound = soundFor("digest-let-go");
+    if (sound) playSound(sound);
     claimed.settle(
       offerUndo(
         "digest-let-go",
-        result.message_count > 0 ? result.line : "Nothing to let go of.",
+        titleFor?.(result.message_count) ?? letGoAllTitle(result),
         `updates-let-go-${mutationId ?? lineIds.join(",")}`,
         reverse,
         claimed.run,
@@ -129,30 +179,33 @@ export async function letGo(
     claimed?.settle(null);
     settled = true;
     toast.error("Couldn't let go", { description: errorText(error) });
+    useUpdatesHidden.getState().show(lineIds);
     return null;
   } finally {
-    inFlightLetGo.delete(flightKey);
     if (settled) await refreshUpdates();
+    inFlightLetGo.delete(flightKey);
     useUpdatesHidden.getState().show(lineIds);
   }
 }
 
-export function letGoSource(line: UpdateLine, cut: string, selectionToken: Selected) {
-  return letGo({ account: line.account_id, cut, sourceKey: line.source_key, selectionToken }, [
-    line.id,
-  ]);
+const onlyLine = (line: UpdateLine, digest: UpdatesDigest) => ({
+  account: line.account_id,
+  cut: digest.cut.at,
+  sourceKey: line.source_key,
+  lineId: line.id,
+});
+
+export function letGoSource(line: UpdateLine, digest: UpdatesDigest, selection: Selected) {
+  return letGo({ ...onlyLine(line, digest), selection }, [line.id], (count) =>
+    letGoTitle(line, count),
+  );
 }
 
-export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
-  return letGoSource(line, cut, async () => {
-    const preview = await letGoRequest({
-      account: line.account_id,
-      cut,
-      sourceKey: line.source_key,
-      dryRun: true,
-    });
+export function letGoSmallSource(line: UpdateLine, digest: UpdatesDigest, ask: () => void) {
+  return letGoSource(line, digest, async () => {
+    const preview = await letGoRequest({ ...onlyLine(line, digest), dryRun: true });
     if (preview.message_count <= LET_GO_ASKS_ABOVE) {
-      return preview.selection_token;
+      return preview;
     }
     ask();
     return null;
@@ -182,7 +235,7 @@ export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Prom
     const reverse =
       prior === setting
         ? null
-        : async (expiresAt: number) => {
+        : async (expiresAt: number, toastId?: string) => {
             try {
               await setSourceRequest({
                 accountId: line.account_id,
@@ -190,7 +243,7 @@ export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Prom
                 setting: prior,
                 expiresAt,
               });
-              toast.success("Undone");
+              sayUndone(toastId);
               return true;
             } catch (error) {
               toast.error("Undo failed", { description: errorText(error) });
@@ -236,11 +289,11 @@ export async function setSourcePin(line: UpdateLine, pinned: boolean): Promise<v
     const changed = result.changed > 0;
     const reverse = !changed
       ? null
-      : async (expiresAt: number) => {
+      : async (expiresAt: number, toastId?: string) => {
           try {
             await pinMessages([messageId], !pinned, expiresAt);
             await refreshUpdates();
-            toast.success("Undone");
+            sayUndone(toastId);
             return true;
           } catch (error) {
             toast.error("Undo failed", { description: errorText(error) });

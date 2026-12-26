@@ -3,6 +3,7 @@ import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { RouterProvider, createRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { RouteError } from "@/components/RouteError";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AccountIdentitiesProvider } from "@/features/accounts/useAccountIdentities";
@@ -11,6 +12,7 @@ import { useConnectionStatusBootstrap } from "@/hooks/useConnectionStatus";
 import { useDaemonEventInvalidation } from "@/hooks/useDaemonEventInvalidation";
 import { useProtocolCompatibilityBootstrap } from "@/hooks/useProtocolCompatibility";
 import { startDaemonAvailability } from "@/lib/daemonAvailability";
+import { keepPageOnMissingCode, warmPageCode } from "@/lib/pageCode";
 import { createQueryClient, setActiveQueryClient } from "@/lib/queryClient";
 import { scheduleActionCatalog } from "@/lib/actions/servedKeymap";
 import { daemonEvents } from "@/lib/ws";
@@ -35,7 +37,10 @@ const router = createRouter({
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,
   context: { queryClient },
+  defaultErrorComponent: RouteError,
 });
+
+keepPageOnMissingCode();
 
 declare module "@tanstack/react-router" {
   interface Register {
@@ -46,7 +51,8 @@ declare module "@tanstack/react-router" {
 export default function App() {
   const toastPosition = useRouterState({
     router,
-    select: (state) => (state.location.pathname === "/focus" ? "top-right" : "bottom-right"),
+    select: (state) =>
+      state.location.pathname === "/focus" && window.innerWidth < 768 ? "top-right" : "bottom-left",
   });
 
   return (
@@ -76,6 +82,7 @@ function RealtimeBootstrap() {
     void scheduleActionCatalog();
   }, []);
   useEffect(() => startDaemonAvailability(queryClient), []);
+  useEffect(() => warmPageCode(router, queryClient), []);
   useEffect(() => {
     daemonEvents.start();
     return () => daemonEvents.stop();

@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -7,8 +8,11 @@ import { AvatarSkeleton } from "@/components/Avatar";
 import { explainError, type ErrorFix } from "@/components/RequestError";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
+import { useStartMxr } from "@/features/desktop/startMxr";
+import { StartMxrButton } from "@/features/desktop/StartMxrButton";
 import { copyCommand, START_COMMAND, UPDATE_COMMAND } from "@/lib/copyCommand";
 import { useDaemonDown } from "@/lib/daemonAvailability";
+import { SoundOffer } from "@/features/sound/SoundOffer";
 import { cn } from "@/lib/utils";
 
 function StateColumn({
@@ -106,8 +110,19 @@ export function PageSkeleton({
   );
 }
 
+export function GoToInbox() {
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
+        Go to Inbox
+      </Link>
+    </Button>
+  );
+}
+
 function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) {
   const daemonDown = useDaemonDown();
+  const startMxr = useStartMxr();
   switch (fix) {
     case "retry":
       return onRetry ? (
@@ -116,15 +131,20 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
         </Button>
       ) : null;
     case "inbox":
-      return (
-        <Button asChild variant="outline" size="sm">
-          <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
-            Go to Inbox
-          </Link>
-        </Button>
-      );
+      return <GoToInbox />;
     case "start":
       if (daemonDown) return null;
+      if (startMxr)
+        return (
+          <>
+            <StartMxrButton control={startMxr} onStarted={onRetry} />
+            {startMxr.problem ? (
+              <span role="alert" className="type-body text-text-2">
+                {startMxr.problem.text}
+              </span>
+            ) : null}
+          </>
+        );
       return (
         <Button variant="outline" size="sm" onClick={() => copyCommand(START_COMMAND)}>
           Copy start command
@@ -140,7 +160,7 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
       return (
         <Button asChild variant="outline" size="sm">
           <Link to="/settings/$section" params={{ section: "token" }}>
-            Open token settings
+            Reconnect this browser
           </Link>
         </Button>
       );
@@ -163,6 +183,7 @@ export function PageError({
   backLabel = "Back",
   subject,
   framed = false,
+  as: Heading = "h2",
 }: {
   title?: string;
   error: unknown;
@@ -171,6 +192,7 @@ export function PageError({
   backLabel?: string;
   subject?: string;
   framed?: boolean;
+  as?: "h1" | "h2";
 }) {
   const explanation = explainError(error, subject);
   const heading = explanation.generic && title ? title : explanation.heading;
@@ -178,7 +200,7 @@ export function PageError({
   return (
     <StateColumn framed={framed} testId="page-error" className="flex flex-col items-start gap-1">
       <div role="alert" className="flex min-w-0 flex-col items-start gap-1">
-        <h2 className="type-heading text-text-1">{heading}</h2>
+        <Heading className="type-heading text-text-1">{heading}</Heading>
         <p className="type-body max-w-[65ch] text-text-2">{explanation.body}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
           <ErrorAction fix={explanation.fix} onRetry={onRetry} />
@@ -211,6 +233,7 @@ export function PageEmpty({
   body,
   action,
   glyph,
+  icon,
   moment,
   framed = false,
 }: {
@@ -218,10 +241,11 @@ export function PageEmpty({
   body?: ReactNode;
   action?: ReactNode;
   glyph?: ModeGlyphId;
+  icon?: LucideIcon;
   moment?: ReactNode;
   framed?: boolean;
 }) {
-  const Glyph = glyph ? MODE_GLYPHS[glyph] : null;
+  const Glyph = glyph ? MODE_GLYPHS[glyph] : icon;
   return (
     <StateColumn framed={framed} testId="page-empty" className="flex flex-col items-start gap-1">
       {moment ? <div className="mb-4 animate-in fade-in-0 duration-base">{moment}</div> : null}
@@ -229,6 +253,7 @@ export function PageEmpty({
       <h2 className="type-heading text-text-1">{title}</h2>
       {body ? <p className="type-body max-w-[65ch] text-text-2">{body}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
+      {moment ? <SoundOffer /> : null}
     </StateColumn>
   );
 }
@@ -316,12 +341,10 @@ export function FactList({
       {facts.map(([label, value]) => (
         <div
           key={label}
-          className="flex items-baseline justify-between gap-4 border-b border-border/60 py-1.5"
+          className="flex items-baseline justify-between gap-4 border-b border-rule-soft py-1.5"
         >
-          <dt className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">
-            {label}
-          </dt>
-          <dd className="min-w-0 truncate text-right text-sm tabular-nums">{value}</dd>
+          <dt className="type-meta shrink-0 text-text-2">{label}</dt>
+          <dd className="type-meta min-w-0 break-words text-right text-text-1">{value}</dd>
         </div>
       ))}
     </dl>
@@ -329,7 +352,5 @@ export function FactList({
 }
 
 export function PageNote({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <p className={cn("mb-3 max-w-[65ch] text-xs text-muted-foreground", className)}>{children}</p>
-  );
+  return <p className={cn("mb-3 type-meta max-w-[65ch] text-text-2", className)}>{children}</p>;
 }

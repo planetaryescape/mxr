@@ -281,6 +281,8 @@ pub struct KeyAction {
     pub hide_in_palette: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub why: Option<String>,
     #[serde(default = "both_clients", skip_serializing_if = "is_both")]
     pub clients: Vec<Client>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

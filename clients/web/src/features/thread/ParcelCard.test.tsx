@@ -43,7 +43,9 @@ function parcel(changes: Partial<Delivery> = {}): Delivery {
 }
 
 function open(messageId: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <ParcelsProvider>
@@ -64,10 +66,36 @@ afterEach(() => {
 });
 
 describe("the parcel in an open email", () => {
+  it("asks for parcels only once an email is open", async () => {
+    apiFetchMock.mockResolvedValue({ deliveries: [parcel()] });
+    const page = (openEmail: boolean) => (
+      <QueryClientProvider client={client}>
+        <ParcelsProvider>{openEmail ? <ParcelCard messageId="m1" /> : null}</ParcelsProvider>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(page(false));
+    await client.invalidateQueries({ queryKey: ["deliveries"] });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+
+    rerender(page(true));
+    expect(await screen.findByRole("region", { name: "Parcel in this email" })).toBeVisible();
+
+    rerender(page(false));
+    apiFetchMock.mockResolvedValue({ deliveries: [parcel({ order_number: "777" })] });
+    await client.invalidateQueries({ queryKey: ["deliveries"] });
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+
+    rerender(page(true));
+    expect(await screen.findByText("777")).toBeVisible();
+  });
+
   it("shows the stage, the courier and the numbers in each email of the parcel", async () => {
     apiFetchMock.mockResolvedValue({ deliveries: [parcel()] });
     open("m2");
-    const card = await screen.findByRole("region", { name: "Parcel in this email" });
+    const card = await screen.findByRole("region", {
+      name: "Parcel in this email",
+    });
     expect(card).toHaveTextContent("Northside Lamps · Royal Mail");
     expect(card).toHaveTextContent("Out for delivery");
     expect(card).toHaveTextContent("48210");
@@ -89,7 +117,12 @@ describe("the parcel in an open email", () => {
 
   it("links to the courier's page when only a tracking link is known", async () => {
     apiFetchMock.mockResolvedValue({
-      deliveries: [parcel({ tracking_number: null, tracking_url: "https://track.example/2" })],
+      deliveries: [
+        parcel({
+          tracking_number: null,
+          tracking_url: "https://track.example/2",
+        }),
+      ],
     });
     open("m1");
     expect(await screen.findByRole("link", { name: "Track" })).toHaveAttribute(
@@ -100,7 +133,9 @@ describe("the parcel in an open email", () => {
   });
 
   it("names the courier once when the courier sent the email", async () => {
-    apiFetchMock.mockResolvedValue({ deliveries: [parcel({ merchant: "Evri", carrier: "evri" })] });
+    apiFetchMock.mockResolvedValue({
+      deliveries: [parcel({ merchant: "Evri", carrier: "evri" })],
+    });
     open("m1");
     expect(await screen.findByText("Your parcel · Evri")).toBeVisible();
   });
@@ -132,7 +167,13 @@ describe("the words for the arrival", () => {
     ],
     [{ delivered_at: local(16, 12) }, /^[^:]*16[^:]*$/],
   ])("%j", (changes, wanted) => {
-    expect(deliveryDay(parcel(changes))).toMatch(wanted);
+    expect(deliveryDay(parcel(changes), new Date(local(16, 9)))).toMatch(wanted);
+  });
+
+  it("says that it is late from the day after, not before", () => {
+    const sameNight = new Date(local(17, 23));
+    expect(deliveryDay(parcel({}), sameNight)).toMatch(/^Expected /);
+    expect(deliveryDay(parcel({}), new Date(local(18, 0)))).toMatch(/^Late: it was expected .*17/);
   });
 
   it("gives nothing when no day is known", () => {

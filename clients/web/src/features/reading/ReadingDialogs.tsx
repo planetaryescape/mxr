@@ -14,8 +14,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { commitUnsubscribePreview, unsubscribeAndClearSender } from "@/features/mailbox/api";
-import { doneModeRequest } from "@/features/modes/modeDone";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import type { UndoNotice } from "@/features/mail-actions/undoNotice";
+import { doneModeRequest } from "@/features/modes/modeDone";
 import {
   announceUnsubscribePage,
   OPEN_PAGE_STATUS,
@@ -31,14 +32,14 @@ import { useKeymapVersion } from "@/state/keymapStore";
 
 const IRREVERSIBLE = "This can't be undone from mxr; you'd resubscribe on their site.";
 
-function announceCleared(message: string, mutationId: string | null | undefined) {
+function announceCleared(message: string | UndoNotice, mutationId: string | null | undefined) {
   const claim = claimUndo();
   claim.settle(
     offerUndo(
       "archive",
       message,
       `unsubscribe-${mutationId}`,
-      mutationId ? (expiresAt) => performUndo(mutationId, expiresAt) : null,
+      mutationId ? (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId) : null,
       claim.run,
       mutationId ?? undefined,
     ),
@@ -92,7 +93,10 @@ export function ReadingUnsubscribeDialog({
         announceUnsubscribePage(source.name, page, opened);
       } else if (archive && result && result.archived_count > 0) {
         announceCleared(
-          `Unsubscribed from ${source.name} and let go of ${plural(result.archived_count, "issue")}`,
+          {
+            title: `Unsubscribed from ${source.name} and let go of ${plural(result.archived_count, "issue")}`,
+            detail: "Undo brings the issues back. You stay unsubscribed.",
+          },
           result.mutation_id,
         );
       } else {
@@ -238,7 +242,7 @@ export function LetGoAllDialog({
         <DialogHeader>
           <DialogTitle>Let go of {plural(threadIds.length, "item")}?</DialogTitle>
           <DialogDescription>
-            They leave Newsletters. Anything on Later stays there.
+            They leave Newsletters. Anything on Read later stays there.
             {archived > 0
               ? ` ${plural(archived, "conversation")} no other mode holds will be archived in ${provider} too.`
               : ""}

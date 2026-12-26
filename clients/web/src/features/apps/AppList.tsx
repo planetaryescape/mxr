@@ -3,6 +3,7 @@ import { Check, ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { SettingGroup } from "@/features/settings/settingsParts";
 
 import { fetchCompanionApps, installCompanionApp, type CompanionApp } from "./api";
 
@@ -23,10 +24,10 @@ export function SetupApps() {
   if (!data?.apps.length) return null;
   return (
     <section aria-labelledby="setup-apps" className="mt-8 max-w-2xl">
-      <h2 id="setup-apps" className="text-md font-semibold">
+      <h2 id="setup-apps" className="type-heading">
         Add more mxr apps
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="type-meta mt-1 text-text-2">
         You do not need these. You can add them later in Settings, under Apps.{" "}
         <InstallsOn computer={data.computer} />
       </p>
@@ -59,31 +60,28 @@ export function SettingsApps() {
     );
   }
   return (
-    <div className="space-y-3">
-      <Note>
-        <InstallsOn computer={data.computer} />
-      </Note>
+    <SettingGroup label="More mxr apps" description={<InstallsOn computer={data.computer} />}>
       <Apps apps={data.apps} />
-    </div>
+    </SettingGroup>
   );
 }
 
 function InstallsOn({ computer }: { computer: string }) {
   return (
     <>
-      Install puts the app on <strong className="font-medium text-foreground">{computer}</strong>,
-      the computer that runs mxr.
+      Install puts the app on <strong className="font-medium text-text-1">{computer}</strong>, the
+      computer that runs mxr.
     </>
   );
 }
 
 function Note({ children }: { children: ReactNode }) {
-  return <p className="max-w-[60ch] text-sm text-muted-foreground">{children}</p>;
+  return <p className="type-body max-w-[60ch] text-text-2">{children}</p>;
 }
 
 function Apps({ apps }: { apps: CompanionApp[] }) {
   return (
-    <ul className="border-t border-border/60">
+    <ul>
       {apps.map((app) => (
         <AppRow key={app.id} app={app} />
       ))}
@@ -107,13 +105,13 @@ function AppRow({ app }: { app: CompanionApp }) {
       : (app.problem ?? (install.isError ? "The install did not start. Try again." : null));
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border/60 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-rule-soft py-3">
       <div className="min-w-0 flex-1 basis-64">
-        <div className="text-sm font-medium">{app.name}</div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{app.description}</p>
+        <div className="type-body font-medium text-text-1">{app.name}</div>
+        <p className="type-meta mt-0.5 max-w-[60ch] text-text-2">{app.description}</p>
         <div role="status">
           {problem ? (
-            <p className="mt-1 text-xs text-destructive">
+            <p className="type-meta mt-1 text-danger">
               {problem}{" "}
               <a
                 href={app.guide_url}
@@ -125,10 +123,10 @@ function AppRow({ app }: { app: CompanionApp }) {
               </a>
             </p>
           ) : null}
-          {installing ? <p className="mt-1 text-xs">Installing…</p> : null}
+          {installing ? <p className="type-meta mt-1">Installing…</p> : null}
           {app.state === "installed" ? (
-            <p className="mt-1 flex items-center gap-1 text-xs">
-              <Check aria-hidden className="size-3 text-primary" />
+            <p className="type-meta mt-1 flex items-center gap-1">
+              <Check aria-hidden className="size-3 text-success" />
               Installed
             </p>
           ) : null}

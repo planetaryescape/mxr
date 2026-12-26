@@ -3,14 +3,25 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { claimUndo, offerUndo, type UndoReverse } from "@/features/mail-actions/mailUndo";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
+import {
+  announcePending,
+  claimUndo,
+  offerUndo,
+  sayUndone,
+  type UndoReverse,
+} from "@/features/mail-actions/mailUndo";
+import { fetchSnoozePresets, type SnoozePreset } from "@/features/mailbox/api";
 import { markModeDone } from "@/features/modes/modeDone";
 import { soundFor, VERB_FEEDBACK, type Verb } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
-import { plural } from "@/lib/format";
+import { browserTimeZone } from "@/features/time/api";
+import { formatLongDate, plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
+import { isPastDue } from "./todoFacts";
 
 import {
   createTodo,
@@ -41,7 +52,10 @@ export const useTodoHidden = create<TodoHiddenState>((set) => ({
   hidden: new Set(),
   leave: (ids) => set((s) => ({ leaving: new Set([...s.leaving, ...ids]) })),
   hide: (ids) =>
-    set((s) => ({ leaving: without(s.leaving, ids), hidden: new Set([...s.hidden, ...ids]) })),
+    set((s) => ({
+      leaving: without(s.leaving, ids),
+      hidden: new Set([...s.hidden, ...ids]),
+    })),
   show: (ids) =>
     set((s) =>
       ids.some((id) => s.hidden.has(id) || s.leaving.has(id))
@@ -64,6 +78,7 @@ async function refreshTodos({ guide = false }: { guide?: boolean } = {}): Promis
     qc.invalidateQueries({ queryKey: ["rail"] }),
     guide ? qc.invalidateQueries({ queryKey: ["mode-guide"] }) : null,
   ]).catch(() => undefined);
+  await listsLoaded({ queryKey: TODO_KEY });
 }
 
 function errorText(error: unknown): string {
@@ -77,10 +92,12 @@ async function withUndo(
     message: (change: TodoChange) => string;
     reverse: ((change: TodoChange) => UndoReverse | null) | null;
     failure: string;
+    pending?: string;
     ids?: readonly string[];
   },
 ): Promise<TodoChange | null> {
   const claim = claimUndo();
+  if (options.pending) announcePending(verb, options.pending, claim);
   try {
     const change = await run();
     const did = change.changed.length > 0;
@@ -99,7 +116,8 @@ async function withUndo(
     return change;
   } catch (error) {
     claim.settle(null);
-    toast.error(options.failure, { description: errorText(error) });
+    announceChangeFailure(options.failure, error);
+    if (options.ids) useTodoHidden.getState().show(options.ids);
     return null;
   } finally {
     await refreshTodos({ guide: verb === "todo-done" });
@@ -108,11 +126,11 @@ async function withUndo(
 }
 
 function undoBy(request: (expiresAt: number) => Promise<TodoChange>): UndoReverse {
-  return async (expiresAt) => {
+  return async (expiresAt, toastId) => {
     if (refuseWhileDaemonDown("undo")) return false;
     try {
       await request(expiresAt);
-      toast.success("Undone");
+      sayUndone(toastId);
       return true;
     } catch (error) {
       toast.error("Undo failed", { description: errorText(error) });
@@ -143,6 +161,10 @@ export function markDone(todos: readonly Todo[], how: LeaveVia = "pointer") {
     message: (change) => titled(change, VERB_FEEDBACK["todo-done"].pastTense),
     reverse: reopen,
     failure: "Couldn't tick it off",
+    pending:
+      todos.length === 1 && todos[0]
+        ? `${VERB_FEEDBACK["todo-done"].pastTense}: ${todos[0].title}`
+        : undefined,
     ids,
   });
 }
@@ -165,11 +187,13 @@ async function tickOffOnce(todo: Todo, how: LeaveVia): Promise<void> {
     await markDone([todo], how);
     return;
   }
+  if (refuseWhileDaemonDown("mark it done")) return;
   startLeaving([todo.id], how);
   try {
-    await markModeDone("todo", [threadId], { todoIds: [todo.id] });
+    const done = await markModeDone("todo", [threadId], { todoIds: [todo.id], name: todo.title });
+    const refreshed = refreshTodos({ guide: true });
+    if (done) await refreshed;
   } finally {
-    await refreshTodos({ guide: true });
     useTodoHidden.getState().show([todo.id]);
   }
 }
@@ -179,7 +203,9 @@ export function resolveSuggestion(todo: Todo, action: "preview" | "accept" | "di
   if (!offer || refuseWhileDaemonDown("review the email")) return;
   if (action === "preview") {
     return resolveTodoSuggestion(todo.id, offer.id, "preview", true).catch((error) => {
-      toast.error("Couldn't review that email update", { description: errorText(error) });
+      toast.error("Couldn't review that email update", {
+        description: errorText(error),
+      });
       return null;
     });
   }
@@ -232,13 +258,38 @@ export async function restoreTodos(todos: readonly Todo[]): Promise<void> {
 }
 
 export function scheduleRow(todo: Todo, at: string, label: string) {
-  if (refuseWhileDaemonDown("schedule it")) return;
+  if (refuseWhileDaemonDown("snooze it")) return;
   const previous = todo.scheduled_for ?? null;
+  const late = isPastDue(todo, at) ? ", after it is due" : "";
+  const said = `Snoozed until ${label}${late}: ${todo.title}`;
   return withUndo("todo-schedule", () => scheduleTodo(todo.id, at), {
-    message: () => `Scheduled for ${label}: ${todo.title}`,
+    message: () => said,
+    pending: said,
     reverse: () => undoBy((expiresAt) => scheduleTodo(todo.id, previous, expiresAt)),
-    failure: "Couldn't schedule it",
+    failure: "Couldn't snooze it",
   });
+}
+
+export type LaterPreset = "tonight" | "tomorrow" | "in_3_days" | "monday";
+
+export async function putOff(todo: Todo, id: LaterPreset): Promise<void> {
+  if (refuseWhileDaemonDown("snooze it")) return;
+  let preset: SnoozePreset | undefined;
+  try {
+    const { presets } = await fetchSnoozePresets(browserTimeZone());
+    preset = presets.find((candidate) => candidate.id === id);
+  } catch (error) {
+    toast.error("Couldn't snooze it", { description: errorText(error) });
+    return;
+  }
+  const wake = preset?.wakeAt;
+  if (wake) {
+    await scheduleRow(todo, wake, preset?.description ?? formatLongDate(wake));
+  } else if (id === "tonight") {
+    await scheduleRow(todo, "tomorrow evening", "tomorrow evening");
+  } else {
+    toast.error("Couldn't snooze it", { description: "That time isn't available." });
+  }
 }
 
 export function editRow(todo: Todo, edits: { field: string; value: string }[]) {

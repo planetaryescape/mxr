@@ -282,11 +282,11 @@ Raycast clients.
   message, `h` back to the sidebar. An RSVP sends after a short window;
   press `u` to undo before it goes out. The row's status refreshes once it
   lands. See [keybindings](/reference/keybindings/#calendar-invites).
-- **Web:** the **Calendar invites** entry in the sidebar opens `/invites` —
-  the same list with inline Accept / Tentative / Decline buttons (and a
-  "with comment" option in the row menu). A **Detected events** list below it
-  holds bookings and appointments, and **Download .ics** exports any row with
-  a known start time. See
+- **Web:** the **Invites** entry in the sidebar opens `/invites` —
+  the same list with inline Accept / Maybe / Decline buttons (and a
+  "with a note" option in the row menu). A **Found in your mail** list below it
+  holds bookings and appointments, and **Download calendar file** exports any row
+  with a known start time. See
   [Web app](/guides/web-app/#calendar-invites-page).
 
 ## See also

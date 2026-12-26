@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ModeFrame } from "@/components/ModeFrame";
+import { PageFrame } from "@/components/PageFrame";
 import { rowPrimaryTone } from "@/components/rowTone";
 import { Button } from "@/components/ui/button";
 import { stripKeys } from "@/lib/actions/definition";
@@ -16,6 +17,7 @@ import { useUiPrefs } from "@/state/uiPrefsStore";
 import { listMotions } from "@/features/modes/listMotions";
 
 import { useCatchupQuery, useExpiredQuery, type Todo, type TodoRunway } from "./api";
+import { whenLabel } from "./todoFacts";
 import { openCount, rowParty } from "./todoRows";
 import { decideCatchup, restoreTodos, useTodoHidden } from "./todoVerbs";
 
@@ -46,13 +48,7 @@ function useScrollIntoView(index: number) {
   return ref;
 }
 
-function BackLink() {
-  return (
-    <Link to="/todos" className="text-xs text-muted-foreground hover:text-foreground">
-      Back to Todos
-    </Link>
-  );
-}
+const BACK = { to: "/todos", label: "Back to Todos" };
 
 function PlainRow({
   todo,
@@ -89,11 +85,9 @@ function PlainRow({
           {todo.unread ? <span className="sr-only">Unseen. </span> : null}
           <span className={cn("text-base", rowPrimaryTone(todo.unread))}>{todo.title}</span>
           {party ? <span className="text-sm text-muted-foreground">{party}</span> : null}
-          {todo.amount ? (
-            <span className="font-mono text-sm tabular-nums">{todo.amount.display}</span>
-          ) : null}
+          {todo.amount ? <span className="tabular-nums text-sm">{todo.amount.display}</span> : null}
         </div>
-        <p className="mt-0.5 font-mono text-2xs text-foreground/80">{todo.when_label}</p>
+        <p className="mt-0.5 text-xs tabular-nums text-foreground/80">{whenLabel(todo)}</p>
         <p className="mt-0.5 text-xs text-fg-2">{todo.why}</p>
       </div>
       <div className="flex shrink-0 gap-2">{children}</div>
@@ -126,6 +120,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
   const now = runway?.now.length ?? 0;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="todo-catchup">
+      <PageFrame parent={BACK} title="Older to-dos" />
       <ModeFrame>
         <section
           aria-label="Your last two weeks, sorted"
@@ -146,7 +141,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
           ) : null}
         </section>
         <header className="mx-5 mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 max-sm:basis-full sm:flex-1">
             <h2 className="text-md font-semibold" data-testid="catchup-title">
               {catchup.data?.title ?? "Catch up"}
             </h2>
@@ -165,7 +160,6 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
               Let go of all
             </Button>
           ) : null}
-          <BackLink />
         </header>
         {catchup.isError ? (
           <p className="mx-5 mt-4 text-sm text-muted-foreground">
@@ -238,17 +232,12 @@ export function TodoExpiredView() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="todo-expired">
+      <PageFrame
+        parent={BACK}
+        title="Expired"
+        purpose="To-dos that are past their window, and the ones you let go. Restore puts one back in Todos, and it stays until you act."
+      />
       <ModeFrame>
-        <header className="mx-5 mt-4 flex flex-wrap items-baseline gap-x-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-md font-semibold">Expired</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Past their window, or let go in the catch-up. Restore puts one back in Todos, and it
-              stays until you act.
-            </p>
-          </div>
-          <BackLink />
-        </header>
         {expired.data && rows.length === 0 ? (
           <p className="mx-5 mt-6 text-sm text-muted-foreground">Nothing has expired.</p>
         ) : null}

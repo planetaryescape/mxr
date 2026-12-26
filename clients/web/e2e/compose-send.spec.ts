@@ -8,9 +8,7 @@ function composer(page: Page) {
 
 async function typeBody(page: Page, text: string) {
   await composer(page).locator(".cm-content").click();
-  await page.keyboard.press("i");
   await page.keyboard.type(text);
-  await page.keyboard.press("Escape");
 }
 
 test("a sent message appears in Sent after the undo window", async ({ page }) => {

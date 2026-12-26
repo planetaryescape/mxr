@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { SettingRow, ToggleSetting } from "./settingsParts";
+import { PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import {
   chimeSettingsQuery,
@@ -24,10 +25,10 @@ import {
 } from "@/components/ui/select";
 
 const EVENTS = [
-  { key: "sent", label: "Send", description: "When a message goes out." },
-  { key: "archived", label: "Archive", description: "Archive and sweep, once per action." },
-  { key: "snoozed", label: "Snooze", description: "When a conversation is put off." },
-] as const satisfies readonly { key: keyof ChimeSettings; label: string; description: string }[];
+  { key: "sent", label: "After sending" },
+  { key: "archived", label: "After finishing or archiving" },
+  { key: "snoozed", label: "After snoozing" },
+] as const satisfies readonly { key: keyof ChimeSettings; label: string }[];
 
 const SOUND_OPTIONS: { value: ChimeSoundName; label: string }[] = [
   { value: "sent", label: "Sent" },
@@ -84,16 +85,15 @@ export function SoundSection() {
   );
 
   if (settings.isLoading) {
-    return <p className="py-3 text-sm text-muted-foreground">Loading the sound setting…</p>;
+    return <PageSkeleton rows={3} label="Loading the sound setting" />;
   }
   if (!config) {
     return (
-      <p className="py-3 text-sm text-muted-foreground">
-        Couldn't read the sound setting from the daemon.{" "}
-        <button type="button" className="underline" onClick={() => void settings.refetch()}>
-          Try again
-        </button>
-      </p>
+      <PageError
+        title="Couldn't load your sound settings"
+        error={settings.error}
+        onRetry={() => void settings.refetch()}
+      />
     );
   }
 
@@ -112,10 +112,13 @@ export function SoundSection() {
     <div>
       <ToggleSetting
         id="sound-enabled"
-        label="Sound"
-        description="Short, soft tones made in the browser. Never for moving around, never in a background tab. The same setting plays in the terminal app."
+        label="Play a soft sound when I finish something"
+        description="When you finish a to-do, send, archive or snooze, and when nothing is left. Silent while mxr is in the background."
         checked={config.enabled}
-        onChange={(enabled) => update({ enabled })}
+        onChange={(enabled) => {
+          update({ enabled });
+          if (enabled) preview("low_tide");
+        }}
       />
       <SettingRow
         label="Volume"
@@ -136,18 +139,18 @@ export function SoundSection() {
       {EVENTS.map((event) => {
         const sound = config[event.key];
         return (
-          <SettingRow key={event.key} label={event.label} description={event.description}>
+          <SettingRow key={event.key} label={event.label}>
             <div className="flex items-center gap-2">
               <Select
                 value={sound}
                 onValueChange={(next) => update(soundPatch(event.key, next as ChimeSoundName))}
               >
-                <SelectTrigger className="h-8 w-32 text-xs" aria-label={`${event.label} sound`}>
+                <SelectTrigger className="h-8 w-36 text-sm" aria-label={event.label}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {SOUND_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value} className="text-xs">
+                    <SelectItem key={option.value} value={option.value} className="text-sm">
                       {option.label}
                     </SelectItem>
                   ))}
@@ -155,8 +158,8 @@ export function SoundSection() {
               </Select>
               <Button
                 variant="ghost"
-                size="icon-xs"
-                aria-label={`Play the ${event.label.toLowerCase()} sound`}
+                size="icon-sm"
+                aria-label={`Hear the sound ${event.label.toLowerCase()}`}
                 disabled={sound === "none"}
                 onClick={() => sound !== "none" && preview(sound)}
               >
@@ -166,11 +169,11 @@ export function SoundSection() {
           </SettingRow>
         );
       })}
-      <SettingRow label="All done" description="Two soft notes when there is nothing left to do.">
+      <SettingRow label="When nothing is left" description="Two soft notes.">
         <Button
           variant="ghost"
-          size="icon-xs"
-          aria-label="Play the all done sound"
+          size="icon-sm"
+          aria-label="Hear the sound when nothing is left"
           onClick={() => preview("low_tide")}
         >
           <Play />

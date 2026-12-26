@@ -36,7 +36,8 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
     queryFn: () => fetchSnoozePresets(browserTimeZone()),
     staleTime: 60_000,
   });
-  const choices = (presets.data?.presets ?? []).filter(isDisplayablePreset);
+  const offered = (presets.data?.presets ?? []).filter(isDisplayablePreset);
+  const choices = offered.filter(isFirstOnItsDay);
   const presetKeys = definedKeys("not-now.preset");
 
   const hasChoices = choices.length > 0;
@@ -92,7 +93,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
   const answered =
     asked && settled
       ? asked.id
-        ? choices.find((preset) => presetValue(preset) === asked.id)
+        ? offered.find((preset) => presetValue(preset) === asked.id)
         : choices[asked.nth]
       : undefined;
   useEffect(() => {
@@ -139,7 +140,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
       >
         <DialogHeader>
           <DialogTitle>{picker.title}</DialogTitle>
-          <DialogDescription className="truncate">{picker.description}</DialogDescription>
+          <DialogDescription className="line-clamp-3">{picker.description}</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-1">
@@ -185,8 +186,13 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{presetLabel(preset)}</span>
                     {presetWhen(preset) ? (
-                      <span className="block font-mono text-2xs text-muted-foreground">
+                      <span className="block text-xs tabular-nums text-muted-foreground">
                         {presetWhen(preset)}
+                      </span>
+                    ) : null}
+                    {picker.warn?.(presetUntil(preset)) ? (
+                      <span className="block text-xs text-cue">
+                        {picker.warn(presetUntil(preset))}
                       </span>
                     ) : null}
                   </span>
@@ -222,7 +228,9 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
           </div>
         </form>
         <DialogFooter className="text-2xs text-muted-foreground sm:justify-start">
-          Undo with u for about a minute afterwards.
+          <span>
+            You can undo<span className="pointer-coarse:hidden"> with u</span> for about a minute.
+          </span>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -244,6 +252,17 @@ function presetWhen(preset: SnoozePreset): string | undefined {
 
 function presetUntil(preset: SnoozePreset): string {
   return preset.wakeAt ?? preset.wake_at ?? presetValue(preset);
+}
+
+function presetDay(preset: SnoozePreset): string {
+  const until = presetUntil(preset);
+  const date = new Date(until);
+  return Number.isNaN(date.getTime()) ? until : date.toDateString();
+}
+
+function isFirstOnItsDay(preset: SnoozePreset, index: number, all: SnoozePreset[]): boolean {
+  const day = presetDay(preset);
+  return all.findIndex((other) => presetDay(other) === day) === index;
 }
 
 function isDisplayablePreset(preset: SnoozePreset): boolean {

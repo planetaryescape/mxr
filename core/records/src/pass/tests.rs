@@ -239,6 +239,7 @@ async fn a_ticked_off_council_tax_bill_is_a_record_and_undo_unfiles_it() {
         source_date: Some(at(0)),
         source_filed_at: None,
         source_unread: None,
+        source_subject: None,
         kind: "bill".into(),
         verb: "pay".into(),
         doc_type: None,
@@ -583,4 +584,22 @@ async fn sparse_invoice_email_files_record_from_downloaded_attachment_text() {
     assert_eq!(records[0].reference.as_deref(), Some("INV-9904"));
     assert_eq!(records[0].amount_minor, Some(18_450));
     assert_eq!(records[0].currency.as_deref(), Some("GBP"));
+}
+
+#[test]
+fn a_record_from_a_todo_is_named_after_the_thing_and_never_starts_mid_sentence() {
+    for (title, named) in [
+        ("Pay council tax", "Council tax"),
+        ("Sign and send back Lease renewal", "Lease renewal"),
+        ("Sign and return it", "Sign and return it"),
+        (
+            "Sign Lease renewal and send the original to the office",
+            "Sign Lease renewal and send the original to the office",
+        ),
+        ("Send Sam and Priya the plan", "Sam and Priya the plan"),
+        ("Pay", "Pay"),
+        ("Book the dentist", "Book the dentist"),
+    ] {
+        assert_eq!(strip_verb(title), named);
+    }
 }

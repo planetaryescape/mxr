@@ -114,7 +114,7 @@ Waiting on and New from people lanes. See the
 one conversation at a time: the desk's You owe lane, then the reply-later
 queue. It shows why the conversation is here and its newest message from
 them. `r` writes the reply in `$EDITOR`, and Send in the review moves on to
-the next one; `j` skips, `e` is Done, `b` is Not now and `d` drafts in your
+the next one; `n` skips, `e` is Done, `b` is Snooze and `d` drafts in your
 voice; sending with a reminder is in the palette. `Esc` or `q` goes back to where you
 opened it ([Reply to everyone you owe](/guides/focus-and-reply/#in-the-tui)).
 The keys are in the [keybindings reference](/reference/keybindings/#focus--reply).
@@ -124,7 +124,7 @@ The keys are in the [keybindings reference](/reference/keybindings/#focus--reply
 **Notices** (`gu`) is the briefing lens: the latest digest in Needs a look,
 Changed and Routine, one line per source, with what arrived after the cut
 below it ([Read Notices as a briefing](/guides/notices/)). `E` lets go of
-the digest after a preview, `e` lets go of one source, `t` makes a to-do
+the digest after a preview, `e` lets go of one row, `t` makes a to-do
 from a line, `P` tunes the source, `L` opens the line's link and `o` the
 email. `Space` opens the lit line's details under it, as the web app's peek
 does: the whole fact when the row cuts it, when the latest email arrived and
@@ -161,7 +161,7 @@ Records (`ge`) is a list of records: receipts, orders, bookings, bills and
 documents, one row per record ([Records](/guides/records/)). The answer box
 sits at the top; `/` focuses it and `Enter` asks, and the answer card shows
 the field, where it came from and whether it is checked. Below it are the
-"Coming up" lines and the ledger by month, each month with its count and
+"Coming up" lines, "Recent changes" and the ledger by month, each month with its count and
 totals; `·?` marks an amount nobody has confirmed. `Enter` on a row opens
 the record's document, and the record card shows every field with its
 source. `?` explains the mode; the first time the cursor reaches the first
@@ -317,14 +317,15 @@ them too.
   still blocks sending until they are filled.
 - Bulk confirmation
 - Attachment modal
-- Not now (`b`): **Later** with no time first, then the presets on `1`–`4`,
+- Snooze (`b`): **Reply later** with no time first, then the presets on `1`–`5`,
   then a **Custom…** entry that opens a text prompt with a live preview of
   the resolved time, using the same
-  [time phrases](/reference/time-phrases/) as `mxr snooze --until`. Later is
-  the reply queue in mail and Messages and the Later shelf in Newsletters; a time
+  [time phrases](/reference/time-phrases/) as `mxr snooze --until`. The first choice
+  is the reply queue in mail and Messages and **Read later** in Newsletters; a time
   snoozes the email, takes a Messages conversation off until then, or
-  schedules a to-do. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
-  as in the web app's Not now. `Z` says where it went until 0.6.197.
+  schedules a to-do. In Todos, `v` (this evening), `m` (tomorrow), `d` (in 3
+  days) and `w` (next week) schedule at once, without the picker. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
+  as in the web app's Snooze. `Z` says where it went until 0.6.197.
 - Move to (`X`): a lowercase letter moves this email to a mode, a capital
   moves the sender, and the mode it is in now says "here now"; on Now it
   also answers a Not-sure question and a new sender's question (`D` blocks). `T` and the new-sender digits say where

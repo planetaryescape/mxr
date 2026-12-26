@@ -417,6 +417,12 @@ fn ledger_text(ledger: &RecordLedgerData) -> String {
             let _ = writeln!(out, "  {}", moment.label);
         }
     }
+    if !ledger.recent.is_empty() {
+        out.push_str("\nRecent changes\n");
+        for moment in &ledger.recent {
+            let _ = writeln!(out, "  {}", moment.label);
+        }
+    }
     out.push_str(&month_rows(&ledger.records, &ledger.months));
     if ledger.matching as usize > ledger.records.len() {
         let _ = writeln!(

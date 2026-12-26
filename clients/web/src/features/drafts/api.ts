@@ -47,7 +47,7 @@ export function resolveDraftConflict(
 export function deleteDraft(draft: DraftSummary): Promise<unknown> {
   if (draft.revision == null)
     return Promise.reject(
-      new Error("Daemon does not support durable draft revisions; upgrade before deleting"),
+      new Error("This version of mxr is too old to delete drafts here. Update mxr first."),
     );
   return mxr().del("/api/v1/mail/drafts/{draft_id}/stored", {
     params: {

@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/button";
 export function NotFoundPage() {
   const path = useRouterState({ select: (state) => state.location.pathname });
   return (
-    <Page title="Not found" eyebrow="404">
+    <Page title="Not found">
       <PageEmpty
         title={`Nothing at ${path}`}
         body="The link may be from an older version of mxr."
         action={
           <div className="flex gap-2">
-            <Button size="sm" asChild>
+            <Button size="sm" variant="outline" asChild>
               <Link to="/now">Go to Now</Link>
             </Button>
             <Button size="sm" variant="ghost" asChild>

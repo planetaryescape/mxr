@@ -90,7 +90,3 @@ export async function pauseActivity(until_ts: number | null) {
 export async function resumeActivity() {
   return mxr().post("/api/v1/admin/activity/resume", { body: {} });
 }
-
-export function formatTimestamp(ms: number): string {
-  return new Date(ms).toLocaleString();
-}

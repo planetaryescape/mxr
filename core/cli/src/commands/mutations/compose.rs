@@ -163,6 +163,7 @@ pub async fn compose(options: ComposeOptions) -> anyhow::Result<()> {
                 send_identity: Some(identity),
                 draft: draft.clone(),
                 override_safety_token: None,
+                only_if_held: false,
             })
             .await?;
         if print_waiting_response(&response, options.format.clone())? {
@@ -687,6 +688,7 @@ async fn finalize_compose(client: &mut IpcClient, compose: FinalizeCompose) -> a
                 send_identity: Some(identity),
                 draft: outgoing.clone(),
                 override_safety_token: None,
+                only_if_held: false,
             })
             .await?;
         if print_waiting_response(&response, format.clone())? {

@@ -130,7 +130,6 @@ pub(super) async fn items_for<Tz: TimeZone>(
             let fact = facts.remove(&item.message.id)?;
             Some(Item {
                 reason: item.kind.reason,
-                corrected: item.kind.corrected,
                 message: item.message,
                 fact,
             })
@@ -353,6 +352,7 @@ where
         account_id: account_id.cloned(),
         cut,
         source_key: None,
+        line_id: None,
         list_expired: expired,
     };
     let (digest, _, _) = Box::pin(digest_from(state, &accounts, placed, &scope, now, tz)).await?;
@@ -377,27 +377,8 @@ where
     Ok(digest)
 }
 
-pub(super) async fn let_go(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    cut: Option<DateTime<Utc>>,
-    source_key: Option<&str>,
-    selection_token: Option<&str>,
-    dry_run: bool,
-) -> HandlerResult {
-    let result = let_go_at(
-        state,
-        &LetGo {
-            account_id,
-            cut,
-            source_key,
-            selection_token,
-            dry_run,
-        },
-        Utc::now(),
-        &Local,
-    )
-    .await?;
+pub(super) async fn let_go(state: &AppState, request: &LetGo<'_>) -> HandlerResult {
+    let result = let_go_at(state, request, Utc::now(), &Local).await?;
     Ok(ResponseData::UpdatesLetGo { result })
 }
 
@@ -405,6 +386,7 @@ pub(super) struct LetGo<'a> {
     pub account_id: Option<&'a AccountId>,
     pub cut: Option<DateTime<Utc>>,
     pub source_key: Option<&'a str>,
+    pub line_id: Option<&'a str>,
     pub selection_token: Option<&'a str>,
     pub dry_run: bool,
 }
@@ -422,6 +404,7 @@ where
         account_id,
         cut,
         source_key,
+        line_id,
         selection_token,
         dry_run,
     } = *request;
@@ -431,6 +414,7 @@ where
         account_id: account_id.cloned(),
         cut,
         source_key: source_key.map(str::to_string),
+        line_id: line_id.map(str::to_string),
         list_expired: false,
     };
     let (digest, items, selection) =
@@ -453,6 +437,7 @@ where
             dry_run,
             cut_at: digest.cut.at,
             line: "Nothing to let go of in this digest.".to_string(),
+            detail: None,
             message_count: 0,
             source_count: 0,
             hidden_count: 0,
@@ -489,15 +474,17 @@ where
     if !dry_run {
         record_streaks(state, &items, &selection, digest.cut.at, now).await;
     }
+    let text = updates_digest::let_go_text(
+        super::display_count::count(selection.shown_count),
+        super::display_count::count(selection.source_count),
+        selection.hidden,
+        in_todo_count,
+    );
     Ok(UpdatesLetGoData {
         dry_run,
         cut_at: digest.cut.at,
-        line: updates_digest::let_go_line(
-            selection.message_ids.len(),
-            selection.source_count,
-            selection.hidden,
-            in_todo_count,
-        ),
+        line: text.line,
+        detail: text.detail,
         message_count: super::display_count::count(selection.message_ids.len()),
         source_count: super::display_count::count(selection.source_count),
         hidden_count: super::display_count::count(selection.hidden),

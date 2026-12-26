@@ -101,4 +101,12 @@ describe("focusReducer", () => {
     expect(session.queue).toEqual(["a", "b", "c"]);
     expect(focusProgress(session).done).toBe(0);
   });
+
+  test("skip leaves as many to answer, and an answer takes one off", () => {
+    const three = [item("a"), item("b"), item("c")];
+    const skipped = run({ kind: "sync", items: three }, { kind: "skip" });
+    expect(focusProgress(skipped).left).toBe(3);
+    const answered = run({ kind: "sync", items: three }, { kind: "handled", threadId: "a" });
+    expect(focusProgress(answered).left).toBe(2);
+  });
 });

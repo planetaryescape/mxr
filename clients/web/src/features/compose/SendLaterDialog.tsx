@@ -38,7 +38,7 @@ export function SendLaterDialog({
   scheduling,
   onConfirm,
   title = "Send later",
-  description = "Schedule this message instead of sending it now. The draft is stored locally and dispatched by the daemon.",
+  description = "mxr sends it at the time you choose, if this computer is on. If not, it goes out when mxr next runs.",
   confirmLabel = "Schedule send",
   presets = PRESETS,
 }: SendLaterDialogProps) {
@@ -80,7 +80,7 @@ export function SendLaterDialog({
                 <span className="grid gap-0.5">
                   <span className="text-xs font-medium">{preset.label}</span>
                   {choice ? (
-                    <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       {describeChoice(choice)}
                     </span>
                   ) : null}
@@ -90,7 +90,7 @@ export function SendLaterDialog({
           })}
         </div>
 
-        <div className="space-y-2 rounded-none border border-border bg-muted/40 p-3">
+        <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
           <Label htmlFor="send-later-time">Or type a time</Label>
           <NaturalTimeInput
             id="send-later-time"

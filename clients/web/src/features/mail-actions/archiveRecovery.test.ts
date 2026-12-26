@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 import {
   queryArchive,
@@ -13,7 +14,8 @@ import {
 import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
 import { useBulkProgress } from "@/state/bulkProgressStore";
 
-import { performMailAction } from "./mailMutations";
+import { rememberBatch } from "./bulkMemory";
+import { performMailAction, resumeBulkActions } from "./mailMutations";
 
 const WAIT_LIMIT_MS = 60_000;
 
@@ -170,7 +172,7 @@ describe("Archive consuming client recovery", () => {
         });
       }),
     );
-    await expect(submitArchive(reviewed)).rejects.toThrow("Couldn't reach mxr's daemon");
+    await expect(submitArchive(reviewed)).rejects.toThrow("mxr isn't running");
     const retained = retainedArchives()[0];
     expect(retained).toEqual(reviewed);
     if (!retained) throw new Error("retained operation missing");
@@ -201,7 +203,7 @@ test("Archive recovery signals a journal error without opening the dialog", () =
 
   expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery needs attention");
   fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery journal is malformed");
+  expect(screen.getByRole("alert")).toHaveTextContent("record of an earlier archive is damaged");
 
   localStorage.removeItem(key);
   fireEvent(window, new StorageEvent("storage", { key }));
@@ -218,10 +220,82 @@ test("Archive recovery shows a failed query beside an unreadable journal", async
   localStorage.setItem(key, "{}");
   fireEvent(window, new StorageEvent("storage", { key }));
   fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
-  fireEvent.click(screen.getByRole("button", { name: "Query outcome" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
 
-  expect(await screen.findByText(/Couldn't reach mxr's daemon/)).toBeVisible();
-  expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
+  expect(await screen.findByText(/mxr isn't running/)).toBeVisible();
+  expect(screen.getByText(/record of an earlier archive is damaged/)).toBeVisible();
+});
+
+test("Archive recovery names the email and says in plain words how its archive stands", () => {
+  const archive = {
+    ...operation(["m-1", "m-2", "m-3"]),
+    name: "Lease renewal, Sam Okafor",
+    accepted: true,
+  };
+  archive.items[0]!.state = "completed";
+  archive.items[2]!.state = "unknown";
+  retainArchive(archive);
+  render(createElement(ArchiveRecoveryPanel));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
+  const dialog = screen.getByRole("dialog", { name: "Archive recovery" });
+  expect(dialog).toHaveTextContent("Lease renewal, Sam Okafor");
+  expect(dialog).toHaveTextContent(
+    "1 of 3 archived. 1 message did not change. The mail server didn't confirm 1 message.",
+  );
+  expect(screen.getByRole("button", { name: "Archive the rest" })).toBeVisible();
+});
+
+test("Archive recovery says what a check found, then archives and goes away", async () => {
+  const bridge = fakeBridge();
+  await performMailAction("read", ["m-3"]);
+  bridge.answer = (reviewed) => reviewed;
+  await performMailAction("archive", ["m-1"]);
+  render(createElement(ArchiveRecoveryPanel));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("Checked. This archive did not start.")).toBeVisible();
+
+  let checks = 0;
+  bridge.answer = (reviewed) => ({
+    ...reviewed,
+    accepted: true,
+    running: (checks += 1) < 3,
+    items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Archive now" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), {
+    timeout: 3_000,
+  });
+  expect(checks).toBe(3);
+});
+
+test("Archive recovery is one named icon in the narrow sidebar and still opens", () => {
+  retainArchive(operation());
+  render(
+    createElement(TooltipProvider, null, createElement(ArchiveRecoveryPanel, { compact: true })),
+  );
+
+  const button = screen.getByRole("button", { name: "Archive recovery (1)" });
+  expect(button.textContent).toBe("");
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "Archive recovery" })).toBeVisible();
+});
+
+test("Archive recovery stays away while mxr is still watching the Archive", async () => {
+  const bridge = fakeBridge();
+  useFakeWaits();
+  render(createElement(ArchiveRecoveryPanel));
+  const button = () => screen.queryByRole("button", { name: /Archive recovery/ });
+
+  const archive = performMailAction("archive", ["m-1"]);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(bridge.count("/query")).toBeGreaterThan(0);
+  expect(retainedArchives()).toHaveLength(1);
+  expect(button()).not.toBeInTheDocument();
+
+  await act(() => vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS));
+  await expect(archive).resolves.toMatchObject({ ok: false });
+  expect(button()).toHaveAccessibleName("Archive recovery (1)");
 });
 
 describe("Archive wait limit", () => {
@@ -245,9 +319,7 @@ describe("Archive wait limit", () => {
       "Archive not confirmed for 2 messages",
       expect.objectContaining({
         id,
-        description: expect.stringMatching(
-          new RegExp(`${id}.*may still be running.*0 of 2.*may be archived`),
-        ),
+        description: expect.stringMatching(/may still be running: 0 of 2 archived so far/),
       }),
     );
     expect(toast.error).not.toHaveBeenCalled();
@@ -280,7 +352,7 @@ describe("Archive wait limit", () => {
       expect(toast.warning).toHaveBeenCalledWith(
         "Archive not confirmed for 1 message",
         expect.objectContaining({
-          description: expect.stringMatching(new RegExp(`${retained.identity.operation_id}.*may`)),
+          description: expect.stringMatching(/stopped waiting after 60 seconds.*may/),
         }),
       );
     },
@@ -363,6 +435,38 @@ describe("Archive wait limit", () => {
     expect(useBulkProgress.getState().batches).toEqual([]);
   });
 
+  test("a page that reloads during a large Archive shows it again and never archives twice", async () => {
+    const bridge = fakeBridge();
+    const ids = Array.from({ length: 140 }, (_, index) => `m-${index}`);
+    const loading = vi.spyOn(toast, "loading").mockReturnValue(0);
+    useFakeWaits();
+    void performMailAction("archive", ids);
+    await vi.advanceTimersByTimeAsync(100);
+    const { identity } = onlyRetained();
+    useBulkProgress.setState({ toastId: null, batches: [] });
+    loading.mockClear();
+
+    rememberBatch({
+      id: "op-before-reload",
+      action: "archive",
+      ids,
+      startedAt: Date.now(),
+      work: { kind: "archive", id: identity.operation_id },
+    });
+    resumeBulkActions();
+    expect(loading).toHaveBeenCalledWith("Archiving 140 messages", expect.anything());
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: false,
+      undo_available: true,
+      items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(bridge.count("/submit")).toBe(1);
+    expect(toast.info).toHaveBeenCalledWith("Archived 140 messages", expect.anything());
+  });
+
   test("a lost connection after submission keeps the Archive outcome unknown", async () => {
     const bridge = fakeBridge();
     bridge.disconnected = true;
@@ -401,7 +505,9 @@ describe("Archive wait limit", () => {
       expect(retainedArchives()).toEqual([]);
       expect(toast.error).toHaveBeenCalledWith(
         "Couldn't archive 1 message",
-        expect.objectContaining({ description: expect.stringContaining("didn't submit") }),
+        expect.objectContaining({
+          description: expect.stringContaining("didn't start this archive"),
+        }),
       );
     },
   );
@@ -412,7 +518,6 @@ describe("Archive wait limit", () => {
     const first = performMailAction("archive", ["m-1", "m-2"]);
     await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
     await first;
-    const id = onlyRetained().identity.operation_id;
 
     await expect(performMailAction("archive", ["m-2", "m-4"])).resolves.toMatchObject({
       ok: false,
@@ -420,7 +525,7 @@ describe("Archive wait limit", () => {
     expect(toast.error).toHaveBeenLastCalledWith(
       "Couldn't archive 2 messages",
       expect.objectContaining({
-        description: expect.stringMatching(new RegExp(`${id}.*1 message.*didn't start`)),
+        description: "1 of these is already being archived. Try again in a moment.",
       }),
     );
 
@@ -431,7 +536,7 @@ describe("Archive wait limit", () => {
     expect(toast.error).toHaveBeenLastCalledWith(
       "Couldn't archive 1 message",
       expect.objectContaining({
-        description: expect.stringMatching(new RegExp(`couldn't check.*${id}`)),
+        description: expect.stringMatching(/couldn't check your last archive of it/),
       }),
     );
     expect(bridge.count("/preview")).toBe(1);
@@ -444,6 +549,27 @@ describe("Archive wait limit", () => {
     });
     await expect(performMailAction("archive", ["m-1"])).resolves.toMatchObject({ ok: true });
     expect(bridge.count("/preview")).toBe(2);
+  });
+
+  test("a partial outcome that nobody confirmed does not say the rest failed", async () => {
+    const bridge = fakeBridge();
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      items: reviewed.items.map((item, index) => ({
+        ...item,
+        state: index === 0 ? "completed" : "unknown",
+      })),
+    });
+
+    await performMailAction("archive", ["m-1", "m-2"]);
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archived 1 of 2 messages",
+      expect.objectContaining({
+        description: expect.stringContaining("1 message may have changed"),
+      }),
+    );
   });
 
   test("a partial outcome inside the limit still offers Undo", async () => {
@@ -465,7 +591,7 @@ describe("Archive wait limit", () => {
     useFakeWaits();
 
     const archive = performMailAction("archive", ["m-1", "m-2"]);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(250);
 
     await expect(archive).resolves.toMatchObject({
       ok: false,

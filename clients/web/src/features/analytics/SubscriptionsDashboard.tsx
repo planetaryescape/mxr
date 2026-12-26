@@ -1,9 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { fetchSubscriptions, unsubscribeSubscription, type SubscriptionSummary } from "./api";
+import { fetchSubscriptions, type SubscriptionSummary } from "./api";
 import { Segmented, useDrillToSearch } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import { PageEmpty, PageError, PageNote, PageSkeleton } from "@/components/PageParts";
@@ -19,6 +18,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { announceUnsubscribed } from "@/features/mail-actions/unsubscribePage";
+import { unsubscribeFromSender } from "@/features/mailbox/api";
 import { formatWhen, plural } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -26,9 +27,9 @@ import { useHeldPending } from "@/hooks/useDelayedPending";
 type Sort = "low-open" | "volume" | "recent";
 
 const SORTS: { id: Sort; label: string }[] = [
-  { id: "low-open", label: "Least opened" },
-  { id: "volume", label: "Volume" },
-  { id: "recent", label: "Recent" },
+  { id: "low-open", label: "Least read" },
+  { id: "volume", label: "Most mail" },
+  { id: "recent", label: "Newest" },
 ];
 
 export function SubscriptionsDashboard() {
@@ -42,12 +43,13 @@ export function SubscriptionsDashboard() {
   });
   const subscriptionsHeld = useHeldPending(subscriptions.isPending);
   const unsubscribe = useMutation({
-    mutationFn: (messageId: string) => unsubscribeSubscription(messageId),
-    onSuccess: () => {
-      toast.success("Unsubscribe requested");
+    mutationFn: ({ messageId }: { messageId: string; name: string }) =>
+      unsubscribeFromSender({ messageId }),
+    onSuccess: (response, { name }) => {
+      announceUnsubscribed(name, response.open_url);
       setConfirm(null);
     },
-    onError: (error) => toast.error("Unsubscribe not finished", { description: error.message }),
+    onError: (error) => toast.error("Couldn't unsubscribe", { description: error.message }),
   });
   const rows = sortSubscriptions(subscriptions.data?.subscriptions ?? [], sort);
   const { rowProps } = useLitRow(rows.map(rowId), (id) => {
@@ -59,25 +61,22 @@ export function SubscriptionsDashboard() {
     <>
       <PageSection
         title="Newsletters"
-        description={subscriptions.data ? plural(rows.length, "sender") : undefined}
+        description={subscriptions.data ? sendersLine(rows) : undefined}
         actions={<Segmented value={sort} options={SORTS} onChange={setSort} label="Sort senders" />}
       >
-        <PageNote>
-          Bulk senders ranked by how rarely you open them. Unsubscribe uses the newest message's
-          list-unsubscribe header.
-        </PageNote>
+        <PageNote>Choose a sender to see its mail.</PageNote>
         {subscriptions.isPending || subscriptionsHeld ? (
-          <PageSkeleton label="Loading subscriptions" />
+          <PageSkeleton label="Loading newsletters" />
         ) : subscriptions.isError ? (
           <PageError
-            title="Subscriptions unavailable"
+            title="Couldn't load your newsletters"
             error={subscriptions.error}
             onRetry={() => void subscriptions.refetch()}
           />
         ) : rows.length === 0 ? (
           <PageEmpty
-            title="No subscriptions found"
-            body="Mailing-list senders appear here once they have been synced."
+            title="No newsletters yet"
+            body="Senders you subscribe to appear here, with how much of their mail you open."
           />
         ) : (
           <ul aria-label="Subscriptions">
@@ -89,7 +88,7 @@ export function SubscriptionsDashboard() {
                   key={id}
                   {...rowProps(id)}
                   primary={row.sender_name || row.sender_email}
-                  secondary={`${plural(row.message_count, "message")} · ${openRateLabel(row)} opened · ${row.latest_subject ?? ""}`}
+                  secondary={[mailLine(row), row.latest_subject].filter(Boolean).join(" · ")}
                   time={<span>{formatWhen(row.latest_date)}</span>}
                   verbs={
                     row.latest_message_id ? (
@@ -104,7 +103,7 @@ export function SubscriptionsDashboard() {
                     <button
                       type="button"
                       className={className}
-                      aria-label={`${row.sender_name || row.sender_email} — search mail`}
+                      aria-label={`${row.sender_name || row.sender_email}, see mail`}
                       onClick={() => drill(`from:${row.sender_email}`)}
                     >
                       {content}
@@ -123,8 +122,8 @@ export function SubscriptionsDashboard() {
               Unsubscribe from {confirm?.sender_name || confirm?.sender_email}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              mxr uses the newest message's unsubscribe method. That may send a request through the
-              daemon or open the sender's page.
+              mxr asks the sender to stop. If the sender wants you to do it on their page, mxr gives
+              you a link to that page.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -134,10 +133,13 @@ export function SubscriptionsDashboard() {
               disabled={!confirm?.latest_message_id || unsubscribe.isPending}
               onClick={(event) => {
                 event.preventDefault();
-                if (confirm?.latest_message_id) unsubscribe.mutate(confirm.latest_message_id);
+                if (!confirm?.latest_message_id) return;
+                unsubscribe.mutate({
+                  messageId: confirm.latest_message_id,
+                  name: confirm.sender_name || confirm.sender_email,
+                });
               }}
             >
-              <ShieldAlert className="size-3" />
               Unsubscribe
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -154,8 +156,18 @@ function openRate(row: SubscriptionSummary): number {
   return row.opened_count / row.message_count;
 }
 
-function openRateLabel(row: SubscriptionSummary): string {
-  return `${Math.round(openRate(row) * 100)}%`;
+function mailLine(row: SubscriptionSummary): string {
+  const mail = plural(row.message_count, "email");
+  return row.opened_count > 0 ? `${mail}, ${row.opened_count.toLocaleString()} read` : mail;
+}
+
+function sendersLine(rows: SubscriptionSummary[]): string {
+  const senders = plural(rows.length, "sender");
+  const unread = rows.filter((row) => row.opened_count === 0).length;
+  if (unread === 0) return senders;
+  if (rows.length === 1) return `${senders}. You have not read its mail.`;
+  if (unread === rows.length) return `${senders}. You have not read mail from any of them.`;
+  return `${senders}. You have not read mail from ${unread.toLocaleString()} of them.`;
 }
 
 function sortSubscriptions(rows: SubscriptionSummary[], sort: Sort) {

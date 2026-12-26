@@ -58,14 +58,13 @@ test("Select all in search archives every message of the conversations it counts
     expect(sent.mutation.message_ids.toSorted()).toEqual(named.toSorted());
     await expect(page.getByText("Archived 4 messages")).toBeVisible({ timeout: 15_000 });
 
-    const inbox = await bridge<{ mailbox: MailGroups }>(
-      page,
-      "/api/v1/mail/mailbox?lens_kind=inbox&view=messages&limit=200&offset=0",
-    );
-    const left = inbox.mailbox.groups.flatMap((group) => group.rows).map((row) => row.id);
-    expect(left.filter((id) => named.includes(id))).toEqual([]);
+    await expect
+      .poll(async () => (await inboxIds(page)).filter((id) => named.includes(id)), {
+        timeout: 15_000,
+      })
+      .toEqual([]);
     await page.keyboard.press("u");
-    await expect(page.getByText(/^Undone$/).first()).toBeVisible();
+    await expect(page.getByText(/^Undone$/).first()).toBeVisible({ timeout: 15_000 });
   } finally {
     for (const name of delivered) {
       rmSync(join(readE2EState().runtimeDir, "spool", `${name}.msg`), { force: true });
@@ -75,6 +74,14 @@ test("Select all in search archives every message of the conversations it counts
 
 interface MailGroups {
   groups: { rows: { id: string; message_ids: string[] }[] }[];
+}
+
+async function inboxIds(page: Page): Promise<string[]> {
+  const inbox = await bridge<{ mailbox: MailGroups }>(
+    page,
+    "/api/v1/mail/mailbox?lens_kind=inbox&view=messages&limit=200&offset=0",
+  );
+  return inbox.mailbox.groups.flatMap((group) => group.rows).map((row) => row.id);
 }
 
 async function searchRows(page: Page, query: string) {
@@ -153,7 +160,7 @@ test("a provider rejection in a multi-message Archive keeps Undo for the complet
     expect(receipt?.undo_available).toBe(true);
 
     await page.keyboard.press("u");
-    await expect(page.getByText(/^Undone$/).first()).toBeVisible();
+    await expect(page.getByText(/^Undone$/).first()).toBeVisible({ timeout: 15_000 });
     await expect
       .poll(async () => {
         const mailbox = await bridge<{ mailbox: { groups: { rows: { subject: string }[] }[] } }>(

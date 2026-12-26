@@ -1509,6 +1509,7 @@ operations! {
     SendDraft {
         required { draft: types::Draft }
         optional { send_identity: types::SendIdentity, override_safety_token: String [into] }
+        default { only_if_held: bool = false }
     } -> replies::SendReply {
         types::Reply::SendReceipt { local_message_id, provider_message_id, rfc2822_message_id } => replies::SendReply::Accepted(replies::SendReceipt { local_message_id, provider_message_id, rfc2822_message_id }),
         types::Reply::SendOutcome { outcome } => replies::SendReply::Outcome(outcome),
@@ -2793,7 +2794,7 @@ operations! {
     /// `selection_token` back and the run refuses if the cut changed in
     /// between. Returns `Reply::UpdatesLetGo`.
     LetGoDigest {
-        optional { account_id: types::AccountId, cut: chrono::DateTime<chrono::Utc>, source_key: String [into], selection_token: String [into] }
+        optional { account_id: types::AccountId, cut: chrono::DateTime<chrono::Utc>, source_key: String [into], line_id: String [into], selection_token: String [into] }
         default { dry_run: bool = false }
     } -> types::UpdatesLetGoData {
         types::Reply::UpdatesLetGo { result } => result,

@@ -28,19 +28,20 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
     abort.current?.abort();
     abort.current = null;
     const entry = undoEntry.current;
-    if (entry) useUndo.getState().clearPendingSendCancel(entry);
+    if (entry) useUndo.getState().dropPendingSend(entry);
     undoEntry.current = null;
   }, []);
 
-  const send = useCallback(async (plan: AckPlan, mine: number) => {
+  const send = useCallback(async (plan: AckPlan, mine: number, askedAt: number) => {
     if (mine !== generation.current) return;
     const entry = undoEntry.current;
-    if (entry) useUndo.getState().clearPendingSendCancel(entry);
+    if (entry) useUndo.getState().dropPendingSend(entry);
     undoEntry.current = null;
     timer.current = null;
     setPending(null);
     try {
       await sendAck(plan);
+      useUndo.getState().noteSent(askedAt);
       const to = plan.to[0]?.name ?? plan.to[0]?.email ?? "them";
       toast.success(`Got it sent to ${to}.`);
       onSentRef.current?.(plan);
@@ -79,11 +80,12 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
       setLoading(false);
       if (!plan.preview_token) {
         toast.error("Couldn't prepare Got it", {
-          description: "The daemon gave no preview to send. Nothing was sent.",
+          description: "mxr had no reply to show you first. Nothing was sent.",
         });
         return;
       }
-      const endsAt = Date.now() + plan.countdown_seconds * 1000;
+      const askedAt = Date.now();
+      const endsAt = askedAt + plan.countdown_seconds * 1000;
       const cancel = () => {
         if (mine !== generation.current) return;
         stopAll();
@@ -91,9 +93,9 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
         toast.info("Got it cancelled. Nothing was sent.");
       };
       undoEntry.current = cancel;
-      useUndo.getState().setPendingSendCancel(cancel);
+      useUndo.getState().addPendingSend(cancel, askedAt);
       setPending({ plan, endsAt });
-      timer.current = setTimeout(() => void send(plan, mine), endsAt - Date.now());
+      timer.current = setTimeout(() => void send(plan, mine, askedAt), endsAt - Date.now());
     },
     [loading, send, stopAll],
   );

@@ -43,8 +43,7 @@ export function WhyHereLine({
   const here = HOME_MODE[assessment?.home ?? data.mail_kind.kind];
   const flags: string[] = [];
   if (data.mail_kind.corrected) flags.push("You chose");
-  if (assessment?.not_sure) flags.push("Not sure");
-  if (assessment?.fallback) flags.push("Provisional");
+  if (assessment?.not_sure && !assessment.fallback) flags.push("Not sure");
   if (assessment?.pending_body) flags.push("Waiting for full email");
   const hasDetails = Boolean(
     assessment &&
@@ -64,8 +63,8 @@ export function WhyHereLine({
             {also ? ` ${also}` : ""}
           </span>
           {flags.map((flag) => (
-            <span key={flag} className={flag === "Not sure" ? "text-cue" : "text-text-2"}>
-              · {flag}
+            <span key={flag} className={flag === "Not sure" ? "text-text-1" : "text-text-2"}>
+              {flag}.
             </span>
           ))}
         </span>
@@ -80,14 +79,14 @@ export function WhyHereLine({
                 here,
               })
             }
-            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+            className="min-h-6 text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1 pointer-coarse:min-h-11"
           >
             Move email…
           </button>
           <button
             type="button"
             onClick={() => openMoveSenderForKind(data, senderLabel)}
-            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+            className="min-h-6 text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1 pointer-coarse:min-h-11"
           >
             Move sender…
           </button>
@@ -95,21 +94,21 @@ export function WhyHereLine({
       </div>
       {hasDetails && assessment ? (
         <details className="text-text-3">
-          <summary className="cursor-pointer select-none hover:text-text-2">
-            Classification details
+          <summary className="cursor-pointer select-none py-1 hover:text-text-2 pointer-coarse:py-3.5">
+            Why it is here
           </summary>
           <dl className="mt-1.5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-rule pl-3 text-text-2">
-            <dt className="text-text-3">Rule</dt>
+            <dt className="text-text-3">Because</dt>
             <dd>{assessment.deciding.reason || assessment.deciding.rule}</dd>
             {assessment.not_sure ? (
               <>
-                <dt className="text-text-3">Uncertain</dt>
-                <dd className="text-cue">{assessment.not_sure}</dd>
+                <dt className="text-text-3">Not sure</dt>
+                <dd className="text-text-1">{assessment.not_sure}</dd>
               </>
             ) : null}
             {assessment.overridden.length > 0 ? (
               <>
-                <dt className="text-text-3">Also matched</dt>
+                <dt className="text-text-3">It could also be</dt>
                 <dd>
                   {assessment.overridden.map((claim) => claim.reason || claim.rule).join(" · ")}
                 </dd>

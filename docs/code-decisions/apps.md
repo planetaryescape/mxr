@@ -13,14 +13,24 @@ Paths are relative to the repository root.
 **Where**: `clients/desktop/src-tauri/src/navigation.rs`; `downloads.rs`, `is_from_bridge`, `destination`
 
 ### Desktop global shortcut is Control+Option+Command+M
-**Chosen**: An unusual four-key chord, overridable with `MXR_DESKTOP_SHORTCUT`.
+**Chosen**: An unusual four-key chord, which the person can change in the app or with `MXR_DESKTOP_SHORTCUT`. The choice made in the app wins.
 **Rejected**: Command+Shift+M. It is "Move to" in Mail and "switch profile" in Chrome, and a global shortcut would steal it from every app.
-**Where**: `clients/desktop/src-tauri/src/lib.rs`, default shortcut
+**Where**: `clients/desktop/src-tauri/src/shortcut.rs`, `default_shortcut`, `chosen`
+
+### The desktop shell gives the keyboard back to the page after a window style change
+**Chosen**: On macOS, `tao` gives the keyboard to its own empty view each time the window style changes: when the title bar changes, and when the window leaves full screen. No shortcut then works until you click in the page. The shell hands the keyboard back on the main dispatch queue, because `tao` queues the full screen change there first.
+**Rejected**: Focusing the page straight from the resize event, which runs before the queued style change and is undone by it.
+**Where**: `clients/desktop/src-tauri/src/native.rs`, `focus_page`
 
 ### Desktop never logs the web URL or stderr from `mxr web`
 **Chosen**: stderr can carry the one-time URL, so it is dropped and never logged.
 **Rejected**: Logging it for diagnosis.
 **Where**: `clients/desktop/src-tauri/src/mxr_cli.rs`, the `mxr web` runner
+
+### Start mxr in the Mac app runs the normal launch and leaves the page open
+**Chosen**: The page can ask the shell to start mxr, with no input except the request to answer. The shell runs `mxr web --session-json --no-open`, as it does when the app opens. Requests made during a start share it. If mxr returns at the same address, the shell does nothing more, because the page recovers by itself. If the address is new, the shell opens the same route there. If the page has unsaved work, it first refuses once with a warning, because the old address is gone and nothing on that page can be saved any more. A remote mailbox is refused.
+**Rejected**: Loading the page again, which loses typed text. Waiting for the draft to save, as the update restart does: with the old address gone, that save can never finish.
+**Where**: `clients/desktop/src-tauri/src/engine_start.rs`; `lib.rs`, `start_engine`; `clients/web/src/features/desktop/startMxr.ts`
 
 ### The desktop menu command does nothing until the page says it is ready
 **Chosen**: The menu runs a script that dispatches an action id once the page has set `mxrMenuReady`. Before that, or on the down page, the command is a no-op.
@@ -144,8 +154,8 @@ For a daemon-backed mail Undo, the browser checks its 60-second deadline before 
 **Where**: `clients/web/src/features/mail-actions/mailMutations.ts`; `mailMutationJobs.ts`; `mailQueryInvalidation.ts`; `pendingMailOps.ts`
 
 ### A web Archive stops waiting after 60 seconds and hands off to Archive recovery
-**Chosen**: One 60 second limit covers the overlap check, the review, the submission and the outcome polls. At the limit the web app aborts the open request and releases the serial mutation queue. Before the submission, the error says mxr did not submit. From the submission on, the warning says the outcome is not confirmed and names the operation, which stays in the browser journal. An Archive that includes a message of a retained operation that is still running, or has no acceptance, first queries that operation and does not start while it stays that way. An unreadable journal skips this check. Items that a finished run left `unknown` or `provider_succeeded` do not block.
-The recovery button lives in the top bar, above the area used for toasts. The dialog shows the retained operations and dismisses any warning for an operation it displays. The button shows a warning icon when recovery needs attention. The dialog shows the error details.
+**Chosen**: One 60 second limit covers the overlap check, the review, the submission and the outcome polls. At the limit the web app aborts the open request and releases the serial mutation queue. Before the submission, the error says mxr did not start the archive. From the submission on, the warning says the outcome is not confirmed, and the operation stays in the browser journal. An Archive that includes a message of a retained operation that is still running, or has no acceptance, first queries that operation and does not start while it stays that way. An unreadable journal skips this check. Items that a finished run left `unknown` or `provider_succeeded` do not block.
+The recovery button lives in the top bar, above the area used for toasts. The dialog names each retained archive, says in words how it stands (D299), keeps the ids under "Details for a bug report", and dismisses any warning for an operation it displays. The button shows a warning icon when recovery needs attention. The dialog shows the error details.
 **Rejected**: No limit: a running Archive held every later mail action in the tab. Reporting the limit as a failure: the daemon can still finish the work. Blocking every unsettled receipt: nothing settles an `unknown` item yet, so the browser could never archive that message again. Failing every Archive on an unreadable journal: one bad record would disable Archive, and the recovery panel already shows that error.
 **Where**: `clients/web/src/features/mail-actions/archiveRecovery.ts`, `ArchiveRecoveryPanel.tsx`, `archiveUnsettled.ts`, `mutationFailure.ts`, `clients/web/src/components/Topbar.tsx`, `AppShell.tsx`
 
@@ -165,9 +175,34 @@ The recovery button lives in the top bar, above the area used for toasts. The di
 **Where**: `clients/web/src/features/compose/typedWhileOpening.ts`; `editorEchoes.ts`; `ComposeHost.tsx`
 
 ### An overlay whose code is loaded renders in the same frame
-**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays when idle.
-**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped.
-**Where**: `clients/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`
+**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays once the page and its first data are shown, or after 6 s.
+**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped. Preloading at the first idle moment, which made nine files compete with the first data on a slow connection.
+**Where**: `clients/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`; `lib/pageCode.ts`, `afterFirstData`
+
+### The page's own code is requested with the entry, from a small generated script
+**Chosen**: The build writes a script that maps each path to the files of its route and adds a `modulepreload` for them, so the route's code downloads beside the entry. The start page follows the home setting. The script is a file because the content security policy forbids inline scripts.
+**Rejected**: Waiting for the router, which asks for the route's code only after the entry has run. Preloading the main routes on every page, which downloads code the page does not use.
+**Where**: `clients/web/src/lib/routeCodePlugin.ts`; `vite.config.ts`
+
+### All tabs share one event stream
+**Chosen**: One tab holds a Web Lock and the event stream, and passes each event, the cursor and the connection state to the others over a `BroadcastChannel`. A browser allows six connections to one HTTP/1.1 host, so a stream for each tab left the sixth tab with no connection for its mail. When the holder closes, the next tab continues from the last event. A tab that gets no answer for 4 s takes the lock, because a browser can freeze a background tab. Without Web Locks (a plain HTTP address that is not localhost) each tab keeps its own stream.
+**Rejected**: Closing the stream in a hidden tab. New-mail notifications are sent by the page from the stream, so they would stop. A `SharedWorker`, which would need its own bundle and its own copy of the sign-in and reconnect rules.
+**Where**: `clients/web/src/lib/eventShare.ts`; `lib/ws.ts`
+
+### A mail change reloads the pages in view, once
+**Chosen**: A mail list keeps the pages it has loaded. After a change it reads the pages in view and 50 rows on each side, and joins them to the others by row, so no row is skipped or repeated when offsets move. The other pages are read when they come into view. The page's own change and the daemon's event for it cause one reload: the change waits up to 700 ms for its event. A hidden tab marks its lists as old and reads them when it is shown.
+**Rejected**: Reading every loaded page again, which sent 50 list requests for one archive with 25 pages loaded. Offsets corrected in the client, which another client's change makes wrong.
+**Where**: `clients/web/src/features/mailbox/mailboxPages.ts`; `mailbox/useMailboxQuery.ts`; `mail-actions/mailQueryInvalidation.ts`
+
+### After a restart the page is read once, when the event stream is back
+**Chosen**: When mxr answers again, the page waits for the event stream (1.5 s at most) and then reads. A gap reported within 100 ms joins the same read. A change made between the read and the stream would otherwise be missed, or need a second read.
+**Rejected**: One read when mxr answers and another when the stream connects.
+**Where**: `clients/web/src/lib/daemonAvailability.ts`, `readAgainAfterGap`
+
+### The rail carries what every page needs from the desk
+**Chosen**: The rail returns the Screener's count and account, and the threads on the desk's Waiting lane. The daemon has already composed the desk for the rail's own counts. The sidebar shows the count, and "Not now" uses the list to offer "Bring back if nobody replies".
+**Rejected**: Reading the whole desk on every page for one count.
+**Where**: `core/daemon/src/handler/rail.rs`; `clients/web/src/components/Sidebar.tsx`; `features/desk/deskLater.ts`, `isWaitingOn`
 
 ### Keymap: a cached served keymap is rebuilt field by field, and a rejected one falls back to defaults
 **Chosen**: The cached record is untrusted, so each entry is shape-checked and dropped if wrong. A keymap this build's registry rejects (a daemon from another release) must not take the keyboard away. Cached keys are applied before first render; the daemon's list arrives after first paint without blocking.
@@ -233,6 +268,11 @@ The recovery button lives in the top bar, above the area used for toasts. The di
 **Chosen**: Cache only the read URL, never bearer-token headers, only reads needed to reopen a conversation (never auth, drafts or actions). A token change deletes cached reads directly because the page may have no worker yet. A read finishing after sign-out cannot recreate the private cache. Old HTML is not kept per URL because hashed assets may be gone; offline navigations return the current precached shell.
 **Rejected**: Caching per-URL HTML; keeping reads across accounts.
 **Where**: `clients/web/src/pwa/service-worker.ts`; `pwa/offlineReads.ts`
+
+### The Mac app takes a page update by itself until you touch the page
+**Chosen**: When the page finds a newer copy of itself, the Mac app loads it at once if nobody has pressed a key, clicked or scrolled since the page opened. After that it asks, because a reload loses what you were doing. A browser always asks, because an update reloads every open tab and another tab may hold a half-written reply.
+**Rejected**: Asking every time, which made people press Update again right after they updated the Mac app; updating without a question in browsers.
+**Where**: `clients/web/src/pwa/offerUpdate.ts`
 
 ### Remote bridge links need explicit consent and never carry the local token
 **Chosen**: A `#remote=` fragment on any page may only point the app at another bridge after the user consents; a remote link brings its own token or none.

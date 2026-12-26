@@ -900,6 +900,32 @@ async fn a_rate_limit_pauses_the_job_and_it_resumes_without_repeating_a_call() {
 }
 
 #[tokio::test]
+async fn a_rate_limited_group_is_sent_again_after_the_wait_and_only_then() {
+    let fx = Fixture::new().await;
+    fx.fake.group_label_changes(1000);
+    let msgs = fx.many(150, "invoice").await;
+    let preview = fx.preview("invoice", &archive()).await;
+    fx.fake.rate_limit_mutations_after(1, 2, 30);
+    let started = fx
+        .start("invoice", &preview.preview_token, &archive())
+        .await;
+
+    let job = fx.wait_for_job(&started.job_id).await;
+
+    assert_eq!(job.status, JobStatusData::Succeeded, "{job:?}");
+    assert_eq!((job.progress.succeeded, job.progress.failed), (150, 0));
+    assert_eq!(fx.fake.label_group_calls(), vec![50, 50, 50, 50, 50]);
+    let mut provider_ids = fx.archived_provider_ids();
+    assert_eq!(provider_ids.len(), 150, "a refused group changed nothing");
+    provider_ids.sort();
+    provider_ids.dedup();
+    assert_eq!(provider_ids.len(), 150, "no message twice");
+    for message in &msgs {
+        assert!(!fx.in_inbox(&message.id).await);
+    }
+}
+
+#[tokio::test]
 async fn a_restart_marks_a_running_job_interrupted_with_the_counts_it_had() {
     let fx = Fixture::new().await;
     let reached = fx.many(100, "alpha").await;

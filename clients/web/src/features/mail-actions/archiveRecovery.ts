@@ -9,15 +9,18 @@ import type { ReportProgress } from "./bulkProgress";
 
 export type ArchiveOperation = components["schemas"]["ArchiveOperationData"] & {
   binding?: WorkspaceBinding;
+  name?: string;
 };
 type Identity = components["schemas"]["ArchiveIdentityData"];
 const PREFIX = "mxr.archive.operation.";
 const CALLER = "mxr.archive.caller";
 const ARCHIVE_WAIT_LIMIT_MS = 60_000;
 const ARCHIVE_POLL_MS = 100;
+const ARCHIVE_POLL_MAX_MS = 1_000;
 const LARGE_ARCHIVE = 50;
 const LARGE_ARCHIVE_POLL_MS = 500;
 export const ARCHIVE_JOURNAL_CHANGED = "mxr-archive-journal-changed";
+const watchedHere = new Set<string>();
 const STATES = new Set(["pending", "unknown", "provider_succeeded", "completed", "not_executed"]);
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -66,13 +69,23 @@ export function retainedArchives(): ArchiveOperation[] {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (!isOperation(value))
       throw new Error(
-        "Archive recovery journal is malformed; retain it and query the original identity",
+        "This browser's record of an earlier archive is damaged, so mxr can't check that archive.",
       );
     operations.push(value);
   }
   return operations.toSorted((a, b) => a.started_at - b.started_at);
 }
-export function needsRecovery(operation: ArchiveOperation): boolean {
+export function retainedArchive(operationId: string): ArchiveOperation | undefined {
+  try {
+    return retainedArchives().find((operation) => operation.identity.operation_id === operationId);
+  } catch {
+    return undefined;
+  }
+}
+export function awaitsPerson(operation: ArchiveOperation): boolean {
+  return needsRecovery(operation) && !watchedHere.has(operation.identity.operation_id);
+}
+function needsRecovery(operation: ArchiveOperation): boolean {
   return (
     !operation.accepted ||
     operation.running ||
@@ -104,7 +117,7 @@ export function retainArchive(operation: ArchiveOperation): void {
       stored.review_id !== operation.review_id
     ) {
       throw new Error(
-        "Archive identity or review differs from the retained journal; query the original workspace",
+        "This browser has a different record of the same archive, so mxr didn't change it.",
       );
     }
   }
@@ -121,13 +134,15 @@ function callerId(): string {
   localStorage.setItem(CALLER, id);
   return id;
 }
-export async function previewArchive(
+async function previewArchive(
   ids: string[],
+  operationId: string,
   signal?: AbortSignal,
+  name?: string,
 ): Promise<ArchiveOperation> {
   const binding = await captureWorkspaceBinding(signal);
   const identity: Identity = {
-    operation_id: crypto.randomUUID(),
+    operation_id: operationId,
     caller_id: callerId(),
     workspace: binding.workspace,
   };
@@ -144,7 +159,7 @@ export async function previewArchive(
   });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive review response");
-  const operation = { ...response.operation, binding };
+  const operation = { ...response.operation, binding, name };
   retainArchive(operation);
   return operation;
 }
@@ -160,7 +175,7 @@ export async function queryArchive(
   });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive receipt response");
-  const updated = { ...response.operation, binding };
+  const updated = { ...response.operation, binding, name: operation.name };
   retainArchive(updated);
   return updated;
 }
@@ -184,7 +199,7 @@ export async function submitArchive(
   });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive acceptance response");
-  const updated = { ...response.operation, binding };
+  const updated = { ...response.operation, binding, name: operation.name };
   retainArchive(updated);
   return updated;
 }
@@ -222,8 +237,16 @@ async function refuseSecondArchive(
         const current = await queryArchive(retained, signal);
         const overlap = unsettledOverlap(current, requested);
         if (overlap === 0) return;
+        if (current.accepted && current.running)
+          throw new Error(
+            overlap === requested.size
+              ? `${overlap === 1 ? "It is" : "They are"} already being archived.`
+              : `${overlap} of these ${overlap === 1 ? "is" : "are"} already being archived. Try again in a moment.`,
+          );
         throw new Error(
-          `Archive operation ${current.identity.operation_id} hasn't settled and includes ${plural(overlap, "message")} from this selection, so mxr didn't start another Archive. Open Archive recovery and ${current.accepted ? "choose Query outcome" : "choose Submit reviewed selection"}.`,
+          `mxr isn't sure that your last archive of ${
+            overlap === requested.size ? (overlap === 1 ? "it" : "them") : `${overlap} of these`
+          } finished, so it didn't start another. Open Archive recovery to check it.`,
         );
       }),
   );
@@ -237,8 +260,10 @@ function withinLimit<T>(signal: AbortSignal, work: Promise<T>, expired: () => Er
   });
 }
 async function settleWithinLimit(
-  ids: string[],
+  wanted: string[] | ArchiveOperation,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
+  name?: string,
 ): Promise<ArchiveOperation> {
   const limit = new AbortController();
   const { signal } = limit;
@@ -260,15 +285,19 @@ async function settleWithinLimit(
     operation: ArchiveOperation,
     outcome: ArchiveOperation,
     seen: (receipt: ArchiveOperation) => void,
+    pause = outcome.items.length > LARGE_ARCHIVE ? LARGE_ARCHIVE_POLL_MS : ARCHIVE_POLL_MS,
   ): Promise<ArchiveOperation> {
     seen(outcome);
     if (!outcome.running) return outcome;
-    const pause = outcome.items.length > LARGE_ARCHIVE ? LARGE_ARCHIVE_POLL_MS : ARCHIVE_POLL_MS;
     await new Promise<void>((resolve) => window.setTimeout(resolve, pause));
     signal.throwIfAborted();
-    return waitForOutcome(operation, await queryArchive(operation, signal), seen);
+    const next =
+      outcome.items.length > LARGE_ARCHIVE ? pause : Math.min(pause * 1.5, ARCHIVE_POLL_MAX_MS);
+    return waitForOutcome(operation, await queryArchive(operation, signal), seen, next);
   }
-  try {
+  const resumed = Array.isArray(wanted) ? null : wanted;
+  const operationId = resumed?.identity.operation_id ?? crypto.randomUUID();
+  async function review(ids: string[]): Promise<ArchiveOperation> {
     forgetSettledArchives();
     const requested = new Set(ids);
     const candidates = overlappingArchives(requested);
@@ -278,21 +307,31 @@ async function settleWithinLimit(
         refuseSecondArchive(candidates, requested, signal),
         () =>
           new Error(
-            `mxr couldn't check Archive operation ${candidates.map((operation) => operation.identity.operation_id).join(", ")} within ${waited}, so it didn't start another Archive. Open Archive recovery and choose Query outcome.`,
+            `mxr couldn't check your last archive of ${requested.size === 1 ? "it" : "them"} within ${waited}, so it didn't start another. Open Archive recovery to check it.`,
           ),
       );
     }
-    const operation = await withinLimit(
+    const reviewed = await withinLimit(
       signal,
-      previewArchive(ids, signal),
-      () =>
-        new Error(`mxr got no Archive review within ${waited}, so it didn't submit this Archive.`),
+      previewArchive(ids, operationId, signal, name),
+      () => new Error(`mxr didn't answer within ${waited}, so it didn't start this archive.`),
     );
+    onStarted?.(operationId);
+    return reviewed;
+  }
+  async function begin(operation: ArchiveOperation): Promise<ArchiveOperation> {
+    if (!resumed) return submitArchive(operation, signal);
+    const current = await queryArchive(operation, signal);
+    return current.accepted ? current : submitArchive(operation, signal);
+  }
+  watchedHere.add(operationId);
+  try {
+    const operation = Array.isArray(wanted) ? await review(wanted) : wanted;
     let receipt = operation;
     try {
       return await withinLimit(
         signal,
-        submitArchive(operation, signal).then((accepted) =>
+        begin(operation).then((accepted) =>
           waitForOutcome(operation, accepted, (seen) => {
             receipt = seen;
             restartLimitOnProgress(seen);
@@ -313,6 +352,8 @@ async function settleWithinLimit(
     }
   } finally {
     window.clearTimeout(timer);
+    watchedHere.delete(operationId);
+    window.dispatchEvent(new Event(ARCHIVE_JOURNAL_CHANGED));
   }
 }
 function describeIncomplete(items: ArchiveOperation["items"]): string {
@@ -334,16 +375,19 @@ function completedItems(operation: ArchiveOperation): number {
   return operation.items.filter((item) => item.state === "completed").length;
 }
 export async function archiveMessagesRecoverably(
-  ids: string[],
+  wanted: string[] | ArchiveOperation,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
+  name?: string,
 ): Promise<MutationResponse> {
-  const outcome = await settleWithinLimit(ids, report);
+  const outcome = await settleWithinLimit(wanted, report, onStarted, name);
   const succeeded = completedItems(outcome);
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
   const error = incomplete.length > 0 ? describeIncomplete(incomplete) : undefined;
   return {
     ok: incomplete.length === 0,
     error,
+    unsure: incomplete.some((item) => item.state !== "not_executed"),
     result: {
       requested: outcome.items.length,
       succeeded,
@@ -362,7 +406,7 @@ export async function archiveMessagesRecoverably(
           error:
             items
               .filter((item) => item.state !== "completed")
-              .map((item) => `${item.state}: ${item.reason ?? "query retained operation"}`)
+              .map((item) => item.reason ?? "not confirmed")
               .join("; ") || undefined,
         };
       }),

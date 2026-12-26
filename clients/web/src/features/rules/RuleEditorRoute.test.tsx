@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -9,6 +10,7 @@ import { RuleEditorRoute } from "./RuleEditorRoute";
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ id: "new" }),
   useNavigate: () => async () => {},
+  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 
 function mount(categoryError = false, multipleCategories = false) {
@@ -96,7 +98,9 @@ describe("rule preview confirmation", () => {
     const success = vi.spyOn(toast, "success");
     mount();
     const fetch = vi.mocked(globalThis.fetch);
-    fireEvent.change(screen.getByLabelText("Do"), { target: { value: "archive" } });
+    fireEvent.change(screen.getByLabelText("Action, written out"), {
+      target: { value: "archive" },
+    });
     await settlePreview();
     fireEvent.click(screen.getByRole("button", { name: "Apply to 1 message" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply now" }));
@@ -120,7 +124,9 @@ describe("rule preview confirmation", () => {
 
   it("lets an ordinary rule open Apply and dismiss the confirmation", async () => {
     mount();
-    fireEvent.change(screen.getByLabelText("Do"), { target: { value: "archive" } });
+    fireEvent.change(screen.getByLabelText("Action, written out"), {
+      target: { value: "archive" },
+    });
     await settlePreview();
     const apply = screen.getByRole("button", { name: "Apply to 1 message" });
     expect(apply).toBeEnabled();

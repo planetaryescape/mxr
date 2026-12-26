@@ -26,8 +26,9 @@ that conversation directly. Opening Messages from navigation returns to the list
 **Back to the people** also returns to the list, keeping your filters. Refreshing
 then stays on the list instead of reopening the conversation.
 
-Possible personal mail with no deciding rule stays in Messages, marked **Not
-sure**, with the reason “No rule decided; Messages for now”. Inspect the stored
+Possible personal mail that mxr could not sort stays in Messages, marked **Not
+sure**, with the reason “I couldn't tell if this needs you, so it's in Messages
+for now”. Inspect the stored
 answer with `mxr why MESSAGE_ID --format json`, or measure fallback clusters
 with `mxr classify report --format json`. A stored Messages home does not undo
 a snooze or a done mark. The stored-assessment details require changes made after
@@ -77,14 +78,14 @@ and on person pages.
 
 Choose Needs attention, All conversations, Your turn or Waiting on them.
 Press `f` to cycle through those four views, wrapping back to Needs attention.
-In the web app, the view is a menu above the list. Cycling keeps the Unread and Past your pace toggles as they are.
+In the web app, the view is a menu above the list. Cycling keeps the Unread and Later than usual toggles as they are.
 The shortcut still works while a view loads, has no matching rows or reports
 an error. While a new view loads in the web app, the selected conversation
 stays open and the filter controls stay in place. Loading rows appear in the
 list column. History rows never stand in for Needs attention while its answer
 loads.
 Two toggles narrow the selected view: Unread keeps people with a message from them
-you haven't read, and Past your pace keeps the people whose turn has run
+you haven't read, and Later than usual keeps the people whose turn has run
 longer than your usual reply time with them. The toggles and the turn
 choice combine, so Your turn with Unread shows only the unread people you
 owe a reply.
@@ -108,7 +109,7 @@ them. `--turn all` includes history. The table says what it kept:
 ```text
 $ mxr messages list --unread --past-pace
 Conversations that need your attention. Reply or mark done.
-View: Unread · Past your pace · 1 shown · 9 need attention
+View: Unread · Later than usual · 1 shown · 9 need attention
 
 YOUR TURN
   DP   Samir Patel                 16h  close · usually 47m
@@ -290,7 +291,7 @@ emoji reaction. Because it sends mail on one key, mxr guards it:
 | `.` | Got it |
 | `e` | Done here, until they write again |
 | `t` | Make a to-do from this topic |
-| `b` | Not now: Later (the reply queue) first, or a time it comes back |
+| `b` | Snooze: Reply later (the reply queue) first, or a time it comes back |
 | `s` | Pin or unpin the person |
 | `c` | New topic with this person |
 | `{` / `}` | Previous / next topic |

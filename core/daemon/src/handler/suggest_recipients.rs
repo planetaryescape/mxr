@@ -38,13 +38,16 @@ pub(crate) async fn suggest(state: &AppState, draft: &Draft, limit: usize) -> su
             Ok(Some(e)) => e,
             _ => continue,
         };
-        if env.account_id != draft.account_id {
+        if env.account_id != draft.account_id || super::mutations::is_from_a_list(&env) {
             continue;
         }
         let participants = collect_participants_no_bcc(&env);
         for email in participants {
             let key = email.to_ascii_lowercase();
-            if self_addresses.contains(&email) || on_draft.contains(&key) {
+            if self_addresses.contains(&email)
+                || on_draft.contains(&key)
+                || super::mail_kind::looks_automated(&key)
+            {
                 continue;
             }
             let agg = by_email.entry(key.clone()).or_default();
@@ -266,7 +269,7 @@ mod tests {
                 EnvelopeFixture {
                     from: "alice@example.com",
                     to: vec!["user@example.com", "bob@example.com"],
-                    cc: vec![],
+                    cc: vec!["notifications@example.com"],
                     bcc: vec![],
                     subject: "rollout planning",
                     body: "rollout planning details",
@@ -286,6 +289,12 @@ mod tests {
                 assert!(
                     suggestions.iter().any(|s| s.email == "bob@example.com"),
                     "bob expected, got {suggestions:?}"
+                );
+                assert!(
+                    suggestions
+                        .iter()
+                        .all(|s| s.email != "notifications@example.com"),
+                    "a machine is not someone to copy in: {suggestions:?}"
                 );
             }
             other => panic!("unexpected: {other:?}"),

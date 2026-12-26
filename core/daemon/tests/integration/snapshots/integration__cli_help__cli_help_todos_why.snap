@@ -2,7 +2,7 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Where each field of a to-do came from: schema.org, a pattern in the email, the lead-time table, a model, or you
+Where each field of a to-do came from: data the sender put in the email, a pattern in its text, the lead-time table, a model, or you
 
 Usage: mxr todos why [OPTIONS] <TODO_ID>
 

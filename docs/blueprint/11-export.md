@@ -127,7 +127,7 @@ mxr export THREAD_ID --format mbox > thread.mbox
 
 On a thread, press `E`. The picker asks three things in order. Esc at any step closes it with no file written and nothing copied.
 
-1. Format: `m` Markdown, `j` JSON, `x` Mbox, `l` LLM context. Arrow keys and Enter also pick a format.
+1. Format: `m` Markdown, `s` JSON, `x` Mbox, `c` LLM context. `j`, `k`, the arrow keys and Enter also pick a format.
 2. Destination: `c` copies the export to the clipboard, `s` saves it to a file.
 3. Path (save only): prefilled with `~/mxr/exports/mxr-thread-<thread_id>.<ext>`, where the extension is `md`, `json`, `mbox` or `txt` (LLM context is plain text). Enter saves. Missing folders are created. A path that is blank or a directory, or a file that already exists, stays in the picker with the reason. An existing file needs a second Enter to be overwritten.
 

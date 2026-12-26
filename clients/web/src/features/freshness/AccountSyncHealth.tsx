@@ -68,7 +68,7 @@ export function SyncHealthWords({ accountId }: { accountId: string }) {
   const tone = healthTone(health);
   return (
     <span
-      className={cn("inline-flex items-center gap-1.5 font-mono text-2xs", TEXT_TONE[tone])}
+      className={cn("inline-flex items-center gap-1.5 text-xs tabular-nums", TEXT_TONE[tone])}
       data-testid="account-sync-health"
       data-tone={tone}
     >
@@ -131,7 +131,7 @@ export function AccountSyncDetails({
       {account.last_sync_error ? (
         <details className="text-2xs text-muted-foreground">
           <summary className="cursor-pointer">Details</summary>
-          <p className="mt-1 font-mono break-words">{account.last_sync_error.message}</p>
+          <p className="mt-1 tabular-nums break-words">{account.last_sync_error.message}</p>
         </details>
       ) : null}
     </div>

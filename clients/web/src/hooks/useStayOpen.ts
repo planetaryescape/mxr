@@ -3,6 +3,7 @@ import { useMemo, useRef } from "react";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import {
   projectRows,
+  removesFromLens,
   rowMessageIds,
   usePendingMailOps,
 } from "@/features/mail-actions/pendingMailOps";
@@ -67,11 +68,11 @@ function useStays<T>({ openId, scope, keepOpened = false }: StayOpen) {
   return { memory, stays };
 }
 
-export function useStayListed(
-  items: readonly Listed[],
+export function useStayListed<T extends Listed>(
+  items: readonly T[],
   options: StayOpen,
-): { items: readonly Listed[]; isHeld: (id: string) => boolean } {
-  const { memory, stays } = useStays<Listed>(options);
+): { items: readonly T[]; isHeld: (id: string) => boolean } {
+  const { memory, stays } = useStays<T>(options);
   return useMemo(() => {
     const held = holdPlace(items, memory.current.last, (item) => item.id, stays);
     memory.current.last = held;
@@ -94,30 +95,41 @@ export function useStayInGroups(
   const selection = useSelection((s) => s.ids);
   return useMemo(() => {
     const listed = new Set(groups.flatMap((group) => group.rows.map((row) => row.thread_id)));
+    const { last, openedAt } = memory.current;
+    const remembered = (row: MessageRowView) =>
+      !listed.has(row.thread_id) && (openedAt.has(row.thread_id) || selection.has(rowKey(row)));
     const staying = (row: MessageRowView) =>
-      !listed.has(row.thread_id) &&
+      remembered(row) &&
       stays(
         { id: row.thread_id, threadIds: [row.thread_id], messageIds: rowMessageIds(row) },
         selection.has(rowKey(row)),
       );
-    const { last } = memory.current;
-    if (!last.some((group) => group.rows.some(staying))) {
+    if (!last.some((group) => group.rows.some(remembered))) {
       memory.current.last = groups;
       return groups;
     }
     const now = new Map(groups.map((group) => [group.id, group.rows]));
-    const before = new Map(last.map((group) => [group.id, projectRows(group.rows, ops, STAYING)]));
+    const flags = ops.filter((op) => !removesFromLens(op, STAYING));
+    const before = new Map(
+      last.map((group) => [group.id, projectRows(group.rows, flags, STAYING)]),
+    );
     const held = holdPlace(
       groups,
       last,
       (group) => group.id,
-      (group) => group.rows.some(staying),
+      (group) => group.rows.some(remembered),
     ).map((group) =>
       Object.assign({}, group, {
-        rows: [...holdPlace(now.get(group.id) ?? [], before.get(group.id) ?? [], rowId, staying)],
+        rows: [
+          ...holdPlace(now.get(group.id) ?? [], before.get(group.id) ?? [], rowId, remembered),
+        ],
       }),
     );
     memory.current.last = held;
-    return held;
+    if (!held.some((group) => group.rows.some(staying))) return groups;
+    return held.flatMap((group) => {
+      const rows = group.rows.filter((row) => listed.has(row.thread_id) || staying(row));
+      return rows.length > 0 ? [Object.assign({}, group, { rows })] : [];
+    });
   }, [groups, memory, ops, selection, stays]);
 }

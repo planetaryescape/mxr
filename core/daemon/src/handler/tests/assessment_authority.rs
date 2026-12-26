@@ -606,3 +606,48 @@ async fn sender_facts_follow_what_the_classifier_reads() {
     state.store.refresh_contacts().await.unwrap();
     assert_eq!(sender_facts(&state, &first).await, "1:1:0:1");
 }
+
+#[tokio::test]
+async fn a_read_sorts_a_few_new_conversations_and_leaves_a_backlog_to_the_reconciler() {
+    let state = AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+        .await
+        .unwrap()
+        .0;
+    let account = test_account();
+    state.store.insert_account(&account).await.unwrap();
+    let mut mails = Vec::new();
+    for number in 0..101 {
+        let mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .provider_id(format!("unsorted-{number}"))
+            .recipient_address(None, &account.email)
+            .build();
+        state
+            .store
+            .upsert_envelope_with_direction(&mail, MessageDirection::Inbound)
+            .await
+            .unwrap();
+        mails.push(mail);
+    }
+    let ids: Vec<_> = mails.iter().map(|mail| mail.id.clone()).collect();
+    let sorted = || async {
+        let (sorted, _) = state
+            .store
+            .assessment_facets_for_messages(&account.id, &ids)
+            .await
+            .unwrap();
+        sorted.len()
+    };
+    let backlog = mails.iter().map(|mail| mail.thread_id.clone()).collect();
+
+    assert!(!assessments::sort_for_read(&state, &account.id, &backlog)
+        .await
+        .unwrap());
+    assert_eq!(sorted().await, 0);
+
+    let few = backlog.into_iter().take(100).collect();
+    assert!(assessments::sort_for_read(&state, &account.id, &few)
+        .await
+        .unwrap());
+    assert_eq!(sorted().await, 100);
+}

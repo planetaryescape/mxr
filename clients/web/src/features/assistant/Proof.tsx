@@ -126,7 +126,7 @@ export function Proof({
               }
             }}
             placeholder="Why, or what to do instead (optional)"
-            className="type-body h-8 min-w-0 flex-1 border border-rule bg-ink-room px-2 text-text-1 outline-none placeholder:text-text-3 focus:border-signal"
+            className="type-body h-8 min-w-0 flex-1 rounded-md border border-rule bg-ink-room px-2 text-text-1 outline-none placeholder:text-text-3 focus:border-signal"
           />
           <Button type="submit" size="sm" variant="secondary" disabled={busy}>
             Send back

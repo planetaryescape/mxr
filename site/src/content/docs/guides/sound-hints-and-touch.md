@@ -26,7 +26,7 @@ promise you made follows it, if one is open.
   too, once per mode per day. Records has none. With **Reduced** motion you
   get the words and no scene.
 - To make it a still picture, set **Settings > Appearance > Motion** to
-  **Reduced**. The default, **Match the system**, follows your system's
+  **Reduced**. The default, **Match my device**, follows your system's
   reduced-motion setting.
 
 The TUI has no animation. It says **Low tide. Nobody's waiting on you.** in
@@ -37,7 +37,8 @@ write with." when you have answered everyone.
 ## Turn sound on
 
 Sound is off until you turn it on. In the web app, open **Settings > Sound**
-and switch **Sound** on; the volume slider is there too. From the command
+and switch on **Play a soft sound when I finish something**; the volume slider
+is there too. From the command
 line:
 
 ```bash

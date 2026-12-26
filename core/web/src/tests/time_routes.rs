@@ -87,3 +87,53 @@ async fn time_resolve_forwards_input_and_now_and_passes_the_payload_through() {
         Request::ResolveTime { input, now: Some(_), time_zone: None } if input == "fri 3"
     ));
 }
+
+async fn preset_names(now: String) -> Vec<String> {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| {
+            let Request::ResolveTime { input, .. } = &request else {
+                return Some(Response::error("unexpected request"));
+            };
+            let result = mxr_core::natural_time::resolve_time(
+                input,
+                &chrono::DateTime::parse_from_rfc3339(&now).unwrap(),
+                &mxr_core::natural_time::TimePrefs::default(),
+            );
+            Some(Response::Ok {
+                data: ResponseData::resolved_time(input, result),
+            })
+        },
+        None,
+    )
+    .await;
+    let addr = serve(socket_path).await;
+    let json: serde_json::Value = test_http_client()
+        .get(format!("http://{addr}/api/v1/mail/actions/snooze/presets"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    json["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn every_snooze_preset_answers_on_every_weekday() {
+    for day in 20..27 {
+        assert_eq!(
+            preset_names(format!("2026-12-{day}T10:00:00Z")).await,
+            ["tomorrow", "tonight", "weekend", "monday", "in_3_days"],
+            "on 2026-12-{day}"
+        );
+    }
+}

@@ -60,7 +60,7 @@ impl AccountKinds {
         let (mut assessments, asks) = store
             .assessment_facets_for_messages(account_id, &ids)
             .await?;
-        let mut pending: Vec<_> = candidates
+        let pending: HashSet<_> = candidates
             .iter()
             .filter(|m| {
                 asks.get(&m.id)
@@ -68,16 +68,10 @@ impl AccountKinds {
             })
             .map(|m| m.thread_id.clone())
             .collect();
-        pending.sort_by_key(mxr_core::ThreadId::as_str);
-        pending.dedup();
-        if !pending.is_empty() {
-            for chunk in pending.chunks(super::mode_marks::MEMBERSHIP_MAX_THREADS) {
-                super::assessments::materialize_thread_ids(state, account_id, chunk).await?;
-            }
-            let pending_threads: HashSet<&mxr_core::ThreadId> = pending.iter().collect();
+        if super::assessments::sort_for_read(state, account_id, &pending).await? {
             let pending_ids: Vec<_> = candidates
                 .iter()
-                .filter(|m| pending_threads.contains(&m.thread_id))
+                .filter(|m| pending.contains(&m.thread_id))
                 .map(|m| m.id.clone())
                 .collect();
             let (refreshed, _) = store
@@ -236,6 +230,7 @@ pub(super) struct Placed {
 pub(super) struct PlacedInbox {
     pub mail: Vec<Placed>,
     pub people_threads: HashMap<AccountId, Vec<mxr_core::ThreadId>>,
+    pub released_threads: HashSet<mxr_core::ThreadId>,
 }
 
 async fn placed_here_and_elsewhere(
@@ -370,6 +365,7 @@ pub(super) async fn scan_inbox(
 ) -> Result<PlacedInbox, HandlerError> {
     let mut placed = Vec::new();
     let mut people_threads = HashMap::new();
+    let mut released_threads = HashSet::new();
     let mut scans = futures::stream::iter(accounts.iter().cloned())
         .map(|account_id| async move {
             let candidates = state.store.mode_candidates(&account_id).await?;
@@ -377,6 +373,11 @@ pub(super) async fn scan_inbox(
             let mut placed = Vec::new();
             let mut people_threads = Vec::new();
             let mut seen_people = HashSet::new();
+            let released: HashSet<_> = candidates
+                .iter()
+                .filter(|message| kinds.released.contains(&message.id))
+                .map(|message| message.thread_id.clone())
+                .collect();
             for message in candidates {
                 if message.snoozed
                     || !same_sender(&message, sender_email)
@@ -407,11 +408,12 @@ pub(super) async fn scan_inbox(
                     });
                 }
             }
-            Ok::<_, HandlerError>((account_id, placed, people_threads))
+            Ok::<_, HandlerError>((account_id, placed, people_threads, released))
         })
         .buffered(3);
-    while let Some((account, mail, threads)) = scans.try_next().await? {
+    while let Some((account, mail, threads, released)) = scans.try_next().await? {
         placed.extend(mail);
+        released_threads.extend(released);
         if !threads.is_empty() {
             people_threads.insert(account, threads);
         }
@@ -419,6 +421,7 @@ pub(super) async fn scan_inbox(
     Ok(PlacedInbox {
         mail: placed,
         people_threads,
+        released_threads,
     })
 }
 

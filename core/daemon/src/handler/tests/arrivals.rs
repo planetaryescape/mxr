@@ -349,8 +349,8 @@ async fn message_purpose_and_attention_agree_without_rewriting_history() {
         "a team FYI does not linger as Quiet in Messages"
     );
     for (message, reason) in [
-        (&invoice, "structured billing document"),
-        (&report, "informational update"),
+        (&invoice, mxr_core::assessment::BILLING_DOCUMENT),
+        (&report, mxr_core::assessment::FOR_INFORMATION),
     ] {
         let ResponseData::MessageKind { mail_kind, .. } = request(
             &fx,
@@ -604,7 +604,7 @@ async fn the_line_sums_with_spam_aspects_and_mail_archived_after_it_arrived() {
         after.clear_line.as_deref(),
         Some(
             format!(
-                "Clear. All 4 emails since {} are accounted for.",
+                "All 4 emails since {} are accounted for.",
                 after.since_label
             )
             .as_str()
@@ -634,6 +634,13 @@ async fn the_window_runs_from_the_visit_before_and_a_quick_return_keeps_it() {
         .await
         .unwrap();
     assert_eq!(second.since_label, "08:12");
+    assert_eq!(
+        second.clock_times,
+        [mxr_protocol::ClockTimeData {
+            text: "08:12".into(),
+            at: second.since,
+        }]
+    );
     let again = arrivals_at(
         &fx.state,
         None,
@@ -1508,4 +1515,92 @@ async fn deleting_the_last_thread_message_during_classification_is_pending_not_a
         .await
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test]
+async fn people_and_todos_are_announced_once_and_a_newsletter_is_not() {
+    let fx = Fixture::new().await;
+    let mut events = fx.state.event_tx.subscribe();
+    let person = inbound(&fx, "maya@team.example", false).await;
+    let newsletter = inbound(&fx, "news@letters.example", true).await;
+    let old = mail(
+        &fx,
+        &ThreadId::new(),
+        "sam@team.example",
+        &[ME],
+        &[],
+        false,
+        Duration::days(3),
+    )
+    .await;
+
+    for _ in 0..2 {
+        crate::handler::arrivals::place_pending(&fx.state, &fx.account)
+            .await
+            .unwrap();
+        line(&fx).await;
+    }
+
+    let mut announced = Vec::new();
+    while let Ok(message) = events.try_recv() {
+        if let mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::PeopleAndTodosArrived {
+            items,
+            ..
+        }) = message.payload
+        {
+            announced.extend(items.into_iter().map(|item| item.message_id));
+        }
+    }
+    assert_eq!(announced, vec![person.id.clone()]);
+    assert_eq!(
+        chip(&fx, &newsletter.id).await.0,
+        ArrivalBucketData::Reading
+    );
+    assert_eq!(chip(&fx, &old.id).await.0, ArrivalBucketData::Messages);
+}
+
+#[tokio::test]
+async fn a_read_that_cannot_wait_leaves_the_mail_for_the_next_pass_and_announces_it_once() {
+    let fx = Fixture::new().await;
+    let mut events = fx.state.event_tx.subscribe();
+    let person = inbound(&fx, "maya@team.example", false).await;
+    let wait = std::time::Duration::from_millis(20);
+
+    let sorting = fx.state.rule_mutation_gate.lock().await;
+    let behind_a_sort =
+        crate::handler::arrival_placement::place_for_read(&fx.state, &fx.account, wait)
+            .await
+            .unwrap();
+    drop(sorting);
+    assert_eq!(behind_a_sort, 0);
+
+    let writing = fx.state.store.writer().begin().await.unwrap();
+    let behind_a_write =
+        crate::handler::arrival_placement::place_for_read(&fx.state, &fx.account, wait)
+            .await
+            .unwrap();
+    drop(writing);
+    assert_eq!(behind_a_write, 0);
+    assert!(events.try_recv().is_err());
+
+    for _ in 0..2 {
+        crate::handler::arrival_placement::place_for_read(
+            &fx.state,
+            &fx.account,
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    }
+    let mut announced = Vec::new();
+    while let Ok(message) = events.try_recv() {
+        if let mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::PeopleAndTodosArrived {
+            items,
+            ..
+        }) = message.payload
+        {
+            announced.extend(items.into_iter().map(|item| item.message_id));
+        }
+    }
+    assert_eq!(announced, vec![person.id.clone()]);
 }

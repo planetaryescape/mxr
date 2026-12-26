@@ -41,6 +41,7 @@ const toast = vi.hoisted(() => ({
   info: vi.fn<
     (message: string, options?: { action?: { label: string; onClick: () => void } }) => void
   >(),
+  dismiss: vi.fn<() => void>(),
 }));
 vi.mock("sonner", () => ({ toast }));
 
@@ -228,6 +229,9 @@ describe("UnsubscribeDialog", () => {
 
     expect(api.unsubscribeAndClearSender).toHaveBeenLastCalledWith(
       expect.objectContaining({ archiveOnNoMethod: true }),
+    );
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Archived 3 messages", expect.anything()),
     );
   });
 });

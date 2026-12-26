@@ -90,12 +90,6 @@ export function fetchSubscriptions(account?: string) {
   });
 }
 
-export function unsubscribeSubscription(messageId: string) {
-  return mxr().post("/api/v1/mail/actions/unsubscribe", {
-    body: { message_id: messageId },
-  });
-}
-
 export function fetchWrapped(range: AnalyticsRange) {
   return mxr().get("/api/v1/platform/analytics/wrapped", {
     params: { query: { ...analyticsWindow(range), label: "wrapped" } },

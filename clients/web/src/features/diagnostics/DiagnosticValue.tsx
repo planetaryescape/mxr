@@ -1,20 +1,16 @@
 export function DiagnosticValue({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
-    return (
-      <div className="border-y border-border/60 py-2 text-2xs text-muted-foreground">No data.</div>
-    );
+    return <div className="border-y border-rule-soft py-2 type-meta text-text-2">No data.</div>;
   }
 
   if (Array.isArray(value)) {
     if (value.length === 0) {
       return (
-        <div className="border-y border-border/60 py-2 text-2xs text-muted-foreground">
-          No entries.
-        </div>
+        <div className="border-y border-rule-soft py-2 type-meta text-text-2">No entries.</div>
       );
     }
     return (
-      <div className="max-h-[360px] overflow-auto border-y border-border/60 py-2">
+      <div className="max-h-[360px] overflow-auto border-y border-rule-soft py-2">
         <div className="divide-y divide-border/70">
           {value.map((item, index) => (
             <div key={diagnosticKey(item, index)} className="py-1.5 text-2xs">
@@ -32,14 +28,14 @@ export function DiagnosticValue({ value }: { value: unknown }) {
 
   if (typeof value === "object") {
     return (
-      <div className="max-h-[360px] overflow-auto border-y border-border/60 py-2">
+      <div className="max-h-[360px] overflow-auto border-y border-rule-soft py-2">
         <DiagnosticObject value={value as Record<string, unknown>} />
       </div>
     );
   }
 
   return (
-    <div className="border-y border-border/60 py-2 font-mono text-2xs text-muted-foreground">
+    <div className="border-y border-rule-soft py-2 font-mono type-meta text-text-2">
       {diagnosticScalar(value)}
     </div>
   );
@@ -53,7 +49,7 @@ function DiagnosticObject({
   compact?: boolean;
 }) {
   const entries = Object.entries(value);
-  if (entries.length === 0) return <div className="text-2xs text-muted-foreground">Empty.</div>;
+  if (entries.length === 0) return <div className="type-meta text-text-2">Empty.</div>;
   return (
     <dl className={compact ? "grid gap-1" : "grid gap-2"}>
       {entries.map(([key, item]) => (
@@ -65,7 +61,7 @@ function DiagnosticObject({
               : "grid grid-cols-[minmax(120px,180px)_1fr] gap-3"
           }
         >
-          <dt className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{key}</dt>
+          <dt className="min-w-0 truncate font-mono type-meta text-text-2">{key}</dt>
           <dd className="min-w-0 break-words font-mono text-2xs text-foreground">
             {diagnosticScalar(item)}
           </dd>

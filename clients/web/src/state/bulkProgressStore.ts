@@ -5,6 +5,10 @@ export interface BulkBatch {
   title: string;
   completed: number;
   total: number;
+  running: boolean;
+  undoing: boolean;
+  needsPage: boolean;
+  onUndo?: () => void;
 }
 
 interface BulkProgressState {

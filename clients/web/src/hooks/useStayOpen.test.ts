@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useComposeUi } from "@/features/compose/composeUiStore";
+import { usePendingMailOps } from "@/features/mail-actions/pendingMailOps";
 import type { MessageGroupView, MessageRowView } from "@/features/mailbox/types";
 import { beginOwnChange, useOwnChanges, type ChangeScope } from "@/state/ownChangeStore";
 import { useSelection } from "@/state/selectionStore";
@@ -193,6 +194,31 @@ describe("rows in groups", () => {
     change({ messageIds: ["a"] });
     expect(shape(result.current)).toEqual([["older", "b", "c"]]);
   });
+
+  test.each(["archive", "trash", "spam"] as const)(
+    "undo of %s puts an opened email back in its place",
+    (action) => {
+      const { rerender, result } = list(true);
+      rerender({ now: groups({ older: ["b", "c"] }), openId: "b" });
+      let gone: ReturnType<typeof beginOwnChange>;
+      act(() => {
+        gone = beginOwnChange({ threadIds: ["b"] });
+        usePendingMailOps.getState().add({ id: "op", action, messageIds: new Set(["b"]) });
+        gone.end();
+      });
+      act(() => usePendingMailOps.getState().remove("op"));
+      rerender({ now: groups({ older: ["c"] }), openId: "c" });
+      expect(shape(result.current)).toEqual([
+        ["today", "a"],
+        ["older", "c"],
+      ]);
+      act(() => gone.forget());
+      expect(shape(result.current)).toEqual([
+        ["today", "a"],
+        ["older", "b", "c"],
+      ]);
+    },
+  );
 
   test("a ticked email keeps its row until it is unticked", () => {
     const { rerender, result } = list(false);

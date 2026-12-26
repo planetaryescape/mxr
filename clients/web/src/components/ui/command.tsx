@@ -12,7 +12,7 @@ const Command = React.forwardRef<
   <CommandPrimitive
     ref={ref}
     className={cn(
-      "flex h-full w-full flex-col overflow-hidden rounded-none bg-popover text-popover-foreground",
+      "flex h-full w-full flex-col overflow-hidden rounded-[inherit] bg-popover text-popover-foreground",
       className,
     )}
     {...props}
@@ -29,12 +29,12 @@ const CommandDialog = ({ children, shouldFilter, ...props }: CommandDialogProps)
   <Dialog {...props}>
     <DialogContent
       aria-describedby={undefined}
-      className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-none border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[680px]"
+      className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-2xl border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[680px]"
     >
       <DialogTitle className="sr-only">Command palette</DialogTitle>
       <Command
         shouldFilter={shouldFilter}
-        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:size-3.5 [&_[cmdk-input]]:h-11 [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-2 [&_[cmdk-item]_svg]:size-3.5"
+        className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:size-3.5 [&_[cmdk-input]]:h-11 [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-2 [&_[cmdk-item]_svg]:size-3.5"
       >
         {children}
       </Command>
@@ -123,7 +123,7 @@ CommandItem.displayName = CommandPrimitive.Item.displayName;
 
 const CommandShortcut = ({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
   <span
-    className={cn("ml-auto font-mono text-2xs tracking-wider text-muted-foreground", className)}
+    className={cn("ml-auto text-xs tabular-nums tracking-wider text-muted-foreground", className)}
     {...props}
   />
 );

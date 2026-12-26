@@ -4,125 +4,132 @@ import { FactList, PageSkeleton } from "@/components/PageParts";
 
 import { semanticProfiles, type SemanticProfile, type SemanticStatusSnapshot } from "./api";
 import { useHeldPending } from "@/hooks/useDelayedPending";
+import { plural } from "@/lib/format";
 
 export function SemanticPanel({
   status,
   loading,
-  enablePending,
-  backfillPending,
-  reindexPending,
-  installPending,
-  usePending,
+  pending,
   onSetEnabled,
+}: {
+  status: SemanticStatusSnapshot | null;
+  loading: boolean;
+  pending: boolean;
+  onSetEnabled: (enabled: boolean) => void;
+}) {
+  const loadingHeld = useHeldPending(loading);
+  const waiting = (status?.runtime?.queue_depth ?? 0) + (status?.runtime?.in_flight ?? 0);
+  return (
+    <PageSection
+      title="Search by meaning"
+      description="Finds mail about a subject even when the words differ. It runs on this computer."
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onSetEnabled(!(status?.enabled ?? false))}
+          disabled={!status || pending}
+        >
+          {status?.enabled ? "Turn off" : "Turn on"}
+        </Button>
+      }
+    >
+      {loadingHeld ? (
+        <PageSkeleton rows={1} label="Loading search by meaning" />
+      ) : (
+        <p className="type-body text-text-2">
+          {!status
+            ? "mxr didn't say if this is on."
+            : !status.enabled
+              ? "Off. Search looks for the exact words."
+              : waiting > 0
+                ? `On. ${plural(waiting, "email")} still to prepare.`
+                : "On. Your mail is ready."}
+        </p>
+      )}
+    </PageSection>
+  );
+}
+
+export function SemanticDetails({
+  status,
+  busy,
   onBackfill,
   onReindex,
   onInstall,
   onUse,
 }: {
   status: SemanticStatusSnapshot | null;
-  loading: boolean;
-  enablePending: boolean;
-  backfillPending: boolean;
-  reindexPending: boolean;
-  installPending: boolean;
-  usePending: boolean;
-  onSetEnabled: (enabled: boolean) => void;
+  busy: boolean;
   onBackfill: () => void;
   onReindex: () => void;
   onInstall: (profile: SemanticProfile) => void;
   onUse: (profile: SemanticProfile) => void;
 }) {
-  const profiles = new Map((status?.profiles ?? []).map((record) => [record.profile, record]));
-  const loadingHeld = useHeldPending(loading);
-  const busy = enablePending || backfillPending || reindexPending || installPending || usePending;
+  if (!status) return null;
+  const profiles = new Map(status.profiles.map((record) => [record.profile, record]));
   return (
-    <PageSection
-      title="Semantic controls"
-      description="Local embeddings behind semantic and hybrid search."
-      actions={
+    <section>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="type-body font-medium text-text-1">Search by meaning</h3>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onSetEnabled(!(status?.enabled ?? false))}
-            disabled={!status || enablePending}
-          >
-            {status?.enabled ? "Disable semantic" : "Enable semantic"}
+          <Button variant="outline" size="sm" onClick={onBackfill} disabled={busy}>
+            Prepare missing emails
           </Button>
-          <Button variant="outline" size="sm" onClick={onBackfill} disabled={backfillPending}>
-            Backfill semantic
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={onReindex}
-            disabled={!status || reindexPending}
-          >
-            Reindex active profile
+          <Button variant="outline" size="sm" onClick={onReindex} disabled={busy}>
+            Prepare all again
           </Button>
         </div>
-      }
-    >
-      {!status || loadingHeld ? (
-        loadingHeld ? (
-          <PageSkeleton rows={3} label="Loading semantic status" />
-        ) : (
-          <p className="text-sm text-muted-foreground">The daemon reported no semantic status.</p>
-        )
-      ) : (
-        <div className="space-y-3">
-          <FactList
-            facts={[
-              ["Enabled", status.enabled ? "yes" : "no"],
-              ["Active profile", status.active_profile],
-              ["Queue", String(status.runtime?.queue_depth ?? 0)],
-              ["In flight", String(status.runtime?.in_flight ?? 0)],
-            ]}
-          />
-          <div>
-            {semanticProfiles.map((profile) => {
-              const record = profiles.get(profile);
-              const active = status.active_profile === profile;
-              return (
-                <div
-                  key={profile}
-                  className="grid gap-2 border-b border-border/60 py-2.5 md:grid-cols-[1fr_auto] md:items-center"
-                >
-                  <div>
-                    <div className="font-mono text-xs text-foreground">{profile}</div>
-                    <div className="mt-1 text-2xs text-muted-foreground">
-                      {record
-                        ? `${record.status} · ${record.backend} · ${record.dimensions} dims · ${record.progress_completed.toLocaleString()} of ${record.progress_total.toLocaleString()} indexed`
-                        : "Not installed"}
-                    </div>
-                    {record?.last_error ? (
-                      <div className="mt-1 text-2xs text-destructive">{record.last_error}</div>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onInstall(profile)}
-                      disabled={busy}
-                    >
-                      Install
-                    </Button>
-                    <Button
-                      variant={active ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => onUse(profile)}
-                      disabled={busy || active || !record}
-                    >
-                      {active ? "Active" : "Use"}
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
+      </div>
+      <FactList
+        columns={1}
+        facts={[
+          ["Waiting", String(status.runtime?.queue_depth ?? 0)],
+          ["In progress", String(status.runtime?.in_flight ?? 0)],
+        ]}
+      />
+      {semanticProfiles.map((profile) => {
+        const record = profiles.get(profile);
+        const active = status.active_profile === profile;
+        return (
+          <div
+            key={profile}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule-soft py-2"
+          >
+            <div className="min-w-0">
+              <p className="type-meta text-text-1">{profile}</p>
+              <p className="type-meta text-text-2">
+                {record
+                  ? `${record.status} · ${record.backend} · ${record.dimensions} dimensions · ${record.progress_completed.toLocaleString()} of ${record.progress_total.toLocaleString()} done`
+                  : "Not installed"}
+              </p>
+              {record?.last_error ? (
+                <p className="type-meta break-words text-destructive">{record.last_error}</p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={`Install ${profile}`}
+                onClick={() => onInstall(profile)}
+                disabled={busy}
+              >
+                Install
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={active ? `${profile} is in use` : `Use ${profile}`}
+                onClick={() => onUse(profile)}
+                disabled={busy || active || !record}
+              >
+                {active ? "In use" : "Use"}
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-    </PageSection>
+        );
+      })}
+    </section>
   );
 }

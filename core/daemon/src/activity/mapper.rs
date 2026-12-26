@@ -34,15 +34,23 @@ fn truncate(input: &str, max: usize) -> String {
     }
 }
 
-pub fn attach_undo(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
+/// Adds what only the answer knows: the change to undo, and what an
+/// unsubscribe really did.
+pub fn attach_outcome(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
     let mxr_protocol::Response::Ok { data } = response else {
         return;
     };
+    if let mxr_protocol::ResponseData::UnsubscribePurgeResult { result } = data {
+        entry.action = unsubscribe_action(result).into();
+    }
     let mutation_id = match data {
         mxr_protocol::ResponseData::MutationResult { result } => result.mutation_id.as_deref(),
         mxr_protocol::ResponseData::DeskItemsResolved { mutation_id, .. }
         | mxr_protocol::ResponseData::ThreadsDeferred { mutation_id, .. }
         | mxr_protocol::ResponseData::ModeDone { mutation_id, .. } => mutation_id.as_deref(),
+        mxr_protocol::ResponseData::UnsubscribePurgeResult { result } => {
+            result.mutation_id.as_deref()
+        }
         _ => None,
     };
     let Some(mutation_id) = mutation_id else {
@@ -53,6 +61,16 @@ pub fn attach_undo(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
         .get_or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
     if let Some(fields) = context.as_object_mut() {
         fields.insert("mutation_id".into(), mutation_id.into());
+    }
+}
+
+fn unsubscribe_action(result: &mxr_protocol::UnsubscribePurgeResultData) -> &'static str {
+    use mxr_protocol::UnsubscribePurgeStatusData as Status;
+    match result.status {
+        Status::ArchiveOnly => "mail.archive",
+        Status::OpenPage => "mail.unsubscribe_page",
+        _ if result.archived_count > 0 => "mail.unsubscribe_purge",
+        _ => "mail.unsubscribe",
     }
 }
 
@@ -279,7 +297,7 @@ pub fn map_request(
         Request::CommitUnsubscribePreview {
             address, archive, ..
         } => (
-            "mail.unsubscribe_preview.commit",
+            "mail.unsubscribe_purge",
             Some("sender"),
             Some(address.clone()),
             Some(serde_json::json!({"archive": archive})),
@@ -416,16 +434,12 @@ pub fn map_request(
         Request::EnsureReplyDraft { dry_run: true, .. } => {
             skip_activity!("reply_preview", "read-only draft preview")
         }
-        Request::EnsureReplyDraft {
-            message_id,
-            dry_run: false,
-            ..
-        } => (
-            "draft.ensure_reply",
-            Some("message"),
-            Some(message_id.as_str().clone()),
-            None,
-        ),
+        Request::EnsureReplyDraft { dry_run: false, .. } => {
+            skip_activity!(
+                "reply_opened",
+                "the draft is recorded when someone writes in it"
+            )
+        }
         Request::SetReplyDraftAudience { dry_run: true, .. } => {
             skip_activity!("reply_audience_preview", "read-only draft preview")
         }
@@ -745,7 +759,7 @@ pub fn map_request(
         ),
 
         Request::UndoMutation { mutation_id } => (
-            "mail.archive",
+            "mail.undo",
             Some("mutation"),
             Some(mutation_id.clone()),
             Some(serde_json::json!({ "kind": "undo", "mutation_id": mutation_id })),
@@ -1525,6 +1539,7 @@ mod tests {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         })
         .expect("a send must be recorded");
         let context = entry.context.expect("a send must carry context");
@@ -1572,6 +1587,7 @@ mod tests {
                     send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
                     draft,
                     override_safety_token: None,
+                    only_if_held: false,
                 },
                 Request::UpsertAccountConfig {
                     account: secret_bearing_account_config(),

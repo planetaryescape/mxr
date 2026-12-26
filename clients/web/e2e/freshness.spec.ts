@@ -25,10 +25,6 @@ async function syncNow(page: Page) {
   });
 }
 
-function statusBar(page: Page) {
-  return page.getByRole("contentinfo");
-}
-
 function trigger(page: Page) {
   return page.getByTestId("freshness-trigger").filter({ visible: true });
 }
@@ -97,6 +93,6 @@ test.describe("desktop", () => {
       await syncNow(page);
     }
     await expect(page.getByTestId("freshness-warning")).toBeHidden();
-    await expect(statusBar(page).getByText(/^synced just now$/)).toBeVisible();
+    await expect(trigger(page)).toHaveText(/^Latest mail /);
   });
 });

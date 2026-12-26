@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import { claimUndo, offerUndo, performUndo, sayUndone } from "@/features/mail-actions/mailUndo";
 import { markModeDone } from "@/features/modes/modeDone";
 import { shownShortcut } from "@/lib/actions/definition";
 import { formatChord } from "@/lib/keys/chord";
@@ -84,11 +84,11 @@ export async function putOnLater(
         "reading-later",
         answer.copy,
         `reading-later-${itemKey}`,
-        async (expiresAt) => {
+        async (expiresAt, toastId) => {
           if (refuseWhileDaemonDown("undo")) return false;
           try {
             await setLater([itemKey], false, false, expiresAt);
-            toast.success("Undone");
+            sayUndone(toastId);
             return true;
           } catch (error) {
             toast.error("Undo failed", { description: errorText(error) });
@@ -112,18 +112,21 @@ export async function putOnLater(
 }
 
 export async function answerLater(itemKey: string, keep: boolean): Promise<void> {
-  if (refuseWhileDaemonDown(keep ? "keep it" : "take it off Later")) return;
+  if (refuseWhileDaemonDown(keep ? "keep it" : "take it off Read later")) return;
   try {
     const answer = await setLater([itemKey], keep);
-    toast.success(keep ? "Kept on Later." : answer.copy);
+    toast.success(keep ? "Kept on Read later." : answer.copy);
     await refreshReading();
   } catch (error) {
-    toast.error("Couldn't change Later", { description: errorText(error) });
+    toast.error("Couldn't change Read later", { description: errorText(error) });
   }
 }
 
-export async function letGo(threadIds: readonly string[]): Promise<boolean> {
-  const done = await markModeDone("reading", threadIds, { onUndone: () => void refreshReading() });
+export async function letGo(threadIds: readonly string[], name?: string): Promise<boolean> {
+  const done = await markModeDone("reading", threadIds, {
+    name,
+    onUndone: () => void refreshReading(),
+  });
   await refreshReading();
   return done;
 }
@@ -174,8 +177,8 @@ async function changeHighlight(
     const result = await change();
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async (expiresAt: number) => {
-          const undone = await performUndo(mutationId, expiresAt);
+      ? async (expiresAt: number, toastId?: string) => {
+          const undone = await performUndo(mutationId, expiresAt, toastId);
           if (undone) await refresh();
           return undone;
         }

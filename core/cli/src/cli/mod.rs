@@ -2880,8 +2880,8 @@ pub enum TodoAction {
         #[arg(long, default_value_t = 200)]
         limit: u32,
     },
-    /// Where each field of a to-do came from: schema.org, a pattern in the
-    /// email, the lead-time table, a model, or you.
+    /// Where each field of a to-do came from: data the sender put in the
+    /// email, a pattern in its text, the lead-time table, a model, or you.
     Why { todo_id: String },
     /// Extract payment details and references from the source email and
     /// attached PDFs with verbatim provenance.
@@ -2976,8 +2976,8 @@ pub enum TodoAction {
         #[arg(long)]
         dry_run: bool,
     },
-    /// The first run's one-time catch-up: things from before mxr sorted
-    /// your mail that might still need you. Keep or let go of each.
+    /// The first run's one-time catch-up: older to-dos, from before mxr
+    /// sorted your mail, that might need you. Keep or let go of each.
     Catchup {
         /// Keep these: they join the runway and are yours from then on.
         #[arg(long, value_name = "TODO_ID", num_args = 1.., conflicts_with_all = ["let_go", "let_go_all", "undecide"])]
@@ -3298,7 +3298,7 @@ pub enum ModesAction {
 
 const RECORDS_LONG_ABOUT: &str = "Receipts, orders, bookings and documents. Ask for what you need.
 
-One record per order, trip or bill, built from your mail, not one per email. An order's confirmation, dispatch and delivery are one record; bookings whose dates overlap form a trip; a run of bills from one issuer is a series. Records are filed from schema.org markup (checked) and from labelled lines in the email (amounts and dates unchecked until you confirm them), from to-dos you tick off, from delivered parcels and by hand. Every field says where it came from.
+One record per order, trip or bill, built from your mail, not one per email. An order's confirmation, dispatch and delivery are one record; bookings whose dates overlap form a trip; a run of bills from one issuer is a series. Records are filed from data the sender put in the email for apps to read (checked) and from labelled lines in the email (amounts and dates unchecked until you confirm them), from to-dos you tick off, from delivered parcels and by hand. Every field says where it came from.
 
 With no subcommand, prints the ledger: one row per record, grouped by month with counts and totals, newest first.";
 

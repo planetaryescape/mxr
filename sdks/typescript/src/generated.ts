@@ -5896,6 +5896,7 @@ export interface components {
             ts: number;
         };
         ActivityEntry: {
+            about?: string | null;
             account_id?: string | null;
             action: string;
             context?: unknown;
@@ -6144,6 +6145,7 @@ export interface components {
             classification_report?:
                 components["schemas"]["ClassifyReportData"] | null;
             clear_line?: string | null;
+            clock_times?: components["schemas"]["ClockTimeData"][];
             counts: components["schemas"]["ArrivalCountData"][];
             /** Format: date-time */
             generated_at: string;
@@ -7998,6 +8000,11 @@ export interface components {
             shell: components["schemas"]["ShellHeaderView"];
             sidebar: components["schemas"]["SidebarView"];
         };
+        ClockTimeData: {
+            /** Format: date-time */
+            at: string;
+            text: string;
+        };
         /** @enum {string} */
         ClosenessData: "close" | "regular" | "occasional" | "new";
         CollaboratorSuggestionsResponse: {
@@ -8202,6 +8209,7 @@ export interface components {
             draft_path: string;
             /** Format: int64 */
             expected_revision?: number | null;
+            only_if_held?: boolean;
             operation_id?: string | null;
             override_safety_token?: string | null;
             save_to_server?: boolean;
@@ -8398,6 +8406,12 @@ export interface components {
                   /** @enum {string} */
                   event: "NewMessages";
                   total?: number;
+              }
+            | {
+                  account_id: components["schemas"]["AccountId"];
+                  /** @enum {string} */
+                  event: "PeopleAndTodosArrived";
+                  items: components["schemas"]["ArrivalItemData"][];
               }
             | {
                   /** @enum {string} */
@@ -9360,6 +9374,7 @@ export interface components {
             /** Format: date-time */
             seen_at?: string | null;
             text: string;
+            touch_text?: string | null;
         };
         HintSeenBody: {
             seen?: boolean;
@@ -9582,6 +9597,13 @@ export interface components {
                   id: string;
                   /** @enum {string} */
                   kind: "reset_action";
+              }
+            | {
+                  keys: {
+                      [key: string]: string[] | null;
+                  };
+                  /** @enum {string} */
+                  kind: "actions";
               }
             | {
                   /** @enum {string} */
@@ -10243,6 +10265,7 @@ export interface components {
         };
         ModeMembershipData: {
             also_in: string;
+            clock_times?: components["schemas"]["ClockTimeData"][];
             early?: boolean;
             key: string;
             mode: components["schemas"]["ModeKindData"];
@@ -10466,6 +10489,7 @@ export interface components {
             /** Format: int32 */
             breakthrough_total?: number;
             breakthroughs?: components["schemas"]["NowBreakthroughData"][];
+            clock_times?: components["schemas"]["ClockTimeData"][];
             coming_up?: components["schemas"]["RecordMomentData"][];
             due_soon: components["schemas"]["NowDueData"];
             empty_state?: string | null;
@@ -10528,6 +10552,7 @@ export interface components {
             cut_label?: string;
             early: boolean;
             headline?: string;
+            let_go_detail?: string | null;
             let_go_line?: string | null;
             line: string;
             lines?: components["schemas"]["UpdateLineData"][];
@@ -10717,6 +10742,7 @@ export interface components {
             /** Format: date-time */
             generated_at: string;
             more: components["schemas"]["RailLinkData"][];
+            waiting_threads?: components["schemas"]["ThreadId"][] | null;
         };
         RailEntryData: {
             /** Format: int32 */
@@ -10734,6 +10760,9 @@ export interface components {
             status: components["schemas"]["RailStatusData"];
         };
         RailLinkData: {
+            account_id?: components["schemas"]["AccountId"] | null;
+            /** Format: int32 */
+            count?: number | null;
             id: string;
             key?: string | null;
             name: string;
@@ -11048,6 +11077,7 @@ export interface components {
             account_id: components["schemas"]["AccountId"];
             amount?: components["schemas"]["RecordAmountData"] | null;
             checked: boolean;
+            clock_times?: components["schemas"]["ClockTimeData"][];
             /** Format: date-time */
             date?: string | null;
             /** Format: date-time */
@@ -11256,6 +11286,7 @@ export interface components {
             /** Format: int32 */
             matching: number;
             months: components["schemas"]["RecordMonthData"][];
+            recent?: components["schemas"]["RecordMomentData"][];
             records: components["schemas"]["RecordData"][];
             /** Format: int32 */
             total: number;
@@ -13726,6 +13757,7 @@ export interface components {
             action?: components["schemas"]["TodoActionData"] | null;
             amount?: components["schemas"]["TodoAmountData"] | null;
             catchup?: string | null;
+            clock_times?: components["schemas"]["ClockTimeData"][];
             counterparty?: string | null;
             /** Format: date-time */
             created_at: string;
@@ -13759,6 +13791,7 @@ export interface components {
             /** Format: date-time */
             source_filed_at?: string | null;
             source_message_id?: components["schemas"]["MessageId"] | null;
+            source_subject?: string | null;
             state: components["schemas"]["TodoStateData"];
             /** Format: date-time */
             surface_at?: string | null;
@@ -13906,6 +13939,10 @@ export interface components {
         TodoStateData: "open" | "done" | "dismissed" | "expired";
         TodoUncertainData: {
             asks: components["schemas"]["AskSummary"];
+            /** Format: date-time */
+            date?: string | null;
+            sender_email?: string | null;
+            sender_name?: string | null;
             subject: string;
             thread_id: components["schemas"]["ThreadId"];
         };
@@ -14070,6 +14107,7 @@ export interface components {
         UpdateLineData: {
             account_id: components["schemas"]["AccountId"];
             auto_todo?: components["schemas"]["AutoTodoData"] | null;
+            clock_times?: components["schemas"]["ClockTimeData"][];
             code?: string | null;
             /** Format: int32 */
             count: number;
@@ -14182,6 +14220,7 @@ export interface components {
         };
         UpdatesDigestData: {
             changed: components["schemas"]["UpdateLineData"][];
+            clock_times?: components["schemas"]["ClockTimeData"][];
             cut: components["schemas"]["UpdatesCutData"];
             empty_state?: string | null;
             expired?: components["schemas"]["UpdateExpiredData"][];
@@ -14193,6 +14232,7 @@ export interface components {
             header: string;
             headline: string;
             hidden_line?: string | null;
+            let_go_detail?: string | null;
             let_go_line?: string | null;
             /** Format: int32 */
             message_count: number;
@@ -14212,12 +14252,14 @@ export interface components {
             /** Format: date-time */
             cut?: string | null;
             dry_run?: boolean;
+            line_id?: string | null;
             selection_token?: string | null;
             source_key?: string | null;
         };
         UpdatesLetGoData: {
             /** Format: date-time */
             cut_at: string;
+            detail?: string | null;
             dry_run: boolean;
             /** Format: int32 */
             hidden_count: number;
@@ -17693,6 +17735,12 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

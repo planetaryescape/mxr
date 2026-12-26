@@ -199,3 +199,76 @@ fn a_query_that_asks_for_a_field_is_an_answer_however_many_match() {
     assert_eq!(mode_of("anthropic invoice pdf", &records), Mode::Answer);
     assert_eq!(mode_of("anthropic reference", &records), Mode::Answer);
 }
+
+#[test]
+fn a_hotel_search_finds_hotels_by_name_or_type_and_no_flight() {
+    let mut stay = record(
+        "stay",
+        "booking",
+        "Casa Azul",
+        "Two nights",
+        None,
+        None,
+        2026,
+    );
+    stay.reason = "hotel booking".into();
+    let mut flight = record("flight", "booking", "TAP", "LHR -> LIS", None, None, 2026);
+    flight.reason = "flight booking".into();
+    let bill = record("bill", "invoice", "Harbor Hotels", "Bill", None, None, 2026);
+    let museum = record("museum", "ticket", "Oceanario", "Entry", None, None, 2026);
+    let records = [stay, flight, bill, museum];
+    let mut found = ids("hotel", &records, &[None, None, None, None]);
+    found.sort();
+    assert_eq!(found, vec!["bill", "stay"]);
+    assert_eq!(
+        ids("flights", &records, &[None, None, None, None]),
+        vec!["flight"]
+    );
+}
+
+#[test]
+fn a_hotel_search_with_no_hotel_shows_the_bookings() {
+    let booking = record(
+        "booking",
+        "booking",
+        "Casa Azul",
+        "Two nights",
+        None,
+        None,
+        2026,
+    );
+    let receipt = record("receipt", "receipt", "Dell", "Laptop", None, None, 2026);
+    assert_eq!(
+        ids("hotel", &[booking, receipt], &[None, None]),
+        vec!["booking"]
+    );
+}
+
+#[test]
+fn a_word_for_a_kind_also_finds_a_record_with_that_word_in_its_title() {
+    let booking = record(
+        "stay",
+        "booking",
+        "Casa Azul",
+        "Two nights",
+        None,
+        None,
+        2026,
+    );
+    let filed_as_receipt = record(
+        "table",
+        "receipt",
+        "Osteria",
+        "Reservation MXR-57514",
+        None,
+        None,
+        2026,
+    );
+    let laptop = record("laptop", "receipt", "Dell", "Laptop", None, None, 2026);
+    let records = [booking, filed_as_receipt, laptop];
+    for query in ["reservation", "reservations"] {
+        let mut found = ids(query, &records, &[None, None, None]);
+        found.sort();
+        assert_eq!(found, vec!["stay", "table"], "{query}");
+    }
+}

@@ -20,6 +20,15 @@ describe("tokenFromEvent", () => {
   });
 });
 
+test.each([
+  ["z", true, "Mod+Shift+z"],
+  ["Z", true, "Mod+Shift+z"],
+  ["Z", false, "Mod+z"],
+  ["?", true, "Mod+?"],
+])("⌘%s with Shift %s is %s, whichever case the system sends", (typed, shiftKey, token) => {
+  expect(tokenFromEvent(key({ key: typed, metaKey: true, shiftKey }), true)).toBe(token);
+});
+
 describe("formatChord", () => {
   test("renders sequences and modifiers per platform", () => {
     expect(formatChord("g i", true)).toBe("g i");

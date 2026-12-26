@@ -287,6 +287,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
             "task",
         );
         entry.todo_ids = inputs.todos.iter().map(|todo| todo.id.clone()).collect();
+        entry.clock_times = shown.clock_times;
         modes.push(entry);
     }
 
@@ -327,7 +328,6 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         let Some(described) = homes(inputs, latest).find(|home| home.kind == kind) else {
             continue;
         };
-        let source = if described.corrected { "you" } else { "rule" };
         let sender = latest
             .from
             .name
@@ -336,7 +336,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
             .unwrap_or(&latest.from.email);
         modes.push(membership(
             mode,
-            format!("Here because: {} ({source}).", described.reason),
+            format!("Here because: {}.", described.reason),
             format!("Also in {}: from {sender}", mode.name()),
             is_early(mode),
             mail_kind::rule_tag(described.rule),
@@ -381,19 +381,12 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
                 .filter_map(|m| inputs.senders.assessments.get(&m.id))
         };
         if let Some(assessment) = assessed().find(|a| a.home == entry.mode.id()) {
-            let source = if assessment.not_sure.is_some() {
-                "Not sure"
-            } else if assessment.deciding.source == "you" {
-                "you"
-            } else {
-                "rule"
-            };
-            entry.reason = format!("Here because: {} ({source}).", assessment.deciding.reason);
+            entry.reason = format!("Here because: {}.", assessment.deciding.reason);
         } else if let Some(also) = assessed()
             .filter_map(|a| a.also.as_ref())
             .find(|also| also.home == entry.mode.id())
         {
-            entry.reason = format!("Here too because: {} (rule).", also.reason);
+            entry.reason = format!("Here too because: {}.", also.reason);
         }
     }
     modes.sort_by_key(|entry| entry.mode);
@@ -637,6 +630,7 @@ pub(super) struct InboxModes {
     pub updates: Vec<Placed>,
     pub reading: Vec<Placed>,
     pub people_threads: HashMap<AccountId, Vec<ThreadId>>,
+    pub released_threads: HashSet<ThreadId>,
 }
 
 pub(super) async fn inbox_modes(
@@ -655,6 +649,7 @@ pub(super) async fn inbox_modes(
         updates: Vec::new(),
         reading: Vec::new(),
         people_threads: inbox.people_threads,
+        released_threads: inbox.released_threads,
     };
     for item in placed {
         match item.kind.kind {
@@ -676,27 +671,68 @@ pub(super) async fn inbox_modes(
 
 pub(super) async fn quiet_count(
     state: &AppState,
-    people: HashMap<AccountId, Vec<ThreadId>>,
+    inbox: &InboxModes,
+    in_lanes: &HashSet<ThreadId>,
     now: DateTime<Utc>,
 ) -> Result<u32, HandlerError> {
-    let counts: Vec<_> = futures::stream::iter(people)
-        .map(|(account, threads)| quiet_account(state, account, threads, now))
+    let accounts: Vec<_> = inbox
+        .people_threads
+        .iter()
+        .map(|(account, threads)| {
+            quiet_account(
+                state,
+                account,
+                threads,
+                &inbox.released_threads,
+                in_lanes,
+                now,
+            )
+        })
+        .collect();
+    let counts: Vec<_> = futures::stream::iter(accounts)
         .buffered(3)
         .try_collect()
         .await?;
-    Ok(counts.into_iter().sum())
+    Ok(super::display_count::count(counts.into_iter().sum()))
 }
 
 async fn quiet_account(
     state: &AppState,
-    account: AccountId,
-    threads: Vec<ThreadId>,
+    account: &AccountId,
+    threads: &[ThreadId],
+    released: &HashSet<ThreadId>,
+    in_lanes: &HashSet<ThreadId>,
     now: DateTime<Utc>,
-) -> Result<u32, HandlerError> {
-    let mut quiet = 0u32;
-    for chunk in threads.chunks(MEMBERSHIP_MAX_THREADS) {
-        let placed = place_threads_with_evidence(state, &account, chunk, now, false, None).await?;
-        quiet += u32::try_from(placed.iter().filter(|p| p.quiet).count()).unwrap_or(u32::MAX);
+) -> Result<usize, HandlerError> {
+    let (released, settled): (Vec<ThreadId>, Vec<ThreadId>) = threads
+        .iter()
+        .cloned()
+        .partition(|thread| released.contains(thread));
+    let dismissed = messages_dismissals(state, account).await?;
+    let (marked, unmarked): (Vec<ThreadId>, Vec<ThreadId>) = settled
+        .into_iter()
+        .filter(|thread| !in_lanes.contains(thread))
+        .partition(|thread| dismissed.contains_key(thread));
+    let mut quiet = unmarked.len();
+    for chunk in marked.chunks(MEMBERSHIP_MAX_THREADS) {
+        quiet += state
+            .store
+            .desk_history_in_threads(account, chunk)
+            .await?
+            .chunk_by(|a, b| a.thread_id == b.thread_id)
+            .filter(|thread| {
+                dismissed
+                    .get(&thread[0].thread_id)
+                    .is_some_and(|mark| !mark.covers(thread))
+            })
+            .count();
+    }
+    for chunk in released.chunks(MEMBERSHIP_MAX_THREADS) {
+        quiet += place_threads_with_evidence(state, account, chunk, now, false, None)
+            .await?
+            .iter()
+            .filter(|placement| placement.quiet)
+            .count();
     }
     Ok(quiet)
 }

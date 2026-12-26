@@ -129,7 +129,7 @@ public enum SampleMailboxProvider {
             updates: MxrNowUpdatesCard(
                 message_count: 9,
                 source_count: 6,
-                line: "9 updates from 6 sources",
+                line: "9 notices from 6 sources",
                 since: now.addingTimeInterval(-14400),
                 thread_ids: ["thr-upd-1", "thr-upd-2"],
                 title: "Updates",
@@ -427,7 +427,7 @@ public enum SampleMailboxProvider {
             generated_at: now,
             header: "Updates",
             cut: MxrUpdatesCut(at: now, label: "16:30 digest", title: "Afternoon digest", next_label: "08:30"),
-            headline: "9 updates from 6 sources",
+            headline: "9 notices from 6 sources",
             message_count: 9,
             source_count: 6,
             needs_a_look: [

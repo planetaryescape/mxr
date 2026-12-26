@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { useWaitingSends } from "@/state/waitingSendsStore";
 import { fetchSendOutcome } from "./sendOutcomes";
 import { DraftsRoute } from "./DraftsRoute";
 
@@ -114,6 +115,46 @@ describe("DraftsRoute", () => {
     await waitFor(() => expect(api.cancelScheduledSend).toHaveBeenCalledWith("draft-9"));
   });
 
+  test("cancelling a send that counts down in this window also ends its countdown", async () => {
+    const onUndo = vi.fn<() => void>();
+    const deadline = Date.now() + 10_000;
+    useWaitingSends.setState({
+      waiting: [{ id: 1, summary: "To Ada", draftId: "draft-9", seconds: 10, deadline, onUndo }],
+    });
+    api.cancelScheduledSend.mockClear();
+    api.fetchDrafts.mockResolvedValue({ drafts: [] });
+    api.fetchScheduledSends.mockResolvedValue([
+      { draft_id: "draft-9", send_at: new Date(deadline).toISOString(), subject: "Launch note" },
+    ]);
+    renderWithClient(<DraftsRoute />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(api.cancelScheduledSend).not.toHaveBeenCalled();
+    useWaitingSends.setState({ waiting: [] });
+  });
+
+  test("a message that waits to be sent is listed only as scheduled", async () => {
+    api.fetchDrafts.mockResolvedValue({
+      drafts: [
+        { id: "draft-9", subject: "Launch note", recipients: "ada@example.com" },
+        { id: "draft-2", subject: "Still writing", recipients: "ada@example.com" },
+      ],
+    });
+    api.fetchScheduledSends.mockResolvedValue([
+      {
+        draft_id: "draft-9",
+        send_at: new Date(Date.now() + 30_000).toISOString(),
+        subject: "Launch note",
+      },
+    ]);
+    renderWithClient(<DraftsRoute />);
+
+    expect(await screen.findByRole("button", { name: "Cancel send" })).toBeVisible();
+    expect(await screen.findByText("Still writing")).toBeVisible();
+    expect(screen.getAllByText("Launch note")).toHaveLength(1);
+  });
+
   test("confirms before permanently deleting a local draft", async () => {
     api.fetchDrafts.mockResolvedValue({
       drafts: [
@@ -204,27 +245,27 @@ describe("DraftsRoute", () => {
     });
     renderWithClient(<DraftsRoute />);
 
-    expect(await screen.findByText("local only")).toBeVisible();
-    expect(screen.getByText("sync failed")).toBeVisible();
-    expect(screen.getByText("conflict")).toBeVisible();
+    expect(await screen.findByText("on this computer")).toBeVisible();
+    expect(screen.getByText("not saved online")).toBeVisible();
+    expect(screen.getByText("two versions")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
     await waitFor(() => expect(api.retryDraftSync).toHaveBeenCalledWith("draft-failed"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Keep local" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep this version" }));
     await waitFor(() =>
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_local", 3),
     );
 
     const resolveCallsBeforeKeepRemote = api.resolveDraftConflict.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Keep remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the other version" }));
     expect(api.resolveDraftConflict).toHaveBeenCalledTimes(resolveCallsBeforeKeepRemote);
-    expect(screen.getByText(/Replace local draft with remote version\?/i)).toBeVisible();
-    expect(screen.getByText(/Edited both sides.*revision 3.*Apple Mail subject/i)).toBeVisible();
+    expect(screen.getByText("Use the other version?")).toBeVisible();
+    expect(screen.getByText(/Edited both sides.*Apple Mail subject/i)).toBeVisible();
 
     api.resolveDraftConflict.mockRejectedValueOnce(new Error("stale revision"));
     const fetchCallsBeforeError = api.fetchDrafts.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Replace with remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace this version" }));
     await waitFor(() =>
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_remote", 3),
     );
@@ -259,8 +300,8 @@ describe("DraftsRoute", () => {
       });
       api.fetchOrphanedDrafts.mockResolvedValue([orphan]);
       renderWithClient(<DraftsRoute />);
-      expect(await screen.findByText("Send outcomes")).toBeVisible();
-      expect(await screen.findByText("Acceptance is uncertain. Do not resend.")).toBeVisible();
+      expect(await screen.findByText("Messages to check")).toBeVisible();
+      expect(await screen.findByText(/Don't send it again yet/)).toBeVisible();
       await waitFor(() =>
         expect(fetchSendOutcome).toHaveBeenCalledWith("account-1", "draft:draft-7", {
           target: window.location.origin,
@@ -273,7 +314,7 @@ describe("DraftsRoute", () => {
       expect(screen.queryByRole("button", { name: /Reset|Send now/ })).not.toBeInTheDocument();
       expect(api.resetOrphanedDraft).not.toHaveBeenCalled();
       expect(api.sendStoredDraft).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Check outcome" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await waitFor(() => expect(fetchSendOutcome).toHaveBeenCalledTimes(2));
     });
   });

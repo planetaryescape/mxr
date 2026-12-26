@@ -443,9 +443,15 @@ fn ledger_body(view: &RecordsView<'_>, width: usize, theme: &crate::theme::Theme
         }
         return body;
     }
-    if !ledger.coming_up.is_empty() {
-        body.text("Coming up", secondary.add_modifier(Modifier::BOLD));
-        for moment in &ledger.coming_up {
+    for (heading, moments) in [
+        ("Coming up", &ledger.coming_up),
+        ("Recent changes", &ledger.recent),
+    ] {
+        if moments.is_empty() {
+            continue;
+        }
+        body.text(heading, secondary.add_modifier(Modifier::BOLD));
+        for moment in moments {
             body.text(
                 truncate(
                     &format!("  {}", one_line(&moment.label)),

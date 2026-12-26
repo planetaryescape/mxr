@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 
+import { typesCharacter } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 
 import { useComposeUi } from "./composeUiStore";
@@ -99,14 +100,16 @@ function keepKey(event: KeyboardEvent): void {
   const state = useTypedWhileOpening.getState();
   if (inserting || state.phase === "over" || isComposingKey(event)) return;
   if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
-  const altGraph = event.getModifierState("AltGraph");
-  if (event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph)) return;
+  const typed = typesCharacter(event, undefined, event.getModifierState("AltGraph"));
+  if (!typed && (event.metaKey || event.ctrlKey || event.altKey)) return;
   if (event.key === "Tab") return;
   if (event.key === "Escape") {
     if (state.phase !== "opening") return;
     event.preventDefault();
     event.stopPropagation();
-    useComposeUi.getState().closeCompose();
+    const { expected, cancelExpected, closeCompose } = useComposeUi.getState();
+    if (expected) cancelExpected();
+    else closeCompose();
     return;
   }
   event.stopPropagation();
@@ -114,7 +117,7 @@ function keepKey(event: KeyboardEvent): void {
     event.preventDefault();
     return;
   }
-  if (event.key.length === 1) state.keep(state.typed + event.key);
+  if (typed) state.keep(state.typed + event.key);
   else if (event.key === "Enter") state.keep(`${state.typed}\n`);
   else if (event.key === "Backspace") state.keep(state.typed.slice(0, -1));
   else return;
@@ -135,6 +138,7 @@ function deliver(event: FocusEvent): void {
 
 function leave(event: PointerEvent): void {
   const target = event.target instanceof Element ? event.target : null;
+  useComposeUi.getState().cancelExpected();
   if (useTypedWhileOpening.getState().phase !== "delivering" && !target?.closest(SURFACE))
     useTypedWhileOpening.getState().over();
 }
@@ -144,9 +148,15 @@ export function useKeepTypedWhileOpening(): void {
 
   useLayoutEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
-      if (state.intent?.key === previous.intent?.key) return;
-      if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start();
-      else useTypedWhileOpening.setState({ phase: "over", typed: "" });
+      if (state.expected) {
+        if (state.expected !== previous.expected) useTypedWhileOpening.getState().start();
+        return;
+      }
+      const came = previous.expected !== null;
+      if (state.intent?.key === previous.intent?.key && !came) return;
+      if (state.intent && !state.intent.opensItself) {
+        if (!came) useTypedWhileOpening.getState().start();
+      } else useTypedWhileOpening.setState({ phase: "over", typed: "" });
     });
     window.addEventListener("keydown", keepKey, true);
     window.addEventListener("pointerdown", leave, true);

@@ -1,13 +1,12 @@
-import { Tip } from "@/components/Tip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, RefreshCw, Undo2 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { groupByDay, toggleAll } from "./activityRuns";
 import {
   fetchActivityCount,
   fetchActivityList,
-  formatTimestamp,
   pauseActivity,
   redactActivity,
   resumeActivity,
@@ -15,7 +14,16 @@ import {
   type ActivityTier,
   type ClientKind,
 } from "./api";
-import { describeAction, isRecordingPaused } from "./describeAction";
+import {
+  describeAction,
+  describeContext,
+  describeSource,
+  isRecordingPaused,
+  SOURCE_NAMES,
+} from "./describeAction";
+import { Details } from "@/components/Details";
+import { FilterSelect } from "@/components/FilterSelect";
+import { SectionHeading } from "@/components/SectionHeading";
 import { Page } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import {
@@ -31,68 +39,68 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { undoHistoryMutation } from "@/features/mailbox/api";
-import { plural } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { formatTime, plural } from "@/lib/format";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
-const WINDOWS: { label: string; ms: number | null }[] = [
-  { label: "1h", ms: 3_600_000 },
-  { label: "24h", ms: 86_400_000 },
-  { label: "7d", ms: 7 * 86_400_000 },
-  { label: "30d", ms: 30 * 86_400_000 },
-  { label: "All", ms: null },
+const WINDOWS = {
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 7 * 86_400_000,
+  month: 30 * 86_400_000,
+  all: null,
+} as const;
+type Period = keyof typeof WINDOWS;
+
+const PERIODS: readonly (readonly [Period, string])[] = [
+  ["hour", "Last hour"],
+  ["day", "Last 24 hours"],
+  ["week", "Last 7 days"],
+  ["month", "Last 30 days"],
+  ["all", "All time"],
 ];
 
-const SOURCES: ClientKind[] = [
-  "tui",
-  "cli",
-  "web",
-  "assistant",
-  "agent",
-  "mcp",
-  "script",
-  "human",
-  "daemon",
+const SOURCES: readonly (readonly [ClientKind | "any", string])[] = [
+  ["any", "From anywhere"],
+  ...(Object.entries(SOURCE_NAMES) as [ClientKind, string][]),
 ];
-const TIERS: ActivityTier[] = ["important", "standard", "ephemeral"];
+
+const TIERS: readonly (readonly [ActivityTier | "any", string])[] = [
+  ["any", "Any importance"],
+  ["important", "Important"],
+  ["standard", "Normal"],
+  ["ephemeral", "Minor"],
+];
 
 interface ActivityBrowserProps {
   embedded?: boolean;
 }
 
-function toggle<T>(set: Set<T>, item: T): Set<T> {
-  const next = new Set(set);
-  if (next.has(item)) next.delete(item);
-  else next.add(item);
-  return next;
-}
-
 export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
   const queryClient = useQueryClient();
-  const [windowMs, setWindowMs] = useState<number | null>(86_400_000);
-  const [sources, setSources] = useState<Set<ClientKind>>(new Set());
-  const [tiers, setTiers] = useState<Set<ActivityTier>>(new Set());
+  const [period, setPeriod] = useState<Period>("day");
+  const [source, setSource] = useState<ClientKind | "any">("any");
+  const [tier, setTier] = useState<ActivityTier | "any">("any");
+  const [technical, setTechnical] = useState(false);
   const [prefix, setPrefix] = useState<string>("");
   const [query, setQuery] = useState<string>("");
   const [includeRedacted, setIncludeRedacted] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [confirmRedact, setConfirmRedact] = useState(false);
 
-  const filterParams = useMemo(
-    () => ({
+  const filterParams = useMemo(() => {
+    const windowMs = WINDOWS[period];
+    return {
       since: windowMs !== null ? Date.now() - windowMs : undefined,
-      source: sources.size ? Array.from(sources) : undefined,
-      tier: tiers.size ? Array.from(tiers) : undefined,
+      source: source === "any" ? undefined : [source],
+      tier: tier === "any" ? undefined : [tier],
       prefix: prefix.trim() || undefined,
       query: query.trim() || undefined,
       include_redacted: includeRedacted || undefined,
       limit: 200,
-    }),
-    [windowMs, sources, tiers, prefix, query, includeRedacted],
-  );
+    };
+  }, [period, source, tier, prefix, query, includeRedacted]);
 
   const list = useQuery({
     queryKey: ["activity", "list", filterParams],
@@ -120,7 +128,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error: Error) =>
-      toast.error("Could not pause recording", { description: error.message }),
+      toast.error("Couldn't pause recording", { description: error.message }),
   });
   const resumeMut = useMutation({
     mutationFn: () => resumeActivity(),
@@ -129,17 +137,20 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error: Error) =>
-      toast.error("Could not resume recording", { description: error.message }),
+      toast.error("Couldn't resume recording", { description: error.message }),
   });
   const redactMut = useMutation({
     mutationFn: (ids: number[]) => redactActivity(ids, null, false),
     onSuccess: (data, ids) => {
-      toast.success(`Redacted ${plural(data?.count ?? ids.length, "entry", "entries")}`);
+      toast.success(
+        `Erased the details of ${plural(data?.count ?? ids.length, "entry", "entries")}`,
+      );
       setSelectedIds(new Set());
       setConfirmRedact(false);
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
-    onError: (error: Error) => toast.error("Redaction failed", { description: error.message }),
+    onError: (error: Error) =>
+      toast.error("Couldn't erase the details", { description: error.message }),
   });
 
   const undoMut = useMutation({
@@ -150,239 +161,156 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error: Error) => {
-      toast.error("Could not undo", { description: error.message });
+      toast.error("Couldn't undo that", { description: error.message });
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
     },
   });
 
   const entries: ActivityEntry[] = list.data?.entries ?? [];
 
-  const controls = (
+  const days = groupByDay(entries, technical);
+
+  const recording = paused ? (
+    <div className="mb-4 flex flex-wrap items-center gap-3 border border-rule px-3 py-2">
+      <p className="type-body min-w-0 flex-1 text-text-1">
+        Recording is paused. mxr isn't keeping new activity.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => resumeMut.mutate()}
+        disabled={resumeMut.isPending}
+      >
+        <Play className="size-3.5" />
+        Resume recording
+      </Button>
+    </div>
+  ) : null;
+
+  const filters = (
     <>
-      <Tip label="Refresh activity">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh activity"
-          onClick={() => void queryClient.invalidateQueries({ queryKey: ["activity"] })}
-        >
-          <RefreshCw className="size-3.5" />
-        </Button>
-      </Tip>
-      {paused ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => resumeMut.mutate()}
-          disabled={resumeMut.isPending || marker.isPending}
-        >
-          <Play className="size-3" />
-          Resume recording
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => pauseMut.mutate()}
-          disabled={pauseMut.isPending || marker.isPending}
-        >
-          <Pause className="size-3" />
-          Pause recording
-        </Button>
-      )}
+      <Input
+        type="search"
+        name="activity-search"
+        aria-label="Search activity"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search activity"
+        className="h-8 w-full text-sm sm:w-64"
+      />
+      <FilterSelect label="Period" value={period} options={PERIODS} onChange={setPeriod} />
+      <FilterSelect label="Done from" value={source} options={SOURCES} onChange={setSource} />
     </>
   );
 
   const body = (
-    <div className="grid gap-6 md:grid-cols-[12rem_minmax(0,1fr)]">
-      <aside className="space-y-5" aria-label="Activity filters">
-        <FilterGroup label="Window">
-          {WINDOWS.map((w) => (
-            <Chip key={w.label} active={windowMs === w.ms} onClick={() => setWindowMs(w.ms)}>
-              {w.label}
-            </Chip>
-          ))}
-        </FilterGroup>
-        <FilterGroup label="Source">
-          {SOURCES.map((s) => (
-            <Chip key={s} active={sources.has(s)} onClick={() => setSources(toggle(sources, s))}>
-              {s}
-            </Chip>
-          ))}
-        </FilterGroup>
-        <FilterGroup label="Tier">
-          {TIERS.map((t) => (
-            <Chip key={t} active={tiers.has(t)} onClick={() => setTiers(toggle(tiers, t))}>
-              {t}
-            </Chip>
-          ))}
-        </FilterGroup>
-        <div className="space-y-1">
-          <Label htmlFor="activity-prefix" className="text-xs">
-            Action prefix
-          </Label>
-          <Input
-            id="activity-prefix"
-            value={prefix}
-            onChange={(e) => setPrefix(e.target.value)}
-            placeholder="mail."
-            className="h-8 font-mono text-xs"
-          />
+    <div>
+      {recording}
+      {selectedIds.size > 0 ? (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="type-body mr-auto text-text-1">{selectedIds.size} selected</span>
+          <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+            Clear selection
+          </Button>
+          <Button size="sm" variant="destructive" onClick={() => setConfirmRedact(true)}>
+            Erase details
+          </Button>
         </div>
-        <div className="space-y-1">
-          <Label htmlFor="activity-search" className="text-xs">
-            Search
-          </Label>
-          <Input
-            id="activity-search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="invoice 2026"
-            className="h-8 text-xs"
-          />
-        </div>
-        <div className="flex items-center gap-2">
+      ) : entries.length > 0 ? (
+        <div className="mb-4 flex items-center gap-3 px-2">
           <Checkbox
-            id="activity-redacted"
-            checked={includeRedacted}
-            onCheckedChange={(checked) => setIncludeRedacted(checked === true)}
+            aria-label="Select all shown entries"
+            checked={false}
+            onCheckedChange={() => setSelectedIds(new Set(entries.map((entry) => entry.id)))}
           />
-          <Label htmlFor="activity-redacted" className="text-xs font-normal">
-            Include redacted
-          </Label>
-        </div>
-      </aside>
-
-      <div className="min-w-0">
-        <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-          <span className="font-mono text-2xs text-muted-foreground">
-            {selectedIds.size > 0
-              ? `${selectedIds.size} selected`
-              : count.data
-                ? `${plural(count.data.count, "entry", "entries")} in window`
-                : ""}
+          <span className="type-meta text-text-2">
+            {count.data
+              ? count.data.count > entries.length
+                ? `The latest ${entries.length} of ${plural(count.data.count, "entry", "entries")}`
+                : plural(count.data.count, "entry", "entries")
+              : ""}
           </span>
-          {selectedIds.size > 0 ? (
-            <div className="flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                Clear selection
-              </Button>
-              <Button size="sm" variant="destructive" onClick={() => setConfirmRedact(true)}>
-                Redact selected
-              </Button>
-            </div>
-          ) : null}
         </div>
+      ) : null}
 
-        {list.isPending || listHeld ? (
-          <PageSkeleton rows={8} label="Loading activity" />
-        ) : list.isError ? (
-          <PageError
-            title="Activity unavailable"
-            error={list.error}
-            onRetry={() => void list.refetch()}
+      {list.isPending || listHeld ? (
+        <PageSkeleton rows={8} label="Loading activity" />
+      ) : list.isError ? (
+        <PageError
+          title="Couldn't load your activity"
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
+      ) : entries.length === 0 ? (
+        <PageEmpty
+          title="Nothing here for this period"
+          body="What you do in mxr appears here: mail you archive, send or search for. Choose a longer period to see more."
+          action={
+            period === "all" ? undefined : (
+              <Button size="sm" variant="outline" onClick={() => setPeriod("all")}>
+                Show all time
+              </Button>
+            )
+          }
+        />
+      ) : (
+        days.map((day) => (
+          <section key={day.label} aria-label={day.label} className="mb-6">
+            <SectionHeading className="mb-1 px-2">{day.label}</SectionHeading>
+            <ul>
+              {day.runs.map(({ entry, ids }) => (
+                <Entry
+                  key={entry.id}
+                  entry={entry}
+                  times={ids.length}
+                  technical={technical}
+                  selected={ids.every((id) => selectedIds.has(id))}
+                  onSelect={() => setSelectedIds(toggleAll(selectedIds, ids))}
+                  onUndo={
+                    entry.mutation_id
+                      ? () => entry.mutation_id && undoMut.mutate(entry.mutation_id)
+                      : undefined
+                  }
+                  undoing={undoMut.isPending}
+                />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+
+      <Details className="mt-6" onOpenChange={setTechnical}>
+        <p className="type-meta mb-3 max-w-[65ch] text-text-2">
+          While this is open, each entry also shows its internal name and what it recorded.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <FilterSelect label="Importance" value={tier} options={TIERS} onChange={setTier} />
+          <Input
+            name="activity-prefix"
+            aria-label="Internal name starts with"
+            value={prefix}
+            onChange={(event) => setPrefix(event.target.value)}
+            placeholder="Internal name, such as mail."
+            className="h-8 w-full text-sm sm:w-64"
           />
-        ) : entries.length === 0 ? (
-          <PageEmpty
-            title="No activity in this window"
-            body="Try a wider time range or fewer filters. mxr records actions as you use it."
-          />
-        ) : (
-          <div className="overflow-x-auto border-y border-border/60">
-            <table className="w-full text-sm">
-              <thead className="border-b border-border/60 font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">
-                <tr>
-                  <th className="w-8 px-2 py-2 text-left">
-                    <Checkbox
-                      aria-label="Select all shown entries"
-                      checked={selectedIds.size === entries.length}
-                      onCheckedChange={(checked) =>
-                        setSelectedIds(
-                          checked === true ? new Set(entries.map((e) => e.id)) : new Set(),
-                        )
-                      }
-                    />
-                  </th>
-                  <th className="px-2 py-2 text-left font-normal">Time</th>
-                  <th className="px-2 py-2 text-left font-normal">Source</th>
-                  <th className="px-2 py-2 text-left font-normal">What happened</th>
-                  <th className="px-2 py-2 text-left font-normal">Target</th>
-                  <th className="px-2 py-2 text-left font-normal">Tier</th>
-                  <th className="px-2 py-2 text-left font-normal">Details</th>
-                  <th className="px-2 py-2 text-left font-normal">
-                    <span className="sr-only">Undo</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => (
-                  <tr
-                    key={entry.id}
-                    className={cn(
-                      "border-b border-border/40 last:border-0",
-                      entry.redacted ? "text-muted-foreground" : "hover:bg-muted/30",
-                    )}
-                  >
-                    <td className="px-2 py-1.5">
-                      <Checkbox
-                        aria-label={`Select entry ${entry.id}`}
-                        checked={selectedIds.has(entry.id)}
-                        onCheckedChange={() => setSelectedIds(toggle(selectedIds, entry.id))}
-                      />
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-mono text-2xs tabular-nums">
-                      {formatTimestamp(entry.ts)}
-                    </td>
-                    <td className="px-2 py-1.5 font-mono text-2xs text-primary">{entry.source}</td>
-                    <td title={entry.action} className="whitespace-nowrap px-2 py-1.5 text-sm">
-                      {describeAction(entry.action)}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-mono text-2xs text-muted-foreground">
-                      {entry.target_kind && entry.target_id
-                        ? `${entry.target_kind}:${entry.target_id.slice(0, 12)}`
-                        : (entry.target_kind ?? "")}
-                    </td>
-                    <td className="px-2 py-1.5 text-2xs">{entry.tier}</td>
-                    <td className="max-w-[400px] truncate px-2 py-1.5 font-mono text-2xs text-muted-foreground">
-                      {entry.redacted
-                        ? "(redacted)"
-                        : entry.context
-                          ? JSON.stringify(entry.context).slice(0, 120)
-                          : ""}
-                    </td>
-                    <td className="px-2 py-1.5">
-                      {entry.mutation_id ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 px-2 text-2xs"
-                          disabled={undoMut.isPending}
-                          onClick={() => {
-                            if (entry.mutation_id) undoMut.mutate(entry.mutation_id);
-                          }}
-                        >
-                          <Undo2 className="size-3" />
-                          Undo
-                        </Button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+          <label className="type-body flex min-h-8 items-center gap-2 text-text-1 pointer-coarse:min-h-11">
+            <Checkbox
+              checked={includeRedacted}
+              onCheckedChange={(checked) => setIncludeRedacted(checked === true)}
+            />
+            Show erased entries
+          </label>
+        </div>
+      </Details>
 
       <AlertDialog open={confirmRedact} onOpenChange={setConfirmRedact}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Redact {plural(selectedIds.size, "entry", "entries")}?
+              Erase the details of {plural(selectedIds.size, "entry", "entries")}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Their details are replaced with a tombstone. This cannot be undone.
+              The entries stay in the list, but what they recorded is gone. You can't undo this.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -395,7 +323,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
                 redactMut.mutate(Array.from(selectedIds));
               }}
             >
-              Redact
+              Erase details
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -403,21 +331,42 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
     </div>
   );
 
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["activity"] });
+  const actions = [
+    { label: "Refresh", icon: RefreshCw, onSelect: refresh },
+    ...(paused
+      ? []
+      : [
+          {
+            label: "Pause recording",
+            icon: Pause,
+            onSelect: () => pauseMut.mutate(),
+            disabled: pauseMut.isPending || marker.isPending,
+          },
+        ]),
+  ];
+
   if (embedded)
     return (
-      <div>
-        <div className="mb-4 flex flex-wrap items-center justify-end gap-2">{controls}</div>
+      <div className="mx-auto max-w-[72rem]">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          {filters}
+          <Button variant="ghost" size="sm" onClick={refresh}>
+            <RefreshCw className="size-3.5" />
+            Refresh
+          </Button>
+        </div>
         {body}
       </div>
     );
   return (
     <Page
       title="Activity"
-      description="A local record of what you did in the TUI, CLI and web. It never leaves this machine."
-      width="full"
-      toolbar={controls}
+      description="What you did in mxr. This record stays on this computer."
+      toolbar={filters}
+      overflow={actions}
     >
-      <div className="mx-auto max-w-[84rem]">{body}</div>
+      {body}
     </Page>
   );
 }
@@ -426,39 +375,72 @@ export function ActivityRoute() {
   return <ActivityBrowser />;
 }
 
-function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <fieldset>
-      <legend className="mb-1.5 font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
-        {label}
-      </legend>
-      <div className="flex flex-wrap gap-1">{children}</div>
-    </fieldset>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
+function Entry({
+  entry,
+  times,
+  technical,
+  selected,
+  onSelect,
+  onUndo,
+  undoing,
 }: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
+  entry: ActivityEntry;
+  times: number;
+  technical: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onUndo?: () => void;
+  undoing: boolean;
 }) {
+  const what = describeAction(entry.action, entry.context);
+  const time = formatTime(new Date(entry.ts));
+  const about = entry.redacted ? "Details erased" : (entry.about ?? describeContext(entry.context));
   return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "h-6 rounded-md border px-2 font-mono text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        active
-          ? "border-primary/50 bg-primary-muted text-foreground"
-          : "border-border text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {children}
-    </button>
+    <li className="flex items-start gap-3 rounded-lg px-2 py-2 hover:bg-ink-lamp">
+      <Checkbox
+        className="mt-0.5"
+        aria-label={`Select ${what}, ${time}`}
+        checked={selected}
+        onCheckedChange={onSelect}
+      />
+      <div className="min-w-0 flex-1">
+        <p className="type-body break-words text-text-1">
+          {what}
+          {about ? <span className="text-text-2"> · {about}</span> : null}
+          {times > 1 ? <span className="text-text-2"> · {times} times</span> : null}
+        </p>
+        {technical ? (
+          <p className="type-meta break-all text-text-2">
+            {[
+              entry.action,
+              entry.target_kind && entry.target_id
+                ? `${entry.target_kind}:${entry.target_id}`
+                : entry.target_kind,
+              entry.tier,
+              entry.context && !entry.redacted ? JSON.stringify(entry.context) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        ) : null}
+      </div>
+      {onUndo ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="-my-1.5"
+          disabled={undoing}
+          onClick={onUndo}
+        >
+          <Undo2 className="size-3.5" />
+          Undo
+        </Button>
+      ) : null}
+      <span className="type-meta hidden shrink-0 text-text-2 sm:block">
+        {describeSource(entry.source)}
+      </span>
+      <time className="type-meta w-16 shrink-0 text-right tabular-nums text-text-2">{time}</time>
+    </li>
   );
 }

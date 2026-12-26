@@ -1,5 +1,6 @@
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { inReaderClock } from "@/lib/readerClock";
 export { downloadAttachment, openAttachment } from "./attachmentTransfer";
 export type { AttachmentActionResult } from "./attachmentTransfer";
 
@@ -38,6 +39,16 @@ export interface MailboxQueryParams extends MailboxLensParams {
 
 export function mailboxKey(params: MailboxQueryParams) {
   return ["mailbox", params] as const;
+}
+
+const MAILBOX_PAGE_SIZE = 150;
+
+export function mailboxPageParams(
+  lens: MailboxQueryParams,
+  view: MailboxQueryParams["view"],
+  account: string | null,
+): MailboxQueryParams {
+  return { ...lens, view, limit: MAILBOX_PAGE_SIZE, account };
 }
 
 export const shellKey = ["shell"] as const;
@@ -472,25 +483,35 @@ export function commitUnsubscribePreview(input: {
   });
 }
 
-export function undoMutation(mutationId: string, expiresAt: number) {
-  return requestUndoMutation(mutationId, expiresAt);
+export function undoMutation(mutationId: string, expiresAt: number, timeoutMs?: number) {
+  return requestUndoMutation(mutationId, expiresAt, timeoutMs);
 }
 
 export function undoHistoryMutation(mutationId: string) {
   return requestUndoMutation(mutationId);
 }
 
-function requestUndoMutation(mutationId: string, expiresAt?: number) {
+function requestUndoMutation(mutationId: string, expiresAt?: number, timeoutMs?: number) {
   return mxr().post("/api/v1/mail/mutations/undo", {
     sendBefore: expiresAt,
+    timeoutMs,
     body: { mutation_id: mutationId },
   });
 }
 
-export function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
-  return mxr().get("/api/v1/mail/actions/snooze/presets", {
-    params: { query: { time_zone: timeZone } },
-  });
+function presetInReaderClock(preset: SnoozePreset): SnoozePreset {
+  const { description, wakeAt } = preset;
+  const clock = description?.match(/\d{2}:\d{2}$/)?.[0];
+  if (!description || !clock || !wakeAt) return preset;
+  return { ...preset, description: inReaderClock(description, [{ text: clock, at: wakeAt }]) };
+}
+
+export async function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
+  const answer: { presets: SnoozePreset[] } = await mxr().get(
+    "/api/v1/mail/actions/snooze/presets",
+    { params: { query: { time_zone: timeZone } } },
+  );
+  return { presets: answer.presets.map(presetInReaderClock) };
 }
 
 export function snoozeMessage(input: { messageId: string; until: string }): Promise<unknown> {
@@ -499,10 +520,13 @@ export function snoozeMessage(input: { messageId: string; until: string }): Prom
   });
 }
 
+const WAKE_ANSWER_MS = 60_000;
+
 export function unsnoozeMessage(messageId: string, expiresAt?: number): Promise<unknown> {
   return mxr().post("/api/v1/mail/snoozed/{message_id}/wake", {
     params: { path: { message_id: messageId } },
     sendBefore: expiresAt,
+    timeoutMs: WAKE_ANSWER_MS,
   });
 }
 
@@ -525,4 +549,11 @@ export function explainCategory(messageId: string, categoryId: string) {
   return mxr().get("/api/v1/mail/categories/why", {
     params: { query: { message_id: messageId, category_id: categoryId } },
   });
+}
+
+export function threadPageQuery(threadId: string, focusMessageId?: string) {
+  return {
+    queryKey: ["thread", threadId, "page", focusMessageId ?? ""],
+    queryFn: () => fetchThread(threadId, focusMessageId ? { focus: focusMessageId } : {}),
+  };
 }

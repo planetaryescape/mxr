@@ -71,8 +71,8 @@ export function AssistantSidebar() {
   };
 
   return (
-    <section aria-label="Assistant" className="flex h-full min-h-0 w-full flex-col bg-ink-desk">
-      <header className="flex h-(--shell-topbar-h) shrink-0 items-center gap-1 border-b border-rule bg-ink-room pr-2 pl-4">
+    <div className="flex h-full min-h-0 w-full flex-col bg-ink-desk">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-rule bg-ink-room pr-2 pl-4">
         <CircleDot className="size-4 shrink-0 text-text-2" strokeWidth={1.75} aria-hidden="true" />
         <h2 className="type-body ml-1.5 min-w-0 truncate font-medium text-text-1">
           {data?.title ?? "Assistant"}
@@ -142,7 +142,7 @@ export function AssistantSidebar() {
         ) : conversationId && conversation.isPending ? (
           <p className="type-meta text-text-3">Loading the conversation…</p>
         ) : (
-          <EmptyState disabled={!available || running} onPick={submit} />
+          <EmptyState needsModel={!available} disabled={running} onPick={submit} />
         )}
       </ScrollToEnd>
 
@@ -170,15 +170,15 @@ export function AssistantSidebar() {
             onStop={() => data && stop.mutate(data.id)}
           />
         ) : null}
-        {!available && availability.data?.reason ? (
+        {!available && data && data.items.length > 0 ? (
           <p className="type-body text-text-2">
-            {availability.data.reason}{" "}
+            The assistant has no model, so it can't answer.{" "}
             <Link
               to="/settings/$section"
               params={{ section: "llm" }}
-              className="text-signal hover:underline"
+              className="text-text-1 underline underline-offset-4"
             >
-              AI settings
+              Choose a model
             </Link>
           </p>
         ) : null}
@@ -189,7 +189,7 @@ export function AssistantSidebar() {
           onSend={submit}
         />
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -215,7 +215,7 @@ function HeaderButton({
         aria-label={label}
         aria-pressed={pressed}
         className={cn(
-          "text-text-2 hover:bg-ink-lamp hover:text-text-1",
+          "text-text-2 hover:bg-ink-lamp hover:text-text-1 pointer-coarse:size-11",
           pressed && "bg-ink-lamp text-text-1",
         )}
       >
@@ -233,13 +233,13 @@ function TrustMenu({
   onChange: (enabled: boolean) => void;
 }) {
   const trusted = conversation?.auto_approve ?? false;
+  if (!conversation) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        disabled={!conversation}
         className={cn(
-          "type-meta ml-2 inline-flex shrink-0 items-center gap-0.5 outline-none hover:text-text-1 focus-visible:text-text-1 disabled:opacity-50",
-          trusted ? "text-signal" : "text-text-3",
+          "type-meta ml-1 inline-flex min-h-6 shrink-0 items-center gap-0.5 rounded-sm px-1 outline-none hover:text-text-1 focus-visible:text-text-1 focus-visible:ring-1 focus-visible:ring-signal pointer-coarse:min-h-11",
+          trusted ? "text-signal" : "text-text-2",
         )}
       >
         · {trusted ? "trusted" : "asks first"}
@@ -283,7 +283,7 @@ function Outcome({
                 type="button"
                 aria-expanded={details}
                 onClick={() => setDetails((value) => !value)}
-                className="type-meta mt-1 text-text-3 outline-none hover:text-text-1 focus-visible:text-text-1"
+                className="type-meta mt-1 min-h-6 text-text-2 outline-none pointer-coarse:min-h-11 hover:text-text-1 focus-visible:text-text-1"
               >
                 {details ? "▾" : "▸"} Details
               </button>
@@ -300,7 +300,7 @@ function Outcome({
       return (
         <div className="type-body flex items-center gap-2 text-text-2">
           <span>I stopped after many steps.</span>
-          <Button size="xs" variant="outline" onClick={onContinue}>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={onContinue}>
             Keep going
           </Button>
         </div>

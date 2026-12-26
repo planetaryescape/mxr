@@ -14,6 +14,7 @@ import { useConversations } from "./useAssistant";
 import { KeyChip } from "@/components/KeyChip";
 import { Row, RowVerb } from "@/components/Row";
 import { Button } from "@/components/ui/button";
+import { useHoverChoice } from "@/hooks/useHoverChoice";
 import { formatRelative, plural } from "@/lib/format";
 import { definedKeys } from "@/lib/actions/definition";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
@@ -37,6 +38,7 @@ export function History({
   const queryClient = useQueryClient();
   const list = conversations.data ?? [];
   const [lit, setLit] = useState(0);
+  const onHover = useHoverChoice();
   const litIndex = Math.min(lit, Math.max(0, list.length - 1));
   const [confirming, setConfirming] = useState<AssistantDelete | null>(null);
 
@@ -126,7 +128,7 @@ export function History({
               key={summary.id}
               lit={index === litIndex}
               via="pointer"
-              onMouseEnter={() => setLit(index)}
+              onMouseMove={onHover(() => setLit(index))}
               primary={summary.title}
               secondary={standing(summary)}
               trail={

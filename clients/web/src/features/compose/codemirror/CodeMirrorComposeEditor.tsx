@@ -1,6 +1,8 @@
 import { markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { basicSetup } from "codemirror";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -13,6 +15,7 @@ import {
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
+import { caretFor, rememberCaret } from "./lastCaret";
 
 interface CodeMirrorComposeEditorProps {
   value: string;
@@ -22,6 +25,7 @@ interface CodeMirrorComposeEditorProps {
   onDiscard: () => void;
   onClose?: () => void;
   autoFocus?: boolean;
+  vimKeys?: boolean;
   quiet?: boolean;
   inline?: boolean;
   onSelectionChange?: (selection: { from: number; to: number } | null) => void;
@@ -62,18 +66,18 @@ const tokenTheme = EditorView.theme({
     height: "100%",
     backgroundColor: "var(--background)",
     color: "var(--foreground)",
-    fontSize: "15px",
+    fontSize: "16px",
   },
   ".cm-editor": { height: "100%" },
   ".cm-scroller": {
     overflow: "auto",
     lineHeight: "1.65",
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--font-sans)",
   },
   ".cm-content": {
     minHeight: "100%",
     padding: "20px 20px 56px 20px",
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--font-sans)",
     caretColor: "var(--foreground)",
   },
   ".cm-gutters": { display: "none" },
@@ -85,6 +89,16 @@ const tokenTheme = EditorView.theme({
   },
 });
 
+const textStyle = HighlightStyle.define([
+  { tag: [tags.link, tags.url], color: "var(--primary)", textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "600" },
+  { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.monospace, fontFamily: "var(--font-mono)" },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: "var(--text-2)" },
+]);
+
 const inlineTheme = EditorView.theme({
   "&": { height: "auto" },
   ".cm-editor": { height: "auto" },
@@ -92,8 +106,22 @@ const inlineTheme = EditorView.theme({
   ".cm-content": { minHeight: "320px" },
 });
 
-const vimCursorTheme = Prec.highest(
+const LETTER_SELECTOR = "[data-compose-surface]";
+const CARET_ROOM = 64;
+
+const keepSendInView = EditorView.scrollMargins.of((view) => {
+  const letter = view.dom.closest(LETTER_SELECTOR);
+  if (!letter) return null;
+  const below = letter.getBoundingClientRect().bottom - view.dom.getBoundingClientRect().bottom;
+  return { bottom: Math.max(0, below) + CARET_ROOM };
+});
+
+const inlineExtensions = [inlineTheme, keepSendInView];
+
+const vimTheme = Prec.highest(
   EditorView.theme({
+    ".cm-scroller": { fontFamily: "var(--font-mono)" },
+    ".cm-content": { fontFamily: "var(--font-mono)" },
     ".cm-fat-cursor": {
       background: "color-mix(in oklab, var(--foreground) 35%, transparent)",
     },
@@ -112,6 +140,7 @@ export function CodeMirrorComposeEditor({
   onDiscard,
   onClose,
   autoFocus = false,
+  vimKeys = false,
   quiet = false,
   inline = false,
   onSelectionChange,
@@ -130,7 +159,7 @@ export function CodeMirrorComposeEditor({
   const initialSpansRef = useRef(modelSpans ?? []);
   const callbacksRef = useRef({ onChange, onSave, onSend, onDiscard, onClose, onSelectionChange });
   callbacksRef.current = { onChange, onSave, onSend, onDiscard, onClose, onSelectionChange };
-  const [vimMode, setVimMode] = useState("normal");
+  const [vimMode, setVimMode] = useState("insert");
   const [echoes] = useState(createEditorEchoes);
 
   useEffect(() => {
@@ -159,6 +188,7 @@ export function CodeMirrorComposeEditor({
       parent: hostRef.current,
       state: EditorState.create({
         doc: initialValueRef.current,
+        selection: { anchor: caretFor(initialValueRef.current) },
         extensions: [
           Prec.highest(
             EditorView.domEventHandlers({
@@ -180,11 +210,11 @@ export function CodeMirrorComposeEditor({
             }),
           ),
           basicSetup,
-          markdown(),
-          vimCursorTheme,
-          vim(),
+          markdown({ completeHTMLTags: false }),
+          vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
-          inlineLayout.of(initialInlineRef.current ? inlineTheme : []),
+          syntaxHighlighting(textStyle),
+          inlineLayout.of(initialInlineRef.current ? inlineExtensions : []),
           editableLayout.of([
             EditorView.editable.of(!readOnlyRef.current),
             EditorState.readOnly.of(readOnlyRef.current),
@@ -224,20 +254,28 @@ export function CodeMirrorComposeEditor({
       event.preventDefault();
       view.dispatch(view.state.replaceSelection(String(event.detail)), { userEvent: "input.type" });
     });
-    const cm = getCM(view);
+    const cm = vimKeys ? getCM(view) : null;
+    if (cm) Vim.handleKey(cm, "i", "user");
     cm?.on("vim-mode-change", (event: { mode: string; subMode?: string }) => {
       setVimMode(event.subMode ? `${event.mode} ${event.subMode}` : event.mode);
     });
+    const showCaret = () =>
+      requestAnimationFrame(() => {
+        if (viewRef.current === view)
+          view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+      });
+    view.contentDOM.addEventListener("focus", showCaret, { once: true });
     if (autoFocus) window.setTimeout(() => view.focus(), 0);
     return () => {
+      rememberCaret(view.state.doc.toString(), view.state.selection.main.head);
       view.destroy();
       viewRef.current = null;
     };
-  }, [autoFocus, echoes, editableLayout, inlineLayout]);
+  }, [autoFocus, echoes, editableLayout, inlineLayout, vimKeys]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
-    if (view) view.dispatch({ effects: inlineLayout.reconfigure(inline ? inlineTheme : []) });
+    if (view) view.dispatch({ effects: inlineLayout.reconfigure(inline ? inlineExtensions : []) });
   }, [inline, inlineLayout]);
 
   useLayoutEffect(() => {
@@ -271,9 +309,9 @@ export function CodeMirrorComposeEditor({
   }, [echoes, value, modelSpans]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    <div data-vim-keys={vimKeys ? "" : undefined} className="relative flex h-full min-h-0 flex-col">
       <div ref={hostRef} className="min-h-0 flex-1" />
-      {quiet ? (
+      {!vimKeys ? null : quiet ? (
         <span
           aria-live="polite"
           data-testid="vim-mode"

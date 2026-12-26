@@ -36,6 +36,22 @@ describe("theme preference", () => {
   });
 });
 
+describe("notification preference", () => {
+  test("starts with people and to-dos, and keeps all new mail or a VIP list already chosen", () => {
+    expect(useUiPrefs.getInitialState().notifyAbout).toBe("people-and-todos");
+    expect(migrateUiPrefs({ notificationsEnabled: true, notifyAllNewMail: true }, 7)).toEqual({
+      notificationsEnabled: true,
+      notifyAbout: "everything",
+    });
+    expect(migrateUiPrefs({ vipAllowlist: ["@acme.com"] }, 7)).toMatchObject({
+      notifyAbout: "vips",
+    });
+    expect(
+      migrateUiPrefs({ notificationsEnabled: true, notifyAllNewMail: false, vipAllowlist: [] }, 7),
+    ).toEqual({ notificationsEnabled: true, vipAllowlist: [] });
+  });
+});
+
 describe("reading display preference", () => {
   test("repairs stored values field by field", () => {
     expect(readReadingDisplay(null)).toEqual(DEFAULT_READING_DISPLAY);

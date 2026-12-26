@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
@@ -55,12 +55,15 @@ export async function dismissBreakthrough(messageId: string, threadId: string): 
   });
 }
 
-export function useNowQuery() {
-  const account = useUiPrefs((s) => s.accountScope);
-  return useQuery({
+export function nowQuery(account: string | null) {
+  return queryOptions({
     queryKey: [...NOW_KEY, account ?? "all"],
     queryFn: () => fetchNow(account),
     staleTime: 15_000,
-    refetchInterval: 60_000,
   });
+}
+
+export function useNowQuery() {
+  const account = useUiPrefs((s) => s.accountScope);
+  return useQuery({ ...nowQuery(account), refetchInterval: 60_000 });
 }

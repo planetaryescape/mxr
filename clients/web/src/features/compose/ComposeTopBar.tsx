@@ -73,23 +73,23 @@ export function ComposeTopBar({
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuItem disabled={busy} onSelect={() => onRefresh()}>
                 <RefreshCw className="size-3.5" />
-                {recovery ? "Open saved draft" : "Refresh from daemon"}
-                <DropdownMenuShortcut>⇧⌘R</DropdownMenuShortcut>
+                {recovery ? "Open the saved draft" : "Reload draft"}
+                <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘R</DropdownMenuShortcut>
               </DropdownMenuItem>
               {onRecovery ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onRecovery()}>
                   <RefreshCw className="size-3.5" />
-                  Open preserved edits
+                  Open your other text
                 </DropdownMenuItem>
               ) : null}
               {canServerSave ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onServerSave()}>
                   <Cloud className="size-3.5" />
-                  Save to server draft
-                  <DropdownMenuShortcut>⇧⌘S</DropdownMenuShortcut>
+                  Save to your mail service
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘S</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />
@@ -100,7 +100,6 @@ export function ComposeTopBar({
               >
                 <Trash2 className="size-3.5" />
                 Discard draft
-                <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -139,7 +138,7 @@ export function FromControl({
         {soleChip ? <AccountMark identity={soleChip} size="header" /> : null}
         <span className="min-w-0 truncate text-xs">{sole.name || sole.email}</span>
         <span
-          className="min-w-0 truncate font-mono text-2xs text-muted-foreground sm:max-w-[220px]"
+          className="min-w-0 truncate text-xs tabular-nums text-muted-foreground sm:max-w-[220px]"
           title={senderAddress}
         >
           {senderAddress}

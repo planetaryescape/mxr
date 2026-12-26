@@ -164,7 +164,7 @@ public struct MessagesView: View {
                 }
                 .accessibilityLabel("Show: \(turn.title)")
                 MXFilterChip("Unread", isOn: unreadOnly) { unreadOnly.toggle() }
-                MXFilterChip("Past your pace", isOn: pastPaceOnly) { pastPaceOnly.toggle() }
+                MXFilterChip("Later than usual", isOn: pastPaceOnly) { pastPaceOnly.toggle() }
             }
             .padding(.horizontal, MXSpace.pageX)
         }

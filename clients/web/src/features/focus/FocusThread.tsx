@@ -98,7 +98,7 @@ export function FocusThread({ threadId }: { threadId: string }) {
         resolving={resolve.isPending}
       />
       {folded > 0 ? (
-        <p className="px-5 pt-3 font-mono text-2xs text-muted-foreground">
+        <p className="px-5 pt-3 text-xs tabular-nums text-muted-foreground">
           {plural(folded, "earlier message")} in this conversation
         </p>
       ) : null}

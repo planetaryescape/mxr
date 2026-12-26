@@ -1,6 +1,5 @@
 import { ActionKey } from "@/components/ActionKey";
 import {
-  ArrowLeft,
   Check,
   ListTodo,
   MessageSquareReply,
@@ -24,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { mergePeople, refreshMessages, type MergeSuggestion, type PersonPage } from "./api";
 
 import { ConversationView } from "./Conversation";
+import { BackToMessages } from "./ConversationSkeleton";
 import { ConversationPeople } from "./ConversationPeople";
 import { GotItBar } from "./GotItBar";
 import { type Arrival } from "./messagesView";
@@ -104,20 +104,15 @@ export function PersonPane(props: PersonPaneProps) {
         publishTitle={false}
         titleTestId="person-name"
         purposeTestId="relationship-line"
-        eyebrow={
-          <button
-            type="button"
-            onClick={props.onBack}
-            aria-label="Back to Messages"
-            className="inline-flex min-h-6 items-center gap-1 py-0.5 hover:text-text-1 md:hidden"
-          >
-            <ArrowLeft className="size-3" /> Messages
-          </button>
-        }
+        eyebrow={<BackToMessages onBack={props.onBack} />}
         title={row.title}
         titleContent={<PersonIdentity row={row} interactive={!props.loading} />}
         purpose={page.relationship_line}
-        freshness={<span data-testid="person-header-line">{page.header_line}</span>}
+        freshness={
+          page.header_line ? (
+            <span data-testid="person-header-line">{page.header_line}</span>
+          ) : undefined
+        }
       />
       {/* A phone has no status bar, so the reason shows on the person's own page. */}
       <ReasonLine reason={row.why} className="px-5 pt-2 sm:hidden" />
@@ -195,7 +190,7 @@ export function PersonPane(props: PersonPaneProps) {
                   type="button"
                   data-testid="composer"
                   onClick={props.onReply}
-                  className="flex w-full items-center gap-2 rounded-none border border-rule bg-ink-lamp px-4 py-2.5 text-left text-sm text-text-2 hover:border-text-3"
+                  className="flex w-full items-center gap-2 rounded-xl border border-rule bg-ink-lamp px-4 py-2.5 text-left text-sm text-text-2 hover:border-text-3"
                 >
                   <MessageSquareReply className="size-4 shrink-0" aria-hidden />
                   {draft ? (

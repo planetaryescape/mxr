@@ -21,7 +21,7 @@ Counted across both clients at `f14f0b0b3`:
 
 | Key | What it does today |
 |---|---|
-| `e` | Archive (list); done (Now, Messages, To do); let go (Reading); let go of the source (Updates); **open the email** (Archive); toggle a rule (Rules); edit (drafts, saved searches, highlights); expand steps (assistant) |
+| `e` | Archive (list); done (Now, Messages, To do); let go (Reading); let go of the row (Updates); **open the email** (Archive); toggle a rule (Rules); edit (drafts, saved searches, highlights); expand steps (assistant) |
 | `p` | Sender profile (list); pin (Updates, place); person page (Messages); issuer page (Archive); push a draft (drafts); Paper trail (screener) |
 | `A` | Attachments (list); sweep the place; let go of all (Now, Updates, Reading, catch-up); apply a treatment (Rules); confirm recovery (Diagnostics) |
 | `o` | Open (list); open in the browser (TUI reader); toggle one message (web reader); show as sent (Messages); open the email (modes); override send (web send confirm) |
@@ -97,6 +97,8 @@ Since #233 rebuilt the web dispatcher on 2026-09-27, 51 commits have touched the
 These rules come from the systems that people praise for their keyboards. Each rule cites its sources in the research note.
 
 1. **A key names a verb, and a verb has one key everywhere.** A mode decides what the verb means there, as `e` already does. A context may not reuse a verb's key for a different verb. lazygit's `d`, `n`, `e` and `Space` show the rule working across panels. Its `c`, which means four different things, shows the cost of breaking it. Raycast ships `Keyboard.Shortcut.Common` for exactly this reason.
+
+   One exception, from BK: To do binds `v` (this evening), `m` (tomorrow), `d` (in 3 days) and `w` (next week) as one-key snoozes. In mail those letters are Move to label, Mark read and archive, Draft in your voice and Wake. A to-do is put off many times a day, and BK's Email To-Dos app taught these four letters. The exception covers these four letters in the `todo` context only, not Catch-up, Expired or any other mode. `j`, `k`, `h` and `l` never act on a to-do.
 2. **A single key is earned by frequency.** The palette carries the long tail. Apple's HIG reserves custom shortcuts for "only the most frequently used app-specific commands". Primer says rare and destructive actions get none. A new verb takes a single key only when it is part of a daily flow, and it is visible on the lit row while that is being proved.
 3. **Gmail and vim keys are frozen.** Our verbs fill the gaps without renaming theirs. Outlook, Mimestream, Spark and Shortwave all ship Gmail compatibility because those keys are portable muscle memory. A key moves only when it breaks one of these rules. A key that is merely hard to remember stays where it is.
 4. **Shift means the same verb, further.** It acts on all of the view instead of this item, on the sender instead of the email, or outside mxr instead of inside. Shift on a reader letter shows another part of the email. Any other capital is either a frozen Gmail, vim or A005 key, or one of two named mxr verbs with no lowercase form, `X` and `B`. Apple's HIG: Shift "complements a related shortcut", and you don't add a modifier to an existing key for an unrelated command.
@@ -133,7 +135,7 @@ keep native link semantics: arrows move focus; Enter opens the link. Existing
 reader view and Reading issue/article shortcuts are printed beside their choices.
 
 Messages additionally earns `f` for its frequent four-view cycle, shown in
-the strip (D195), with unchanged Unread/Past your pace toggles. This is local to
+the strip (D195), with unchanged Unread/Later than usual toggles. This is local to
 Messages; mail-list and email-reader `f` remains Forward. Do not impose a
 cycle key on surfaces where it would replace an established mail verb.
 
@@ -162,7 +164,7 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `h` / `Esc` / `q` | Back | See "Back and quit" | V | — |
 | `o` | Open the email itself | List: open the row. Reader: expand or collapse the focused message (Gmail). Modes: the email behind the item | G, 22 | `e` and `v` aliases retire; TUI reader `o` moves to `O` |
 | `O` | Open outside mxr | The browser or original HTML; Reading opens in Marginalia (D121) | rule 4 | Reading `M` |
-| `e` | Done here | Archive (mail); tick off (To do); let go (Reading, Updates source); done (Now, Messages, Focus) | G, 22 | Archive `e` (open email) moves to `o` |
+| `e` | Done here | Archive (mail); tick off (To do); let go (Reading, Updates row); done (Now, Messages, Focus) | G, 22 | Archive `e` (open email) moves to `o` |
 | `E` | Done for everything in view | With a dry-run preview first | rule 4 | `A` let go of all, `S` sweep; export moves to the palette |
 | `[` / `]` | Done here, then previous / next | Reader | G | — |
 | `{` / `}` | Previous / next group | Topic (Messages), year (Archive), section (sidebar, where `Enter` on a section header collapses or expands it) | V paragraph | `[` / `]` in Messages and Archive; sidebar `[` / `]` collapse and expand |
@@ -171,16 +173,17 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `c` | Create what this place holds | Compose (mail); new topic with this person (Messages); new rule, account, saved search, category (their screens) | G, Linear | `n` new on the Rules, Accounts and sidebar screens |
 | `#` | Delete, with undo or preview | Trash (mail); delete a rule, draft, saved search or conversation | G | `d` and `D` deletes; Rules `#` gains a preview |
 | `!` | Spam | Mail | G | — |
-| `s` | Star / pin | Star (mail); pin a person (Messages); pin a source (Updates) | G, 22 | `p` pin (Updates, place); Focus skip moves to `j` |
+| `s` | Star / pin | Star (mail); pin a person (Messages); pin a source (Updates) | G, 22 | `p` pin (Updates, place); Focus skip moves to `n` |
 | `I` / `U` | Mark read / unread | Mail | G | Reading reader's `I` (issue) becomes a tab |
-| `l` / `v` | Label / move to label | Mail | G | — |
+| `l` | Into the lit row | Opens the row, as the right arrow does | V | Labels moves to `T` |
+| `T` / `v` | Label / move to label | Mail. In To do, `v` is Snooze: this evening (rule 1's exception) | mxr, G | `l` labels |
 | `x` / `V` / `*` | Select one / range / by pattern | Every list, the modes included | G, V | — |
 | `u` (and `z`) | Undo | Everywhere; `z` is Gmail's alias in both clients | V, G | TUI `z z` retires |
 | `t` | Make it a to-do | Mail, Now, Messages, Updates ("needs me"), Reading, Archive | 22 (Gmail `Shift+T`) | — |
 | `X` | Take it out of this mode | Picker: lowercase letter moves the email, capital moves the sender, `Enter` means "not here" with no destination | 22 | `T` pass to mode merges in; Not-sure `m x u r e` and new-sender `1`–`4` answer through `X` |
 | `p` | The person or issuer behind this | Sender profile, person page, issuer page | 22 | — |
 | `P` | This sender, always | Mode, never/always, lead time, mute, never summarise | rule 4 | `K` sender menu and tune; `W` whois joins the person page |
-| `b` | Not now | One picker: "Later (no time)" first, then times. Reply later (Messages), read later (Reading), snooze (mail, Now), schedule (To do) | G | `Z` snooze and schedule merge in (D173) |
+| `b` | Snooze | One picker: "Reply later" or "Read later" (no time) first, then times. Reply later (Messages), read later (Reading), snooze (mail, Now, To do). To do also has the four common times on `v`, `m`, `d` and `w` | G | `Z` snooze and schedule merge in (D173) |
 | `,` | Correct what mxr extracted | To-do fields, record fields, mark a record checked | 22 | Archive `v` checked and To do `v` details merge in |
 | `.` | Got it | Messages | 22 | — |
 | `>` | Quote the selection into the reply | Messages, reader | 22 | — |
@@ -189,10 +192,10 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `B` | Brief me | Thread briefing and summary, one verb | A | Reading `B` Later shelf becomes a tab |
 | `D` | Unsubscribe | With evidence and a preview | A | Assistant `D` delete moves to `#` |
 | `A` `L` `R` `H` `M` `S` `Q` `F` | Another part of this email | Attachments, links (and the article or tracker page), reading layout, HTML, remote images, signatures, quoted text, full width | A, rule 4 | Vim viewport `H` `M` `L` retire; To do's `M` and `S` (Microsoft To Do) move to the palette |
-| `m` | Mark read and archive | Mail | mxr | — |
-| `w` | Wake: bring it back now | Snoozed: back in the inbox now. Reply queue: out of the queue. It undoes a Not now (`b`), and `b` sets it again | mxr | The web desk's `w` (Done) moves to `e` |
-| `d` | Draft in your voice | Focus | mxr | — |
-| `C` `T` `W` `Z` | Free | Kept free for verbs that earn a key | — | — |
+| `m` | Mark read and archive | Mail. In To do, Snooze: tomorrow (rule 1's exception) | mxr | — |
+| `w` | Wake: bring it back now | Snoozed: back in the inbox now. Reply queue: out of the queue. It undoes a snooze (`b`), and `b` sets it again. In To do, Snooze: next week (rule 1's exception) | mxr | The web desk's `w` (Done) moves to `e` |
+| `d` | Draft in your voice | Focus. In To do, Snooze: in 3 days (rule 1's exception) | mxr | — |
+| `C` `W` `Z` | Free | Kept free for verbs that earn a key | — | — |
 | `1`–`9` | The Nth visible option | A mode's tabs (To do: Runway, Catch-up, Expired; Reading: Edition, Later, Highlights); picker options; snooze presets | HEY | Global screen digits `1`–`7` move to `g` |
 | `/` | Search here | Search; Archive's ask box | G | — |
 | `?` / `:` | Help / palette | Everywhere; the palette is also `Mod+K` in every client (`Ctrl-k` in the TUI) | G, aerc | TUI gains `:` and `Ctrl-k`; web's mac-only `Ctrl+P` and the TUI's `Ctrl-p` stay as aliases |
@@ -200,14 +203,14 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 
 Four results come out of this table.
 
-- **Every mail and mode context uses the same letters.** Now, Messages, To do, Updates, Reading and Archive differ only in what `Enter`, `e`, `,` and the tabs mean there.
+- **Every mail and mode context uses the same letters.** Now, Messages, To do, Updates, Reading and Archive differ only in what `Enter`, `e`, `,` and the tabs mean there, apart from To do's four snooze letters (rule 1's exception).
 - **Every capital is in one of rule 4's four groups.**
   - `E`, `O`, `P`, `Y` and `V` are wider forms of their lowercase verbs.
   - `A`, `L`, `R`, `H`, `M`, `S`, `Q` and `F` show another part of the email.
   - `G`, `J`, `K`, `N`, `I`, `U` and `D` are frozen keys from Gmail, vim or A005.
-  - `X` and `B` are the two named mxr verbs.
+  - `X`, `B` and `T` are the three named mxr verbs.
 - **The digits stop meaning seven different things.** A digit always picks the Nth thing you can see.
-- **Four letters are free: `C`, `T`, `W` and `Z`.** They can go to a future verb without moving anything. `w` went to Wake on 28 October 2026, once Snoozed and the reply queue had it in both clients, and `d` to Draft in your voice in Focus & reply.
+- **Three letters are free: `C`, `W` and `Z`.** They can go to a future verb without moving anything. `w` went to Wake on 28 October 2026, once Snoozed and the reply queue had it in both clients, and `d` to Draft in your voice in Focus & reply.
 
 ### `g` goes to places, and the case says what kind
 
@@ -231,7 +234,7 @@ The verbs are shared, so a mode's map is short: what `Enter`, `e`, `,` and the t
 |---|---|---|---|---|
 | Now | Open in its mode | Done here | — | — |
 | Messages | Open the person | Done | — | `.` got it, `>` quote, `Mod+Enter` send and next, `{` `}` topic |
-| To do | Do it (pay, open the link) | Tick off | Runway, Catch-up, Expired | `,` fix fields; `Space` peeks at details |
+| To do | Do it (pay, open the link) | Tick off | Runway, Catch-up, Expired | `,` fix fields; `Space` peeks at details; `v` this evening, `m` tomorrow, `d` in 3 days, `w` next week |
 | Updates | Show the routine | Let go of the source | — | `y` copy code, `L` tracker page, `Space` peek |
 | Reading | Read | Let go | Edition, Later, Highlights | `D` unsubscribe, `L` article, `R` layout, `O` Marginalia, `"` highlight |
 | Archive | Open the document | — | — | `/` ask, `y` `Y` copy, `,` fix and check, `{` `}` year |
@@ -311,7 +314,7 @@ A key that completes no binding cancels the prefix and says so ("`g z` is not a 
 Retired keys are listed with the action they moved to.
 
 The crate's tests are the lint. They fail on:
-- a key bound to two verbs within mail and mode contexts;
+- a key bound to two verbs within mail and mode contexts, except To do's `v`, `m`, `d` and `w`: a test holds that list to exactly these four, in `todo` alone, each with a `why` that gives the reason;
 - a reserved key bound below global;
 - a prefix that is also a key on its own;
 - a capital outside rule 4's four groups;
@@ -432,8 +435,8 @@ A per-user layout setting, as Figma chose after automatic detection failed, is d
 
 **Web:**
 - The reserved list exists once (`browserReserved.ts`), and compose chords are checked against it now that they are in the definition. Today `Mod+s` and `Mod+Shift+R` in compose escape the guard.
-- **Tauri.** The desktop shell builds a native menu from the definition's app-level commands, with accelerators. Following the HIG, it lists modifiers in Control, Option, Shift, Command order and does not reuse ⌘W, ⌘N, ⌘Q or ⌘,. macOS App Shortcuts can then remap those commands.
-  - As built in K4 (`clients/desktop/src-tauri/src/menu.rs`): View, Go and Message menus sit between the standard Edit and Window menus. Go is every `g` place from the definition, tools after a separator; Message and View list action ids that a test holds to the definition. A command's title is its action's label, so an App Shortcuts binding survives a key remap. Only actions whose web key is already a modifier chord get an accelerator (`⌘K` palette, `⌘.` assistant). Command plus the verb's letter, as the Raycast table above gives, is not used: a menu accelerator takes the key whenever the page leaves it unhandled, and `⌘B`, `⌘Z` and `⌘A` belong to the composer and text fields. A command runs through the web registry by id, as its key would.
+- **Tauri.** The desktop shell builds a native menu from the definition's app-level commands, with accelerators. Following the HIG, it lists modifiers in Control, Option, Shift, Command order and gives ⌘W, ⌘N, ⌘Q and ⌘, their standard Mac meanings. macOS App Shortcuts can then remap those commands.
+  - As built (`clients/desktop/src-tauri/src/menu.rs`): the menus are File, Edit, View, Go, Message, Window and Help. Go is every `g` place from the definition, tools after a separator. The other menus list action ids that a test holds to the definition. A command's title does not change when its key does, so an App Shortcuts binding survives a remap. An action whose web key is a modifier chord gets that chord as its accelerator (`⌘K` palette, `⌘.` assistant), and New Message has `⌘N` and Settings… has `⌘,`. An action with a plain key shows the key as a badge, which macOS 14 and later draw and which takes no key press. Command plus the verb's letter, as the Raycast table above gives, is not used: a menu accelerator takes the key whenever the page leaves it unhandled, and `⌘B`, `⌘Z` and `⌘A` belong to the composer and text fields. A command runs through the web registry by id, as its key would.
 
 Chromium reserves no keys in an installed app window. Whether Tauri's WKWebView frees `Mod+1`–`9`, `Mod+T` and `Mod+L` is a spike, S-K1. Until it is answered, the web app treats the desktop window like a browser tab.
 
@@ -551,7 +554,7 @@ D163 to D173 are recorded in [15-decision-log.md](15-decision-log.md). In summar
 | D170 | Single-key shortcuts can be turned off and remapped in both clients (WCAG 2.1.4), with layout, IME and terminal rules enforced by lint |
 | D171 | Retired keys show where their action went for two releases and never run it |
 | D172 | Keys move in four rungs, and the first two change no key |
-| D173 | Not now is one verb on Gmail's `b`: a picker with Later (no time) first, then times; `Z` is freed |
+| D173 | Not now is one verb on Gmail's `b`: a picker with Later (no time) first, then times; `Z` is freed. D224 renames it Snooze |
 
 ## Open questions
 

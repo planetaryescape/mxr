@@ -64,7 +64,7 @@ vi.mock("@/features/recovery/RecoveryNotice", () => ({
 vi.mock("@/features/mailbox/ListWithReader", () => ({
   ListWithReader: (props: {
     title: string;
-    meta?: ReactNode;
+    meta?: ReactNode | ((kept: number) => ReactNode);
     toolbar?: ReactNode;
     groups: MessageGroupView[];
     empty: ReactNode;
@@ -74,7 +74,7 @@ vi.mock("@/features/mailbox/ListWithReader", () => ({
   }) => (
     <div>
       <h1>{props.title}</h1>
-      <p>{props.meta}</p>
+      <p>{typeof props.meta === "function" ? props.meta(0) : props.meta}</p>
       {props.toolbar}
       <button onClick={props.onFilterKey}>Run filter shortcut</button>
       {props.groups.length === 0 ? (
@@ -248,7 +248,7 @@ describe("SearchResultsRoute", () => {
     expect(screen.queryByText("Subject 2")).not.toBeInTheDocument();
   });
 
-  test("no exact matches offers hybrid search", async () => {
+  test("no match for the words offers a search by meaning", async () => {
     searchApi.fetchSearch.mockResolvedValue({
       scope: "threads",
       sort: "relevance",
@@ -259,11 +259,48 @@ describe("SearchResultsRoute", () => {
     });
     renderWithQueryClient(<SearchResultsRoute />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Try hybrid search" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search by meaning too" }));
 
     expect(router.navigate).toHaveBeenCalledWith({
       to: "/search",
       search: expect.objectContaining({ q: "invoice", mode: "hybrid" }),
     });
+  });
+
+  test("a search for a name after from: offers the name as words", async () => {
+    router.search = { ...router.search, q: "from:samir" };
+    searchApi.fetchSearch.mockResolvedValue({
+      scope: "threads",
+      sort: "relevance",
+      mode: "lexical",
+      total: 0,
+      has_more: false,
+      groups: [],
+    });
+    renderWithQueryClient(<SearchResultsRoute />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Search for samir" }));
+
+    expect(router.navigate).toHaveBeenCalledWith({
+      to: "/search",
+      search: expect.objectContaining({ q: "samir" }),
+    });
+  });
+
+  test("trashing every result says nothing is left, not that the words are wrong", async () => {
+    router.search = { ...router.search, q: "from:ada" };
+    renderWithQueryClient(<SearchResultsRoute />);
+    await screen.findByText("Subject 1");
+
+    act(() => {
+      usePendingMailOps.getState().add({
+        id: "op-trash-all",
+        action: "trash",
+        messageIds: new Set(["msg-1", "msg-2"]),
+      });
+    });
+
+    expect(await screen.findByText("Nothing left in this search")).toBeVisible();
+    expect(screen.queryByText("No matches")).not.toBeInTheDocument();
   });
 });

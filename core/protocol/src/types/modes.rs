@@ -109,7 +109,7 @@ pub struct ModeMembershipData {
     pub name: String,
     /// "g x".
     pub key: String,
-    /// "Here because: Sam wrote to you and you've written to them (rule)."
+    /// "Here because: Sam wrote to you and you've written to them."
     pub reason: String,
     /// The line other modes show: "Also in Todos: Sign the lease, act by
     /// Mon 13 Oct · due Wed 15 Oct".
@@ -124,6 +124,9 @@ pub struct ModeMembershipData {
     /// "automated", "newsletter", "copied", "task", "record".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The clock times in `also_in`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// A first-time sender's one question, asked on their row in the mode
@@ -292,6 +295,13 @@ pub struct RailLinkData {
     /// "Every sender you've decided on, and new ones to decide."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What waits on the page. Only the Screener has one: the count of
+    /// `account_id`'s queue, the same as the desk's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// The account whose queue `count` counts and the page opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<mxr_core::id::AccountId>,
 }
 
 /// Returned by `Request::GetRail`.
@@ -303,6 +313,10 @@ pub struct RailData {
     pub entries: Vec<RailEntryData>,
     /// Under More: the Screener (off the rail, D117) and the rest.
     pub more: Vec<RailLinkData>,
+    /// Threads on the desk's Waiting lane. A client words "Not now" for one
+    /// as "bring back if nobody replies" without reading the desk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_threads: Option<Vec<mxr_core::id::ThreadId>>,
 }
 
 #[cfg(test)]

@@ -109,13 +109,14 @@ pub async fn find_with_context(
         }
         if let (Some(by_order), Some(order_number)) = (by_order, &signal.order_number) {
             let same_shop = |d: &Delivery| {
-                compute_dedup_key(
-                    None,
-                    d.merchant.as_deref().or(d.carrier.as_deref()),
-                    d.order_number.as_deref(),
-                )
-                .as_deref()
-                    == Some(by_order.as_str())
+                one_names_only_the_carrier(d, signal)
+                    || compute_dedup_key(
+                        None,
+                        d.merchant.as_deref().or(d.carrier.as_deref()),
+                        d.order_number.as_deref(),
+                    )
+                    .as_deref()
+                        == Some(by_order.as_str())
             };
             let mut candidates: Vec<Delivery> = store
                 .deliveries_by_order(account_id, order_number)
@@ -195,6 +196,20 @@ pub async fn find_with_context(
         }
     }
     Ok(None)
+}
+
+/// A carrier's email often has the shop's order number and not the shop.
+fn one_names_only_the_carrier(existing: &Delivery, signal: &DeliverySignal) -> bool {
+    let named = |value: &Option<String>| {
+        value
+            .as_deref()
+            .map(|name| name.trim().to_ascii_lowercase())
+            .filter(|name| !name.is_empty())
+    };
+    let carrier = named(&existing.carrier);
+    carrier.is_some()
+        && carrier == named(&signal.carrier)
+        && named(&existing.merchant).is_none() != named(&signal.merchant).is_none()
 }
 
 fn merchants_compatible(existing: &Delivery, signal: &DeliverySignal) -> bool {
@@ -809,6 +824,23 @@ mod tests {
             upgraded[0].tracking_number.as_deref(),
             Some("1Z5R89390357567127")
         );
+
+        for shop_first in [true, false] {
+            let mut shop = signal(InTransit, None, Some("Dell"), Some("402-118"));
+            shop.carrier = Some("DPD".into());
+            let mut carrier = signal(Delivered, None, None, Some("402-118"));
+            carrier.carrier = Some("dpd".into());
+            carrier.dedup_key = carrier.order_key();
+            let emails = if shop_first {
+                [(0, shop), (1, carrier)]
+            } else {
+                [(1, carrier), (0, shop)]
+            };
+            let rows = stored(&emails).await;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].merchant.as_deref(), Some("Dell"));
+            assert_eq!(rows[0].status, "delivered");
+        }
 
         let mut ups_a = signal(InTransit, Some("1Z111"), Some("Shop Alpha"), Some("A-1"));
         ups_a.carrier = Some("ups".into());

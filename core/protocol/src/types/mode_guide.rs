@@ -37,6 +37,9 @@ pub struct HintData {
     pub anchor: String,
     /// One sentence that names its key.
     pub text: String,
+    /// The same tip for a touch screen: it names no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touch_text: Option<String>,
     /// The key the hint names, with its verb in this mode.
     pub key: ModeKeyData,
     /// Dismissed by Esc or by acting on the element, in any client.
@@ -69,8 +72,7 @@ pub struct ModeGuideData {
     /// How the mode works in one or two sentences. Only `?` and `mxr modes
     /// explain` show it: nothing teaches at the top of the page.
     pub about: String,
-    /// How every row's why line reads: `{evidence}` and `{source}` are
-    /// filled per row.
+    /// How every row's why line reads: `{evidence}` is filled per row.
     pub why_template: String,
     /// Every key the mode answers to, with its verb, for `?` and the footer.
     pub keys: Vec<ModeKeyData>,
@@ -88,6 +90,8 @@ pub struct HintCopy {
     /// `{key}` stands for this hint's key and `{key:<action id>}` for
     /// another's, filled in from the key definition when served.
     pub text: &'static str,
+    /// The same tip for a touch screen: it names what to tap, never a key.
+    pub touch: &'static str,
     /// The key definition's action id, and the verb it does here.
     pub key: (&'static str, &'static str),
 }
@@ -106,6 +110,7 @@ impl HintCopy {
             id: self.id.to_string(),
             anchor: self.anchor.to_string(),
             text: fill_keys(self.text, &key, key_of),
+            touch_text: Some(self.touch.to_string()),
             key: ModeKeyData {
                 key,
                 verb: self.key.1.to_string(),
@@ -205,7 +210,8 @@ pub const fn done_here_hint(action: &'static str) -> HintCopy {
     HintCopy {
         id: "done_here",
         anchor: "The toast after the first e (done here) on a conversation",
-        text: "Done here ({key}) only clears this mode; it stays in Todos until done there.",
+        text: "Done here ({key}) clears it from this page. If it also has a to-do, that stays in Todos.",
+        touch: "Done here clears it from this page. If it also has a to-do, that stays in Todos.",
         key: (action, "done here"),
     }
 }
@@ -218,6 +224,7 @@ pub const fn let_go_digest_hint(action: &'static str) -> HintCopy {
         id: "updates.let_go",
         anchor: "The first \"Let go of this digest\" button",
         text: "{key} lets go of this digest only; new mail arrives in the next one.",
+        touch: "This lets go of this digest only; new mail arrives in the next one.",
         key: (action, "let go of digest"),
     }
 }
@@ -231,6 +238,10 @@ const TODO_KEYS: &[(&str, &str)] = &[
     ("todo.dismiss", "correct to-do"),
     ("todo.open-email", "open the email"),
     ("todo.details", "peek"),
+    ("todo.later-evening", "this evening"),
+    ("todo.later-tomorrow", "tomorrow"),
+    ("todo.later-days", "in 3 days"),
+    ("todo.later-week", "next week"),
     ("mail.undo", "undo"),
     ("todo.catchup", "catch up"),
     ("shell.help", "what is this"),
@@ -245,7 +256,7 @@ pub const TODO_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: todo_copy::CLEAR_FOR_NOW,
     lands_here: "Bills, failed payments, renewals, invites to answer, links to verify, forms to sign and promises you made.",
     about: todo_copy::ABOUT,
-    why_template: "Here because: \"{evidence}\" ({source}).",
+    why_template: "Here because: \"{evidence}\".",
     keys: TODO_KEYS,
     first_run_line: todo_copy::FIRST_RUN_LINE,
     hints: &[
@@ -253,12 +264,14 @@ pub const TODO_GUIDE: ModeGuideCopy = ModeGuideCopy {
             id: "todo.runway",
             anchor: "The first row",
             text: "Press {key} to tick this off, or {key:todo.open-email} to open the email it came from.",
+            touch: "Tap the box to tick this off, or the row to see where it came from.",
             key: ("todo.done", "tick off"),
         },
         HintCopy {
             id: "todo.catchup",
             anchor: "The first catch-up line",
             text: "These came in before mxr sorted your mail. {key} goes through them: keep or let go of each.",
+            touch: "These came in before mxr sorted your mail. Go through them to keep or let go of each.",
             key: ("todo.catchup", "catch up"),
         },
     ],
@@ -285,7 +298,7 @@ pub const NOW_GUIDE: ModeGuideCopy = ModeGuideCopy {
     never_had_any: now_copy::NEVER_HAD_ANY,
     add_one: "",
     clear_for_now: now_copy::CLEAR,
-    lands_here: "People waiting on you, things due soon, the latest updates and, after 17:00, one thing to read.",
+    lands_here: "People waiting on you, things due soon, the latest notices and, in the evening, one thing to read.",
     about: now_copy::ABOUT,
     why_template: "Here because: {evidence}.",
     keys: NOW_KEYS,
@@ -294,7 +307,8 @@ pub const NOW_GUIDE: ModeGuideCopy = ModeGuideCopy {
         HintCopy {
             id: "now.from_mode",
             anchor: "The first row, and its reason in the status bar",
-            text: "Each row comes from a mode; {key} opens it there.",
+            text: "Each row comes from a mode, such as Messages or Todos; {key} opens it there.",
+            touch: "Each row comes from a mode, such as Messages or Todos. Tap a row to open it there.",
             key: ("now.open", "open in its mode"),
         },
         done_here_hint("now.done"),
@@ -311,7 +325,7 @@ const MESSAGES_KEYS: &[(&str, &str)] = &[
     ("messages.got-it", "got it"),
     ("messages.done", "done here"),
     ("messages.to-do", "make it a to-do"),
-    ("messages.reply-later", "not now"),
+    ("messages.reply-later", "snooze"),
     ("messages.pin", "pin"),
     ("messages.new-topic", "new topic"),
     ("messages.prev-topic", "previous topic"),
@@ -331,7 +345,7 @@ pub const MESSAGES_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: messages_copy::CLEAR,
     lands_here: messages_copy::LANDS_HERE,
     about: messages_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}).",
+    why_template: "Here because: {evidence}.",
     keys: MESSAGES_KEYS,
     first_run_line: messages_copy::FIRST_RUN_LINE,
     hints: &[
@@ -339,12 +353,14 @@ pub const MESSAGES_GUIDE: ModeGuideCopy = ModeGuideCopy {
             id: "messages.topics",
             anchor: "The first topic list on a person's page",
             text: "Every conversation with this person, yours to answer first; {key} and {key:messages.prev-topic} step through them.",
+            touch: "Every conversation with this person, yours to answer first. Tap one to read it.",
             key: ("messages.next-topic", "next topic"),
         },
         HintCopy {
             id: "messages.got_it",
             anchor: "Got it, the first time it has focus",
             text: "Got it ({key}) sends a short note that you've seen it and takes them off Your turn.",
+            touch: "Got it sends a short note that you've seen it and takes them off Your turn.",
             key: ("messages.got-it", "got it"),
         },
         done_here_hint("messages.done"),
@@ -377,7 +393,7 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: archive_copy::CLEAR_FOR_NOW,
     lands_here: archive_copy::LANDS_HERE,
     about: archive_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}).",
+    why_template: "Here because: {evidence}.",
     keys: ARCHIVE_KEYS,
     first_run_line: archive_copy::FIRST_RUN_LINE,
     hints: &[
@@ -386,12 +402,14 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
             anchor: "The first record row",
             text:
                 "Each row is one order, trip or bill, not an email; {key} opens the email it came from.",
+            touch: "Each row is one order, trip or bill, not an email.",
             key: ("archive.open-email", "the email"),
         },
         HintCopy {
             id: "archive.answer",
             anchor: "The first answer to a question",
             text: "{key} copies what this answer found; {key:archive.open-document} opens the document.",
+            touch: "You can copy what this answer found, or open its document.",
             key: ("archive.copy-reference", "copy reference"),
         },
     ],
@@ -400,7 +418,7 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
 /// Notices' keys: the digest is let go in one key, a source in another.
 const UPDATES_KEYS: &[(&str, &str)] = &[
     ("updates.let-go-all", "let go of digest"),
-    ("updates.let-go-source", "let go of this source"),
+    ("updates.let-go-source", "let go of this row"),
     ("updates.pin", "pin latest email"),
     ("updates.needs-me", "this needs me"),
     ("updates.tune", "tune a source"),
@@ -428,13 +446,15 @@ pub const UPDATES_GUIDE: ModeGuideCopy = ModeGuideCopy {
             id: "updates.suggestion",
             anchor: "The first suggested to-do in Needs a look",
             text: "Nothing becomes a to-do on its own; {key} adds this one to Todos.",
+            touch: "Nothing becomes a to-do on its own. You choose which ones to add to Todos.",
             key: ("updates.needs-me", "this needs me"),
         },
         HintCopy {
             id: "updates.source",
             anchor: "The first source line",
-            text: "{key} lets go of this source only; the rest of the digest stays.",
-            key: ("updates.let-go-source", "let go of this source"),
+            text: "{key} lets go of this row only; the rest of the digest stays.",
+            touch: "This lets go of this row only; the rest of the digest stays.",
+            key: ("updates.let-go-source", "let go of this row"),
         },
         let_go_digest_hint("updates.let-go-all"),
     ],
@@ -464,7 +484,7 @@ pub const READING_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: reading_copy::CLEAR_FOR_NOW,
     lands_here: reading_copy::LANDS_HERE,
     about: reading_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}). {fades}",
+    why_template: "Here because: {evidence}. {fades}",
     keys: READING_KEYS,
     first_run_line: reading_copy::FIRST_RUN_LINE,
     hints: &[READING_FADING_HINT, READING_LINK_HINT],
@@ -475,6 +495,7 @@ pub const READING_FADING_HINT: HintCopy = HintCopy {
     id: "reading.fading",
     anchor: "The first Fading band",
     text: "These go within a day; {key} keeps one on Later, which never fades.",
+    touch: "These go within a day. Move one to Later to keep it: Later never fades.",
     key: ("reading.later", "later"),
 };
 
@@ -484,6 +505,7 @@ pub const READING_LINK_HINT: HintCopy = HintCopy {
     id: "reading.link",
     anchor: "The first link under a digest",
     text: "Each link is its own item; {key} fetches its article, and only then does mxr contact that site.",
+    touch: "Each link is its own item. mxr contacts its site only when you ask for the article.",
     key: ("reading.article", "fetch the linked article"),
 };
 

@@ -5,14 +5,14 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { READING_KEEP, READING_LATER, readingNotNow } from "@/features/mail-actions/notNow";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Bookmark } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { ReadingSkeleton } from "@/features/modes/ModeSkeletons";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { NextPlace } from "@/features/modes/NextPlace";
@@ -28,7 +28,9 @@ import { useScopeController } from "@/lib/keys/controllers";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
+import { litRow } from "@/lib/listAdvance";
 import { shownShortcut, stripKeys, withKey } from "@/lib/actions/definition";
+import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useThreadModesMap } from "@/features/modes/membership";
@@ -43,7 +45,6 @@ import {
   type ReadingItem,
   type ReadingSource,
 } from "./api";
-import { LetGoAllDialog, ReadingUnsubscribeDialog } from "./ReadingDialogs";
 import { ReadingIssueRow, ReadingLinkRow, type RowHandlers } from "./ReadingRows";
 import {
   editionEntries,
@@ -67,6 +68,11 @@ import { PageFrame } from "@/components/PageFrame";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+
+const loadDialogs = loader(() => import("./ReadingDialogs"));
+const ReadingUnsubscribeDialog = lazyNamed(loadDialogs, "ReadingUnsubscribeDialog");
+const LetGoAllDialog = lazyNamed(loadDialogs, "LetGoAllDialog");
 
 export const EDITION_KEY = (scope: string) => [...READING_KEY, "edition", scope] as const;
 
@@ -94,7 +100,7 @@ export function sourceOf(edition: ReadingEdition | undefined, item: ReadingItem)
 
 function laterHow(): string {
   const key = shownShortcut("reading.later");
-  return key ? `Press ${formatChord(key)} on` : "Choose Later on";
+  return key && hasKeyboard() ? `Press ${formatChord(key)} on` : "Choose Read later on";
 }
 
 export function ReadingRoute({ view }: { view?: "later" }) {
@@ -147,7 +153,7 @@ function Edition({ status, view }: { status: ReturnType<typeof useEdition>; view
       />
       {phase !== "ready" ? (
         <ReadingSkeleton shown={phase === "skeleton"} later={view === "later"} />
-      ) : status.isError ? (
+      ) : status.isError && !data ? (
         <PageError
           framed
           title="Couldn't load Newsletters"
@@ -163,16 +169,18 @@ function Edition({ status, view }: { status: ReturnType<typeof useEdition>; view
           finished={finished}
         />
       ) : null}
-      {dialog?.kind === "unsubscribe" ? (
-        <ReadingUnsubscribeDialog source={dialog.source} onClose={() => setDialog(null)} />
-      ) : null}
-      {dialog?.kind === "let-go-all" ? (
-        <LetGoAllDialog
-          threadIds={dialog.threadIds}
-          titles={dialog.titles}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
+      <Suspense fallback={null}>
+        {dialog?.kind === "unsubscribe" ? (
+          <ReadingUnsubscribeDialog source={dialog.source} onClose={() => setDialog(null)} />
+        ) : null}
+        {dialog?.kind === "let-go-all" ? (
+          <LetGoAllDialog
+            threadIds={dialog.threadIds}
+            titles={dialog.titles}
+            onClose={() => setDialog(null)}
+          />
+        ) : null}
+      </Suspense>
     </>
   );
 }
@@ -199,14 +207,14 @@ function EditionHeader({
   const anything = (edition?.bands.length ?? 0) > 0;
   return (
     <PageFrame
-      title={view === "later" ? "Later" : "Newsletters"}
+      title={view === "later" ? "Read later" : "Newsletters"}
       purpose={
         view === "later"
           ? "What you kept to read. It never fades."
           : (guide?.header ?? edition?.header ?? "")
       }
       tabs={
-        <nav aria-label="Newsletters views" className="-mb-px flex h-8 gap-6">
+        <nav aria-label="Newsletters views" className="-mb-px flex h-8 gap-6 pointer-coarse:h-11">
           <Link
             to="/newsletters"
             title={withKey("Edition", "reading.edition")}
@@ -219,14 +227,15 @@ function EditionHeader({
           <Link
             to="/newsletters"
             search={{ view: "later" }}
-            title={withKey("Later", "reading.later-shelf")}
+            title={withKey("Read later", "reading.later-shelf")}
             aria-keyshortcuts={shownShortcut("reading.later-shelf")}
             data-testid="later-count"
             aria-current={view === "later" ? "page" : undefined}
             className={pageTabClass(view === "later")}
           >
             <Bookmark aria-hidden className="mr-1 inline size-3.5" />
-            Later <span className="type-meta ml-1 text-text-3">{later}</span>
+            Read later
+            {later > 0 ? <span className="type-meta ml-1 text-text-3">{later}</span> : null}
           </Link>
         </nav>
       }
@@ -234,6 +243,8 @@ function EditionHeader({
         view !== "later" && anything ? (
           <Button
             size="sm"
+            variant="ghost"
+            className="text-text-2"
             aria-keyshortcuts={shownShortcut("reading.let-go-all")}
             onClick={onLetGoAll}
           >
@@ -273,7 +284,7 @@ function Bands({
     () =>
       view === "later"
         ? edition.later.length > 0
-          ? [{ band: "earlier" as const, label: "Later", items: edition.later }]
+          ? [{ band: "earlier" as const, label: "Read later", items: edition.later }]
           : []
         : visibleBands(edition, hidden),
     [edition, hidden, view],
@@ -289,9 +300,13 @@ function Bands({
       .find((item) => item.links?.some((link) => link.item_key === linked));
     if (parent) setExpanded((previous) => new Set(previous).add(parent.item_key));
   }, [bands, entries]);
-  const index = Math.max(
-    0,
+  const index = litRow(
     entries.findIndex((entry) => entry.key === cursorKey),
+    params.threadId
+      ? entries.findIndex(
+          (entry) => entry.kind === "item" && entry.item.thread_id === params.threadId,
+        )
+      : undefined,
   );
   const current: EditionEntry | undefined = entries[index];
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
@@ -314,6 +329,7 @@ function Bands({
   });
   const linkHint = useHint("reading", "reading.link", {
     ready: onEdition && current?.kind === "link",
+    at: current?.key,
   });
   const closeHint = useActiveHintDismiss();
 
@@ -356,7 +372,7 @@ function Bands({
   const letGoItem = useCallback(
     (item: ReadingItem) => {
       if (view === "later") void answerLater(item.item_key, false);
-      else void letGo([item.thread_id]);
+      else void letGo([item.thread_id], item.title);
     },
     [view],
   );
@@ -546,8 +562,8 @@ function Bands({
         <PageEmpty
           framed
           glyph="reading"
-          title="Nothing on Later"
-          body={`${laterHow()} an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
+          title="Nothing to read later"
+          body={`${laterHow()} an item or a link to keep it here. Items here never fade, and a link's article is saved so it reads offline.`}
         />
       );
     }
@@ -571,7 +587,7 @@ function Bands({
                 search={{ view: "later" }}
                 className="text-sm underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >
-                Open Later
+                Open Read later
               </Link>
             ) : undefined
           }
@@ -615,7 +631,7 @@ function Bands({
               </SectionHeading>
             ) : null}
             {band.band === "fading" && fadingHint.hint ? (
-              <AnchoredHint
+              <PageHint
                 hint={fadingHint.hint}
                 onDismiss={fadingHint.dismiss}
                 className="mx-5 mb-2"
@@ -645,10 +661,8 @@ function Bands({
                         via={via.current}
                         handlers={handlers}
                         hint={
-                          linkHint.hint &&
-                          current?.kind === "link" &&
-                          current.key === link.item_key ? (
-                            <AnchoredHint hint={linkHint.hint} onDismiss={linkHint.dismiss} />
+                          linkHint.hint && linkHint.at === link.item_key ? (
+                            <PageHint hint={linkHint.hint} onDismiss={linkHint.dismiss} />
                           ) : undefined
                         }
                       />
@@ -658,7 +672,7 @@ function Bands({
                         <button
                           type="button"
                           onClick={() => handlers.onToggleLinks(item.item_key)}
-                          className="type-meta h-8 px-3 text-text-3 hover:text-text-1"
+                          className="type-meta h-8 pointer-coarse:h-11 px-3 text-text-3 hover:text-text-1"
                         >
                           + {more} more
                         </button>

@@ -289,6 +289,67 @@ async fn stale_discard_preserves_the_saved_draft_and_compose_file() {
 }
 
 #[tokio::test]
+async fn an_editor_learns_that_its_draft_is_gone_and_can_still_be_discarded() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let account_id = AccountId::new();
+    let draft_id = DraftId::new();
+    let store = FakeDraftStore::with(vec![markdown_draft(
+        &draft_id,
+        &account_id,
+        "Shared reply",
+        "original",
+        Utc::now(),
+    )]);
+    let responder = draft_store_responder(store.clone(), sample_account(&account_id));
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::DeleteDraft { .. } => Some(Response::Error {
+                message: "Draft not found".into(),
+                kind: mxr_protocol::IpcErrorKind::NotFound,
+                code: "draft_not_found".into(),
+                retryable: false,
+                details: None,
+            }),
+            other => responder(other),
+        },
+        None,
+    )
+    .await;
+    let addr = serve(socket_path).await;
+    let client = test_http_client();
+    let path = restore_session_path(&client, addr, &draft_id).await;
+    store.clear();
+    let post = |endpoint: &str, body: serde_json::Value| {
+        client
+            .post(format!(
+                "http://{addr}/api/v1/mail/compose/session/{endpoint}"
+            ))
+            .bearer_auth(TEST_AUTH_TOKEN)
+            .json(&body)
+            .send()
+    };
+    let discarded = post(
+        "discard",
+        json!({ "draft_path": path, "expected_revision": 1 }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(discarded.status(), reqwest::StatusCode::OK);
+    assert!(!Path::new(&path).exists());
+
+    let update = json!({
+        "draft_path": path, "expected_revision": 1, "to": "alice@example.com", "cc": "",
+        "bcc": "", "subject": "Shared reply", "from": "me@example.com", "body": "typed later",
+    });
+    let refused = post("update", update).await.unwrap();
+    assert_eq!(refused.status(), reqwest::StatusCode::GONE);
+    let error: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(error["code"], "draft_gone");
+}
+
+#[tokio::test]
 async fn compose_validation_errors_are_422_and_never_reach_the_daemon() {
     let temp = TempDir::new().unwrap();
     let socket_path = temp.path().join("mxr.sock");
@@ -419,6 +480,60 @@ async fn a_sent_message_reports_success_even_when_session_cleanup_fails() {
         .unwrap()
         .starts_with("Couldn't remove the session file"));
     std::fs::remove_dir_all(&draft_path).unwrap();
+}
+
+#[tokio::test]
+async fn a_send_whose_hold_was_cancelled_says_so_and_keeps_the_letter() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let account = sample_account(&AccountId::new());
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::ListAccounts => ok(ResponseData::Accounts {
+                accounts: vec![account.clone()],
+            }),
+            Request::SendDraft {
+                only_if_held: true, ..
+            } => Some(Response::Error {
+                message: "This draft has no send waiting".into(),
+                kind: mxr_protocol::IpcErrorKind::NotFound,
+                code: "send_not_scheduled".into(),
+                retryable: false,
+                details: None,
+            }),
+            _ => None,
+        },
+        None,
+    )
+    .await;
+    let addr = serve(socket_path).await;
+    let client = test_http_client();
+    let (draft_path, account_id, expected_revision) = prepared_session(
+        &client,
+        addr,
+        serde_json::json!({ "kind": "new" }),
+        "alice@example.com",
+    )
+    .await;
+
+    let response = client
+        .post(format!("http://{addr}/api/v1/mail/compose/session/send"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({
+            "draft_path": draft_path,
+            "account_id": account_id,
+            "expected_revision": expected_revision,
+            "only_if_held": true,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    let json: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(json["code"], "send_not_scheduled");
+    assert!(Path::new(&draft_path).exists(), "the letter is kept");
+    let _ = std::fs::remove_file(draft_path);
 }
 
 #[tokio::test]

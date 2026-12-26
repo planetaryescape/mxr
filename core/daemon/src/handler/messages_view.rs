@@ -1,4 +1,4 @@
-use super::desk_lanes::{pace_ratio, RECENT_DAYS};
+use super::desk_lanes::{pace_ratio, FIRST_MESSAGE, RECENT_DAYS};
 use chrono::{DateTime, Datelike, Duration, Local, TimeZone, Utc};
 use mxr_core::id::{AccountId, ThreadId};
 use mxr_protocol::{
@@ -84,6 +84,7 @@ pub(super) struct RowContext<'a> {
     pub facts: &'a HashMap<String, PersonFacts>,
     pub names: &'a HashMap<String, String>,
     pub pinned: &'a HashSet<String>,
+    pub uncounted: &'a HashSet<String>,
     pub now: DateTime<Utc>,
 }
 
@@ -103,8 +104,9 @@ impl RowContext<'_> {
 
     pub(super) fn merged_facts(&self, primary: &str) -> Option<PersonFacts> {
         let mut merged: Option<PersonFacts> = None;
-        for address in self.people.addresses(primary) {
-            let Some(facts) = self.facts.get(&address) else {
+        let addresses = self.people.addresses(primary);
+        for address in &addresses {
+            let Some(facts) = self.facts.get(address) else {
                 continue;
             };
             merged = Some(match merged {
@@ -121,7 +123,12 @@ impl RowContext<'_> {
                 }
             });
         }
-        merged
+        merged.filter(|facts| {
+            facts.total_outbound > 0
+                || !addresses
+                    .iter()
+                    .any(|address| self.uncounted.contains(address))
+        })
     }
 }
 
@@ -195,16 +202,17 @@ pub(super) fn build_row(
         .map(|t| t.data.last_at)
         .max()
         .unwrap_or(ctx.now);
-    let (kind, title, person, members, closeness) = match &key {
+    let counted = |facts: Option<PersonFacts>| facts.map(|facts| closeness(Some(&facts), ctx.now));
+    let (kind, title, person, members, history) = match &key {
         RowKey::Person(primary) => {
             let person = ctx.person(primary);
-            let closeness = closeness(ctx.merged_facts(primary).as_ref(), ctx.now);
+            let history = counted(ctx.merged_facts(primary));
             (
                 MessagesRowKindData::Person,
                 person.label().to_string(),
                 Some(person),
                 Vec::new(),
-                closeness,
+                history,
             )
         }
         RowKey::Group(_) => {
@@ -212,17 +220,16 @@ pub(super) fn build_row(
                 .first()
                 .map(|t| t.people.iter().map(|p| ctx.person(p)).collect())
                 .unwrap_or_default();
-            let closeness = members
+            let history = members
                 .iter()
-                .map(|m| closeness(ctx.merged_facts(&m.id).as_ref(), ctx.now))
-                .min()
-                .unwrap_or(ClosenessData::New);
+                .filter_map(|m| counted(ctx.merged_facts(&m.id)))
+                .min();
             (
                 MessagesRowKindData::Group,
                 group_title(&members),
                 None,
                 members,
-                closeness,
+                history,
             )
         }
     };
@@ -234,7 +241,7 @@ pub(super) fn build_row(
         turn,
         person.as_ref(),
         &members,
-        closeness,
+        history,
         last_at,
         ctx.now,
     );
@@ -246,7 +253,7 @@ pub(super) fn build_row(
         title,
         person,
         members,
-        closeness,
+        closeness: history.unwrap_or(ClosenessData::New),
         your_turn: band == MessagesBandData::YourTurn,
         last_at,
         turn_since: turn.map(|row| row.since),
@@ -276,30 +283,47 @@ fn why_line(
     turn: Option<&DeskRowData>,
     person: Option<&PersonRefData>,
     members: &[PersonRefData],
-    closeness: ClosenessData,
+    history: Option<ClosenessData>,
     last_at: DateTime<Utc>,
     now: DateTime<Utc>,
 ) -> String {
     let who = person.map_or_else(|| group_title(members), PersonRefData::first_name);
-    let history = match closeness {
+    let history = history.map(|closeness| match closeness {
         ClosenessData::Close => "you write to each other often",
         ClosenessData::Regular => "you write now and then",
         ClosenessData::Occasional => "you've written before",
         ClosenessData::New => "you haven't written to them yet",
-    };
+    });
     match (band, turn) {
         (MessagesBandData::YourTurn, Some(row)) => {
-            format!("Here because: {who} {}, and {history} (rule).", row.reason)
+            let turn = turn_clause(&who, &row.reason);
+            match history {
+                Some(history) => format!("Here because: {turn}, and {history}."),
+                None => format!("Here because: {turn}."),
+            }
         }
         (MessagesBandData::Quiet, _) => format!(
-            "Here because: nothing needs you here since {} (rule).",
+            "Here because: nothing needs you here since {}.",
             day_label(last_at, now, &Local)
         ),
-        _ => format!(
-            "Here because: {history}; last {} (rule).",
-            day_label(last_at, now, &Local)
-        ),
+        _ => {
+            let last = day_label(last_at, now, &Local);
+            match history {
+                Some(history) => format!("Here because: {history}; last {last}."),
+                None => format!("Here because: the last email was {last}."),
+            }
+        }
     }
+}
+
+fn turn_clause(who: &str, reason: &str) -> String {
+    if reason == FIRST_MESSAGE {
+        return format!("this is the first message from {who}");
+    }
+    if reason.starts_with(|first: char| first.is_ascii_digit()) {
+        return format!("{who} sent {reason}");
+    }
+    format!("{who} {reason}")
 }
 
 pub(super) fn pace_label(seconds: i64) -> String {

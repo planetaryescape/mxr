@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -13,7 +13,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -22,6 +21,43 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
+
+import { settingAnchor } from "./settingsIndex";
+
+const RULE = "border-b border-rule-soft";
+
+interface SettingsPane {
+  heading: "h2" | "h3";
+  landing: { anchor: string; visit: string } | null;
+}
+
+const PaneContext = createContext<SettingsPane>({ heading: "h3", landing: null });
+
+export const SettingsPaneProvider = PaneContext.Provider;
+
+const FIRST_CONTROL =
+  'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), a[href]';
+
+function useLandingRef<T extends HTMLElement>(label: string) {
+  const { landing } = useContext(PaneContext);
+  const ref = useRef<T>(null);
+  const visit = landing?.anchor === settingAnchor(label) ? landing.visit : null;
+  useEffect(() => {
+    const node = ref.current;
+    if (visit === null || !node) return;
+    node.closest("details")?.setAttribute("open", "");
+    node.scrollIntoView({ block: "center" });
+    (node.querySelector<HTMLElement>(FIRST_CONTROL) ?? node).focus({ preventScroll: true });
+  }, [visit]);
+  return { ref, visit };
+}
+
+function Landed({ visit }: { visit: string | null }) {
+  return visit === null ? null : (
+    <span key={visit} aria-hidden className="landed pointer-events-none absolute inset-0" />
+  );
+}
 
 export function SettingRow({
   label,
@@ -32,23 +68,101 @@ export function SettingRow({
   label: string;
   description?: ReactNode;
   htmlFor?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
+  const { ref, visit } = useLandingRef<HTMLDivElement>(label);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border/60 py-3">
-      <div className="min-w-0 flex-1 basis-64">
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className={cn(
+        "relative flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 outline-none",
+        RULE,
+      )}
+    >
+      <Landed visit={visit} />
+      <div className="min-w-0 flex-1 basis-52">
         {htmlFor ? (
-          <Label htmlFor={htmlFor} className="text-sm font-medium">
+          <label htmlFor={htmlFor} className="type-body block font-medium text-text-1">
             {label}
-          </Label>
+          </label>
         ) : (
-          <div className="text-sm font-medium">{label}</div>
+          <div className="type-body font-medium text-text-1">{label}</div>
         )}
-        {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+        {description ? (
+          <p className="type-meta mt-0.5 max-w-[60ch] text-text-2">{description}</p>
+        ) : null}
       </div>
-      <div className="shrink-0">{children}</div>
+      {children ? <div className="max-w-full shrink-0">{children}</div> : null}
     </div>
   );
+}
+
+export function SettingGroup({
+  label,
+  description,
+  actions,
+  children,
+}: {
+  label: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { ref, visit } = useLandingRef<HTMLElement>(label);
+  const { heading: Heading } = useContext(PaneContext);
+  return (
+    <section ref={ref} tabIndex={-1} className="mt-8 outline-none first:mt-0">
+      <div
+        className={cn(
+          "relative flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-2",
+          RULE,
+        )}
+      >
+        <Landed visit={visit} />
+        <div className="min-w-0 flex-1 basis-52">
+          <Heading className="type-body font-semibold text-text-1">{label}</Heading>
+          {description ? (
+            <p className="type-meta mt-0.5 max-w-[60ch] text-text-2">{description}</p>
+          ) : null}
+        </div>
+        {actions}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function SettingItems({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <ul aria-label={label} className="divide-y divide-rule-soft">
+      {children}
+    </ul>
+  );
+}
+
+export function SettingItem({
+  title,
+  meta,
+  actions,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+      <div className="min-w-0 flex-1 basis-40">
+        <div className="type-body break-words text-text-1">{title}</div>
+        {meta ? <div className="type-meta mt-0.5 break-words text-text-2">{meta}</div> : null}
+      </div>
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+    </li>
+  );
+}
+
+export function SettingNote({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("type-body max-w-[65ch] text-text-2", className)}>{children}</p>;
 }
 
 export function SelectSetting<T extends string>({
@@ -67,12 +181,12 @@ export function SelectSetting<T extends string>({
   return (
     <SettingRow label={label} description={description}>
       <Select value={value} onValueChange={(next) => onChange(next as T)}>
-        <SelectTrigger className="h-8 w-48 text-xs" aria-label={label}>
+        <SelectTrigger className="h-8 w-52 text-sm" aria-label={label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {options.map((option) => (
-            <SelectItem key={option.value} value={option.value} className="text-xs">
+            <SelectItem key={option.value} value={option.value} className="text-sm">
               {option.label}
             </SelectItem>
           ))}
@@ -87,17 +201,19 @@ export function ToggleSetting({
   label,
   description,
   checked,
+  disabled,
   onChange,
 }: {
   id: string;
   label: string;
   description?: ReactNode;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <SettingRow label={label} description={description} htmlFor={id}>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </SettingRow>
   );
 }
@@ -105,18 +221,21 @@ export function ToggleSetting({
 export function Field({
   label,
   htmlFor,
+  hint,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1">
-      <Label htmlFor={htmlFor} className="text-xs">
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className="type-body block font-medium text-text-1">
         {label}
-      </Label>
+      </label>
       {children}
+      {hint ? <p className="type-meta text-text-2">{hint}</p> : null}
     </div>
   );
 }

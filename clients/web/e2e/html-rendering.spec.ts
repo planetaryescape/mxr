@@ -68,7 +68,7 @@ test("HTML mail renders in a sandbox without scripts, trackers stripped and remo
           {
             message_id: "msg-html",
             text_plain: "plain fallback",
-            text_html: `<script>window.parent.PWNED=1</script><p>visible body</p><p id="white-panel" style="background-color:#fff;color:#777;font-size:12px">fine print <a href="https://example.com" style="text-decoration:none;color:#777">visible link</a></p><div style="color:#111"><div id="inherited-callout" style="background:#e8f0fe">Important condition</div></div><div id="modern-white" style="background-color:rgb(255 255 255)">Modern white</div><img src="https://cdn.example.com/newsletter.png" width="640" height="360" alt="newsletter image"><img src="https://track.customer.io/open.png" width="640" height="360" alt="tracking pixel">`,
+            text_html: `<script>window.parent.PWNED=1</script><p>visible body</p><p id="white-panel" style="background-color:#fff;color:#777;font-size:12px">fine print <a href="https://example.com" style="text-decoration:none;color:#777">visible link</a></p><div style="color:#111"><div id="inherited-callout" style="background:#e8f0fe">Important condition</div></div><div id="modern-white" style="background-color:rgb(255 255 255)">Modern white</div><img src="http://cdn.example.com/newsletter.png" width="640" height="360" alt="newsletter image"><img src="https://track.customer.io/open.png" width="640" height="360" alt="tracking pixel">`,
             reader_text: "reader fallback",
             attachments: [],
           },
@@ -106,8 +106,16 @@ test("HTML mail renders in a sandbox without scripts, trackers stripped and remo
   await expect(reader.getByTestId("privacy-line")).toContainText(
     "Blocked 1 tracker and 1 remote image from Customer.io and example.com.",
   );
+  await page.route("https://cdn.example.com/newsletter.png", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+    }),
+  );
+  const overHttps = page.waitForRequest("https://cdn.example.com/newsletter.png");
   await reader.getByRole("button", { name: /^Show images/ }).click();
   await expect(
     reader.locator("iframe[sandbox]").first().contentFrame().getByAltText("newsletter image"),
-  ).toHaveAttribute("src", "https://cdn.example.com/newsletter.png");
+  ).toHaveAttribute("src", "http://cdn.example.com/newsletter.png");
+  await overHttps;
 });

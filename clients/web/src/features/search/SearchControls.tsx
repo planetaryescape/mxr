@@ -21,14 +21,14 @@ export function CompactSelect({
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger
         aria-label={label}
-        className="h-7 w-auto shrink-0 gap-1.5 border-border px-2 text-xs"
+        className="h-8 w-auto shrink-0 gap-1.5 border-border px-2.5 text-sm"
       >
-        <span className="text-muted-foreground">{label}:</span>
+        <span className="text-text-2">{label}:</span>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map(([id, text]) => (
-          <SelectItem key={id} value={id}>
+          <SelectItem key={id} value={id} className="text-sm">
             {text}
           </SelectItem>
         ))}

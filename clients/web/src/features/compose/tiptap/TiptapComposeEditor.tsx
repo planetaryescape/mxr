@@ -1,13 +1,16 @@
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { Bold, Italic, Link2, List, ListOrdered, RemoveFormatting } from "lucide-react";
+import { Bold, Italic, List, ListOrdered, RemoveFormatting } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/Tip";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
+
+import { LetterLink } from "./LetterLink";
+import { letterDoc, letterSource } from "./letterMarkdown";
 
 interface TiptapComposeEditorProps {
   value: string;
@@ -20,6 +23,9 @@ interface TiptapComposeEditorProps {
   focusNonce?: number;
   readOnly?: boolean;
 }
+
+const EDGE = 5;
+const SEND_IN_VIEW = { top: 5, right: 5, bottom: 170, left: 5 };
 
 export function TiptapComposeEditor({
   value,
@@ -34,13 +40,21 @@ export function TiptapComposeEditor({
 }: TiptapComposeEditorProps) {
   const [echoes] = useState(createEditorEchoes);
   const editor = useEditor({
-    extensions: [StarterKit, Placeholder.configure({ placeholder: "Write the message body..." })],
-    content: textToDoc(value),
+    extensions: [
+      StarterKit.configure({
+        underline: false,
+        link: { openOnClick: false, defaultProtocol: "https" },
+      }),
+      Placeholder.configure({ placeholder: "Write the message body..." }),
+    ],
+    content: letterDoc(value),
     editable: !readOnly,
     editorProps: {
+      scrollMargin: inline ? SEND_IN_VIEW : EDGE,
+      scrollThreshold: inline ? SEND_IN_VIEW : 0,
       attributes: {
         class:
-          "type-reading h-full min-h-full w-full max-w-[var(--reading-measure)] px-5 py-6 pb-14 text-text-1 outline-none",
+          "assistant-prose type-reading h-full min-h-full w-full max-w-[var(--reading-measure)] px-5 py-6 pb-14 text-text-1 outline-none",
         role: "textbox",
         "aria-label": "Message body",
       },
@@ -66,11 +80,7 @@ export function TiptapComposeEditor({
       },
     },
     onUpdate: ({ editor: activeEditor }) => {
-      const next = activeEditor.state.doc.textBetween(
-        0,
-        activeEditor.state.doc.content.size,
-        "\n\n",
-      );
+      const next = letterSource(activeEditor.getJSON());
       echoes.sent(next);
       onChange(next);
     },
@@ -78,9 +88,8 @@ export function TiptapComposeEditor({
 
   useEffect(() => {
     if (!editor || echoes.isEcho(value)) return;
-    const current = editor.state.doc.textBetween(0, editor.state.doc.content.size, "\n\n");
-    if (current !== value) {
-      editor.commands.setContent(textToDoc(value), { emitUpdate: false });
+    if (letterSource(editor.getJSON()) !== value) {
+      editor.commands.setContent(letterDoc(value), { emitUpdate: false });
     }
   }, [echoes, editor, value]);
 
@@ -90,32 +99,31 @@ export function TiptapComposeEditor({
   }, [autoFocus, editor]);
 
   useEffect(() => {
-    if (!editor) return;
-    editor.view.dom.style.height = inline ? "auto" : "";
-    editor.view.dom.style.minHeight = inline ? "320px" : "";
-  }, [editor, inline]);
-
-  useEffect(() => {
     if (!editor || focusNonce === 0) return;
-    editor.commands.focus("end");
+    const caretIsPlaced = editor.state.selection.from > 1;
+    editor.commands.focus(caretIsPlaced ? null : "end");
   }, [editor, focusNonce]);
 
   useLayoutEffect(() => {
-    editor?.setEditable(!readOnly);
+    editor?.setEditable(!readOnly, false);
   }, [editor, readOnly]);
 
   return (
-    <div className={inline ? "flex flex-col" : "flex h-full min-h-0 flex-col"}>
-      <TiptapToolbar editor={editor} />
+    <div className={inline ? "flex flex-1 flex-col" : "flex h-full min-h-0 flex-col"}>
+      <TiptapToolbar editor={editor} readOnly={readOnly} />
       <EditorContent
         editor={editor}
-        className={inline ? "flex-none overflow-visible" : "min-h-0 flex-1 overflow-auto"}
+        className={
+          inline
+            ? "flex flex-1 flex-col overflow-visible [&>.tiptap]:flex-1"
+            : "min-h-0 flex-1 overflow-auto"
+        }
       />
     </div>
   );
 }
 
-function TiptapToolbar({ editor }: { editor: Editor | null }) {
+function TiptapToolbar({ editor, readOnly }: { editor: Editor | null; readOnly: boolean }) {
   const active = useEditorState({
     editor,
     selector: ({ editor: instance }) =>
@@ -131,18 +139,6 @@ function TiptapToolbar({ editor }: { editor: Editor | null }) {
   });
   if (!editor) return null;
 
-  function setLink() {
-    if (!editor) return;
-    const previous = (editor.getAttributes("link").href as string | undefined) ?? "";
-    const url = window.prompt("Link URL", previous);
-    if (url === null) return;
-    if (!url.trim()) {
-      editor.chain().focus().extendMarkRange("link").unsetLink().run();
-      return;
-    }
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
-  }
-
   return (
     <div
       role="toolbar"
@@ -150,7 +146,7 @@ function TiptapToolbar({ editor }: { editor: Editor | null }) {
       className="flex w-full shrink-0 items-center gap-0.5 border-b border-rule-soft px-3 py-1"
     >
       <ToolbarButton
-        disabled={!editor?.isEditable}
+        disabled={readOnly}
         label="Bold"
         active={active?.bold}
         onClick={() => editor.chain().focus().toggleBold().run()}
@@ -158,7 +154,7 @@ function TiptapToolbar({ editor }: { editor: Editor | null }) {
         <Bold className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
-        disabled={!editor?.isEditable}
+        disabled={readOnly}
         label="Italic"
         active={active?.italic}
         onClick={() => editor.chain().focus().toggleItalic().run()}
@@ -166,7 +162,7 @@ function TiptapToolbar({ editor }: { editor: Editor | null }) {
         <Italic className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
-        disabled={!editor?.isEditable}
+        disabled={readOnly}
         label="Bullet list"
         active={active?.bulletList}
         onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -174,23 +170,16 @@ function TiptapToolbar({ editor }: { editor: Editor | null }) {
         <List className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
-        disabled={!editor?.isEditable}
+        disabled={readOnly}
         label="Ordered list"
         active={active?.orderedList}
         onClick={() => editor.chain().focus().toggleOrderedList().run()}
       >
         <ListOrdered className="size-3.5" />
       </ToolbarButton>
+      <LetterLink editor={editor} active={active?.link ?? false} disabled={readOnly} />
       <ToolbarButton
-        disabled={!editor?.isEditable}
-        label="Link"
-        active={active?.link}
-        onClick={setLink}
-      >
-        <Link2 className="size-3.5" />
-      </ToolbarButton>
-      <ToolbarButton
-        disabled={!editor?.isEditable}
+        disabled={readOnly}
         label="Clear formatting"
         onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}
       >
@@ -219,6 +208,7 @@ function ToolbarButton({
         type="button"
         variant={active ? "secondary" : "ghost"}
         size="icon-xs"
+        className="pointer-coarse:size-11"
         aria-label={label}
         disabled={disabled}
         aria-pressed={active ?? false}
@@ -229,15 +219,4 @@ function ToolbarButton({
       </Button>
     </Tip>
   );
-}
-
-function textToDoc(value: string) {
-  const lines = value.split(/\n{2,}/);
-  return {
-    type: "doc",
-    content: (lines.length > 0 ? lines : [""]).map((line) => ({
-      type: "paragraph",
-      content: line ? [{ type: "text", text: line }] : undefined,
-    })),
-  };
 }

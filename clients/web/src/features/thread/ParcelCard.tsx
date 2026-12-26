@@ -60,7 +60,7 @@ export function ParcelCard({ messageId }: { messageId: string }) {
             </Button>
           ) : null}
           {link ? (
-            <Button size="sm" asChild>
+            <Button size="sm" variant="secondary" asChild>
               <a href={link} target="_blank" rel="noreferrer noopener">
                 <ExternalLink className="mr-1.5 size-3.5" aria-hidden />
                 Track

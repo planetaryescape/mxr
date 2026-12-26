@@ -95,6 +95,6 @@ export function runPointerCommand(scope: ActionScope, command: string): boolean 
 
 export function installKeyHints(): () => void {
   return onActionInvoked((action, source) => {
-    if (source !== "key" && hasKeyboard()) void nextTime.offer(action);
+    if (source !== "key" && source !== "menu" && hasKeyboard()) void nextTime.offer(action);
   });
 }

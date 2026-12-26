@@ -769,10 +769,10 @@ function DiscardConfirmDialog({
           <AlertDialogTitle>Discard draft?</AlertDialogTitle>
           <AlertDialogDescription>
             {recovery
-              ? "This deletes only your local recovery file and its attachments. The saved draft and provider copy are kept."
+              ? "This deletes only the newer text and attachments that this computer kept. The saved draft stays."
               : saved
-                ? "This deletes the saved draft and any linked provider copy, along with this compose file and its attachments."
-                : "This deletes the local compose file and attachments for this draft."}
+                ? "This deletes the draft and its attachments, here and in your mail account."
+                : "This deletes the message and its attachments."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

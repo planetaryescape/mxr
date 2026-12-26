@@ -106,6 +106,18 @@ const inlineTheme = EditorView.theme({
   ".cm-content": { minHeight: "320px" },
 });
 
+const LETTER_SELECTOR = "[data-compose-surface]";
+const CARET_ROOM = 64;
+
+const keepSendInView = EditorView.scrollMargins.of((view) => {
+  const letter = view.dom.closest(LETTER_SELECTOR);
+  if (!letter) return null;
+  const below = letter.getBoundingClientRect().bottom - view.dom.getBoundingClientRect().bottom;
+  return { bottom: Math.max(0, below) + CARET_ROOM };
+});
+
+const inlineExtensions = [inlineTheme, keepSendInView];
+
 const vimTheme = Prec.highest(
   EditorView.theme({
     ".cm-scroller": { fontFamily: "var(--font-mono)" },
@@ -202,7 +214,7 @@ export function CodeMirrorComposeEditor({
           vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
           syntaxHighlighting(textStyle),
-          inlineLayout.of(initialInlineRef.current ? inlineTheme : []),
+          inlineLayout.of(initialInlineRef.current ? inlineExtensions : []),
           editableLayout.of([
             EditorView.editable.of(!readOnlyRef.current),
             EditorState.readOnly.of(readOnlyRef.current),
@@ -257,7 +269,7 @@ export function CodeMirrorComposeEditor({
 
   useLayoutEffect(() => {
     const view = viewRef.current;
-    if (view) view.dispatch({ effects: inlineLayout.reconfigure(inline ? inlineTheme : []) });
+    if (view) view.dispatch({ effects: inlineLayout.reconfigure(inline ? inlineExtensions : []) });
   }, [inline, inlineLayout]);
 
   useLayoutEffect(() => {

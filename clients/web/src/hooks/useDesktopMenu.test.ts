@@ -1,9 +1,15 @@
-import { expect, test, vi } from "vitest";
+import { toast } from "sonner";
+import { beforeEach, expect, test, vi } from "vitest";
 
+import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { ActionRegistry } from "@/lib/actions/registry";
 import type { ActionContext } from "@/lib/actions/types";
 
 import { runMenuAction } from "./useDesktopMenu";
+
+vi.mock("sonner", () => ({ toast: vi.fn<() => void>() }));
+
+beforeEach(() => vi.clearAllMocks());
 
 const context = (): ActionContext => ({
   path: "/todos",
@@ -47,6 +53,26 @@ test("nothing runs while a dialog has the keys", () => {
   const registry = registryOf({ "mail.done": { run, here: true } });
   runMenuAction(["mail.done"], registry, context, () => true);
   expect(run).not.toHaveBeenCalled();
+  expect(toast).toHaveBeenCalledExactlyOnceWith("mail.done has to wait", {
+    description: "Press Esc to close the open window, then try again.",
+  });
   runMenuAction(["mail.done"], registry, context, () => false);
   expect(run).toHaveBeenCalledOnce();
+});
+
+test("a menu item says why it waits while you write", () => {
+  useComposeUi.setState({ intent: newMessageIntent() });
+  try {
+    runMenuAction(
+      ["nav.settings"],
+      registryOf({ "nav.settings": { run: vi.fn<() => void>(), here: true } }),
+      context,
+      () => true,
+    );
+    expect(toast).toHaveBeenCalledExactlyOnceWith("nav.settings has to wait", {
+      description: "Press Esc to save and close your message, then try again.",
+    });
+  } finally {
+    useComposeUi.setState({ intent: null });
+  }
 });

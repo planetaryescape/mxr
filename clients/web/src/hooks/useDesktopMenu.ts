@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { useComposeUi } from "@/features/compose/composeUiStore";
 import { desktopApp } from "@/features/desktop/desktopApp";
 import { useRailQuery } from "@/features/modes/rail";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
@@ -26,14 +27,24 @@ export function runMenuAction(
 ): void {
   const actions = ids.flatMap((id) => registry.get(id) ?? []);
   const [first] = actions;
-  if (!first || suspended()) return;
+  if (!first) return;
+  const name = (first.shortLabel ?? first.label).replace(/…$/, "");
+  if (suspended()) {
+    const writing = useComposeUi.getState().intent !== null;
+    toast(`${name} has to wait`, {
+      description: writing
+        ? "Press Esc to save and close your message, then try again."
+        : "Press Esc to close the open window, then try again.",
+    });
+    return;
+  }
   const ctx = context();
   const action = actions.find((candidate) => isAvailable(candidate, ctx));
   if (!action) {
-    toast(`${(first.shortLabel ?? first.label).replace(/…$/, "")} isn't available here`);
+    toast(`${name} isn't available here`);
     return;
   }
-  invokeAction(action, ctx, "pointer");
+  invokeAction(action, ctx, "menu");
 }
 
 export function useDesktopMenu(): void {

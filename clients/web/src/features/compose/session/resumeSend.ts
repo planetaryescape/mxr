@@ -15,7 +15,7 @@ import { changedElsewhere, stillHeld, wasStopped } from "./heldSend";
 const KEY = "mxr.pendingSend.";
 export const CHANGED_IN_ANOTHER_TAB = "You changed this message in another tab. It is in Drafts.";
 export const STOPPED_ELSEWHERE =
-  "The send was stopped somewhere else. If the message was kept, it is in Drafts.";
+  "Another tab or device stopped this send. Look for the message in Drafts.";
 const LATE_MS = 20_000;
 const RELOAD_MS = 3_000;
 

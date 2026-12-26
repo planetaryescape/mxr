@@ -120,7 +120,7 @@ export function KeybindingsSection() {
         {keySections.map((section) => (
           <SettingGroup key={section.id} label={section.title}>
             <ul className="divide-y divide-rule-soft">
-              {section.hints.map((hint) => {
+              {section.hints.map((hint, at) => {
                 const action = getRegistry().get(hint.id);
                 const chords = action ? chordsOf(action) : [];
                 const editingThis = editing === `${section.id}:${hint.id}`;
@@ -141,7 +141,10 @@ export function KeybindingsSection() {
                         ))}
                       </span>
                       <span className="min-w-0 flex-1">
-                        {hint.label}
+                        {hint.label}{" "}
+                        {section.hints.findIndex(({ label }) => label === hint.label) < at ? (
+                          <span className="type-meta ml-1.5 text-text-2">(second shortcut)</span>
+                        ) : null}
                         {remapped.includes(hint.id) ? (
                           <span className="type-meta ml-1.5 text-text-2">changed by you</span>
                         ) : null}

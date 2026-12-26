@@ -1086,7 +1086,9 @@ describe("saved draft discard preview", () => {
       key: "Backspace",
       metaKey: true,
     });
-    expect(await screen.findByText(/saved draft and any linked provider copy/)).toBeVisible();
+    expect(
+      await screen.findByText(/draft and its attachments, here and in your mail account/),
+    ).toBeVisible();
     expect(api.discardComposeSession).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(api.discardComposeSession).not.toHaveBeenCalled();

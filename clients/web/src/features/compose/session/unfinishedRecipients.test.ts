@@ -3,7 +3,12 @@
 import { beforeEach, describe, expect, test } from "vitest";
 
 import type { ComposeDraftState } from "./composeDraft";
-import { forgetUnfinished, keepUnfinished, withUnfinished } from "./unfinishedRecipients";
+import {
+  forgetUnfinished,
+  keepUnfinished,
+  unfinishedNames,
+  withUnfinished,
+} from "./unfinishedRecipients";
 
 const draft = (to: string, draftId = "d1"): ComposeDraftState => ({
   draftId,
@@ -38,6 +43,12 @@ describe("a name in To that has no address yet", () => {
     keepUnfinished("d1", draft("ada@example.com, Sam").frontmatter);
     end();
     expect(window.localStorage).toHaveLength(0);
+  });
+
+  test("has a name to show in the list of drafts", () => {
+    keepUnfinished("d1", draft("Alice Jones,").frontmatter);
+    expect(unfinishedNames("d1")).toBe("Alice Jones");
+    expect(unfinishedNames("d2")).toBe("");
   });
 
   test("a damaged store does not stop a draft from opening", () => {

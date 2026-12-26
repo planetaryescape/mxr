@@ -1,4 +1,4 @@
-import { CircleHelp, PenSquare, Search } from "lucide-react";
+import { Keyboard, PenSquare, Search } from "lucide-react";
 
 import { AssistantToggle } from "@/components/AssistantToggle";
 import { DemoMark } from "@/components/DemoMark";
@@ -38,7 +38,7 @@ export function Topbar() {
           onClick={() => setHelpOpen(true)}
           aria-label="Keyboard help"
         >
-          <CircleHelp className="size-5" />
+          <Keyboard className="size-5" />
         </Button>
       </Tip>
       <AssistantToggle className="size-11 [&_svg]:size-5" />

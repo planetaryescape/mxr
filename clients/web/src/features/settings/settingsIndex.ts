@@ -1,10 +1,11 @@
+import { getToken } from "@/lib/tokenStorage";
 import { desktopApp } from "@/features/desktop/desktopApp";
 
 export interface SettingEntry {
   section: string;
   label: string;
   words?: string;
-  only?: "desktop";
+  only?: "desktop" | "web address";
 }
 
 export const SETTINGS: readonly SettingEntry[] = [
@@ -118,11 +119,36 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: "More mxr apps",
     words: "install download email to-dos todos raycast extension companion",
   },
-  { section: "devices", label: "Passkeys", words: "sign in touch id face id security key" },
-  { section: "devices", label: "Sign in another browser or phone", words: "qr code scan mobile" },
-  { section: "devices", label: "Waiting for approval", words: "approve requests pending" },
-  { section: "devices", label: "Paired computers", words: "revoke cli terminal extension" },
-  { section: "devices", label: "This browser", words: "sign out log out session" },
+  {
+    section: "devices",
+    only: "web address",
+    label: "Passkeys",
+    words: "sign in touch id face id security key",
+  },
+  {
+    section: "devices",
+    only: "web address",
+    label: "Sign in another browser or phone",
+    words: "qr code scan mobile",
+  },
+  {
+    section: "devices",
+    only: "web address",
+    label: "Waiting for approval",
+    words: "approve requests pending",
+  },
+  {
+    section: "devices",
+    only: "web address",
+    label: "Paired computers",
+    words: "revoke cli terminal extension",
+  },
+  {
+    section: "devices",
+    only: "web address",
+    label: "This browser",
+    words: "sign out log out session",
+  },
   { section: "token", label: "Access key", words: "token bridge connect reconnect password auth" },
   { section: "accounts", label: "Your accounts", words: "mailbox gmail outlook imap add remove" },
   { section: "about", label: "Version", words: "release update number build" },
@@ -135,8 +161,12 @@ export function settingAnchor(label: string): string {
     .replace(/^-|-$/g, "")}`;
 }
 
+function isHere(place: NonNullable<SettingEntry["only"]>): boolean {
+  return place === "desktop" ? Boolean(desktopApp()) : getToken() === "browser-session";
+}
+
 export function listedSettings(): readonly SettingEntry[] {
-  return SETTINGS.filter((entry) => !entry.only || desktopApp());
+  return SETTINGS.filter((entry) => !entry.only || isHere(entry.only));
 }
 
 export interface SearchableSection {

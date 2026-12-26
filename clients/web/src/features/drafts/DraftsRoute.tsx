@@ -43,6 +43,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatDayTime, formatWhen } from "@/lib/format";
 import { draftIntent, newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { unfinishedNames } from "@/features/compose/session/unfinishedRecipients";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 
@@ -278,7 +279,7 @@ function DraftRow({
       {...rowProps}
       lead={<FileText aria-hidden className="size-4 text-text-3" />}
       primary={subject}
-      secondary={draft.recipients || "No recipients"}
+      secondary={draft.recipients || unfinishedNames(draft.id) || "No recipients"}
       renderMain={(content, className) => (
         <Link
           to="/compose/$draftId"

@@ -188,7 +188,7 @@ export function isAvailable(action: Action, ctx: ActionContext): boolean {
   return allowed.includes("global") || allowed.some((scope) => ctx.scopes.includes(scope));
 }
 
-export type InvocationSource = "key" | "palette" | "pointer";
+export type InvocationSource = "key" | "palette" | "pointer" | "menu";
 
 type InvocationListener = (action: Action, source: InvocationSource) => void;
 

@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 
+import { clearToken, setToken } from "@/lib/tokenStorage";
+
 import { findSettings, SETTINGS } from "./settingsIndex";
 import { SECTION_GROUPS } from "./settingsSections";
 
@@ -13,7 +15,6 @@ test.each([
   ["undo send", "Time to undo a send"],
   ["chime", "Play a soft sound when I finish something"],
   ["tracking pixels", "Always load images from"],
-  ["touch id", "Passkeys"],
   ["bridge token", "Access key"],
   ["hotkeys", "Single-key shortcuts"],
 ])("%s finds %s", (query, label) => {
@@ -37,6 +38,14 @@ test("a setting that only the Mac app has is found only there", () => {
   };
   expect(labels()).toContain("New message from any app");
   delete window.mxrDesktop;
+});
+
+test("the devices settings are found only at mxr's web address", () => {
+  const labels = () => findSettings("touch id", SECTIONS).map((match) => match.label);
+  expect(labels()).not.toContain("Passkeys");
+  setToken("browser-session");
+  expect(labels()).toContain("Passkeys");
+  clearToken();
 });
 
 test("finds nothing for an empty query or an unknown word", () => {

@@ -2525,7 +2525,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D278: Undo goes back through the changes of the last minute
 
-**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. For an email that has left, the first press says that it is already sent. The next press goes on to the change before it. After a reload, only the last change can be undone (D228).
+**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. For an email that has left, the first press says that it is already sent. The next press goes on to the change before it. After a reload, only the last change can be undone (D228). Undo puts back only the change that it names. If the list still held other changes that were not finished, mxr waits for the new list and does not show the old one. A command that changed nothing leaves the last undo as it was.
 
 **Considered**: Undo for the last change only, as before.
 
@@ -2535,7 +2535,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D279: The reader goes on at once after Archive
 
-**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. If the archive fails, a message says so, and the email is back in its list.
+**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, mxr drops them and says so. If the archive fails, a message says so, and the email is back in its list.
 
 **Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
 
@@ -2555,7 +2555,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D281: ⌘Z takes back a mail change when you are not writing
 
-**Chosen**: In the web and Mac apps, ⌘Z (Ctrl+Z on Windows and Linux) does what `u` does when the caret is in no text field. In a text field it takes back typing, as before. The page handles the key, so the Edit menu keeps its own Undo for text.
+**Chosen**: In the web and Mac apps, ⌘Z (Ctrl+Z on Windows and Linux) does what `u` does when the caret is in no text field. In a text field it takes back typing, as before. ⌘⇧Z is Redo on a Mac, so it never takes back a mail change. The page handles the key, so the Edit menu keeps its own Undo for text.
 
 **Considered**: `u` and `z` only, as before (D169).
 
@@ -2572,3 +2572,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The line offered "e archive" while `e` typed the letter e.
 
 **Trade-offs accepted**: The line changes each time that you go into or out of a letter.
+
+## D283: The side panel lies over the email in a window under 1440px
+
+**Chosen**: The panel for attachments, the sender and similar details takes its own column at 1440px and wider. In a smaller window it lies over the right side of the email. The list keeps its width.
+
+**Considered**: Its own column from 1024px, as before.
+
+**Why**: In a Mac window of 1061px the panel left about 240px for a list of search results. The title was one letter and the search words were not visible.
+
+**Trade-offs accepted**: The panel covers part of the email until the person closes it.

@@ -51,6 +51,14 @@ export function keepUnfinished(draftId: string | undefined, typed: ComposeFrontm
   ]);
 }
 
+export function unfinishedNames(draftId: string): string {
+  const typed = read().find(([id]) => id === draftId)?.[1] ?? [];
+  return typed
+    .map((text) => text.replace(/[\s,]+$/, "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 const spaceless = (text: string) => text.replaceAll(/[\s,]+/g, " ").trim();
 
 export function withUnfinished(draft: ComposeDraftState): ComposeDraftState {

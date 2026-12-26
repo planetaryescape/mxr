@@ -21,6 +21,9 @@ interface TiptapComposeEditorProps {
   readOnly?: boolean;
 }
 
+const EDGE = 5;
+const SEND_IN_VIEW = { top: 5, right: 5, bottom: 170, left: 5 };
+
 export function TiptapComposeEditor({
   value,
   onChange,
@@ -38,6 +41,8 @@ export function TiptapComposeEditor({
     content: textToDoc(value),
     editable: !readOnly,
     editorProps: {
+      scrollMargin: inline ? SEND_IN_VIEW : EDGE,
+      scrollThreshold: inline ? SEND_IN_VIEW : 0,
       attributes: {
         class:
           "type-reading h-full min-h-full w-full max-w-[var(--reading-measure)] px-5 py-6 pb-14 text-text-1 outline-none",

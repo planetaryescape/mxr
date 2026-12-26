@@ -12,7 +12,12 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ModeHelp, modeOfScopes } from "@/features/modes/ModeHelp";
-import { type ShortcutHint, useActionContext, useShortcutSections } from "@/lib/actions";
+import {
+  type ShortcutHint,
+  useActionContext,
+  useShortcutSections,
+  withSecondKeys,
+} from "@/lib/actions";
 import { useKeymapStore } from "@/state/keymapStore";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 
@@ -121,7 +126,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
                     {section.title}
                   </h2>
                   <ul>
-                    {section.hints.map((hint) => (
+                    {withSecondKeys(section.hints).map((hint) => (
                       <HelpRow key={`${section.id}-${hint.id}`} hint={hint} />
                     ))}
                   </ul>

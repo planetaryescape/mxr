@@ -95,6 +95,22 @@ describe("reloading mail after a change", () => {
     expect(reloads).toBe(1);
   });
 
+  test("an undo that gets no answer stops holding the lists after 30 seconds", async () => {
+    const undo = beginMailChange(qc, { holdLists: true });
+    onMailChangedEvent(qc);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(reloads).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(reloads).toBe(1);
+
+    undo.abandoned();
+    const next = beginMailChange(qc, { holdLists: true });
+    onMailChangedEvent(qc);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reloads).toBe(1);
+    next.abandoned();
+  });
+
   test("mail another client changed appears while a long change still runs", async () => {
     beginMailChange(qc);
     onMailChangedEvent(qc);

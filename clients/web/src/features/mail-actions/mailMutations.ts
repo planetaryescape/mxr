@@ -23,6 +23,7 @@ import {
   takeToast,
 } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
+import { afterUndosOf } from "./undosRunning";
 
 export type { MailAction, MailActionPayload };
 export { invalidateMailQueries } from "./mailQueryInvalidation";
@@ -60,13 +61,17 @@ export async function performMailAction(
   const large = ids.length >= JOB_THRESHOLD;
   return carryOut(action, ids, options, (progress, remember) =>
     command && large
-      ? runAsJob(command, progress?.report, (id) => remember({ kind: "job", id }))
-      : requestCoordinator.enqueueMutation(() => {
-          progress?.start();
-          return runAction(action, ids, options, progress?.report, (id) => {
-            if (large) remember({ kind: "archive", id });
-          });
-        }),
+      ? afterUndosOf(ids, () =>
+          runAsJob(command, progress?.report, (id) => remember({ kind: "job", id })),
+        )
+      : requestCoordinator.enqueueMutation(() =>
+          afterUndosOf(ids, () => {
+            progress?.start();
+            return runAction(action, ids, options, progress?.report, (id) => {
+              if (large) remember({ kind: "archive", id });
+            });
+          }),
+        ),
   );
 }
 

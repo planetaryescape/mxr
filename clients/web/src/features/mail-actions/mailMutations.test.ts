@@ -376,7 +376,7 @@ describe("performMailAction", () => {
   });
 
   test("a large batch is remembered only while it runs", async () => {
-    const ids = Array.from({ length: 140 }, (_, index) => `m-${index}`);
+    const ids = Array.from({ length: 140 }, (_, index) => `n-${index}`);
     const running = deferred<MutationResponse>();
     vi.spyOn(mutationJobs, "runAsJob").mockImplementation((_command, _report, onStarted) => {
       onStarted?.("job-1");
@@ -392,7 +392,7 @@ describe("performMailAction", () => {
   });
 
   test("undoing a batch of snoozes answers at once", async () => {
-    const ids = Array.from({ length: 60 }, (_, index) => `m-${index}`);
+    const ids = Array.from({ length: 60 }, (_, index) => `z-${index}`);
     api.snoozeMessage.mockResolvedValue({ ok: true });
     api.snoozeMessage.mockRejectedValueOnce(new Error("busy"));
     api.unsnoozeMessage.mockReturnValue(new Promise(() => undefined));
@@ -681,7 +681,7 @@ describe("undo", () => {
         undoneToast(shownToastId(), "Archived 2 messages"),
       ),
     );
-    expect(api.undoMutation).toHaveBeenCalledWith("mut-9", expect.any(Number));
+    expect(api.undoMutation).toHaveBeenCalledWith("mut-9", expect.any(Number), expect.any(Number));
     await vi.waitFor(() => expect(qc.getQueryState(SEARCH_KEY)?.isInvalidated).toBe(true));
     expect(useUndo.getState().lastMutationId).toBeNull();
   });
@@ -701,6 +701,26 @@ describe("undo", () => {
     await expect(back).resolves.toBe(true);
   });
 
+  test("Archive on an email whose undo still runs waits for that undo", async () => {
+    const undone = deferred<{ ok: boolean }>();
+    api.archiveMessages.mockResolvedValue(ok(1, "mut-again"));
+    api.undoMutation.mockReturnValueOnce(undone.promise);
+    await performMailAction("archive", ["a-1"]);
+    const back = useUndo.getState().lastUndo!();
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledOnce());
+
+    const again = performMailAction("archive", ["a-1"]);
+    const other = performMailAction("star", ["b-1"]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.archiveMessages).toHaveBeenCalledOnce();
+
+    undone.resolve({ ok: true });
+    await back;
+    expect(await again).toMatchObject({ ok: true });
+    expect(api.archiveMessages).toHaveBeenCalledTimes(2);
+    await other;
+  });
+
   test("u still waits for the daemon when Archive has been pending for over a minute", async () => {
     vi.setSystemTime(new Date());
     const answer = deferred<MutationResponse>();
@@ -718,7 +738,11 @@ describe("undo", () => {
 
     answer.resolve(ok(1, "mut-early"));
     await vi.waitFor(() =>
-      expect(api.undoMutation).toHaveBeenCalledWith("mut-early", expect.any(Number)),
+      expect(api.undoMutation).toHaveBeenCalledWith(
+        "mut-early",
+        expect.any(Number),
+        expect.any(Number),
+      ),
     );
     await done;
     await vi.waitFor(() =>
@@ -759,7 +783,11 @@ describe("undo", () => {
         undoneToast(shownToastId(), "Archived 2 messages"),
       ),
     );
-    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline", expect.any(Number));
+    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith(
+      "mut-offline",
+      expect.any(Number),
+      expect.any(Number),
+    );
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
   });

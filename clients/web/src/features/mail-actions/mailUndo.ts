@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { UNDO_TOAST_DURATION_MS, UndoLabel } from "@/components/ui/sonner";
 
+import { NoAnswerError } from "@/api/client";
 import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
@@ -17,11 +18,17 @@ import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation"
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { forgetUndo, recallUndo, rememberUndo } from "./undoMemory";
+import { undoAnswered, undoStarted } from "./undosRunning";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
 const UNDO_RUN_MS = 14 * 60_000;
 const SLOW_UNDO_MS = 500;
+const UNDO_ANSWER_MS = 20_000;
+const UNDO_ANSWER_PER_MESSAGE_MS = 250;
+const LARGEST_PART = 500;
+const answerWithin = (messages: number) => UNDO_ANSWER_MS + messages * UNDO_ANSWER_PER_MESSAGE_MS;
+
 export type UndoReverse = (expiresAt: number, toastId?: string) => Promise<boolean>;
 
 export function undoDeadline(): number {
@@ -38,7 +45,10 @@ export async function performUndo(
   const slow = setTimeout(() => showUndoing(toastId, count), SLOW_UNDO_MS);
   const change = beginMailChange(undefined, { holdLists: true });
   try {
-    await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
+    await undoMutation(mutationId, expiresAt, answerWithin(count)).finally(() => {
+      clearTimeout(slow);
+      undoAnswered(toastId);
+    });
     const undo = useUndo.getState();
     if (undo.lastUndo && undo.lastMutationId === mutationId) undo.retireUndo(undo.lastUndo);
     sayUndone(toastId);
@@ -48,8 +58,18 @@ export async function performUndo(
     toast.dismiss(toastId);
     change.abandoned();
     const message = error instanceof Error ? error.message : String(error);
-    const retry = (until: number) => performUndo(mutationId, until);
-    if (!isRetryableUndo(message) || !offerRetry(retry, message, undoDeadline(), mutationId)) {
+    const retry = (until: number) => performUndo(mutationId, until, toastId, count);
+    const unanswered = error instanceof NoAnswerError;
+    if (
+      !isRetryableUndo(message) ||
+      !offerRetry(
+        retry,
+        unanswered ? "The mail may be back already. Check the list before you try again." : message,
+        undoDeadline(),
+        mutationId,
+        unanswered ? "mxr didn't answer the undo" : undefined,
+      )
+    ) {
       toast.error("Undo failed", {
         description: isRetryableUndo(message)
           ? message
@@ -72,6 +92,7 @@ function offerRetry(
   description: string,
   expiresAt: number,
   mutationId?: string,
+  title = "Some messages weren't restored",
 ): boolean {
   const duration = expiresAt - Date.now();
   if (duration <= 0) return false;
@@ -82,7 +103,7 @@ function offerRetry(
     return expired ? false : again(expiresAt);
   };
   useUndo.getState().recordUndo(retry, mutationId, expiresAt);
-  toast.error("Some messages weren't restored", {
+  toast.error(title, {
     description,
     duration,
     action: { label: "Retry", onClick: () => void retry() },
@@ -95,6 +116,7 @@ const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
 const announcedToasts = new WeakMap<() => Promise<boolean>, string>();
 const undoneTitles = new Map<string, string>();
 const claimedChanges = new WeakMap<() => Promise<boolean>, RunningChange>();
+const claimedIds = new WeakMap<() => Promise<boolean>, readonly string[]>();
 const undoAsked = new WeakMap<() => Promise<boolean>, () => void>();
 let pendingSequence = 0;
 
@@ -123,6 +145,7 @@ export function claimUndo({
     return undo ? undo() : false;
   };
   if (change) claimedChanges.set(run, change);
+  if (about?.messageIds) claimedIds.set(run, about.messageIds);
   if (restore) restores.set(run, restore);
   forgetUndo();
   useUndo.getState().recordUndo(run);
@@ -194,7 +217,7 @@ function daemonReverse(response: MutationResponse): UndoReverse | null {
   const mutationId = response.result?.mutation_id;
   const jobUndoIds = response.result?.undo_ids ?? [];
   const snoozedIds = response.snoozedIds ?? [];
-  const count = response.result?.succeeded ?? 0;
+  const count = (response.result?.succeeded ?? 0) - (response.result?.unchanged ?? 0);
   if (mutationId) return (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId, count);
   if (jobUndoIds.length > 0)
     return (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId);
@@ -238,6 +261,7 @@ export function registerUndo(
   const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
   const change = claim && claimedChanges.get(claim);
   const isOpen = () => Date.now() < expiresAt;
+  const ids = (claim && claimedIds.get(claim)) ?? [];
   let ran = false;
   const undo = async () => {
     if (ran) return false;
@@ -252,14 +276,16 @@ export function registerUndo(
     if (toastId !== undefined) {
       showUndoing(toastId);
       if (title) undoneTitles.set(toastId, title);
+      if (ids.length > 0) undoStarted(toastId, ids);
     }
-    await restore?.(isOpen);
     try {
+      await restore?.(isOpen);
       const undone = isOpen() && (await reverse(expiresAt, toastId));
       if (undone) change?.forget();
       return undone;
     } finally {
       if (toastId !== undefined) {
+        undoAnswered(toastId);
         undoneTitles.delete(toastId);
         if (isStillLoading(toastId)) toast.dismiss(toastId);
       }
@@ -407,7 +433,7 @@ export async function undoAll(
     if (undoIds.length > 1) showUndoneSoFar(toastId, at, undoIds.length);
     try {
       // oxlint-disable-next-line no-await-in-loop
-      await undoMutation(id, finishBy);
+      await undoMutation(id, finishBy, answerWithin(LARGEST_PART));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (isRetryableUndo(message)) {
@@ -418,6 +444,7 @@ export async function undoAll(
       }
     }
   }
+  undoAnswered(toastId);
   await change.settled();
   if (!lost && retryable.length === 0) {
     sayUndone(toastId);

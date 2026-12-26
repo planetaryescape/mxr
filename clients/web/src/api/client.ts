@@ -1,6 +1,7 @@
 import {
   BridgeRequestError,
   createMxrClient,
+  isBridgeTimeoutError,
   isBridgeUnavailableError,
   isWorkspaceConflictError,
   type MxrClient,
@@ -31,6 +32,13 @@ export class DaemonUnavailableError extends Error {
   }
 }
 
+export class NoAnswerError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super("mxr didn't answer in time.", options);
+    this.name = "NoAnswerError";
+  }
+}
+
 type ReachabilityListener = (reachable: boolean) => void;
 const reachabilityListeners = new Set<ReachabilityListener>();
 
@@ -58,6 +66,8 @@ function reportFailure(error: Error): void {
 
 function toAppError(error: Error): Error {
   if (isBridgeUnavailableError(error)) return new DaemonUnavailableError({ cause: error });
+  if (isBridgeTimeoutError(error) && error.timeoutMs > 0)
+    return new NoAnswerError({ cause: error });
   if (isWorkspaceConflictError(error)) return new WorkspaceConflictError();
   return error;
 }

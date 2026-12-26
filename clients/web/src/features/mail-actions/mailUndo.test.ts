@@ -22,6 +22,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { toast } from "sonner";
+import { NoAnswerError } from "@/api/client";
 import { useUndo } from "@/state/undoStore";
 import { announcePending, claimUndo, performUndo, undoAll, undoDeadline } from "./mailUndo";
 
@@ -50,6 +51,17 @@ describe("a partly failed undo", () => {
     expect(await retry?.()).toBe(true);
     expect(undoMutation.mock.calls.map(([id]) => id)).toEqual(["m-1", "m-1"]);
   });
+});
+
+it("an undo without an answer says so, and offers it again", async () => {
+  undoMutation.mockReset();
+  toastError.mockReset();
+  undoMutation.mockRejectedValueOnce(new NoAnswerError());
+  expect(await performUndo("m-2", undoDeadline())).toBe(false);
+  expect(toastError).toHaveBeenCalledWith(
+    "mxr didn't answer the undo",
+    expect.objectContaining({ action: expect.objectContaining({ label: "Retry" }) }),
+  );
 });
 
 it("an undo that starts in time reverses every part, however long it takes", async () => {

@@ -483,17 +483,18 @@ export function commitUnsubscribePreview(input: {
   });
 }
 
-export function undoMutation(mutationId: string, expiresAt: number) {
-  return requestUndoMutation(mutationId, expiresAt);
+export function undoMutation(mutationId: string, expiresAt: number, timeoutMs?: number) {
+  return requestUndoMutation(mutationId, expiresAt, timeoutMs);
 }
 
 export function undoHistoryMutation(mutationId: string) {
   return requestUndoMutation(mutationId);
 }
 
-function requestUndoMutation(mutationId: string, expiresAt?: number) {
+function requestUndoMutation(mutationId: string, expiresAt?: number, timeoutMs?: number) {
   return mxr().post("/api/v1/mail/mutations/undo", {
     sendBefore: expiresAt,
+    timeoutMs,
     body: { mutation_id: mutationId },
   });
 }
@@ -519,10 +520,13 @@ export function snoozeMessage(input: { messageId: string; until: string }): Prom
   });
 }
 
+const WAKE_ANSWER_MS = 60_000;
+
 export function unsnoozeMessage(messageId: string, expiresAt?: number): Promise<unknown> {
   return mxr().post("/api/v1/mail/snoozed/{message_id}/wake", {
     params: { path: { message_id: messageId } },
     sendBefore: expiresAt,
+    timeoutMs: WAKE_ANSWER_MS,
   });
 }
 

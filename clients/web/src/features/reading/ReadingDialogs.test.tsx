@@ -125,7 +125,7 @@ describe("ReadingUnsubscribeDialog", () => {
     );
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() =>
-      expect(api.undoMutation).toHaveBeenCalledWith("mut-7", expect.any(Number)),
+      expect(api.undoMutation).toHaveBeenCalledWith("mut-7", expect.any(Number), expect.any(Number)),
     );
   });
 

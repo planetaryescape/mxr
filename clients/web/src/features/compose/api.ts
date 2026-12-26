@@ -311,12 +311,15 @@ export function saveComposeSession(
 
 const discards = new Set<Promise<unknown>>();
 
+const DISCARD_ANSWER_MS = 20_000;
+
 export async function discardComposeSession(
   draftPath: string,
   expectedRevision?: number | null,
 ): Promise<{ ok: boolean }> {
   const request = mxr().post("/api/v1/mail/compose/session/discard", {
     workspace: composeOwner(draftPath),
+    timeoutMs: DISCARD_ANSWER_MS,
     body: { draft_path: draftPath, expected_revision: expectedRevision },
   });
   discards.add(request);

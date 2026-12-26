@@ -49,6 +49,7 @@ const isMailQuery = (query: Pick<Query, "queryKey">) =>
 const EVENT_SPREAD_MS = 250;
 const EVENT_WAIT_MS = 700;
 const HOLD_FOR_CHANGE_MS = 2_000;
+const LONGEST_HOLD_MS = 30_000;
 
 interface PlannedReload {
   timer: ReturnType<typeof setTimeout>;
@@ -168,16 +169,24 @@ export function beginMailChange(
   if (!qc) return { settled: () => Promise.resolve(), abandoned: () => undefined };
   const state = reloadsOf(qc);
   state.changing += 1;
+  let holding = holdLists;
+  const letGo = () => {
+    if (!holding) return;
+    holding = false;
+    state.holding -= 1;
+  };
   if (holdLists) {
     state.holding += 1;
     letWaitersGo(state.planned);
   }
+  const longest = holdLists ? setTimeout(letGo, LONGEST_HOLD_MS) : undefined;
   let open = true;
   const end = () => {
     if (!open) return;
     open = false;
     state.changing -= 1;
-    if (holdLists) state.holding -= 1;
+    clearTimeout(longest);
+    letGo();
     if (state.changing === 0) state.heard = false;
   };
   return {

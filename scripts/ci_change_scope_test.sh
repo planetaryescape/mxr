@@ -294,6 +294,23 @@ write_release_files 0.6.2 1.0.1 aaaa
 commit_all 'chore(main): release 0.6.2'
 assert_scope push "$release_base" HEAD false false false true false false
 
+cp "$root/Cargo.toml" "$root/Cargo.lock" .
+commit_all 'the real manifests'
+real_base="$(git rev-parse HEAD)"
+version="$(awk '/^\[/ { section = $0 } section == "[workspace.package]" && /^version = "/ { print }' Cargo.toml)"
+awk -v version="$version" '/^\[/ { section = $0 }
+  section == "[workspace.package]" && $0 == version { $0 = "version = \"999.0.0\"" }
+  { print }' "$root/Cargo.toml" >Cargo.toml
+awk -v version="$version" 'BEGIN { RS = ""; ORS = "\n\n" }
+  !/\nsource = / { sub("\n" version, "\nversion = \"999.0.0\"") }
+  { print }' "$root/Cargo.lock" >Cargo.lock
+commit_all 'chore(main): release 999.0.0'
+if [[ "$(grep -c '^version = "999.0.0"$' Cargo.lock)" -lt 2 ]]; then
+  echo 'the release bump did not reach the workspace packages in Cargo.lock' >&2
+  exit 1
+fi
+assert_scope push "$real_base" HEAD false false false false false false
+
 # The same release with a real dependency bump in the lock file is Rust.
 git reset -q --hard "$release_base"
 write_release_files 0.6.2 1.0.2 bbbb

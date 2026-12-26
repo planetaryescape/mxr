@@ -194,14 +194,10 @@ export function RecipientField({
                   title={invalid ? `Invalid address: ${chip}` : undefined}
                   className={cn(
                     "inline-flex max-w-full items-center gap-1.5 rounded-sm bg-muted py-0.5 pl-0.5 pr-1.5 text-xs text-foreground",
-                    invalid && "bg-destructive/10 text-destructive ring-1 ring-destructive/50",
+                    invalid && "bg-destructive/10 text-danger-ink ring-1 ring-destructive/50",
                   )}
                 >
-                  <Avatar
-                    name={displayName(chip)}
-                    size="sm"
-                    className={invalid ? "opacity-60" : undefined}
-                  />
+                  <Avatar name={displayName(chip)} size="sm" />
                   <span className="truncate" title={chip}>
                     {displayName(chip)}
                   </span>
@@ -225,6 +221,9 @@ export function RecipientField({
               id={id}
               ref={setRefs}
               role="combobox"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               aria-autocomplete="list"
               aria-expanded={open}
               aria-controls={open ? listboxId : undefined}

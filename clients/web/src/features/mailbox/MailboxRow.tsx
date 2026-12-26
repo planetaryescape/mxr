@@ -311,7 +311,7 @@ function TriageChip({ verdict, reason }: { verdict: string; reason?: string | nu
       title={reason ?? `Triage: ${normalized}`}
       className={cn(
         "shrink-0 rounded-sm px-1 text-xs font-semibold leading-4",
-        normalized === "ACTION" && "bg-destructive/15 text-destructive",
+        normalized === "ACTION" && "bg-destructive/15 text-danger-ink",
         normalized === "ROUTINE" && "bg-muted text-muted-foreground",
       )}
     >

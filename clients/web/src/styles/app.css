@@ -917,6 +917,12 @@ html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
   & [data-window-size] {
     top: var(--desktop-titlebar-h);
   }
+
+  @media (max-width: 639px) {
+    & [role="dialog"]:not([data-window-size]) > [data-compose-surface] > :first-child {
+      padding-left: var(--desktop-buttons-w);
+    }
+  }
 }
 
 /*

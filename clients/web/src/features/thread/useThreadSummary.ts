@@ -18,7 +18,7 @@ export function useThreadSummary(data: ThreadResponse) {
       if (next) setSummary(next);
       else
         toast.error("Summary failed", {
-          description: "The daemon returned no summary.",
+          description: "mxr got no summary back.",
         });
     },
     onError: (error) => toast.error("Summary failed", { description: error.message }),

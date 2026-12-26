@@ -204,7 +204,7 @@ export function RecoveryNotice({ api = bridgeRecoveryApi }: { api?: RecoveryApi 
             </h2>
             <p className="mt-1 text-muted-foreground">
               {protocolFailure
-                ? "The selected daemon may need a protocol upgrade before recovery status is available. No retained work was activated."
+                ? "This mxr may need an update before it can show the recovery status. No kept work was started."
                 : "Old queued work will not replay. A backup may predate a send; missing evidence does not prove the provider did not accept it. Original drafts stay held, including after activation."}
             </p>
           </div>
@@ -343,7 +343,7 @@ export function RecoveryNotice({ api = bridgeRecoveryApi }: { api?: RecoveryApi 
                       }}
                     />
                     <Label htmlFor="source-owner-stopped">
-                      I stopped the previous daemon owner and will keep it stopped.
+                      I stopped the earlier copy of mxr and will keep it stopped.
                     </Label>
                   </div>
                   {currentActivationPreview ? (

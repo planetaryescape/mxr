@@ -118,9 +118,7 @@ describe("telling a stopped daemon from a failed request", () => {
     respond(500, "Internal Server Error", "");
     const proxied = await failure();
     expect(proxied).toBeInstanceOf(DaemonUnavailableError);
-    expect((proxied as Error).message).toBe(
-      "Couldn't reach mxr's daemon. It may be stopped or restarting.",
-    );
+    expect((proxied as Error).message).toBe("mxr isn't running, or it is restarting.");
     expect(heard).toEqual([false, false, false]);
     off();
   });

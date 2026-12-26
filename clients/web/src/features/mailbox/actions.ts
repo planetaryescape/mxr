@@ -47,7 +47,7 @@ export async function syncNow(): Promise<void> {
   } catch (error) {
     if (error instanceof BridgeRequestError && (error.status === 404 || error.status === 405)) {
       toast.error("Update mxr to sync all accounts", {
-        description: `This daemon doesn't support global Sync now yet. Update mxr: ${buildProtocolUpdateSteps().join(" · ")}`,
+        description: `This version of mxr can't sync all accounts at once. Update mxr: ${buildProtocolUpdateSteps().join(" · ")}`,
       });
       return;
     }
@@ -77,18 +77,18 @@ type SyncAccountResultView = Pick<
 
 function syncResults(value: unknown): SyncAccountResultView[] {
   if (!isRecord(value) || !Array.isArray(value.results)) {
-    throw new Error("The daemon returned an invalid sync result");
+    throw new Error("mxr returned an invalid sync result");
   }
   return value.results.map((item) => {
     if (!isRecord(item)) {
-      throw new Error("The daemon returned an invalid account sync result");
+      throw new Error("mxr returned an invalid account sync result");
     }
     if (
       typeof item.account_name !== "string" ||
       (item.result !== "started" && item.result !== "joined" && item.result !== "failed") ||
       (item.error !== undefined && item.error !== null && typeof item.error !== "string")
     ) {
-      throw new Error("The daemon returned an invalid account sync result");
+      throw new Error("mxr returned an invalid account sync result");
     }
     const result: SyncAccountResultView = {
       account_name: item.account_name,

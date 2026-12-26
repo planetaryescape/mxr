@@ -10,9 +10,10 @@ import { useUndo } from "@/state/undoStore";
 import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../api";
 import { showSendCountdown } from "../SendCountdown";
 import { asSentence, errorMessage } from "./composeDraft";
-import { stillHeld, wasStopped } from "./heldSend";
+import { changedElsewhere, stillHeld, wasStopped } from "./heldSend";
 
 const KEY = "mxr.pendingSend.";
+export const CHANGED_IN_ANOTHER_TAB = "You changed this message in another tab. It is in Drafts.";
 export const STOPPED_ELSEWHERE =
   "The send was stopped somewhere else. If the message was kept, it is in Drafts.";
 const LATE_MS = 20_000;
@@ -248,6 +249,11 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         return;
       }
       await releaseHeldSend(send.draftId, send.binding).catch(() => undefined);
+      if (changedElsewhere(error)) {
+        toast.warning("Not sent", { description: CHANGED_IN_ANOTHER_TAB });
+        refreshDrafts();
+        return;
+      }
       toast.error("Check if this was sent", {
         description: `${asSentence(errorMessage(error))} Look in Drafts before you send it again.`,
       });

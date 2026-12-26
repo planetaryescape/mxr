@@ -79,7 +79,7 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
       setLoading(false);
       if (!plan.preview_token) {
         toast.error("Couldn't prepare Got it", {
-          description: "The daemon gave no preview to send. Nothing was sent.",
+          description: "mxr had no reply to show you first. Nothing was sent.",
         });
         return;
       }

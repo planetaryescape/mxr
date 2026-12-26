@@ -3,11 +3,13 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "sonner";
 
 import { PageError } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { overlayMotion, scrimMotion, sheetMotion } from "@/components/ui/motion";
 import { refreshMessages } from "@/features/messages/api";
+import { KEY_HINT_ID } from "@/lib/actions/keyHints";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { cn } from "@/lib/utils";
 import { ComposeEditorPanel } from "./ComposeEditorPanel";
@@ -17,7 +19,7 @@ import { isComposeActionChord } from "./session/composeShortcuts";
 import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
 
-const SETTLE_MS = 1500;
+const SETTLE_MS = 5_000;
 const EDITING_KEYS: ReadonlySet<string> = new Set(["Enter", "Backspace", "Delete"]);
 
 export function ComposeHost() {
@@ -110,6 +112,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     };
   }, [intent.key, leftConversation, setSurface]);
 
+  useEffect(() => void toast.dismiss(KEY_HINT_ID), []);
+
   const sessionLoading = controller.sessionLoading;
   const failed = controller.sessionError !== null;
   useEffect(() => {
@@ -123,10 +127,15 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     const frame = requestAnimationFrame(show);
     const growth = new ResizeObserver(show);
     growth.observe(slot);
-    const settled = setTimeout(() => growth.disconnect(), SETTLE_MS);
+    const stop = () => growth.disconnect();
+    const settled = setTimeout(stop, SETTLE_MS);
+    const own = new AbortController();
+    for (const move of ["wheel", "touchmove", "pointerdown"])
+      window.addEventListener(move, stop, { passive: true, signal: own.signal });
     return () => {
       cancelAnimationFrame(frame);
-      growth.disconnect();
+      stop();
+      own.abort();
       clearTimeout(settled);
     };
   }, [slot, sessionLoading]);
@@ -176,6 +185,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const chrome = (
     <div
       data-compose-surface
+      data-stays-on-escape={intent.staysOnEscape ? "" : undefined}
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border border-rule",
         inThread

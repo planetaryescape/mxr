@@ -358,10 +358,29 @@ describe("ComposeHost send safety", () => {
     );
     await waitFor(() =>
       expect(toasts.error).toHaveBeenCalledWith("Check if this was sent", {
-        description:
-          "The provider said no. Look under Messages to check in Drafts before you send it again.",
+        description: "The provider said no. Look in Drafts before you send it again.",
       }),
     );
+  });
+
+  test("a letter that another tab changed is not sent, and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(
+      new BridgeRequestError(409, "expected Some(1)", "draft_revision_conflict"),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith("Not sent", {
+        description: "You changed this message in another tab. It is in Drafts.",
+      }),
+    );
+    expect(toasts.error).not.toHaveBeenCalled();
   });
 
   test("the composer closes while the send waits, and undo brings the message back to send again", async () => {
@@ -417,31 +436,29 @@ describe("ComposeHost send safety", () => {
   });
 
   test.each([
-    ["is already sending it", new BridgeRequestError(422, "too late"), "info"],
-    ["went down", new DaemonUnavailableError(), "warning"],
-  ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.isSendHeld.mockResolvedValue(false);
-    api.releaseHeldSend.mockRejectedValue(error);
-    renderHost();
-    openNewMessage();
+    ["is already sending it", new BridgeRequestError(422, "too late"), "info", "mxr is sending it"],
+    ["went down", new DaemonUnavailableError(), "warning", "mxr isn't running"],
+  ] as const)(
+    "a send the daemon holds is left to it when it %s",
+    async (_when, error, tone, says) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      api.isSendHeld.mockResolvedValue(false);
+      api.releaseHeldSend.mockRejectedValue(error);
+      renderHost();
+      openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
-    expect(api.holdSend).toHaveBeenCalledWith(
-      expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(6000);
-    });
-    await waitFor(() =>
-      expect(toasts[tone]).toHaveBeenCalledWith(
-        expect.stringContaining("mxr's daemon"),
-        expect.anything(),
-      ),
-    );
-    expect(api.sendComposeSession).not.toHaveBeenCalled();
-  });
+      fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+      await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+      expect(api.holdSend).toHaveBeenCalledWith(
+        expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      await waitFor(() => expect(toasts[tone]).toHaveBeenCalledWith(says, expect.anything()));
+      expect(api.sendComposeSession).not.toHaveBeenCalled();
+    },
+  );
 
   test("undo stops the send the daemon holds before it says cancelled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

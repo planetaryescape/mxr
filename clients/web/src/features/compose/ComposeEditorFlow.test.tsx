@@ -118,6 +118,7 @@ vi.mock("sonner", () => ({
   toast: {
     error: vi.fn<(message: string, options?: unknown) => void>(),
     success: vi.fn<(message: string, options?: unknown) => void>(),
+    dismiss: vi.fn<(id?: string | number) => void>(),
   },
 }));
 

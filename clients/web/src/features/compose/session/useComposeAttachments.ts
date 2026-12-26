@@ -18,6 +18,9 @@ interface ComposeAttachmentsInput {
   setDirty: Dispatch<SetStateAction<boolean>>;
 }
 
+const MB = 1024 * 1024;
+const LARGEST_FILE_MB = 25;
+
 export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeAttachmentsInput) {
   const [uploading, setUploading] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<ComposeUploadProgress[]>([]);
@@ -27,8 +30,11 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
     if (!current) return;
     const fileList = Array.from(files);
     if (fileList.length === 0) return;
-    if (fileList.some((file) => file.size > 25 * 1024 * 1024)) {
-      toast.error("Attachments must be within the daemon's 25 MiB resource limit");
+    const tooLarge = fileList.find((file) => file.size > LARGEST_FILE_MB * MB);
+    if (tooLarge) {
+      toast.error(`${tooLarge.name} is ${Math.ceil(tooLarge.size / MB)} MB`, {
+        description: `The limit is ${LARGEST_FILE_MB} MB. Nothing was attached.`,
+      });
       return;
     }
     if (!current.draftId) {
@@ -46,7 +52,7 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
     ]);
     try {
       if (!(await supportsDraftAttachmentUpload()))
-        throw new Error("Upgrade the daemon before uploading portable draft attachments");
+        throw new Error("This version of mxr cannot store attachments. Update mxr first.");
       let revision = current.revision;
       for (const { id, file } of batch) {
         const bytes = await file.arrayBuffer();

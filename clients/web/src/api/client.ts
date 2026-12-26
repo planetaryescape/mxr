@@ -26,7 +26,7 @@ export { BridgeRequestError, BridgeUnauthorizedError as UnauthorizedError } from
 
 export class DaemonUnavailableError extends Error {
   constructor(options?: { cause?: unknown }) {
-    super("Couldn't reach mxr's daemon. It may be stopped or restarting.", options);
+    super("mxr isn't running, or it is restarting.", options);
     this.name = "DaemonUnavailableError";
   }
 }
@@ -128,13 +128,11 @@ export async function captureWorkspaceBinding(signal?: AbortSignal): Promise<Wor
     mxr().get("/api/v1/admin/status", { signal }),
   ]);
   if (status.workspace_owner_supported !== true)
-    throw new Error(
-      "Daemon does not support durable workspace ownership; upgrade before opening private compose work",
-    );
+    throw new Error("This version of mxr is too old for writing here. Update mxr first.");
   assertTarget(target);
   const workspace = parseWorkspace(owner.workspace);
   if (!workspace)
-    throw new Error("Daemon does not support durable workspace identity; upgrade before editing");
+    throw new Error("This version of mxr is too old for writing here. Update mxr first.");
   workspaceTracker(target).observe(workspace);
   return { target, workspace };
 }

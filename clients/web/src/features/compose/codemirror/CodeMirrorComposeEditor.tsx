@@ -249,7 +249,7 @@ export function CodeMirrorComposeEditor({
     });
     if (autoFocus) window.setTimeout(() => view.focus(), 0);
     return () => {
-      rememberCaret(view.state.sliceDoc(0, view.state.selection.main.head));
+      rememberCaret(view.state.doc.toString(), view.state.selection.main.head);
       view.destroy();
       viewRef.current = null;
     };

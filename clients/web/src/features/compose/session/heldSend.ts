@@ -26,6 +26,10 @@ export function wasStopped(error: unknown): boolean {
   return error instanceof BridgeRequestError && error.code === "send_not_scheduled";
 }
 
+export function changedElsewhere(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === "draft_revision_conflict";
+}
+
 export async function stillHeld(draftId: string, binding?: WorkspaceBinding): Promise<boolean> {
   try {
     return await isSendHeld(draftId, binding);

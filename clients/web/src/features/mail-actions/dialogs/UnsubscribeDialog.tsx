@@ -76,7 +76,7 @@ export function UnsubscribeDialog({
         const outcome = response.result;
         if (!response.ok || !outcome) {
           toast.error("Unsubscribe not finished", {
-            description: outcome?.error ?? "No result from the daemon",
+            description: outcome?.error ?? "mxr got no answer",
           });
           return;
         }

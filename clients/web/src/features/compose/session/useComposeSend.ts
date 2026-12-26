@@ -42,8 +42,19 @@ import {
   type ComposeIntent,
 } from "./composeDraft";
 import { SentElsewhereError } from "./goneDraft";
-import { holdInDaemon, wasStopped, type HeldSend, type Released } from "./heldSend";
-import { forgetPendingSend, rememberPendingSend, STOPPED_ELSEWHERE } from "./resumeSend";
+import {
+  changedElsewhere,
+  holdInDaemon,
+  wasStopped,
+  type HeldSend,
+  type Released,
+} from "./heldSend";
+import {
+  CHANGED_IN_ANOTHER_TAB,
+  forgetPendingSend,
+  rememberPendingSend,
+  STOPPED_ELSEWHERE,
+} from "./resumeSend";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
@@ -69,7 +80,7 @@ interface ComposeSendInput {
   onValidationBlocked: () => void;
 }
 
-const KEPT_WHILE_DOWN = "Your message stays here. Send it once the daemon is back.";
+const KEPT_WHILE_DOWN = "Your message stays here. Send it when mxr is running again.";
 
 const waitingSends = new Set<() => void>();
 
@@ -482,7 +493,7 @@ export function useComposeSend({
         releaseSendLock();
         emitSendEvent({ kind: "failed", ...sendEvent });
         options.onCancelled?.();
-        toast.error("Cannot retain send identity", { description: errorMessage(error) });
+        toast.error("Not sent", { description: errorMessage(error) });
         return;
       }
       await sendSession
@@ -508,8 +519,12 @@ export function useComposeSend({
             }
             await held?.release();
             emitSendEvent({ kind: "failed", ...sendEvent });
+            if (changedElsewhere(error)) {
+              toast.warning("Not sent", { description: CHANGED_IN_ANOTHER_TAB });
+              return;
+            }
             toast.error("Check if this was sent", {
-              description: `${asSentence(errorMessage(error))} Look under Messages to check in Drafts before you send it again.`,
+              description: `${asSentence(errorMessage(error))} Look in Drafts before you send it again.`,
             });
           },
         )
@@ -582,7 +597,7 @@ export function useComposeSend({
         toast.error("Too late to stop it", { description: "mxr is sending it now." });
       else
         toast.error("Couldn't stop the send", {
-          description: "mxr's daemon has not answered. It sends this when it is back.",
+          description: "mxr isn't running. It sends this when it is back.",
         });
     };
     const undo = async () => {
@@ -592,7 +607,7 @@ export function useComposeSend({
         return;
       }
       toast.info("Stopping the send", {
-        description: "mxr's daemon is not answering. The send stops when it is back.",
+        description: "mxr isn't running. The send stops when it is back.",
       });
       settleUndo(await held.releaseWhenBack());
     };
@@ -632,13 +647,13 @@ export function useComposeSend({
         return;
       }
       if (released === "unsure") {
-        toast.warning("Not sent: mxr's daemon is not answering", { description: KEPT_WHILE_DOWN });
+        toast.warning("Not sent: mxr isn't running", { description: KEPT_WHILE_DOWN });
         keepHere();
         void held?.releaseWhenBack().then((later) => {
           if (later !== "daemon") return;
           daemonHasIt();
           toast.warning("It was sent after all", {
-            description: "mxr's daemon had the send. Do not send it again.",
+            description: "mxr already had the send. Do not send it again.",
           });
           void archiveSource();
         });
@@ -652,12 +667,12 @@ export function useComposeSend({
       }
       daemonHasIt();
       if (released === "unreachable") {
-        toast.warning("Waiting for mxr's daemon", {
+        toast.warning("mxr isn't running", {
           description: "It sends your message when it is back.",
         });
         return;
       }
-      toast.info("mxr's daemon is sending it", {
+      toast.info("mxr is sending it", {
         description: remind ? "No reminder was set." : undefined,
       });
       await archiveSource();

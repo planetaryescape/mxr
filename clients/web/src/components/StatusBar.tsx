@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { AccountMark } from "@/components/AccountMark";
 import { KeyChip } from "@/components/KeyChip";
+import { useLetterWayOut } from "@/features/compose/useLetterWayOut";
 import { InstallOffer } from "@/features/install/InstallOffer";
 import { useSyncHealthToasts } from "@/features/freshness/AccountSyncHealth";
 import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
@@ -26,6 +27,8 @@ import { useLitReasonStore } from "@/state/litReasonStore";
 import { useModals } from "@/state/modalStore";
 import { usePageKeysStore, type OtherKey } from "@/state/pageKeysStore";
 
+const WHILE_WRITING = ["compose.send"];
+
 export function StatusBar() {
   const sync = useConnectionStore((s) => s.syncProgress);
   const reindex = useConnectionStore((s) => s.semanticReindexProgress);
@@ -38,7 +41,13 @@ export function StatusBar() {
   const pageKeys = usePageKeysStore((s) => s.ids);
   const otherKey = usePageKeysStore((s) => s.other);
   const fallback = useActionPrimaryHints(ctx, 5);
-  const hints = pageKeys.length > 0 ? pageKeyHints(pageKeys, ctx) : fallback;
+  const letterWayOut = useLetterWayOut();
+  const writing = letterWayOut !== null && otherKey === null;
+  const hints = writing
+    ? pageKeyHints(WHILE_WRITING, ctx)
+    : pageKeys.length > 0
+      ? pageKeyHints(pageKeys, ctx)
+      : fallback;
   const reason = useLitReasonStore((s) => s.reason);
   const note = useLitReasonStore((s) => s.note);
   const litAccountId = useLitReasonStore((s) => s.accountId);
@@ -100,7 +109,10 @@ export function StatusBar() {
             <KeyChip>{deadEnd}</KeyChip> is not a shortcut
           </span>
         ) : null}
-        <KeyStrip hints={hints} other={pageKeys.length > 0 ? otherKey : null} />
+        <KeyStrip
+          hints={hints}
+          other={writing ? letterWayOut : pageKeys.length > 0 ? otherKey : null}
+        />
         <InstallOffer />
         <button
           type="button"

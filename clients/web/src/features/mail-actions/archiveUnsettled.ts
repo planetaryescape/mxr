@@ -11,7 +11,7 @@ export class ArchiveUnsettledError extends Error {
       `mxr stopped waiting for Archive operation ${id} ${reason}. ${
         receipt.accepted
           ? `It may still be running. Confirmed archived so far: ${confirmed} of ${receipt.items.length}. Others may be archived too.`
-          : "The daemon may have accepted it, so messages may be archived."
+          : "mxr may have accepted it, so messages may be archived."
       } Open Archive recovery and choose Query outcome.`,
     );
     this.name = "ArchiveUnsettledError";

@@ -127,6 +127,7 @@
   --color-signal-soft: var(--signal-soft);
   --color-cue: var(--cue);
   --color-danger: var(--danger);
+  --color-danger-ink: color-mix(in srgb, var(--danger) 70%, var(--text-1));
   --color-ok: var(--ok);
   --color-rule: var(--rule);
   --color-rule-soft: var(--rule-soft);

@@ -172,7 +172,7 @@ describe("Archive consuming client recovery", () => {
         });
       }),
     );
-    await expect(submitArchive(reviewed)).rejects.toThrow("Couldn't reach mxr's daemon");
+    await expect(submitArchive(reviewed)).rejects.toThrow("mxr isn't running");
     const retained = retainedArchives()[0];
     expect(retained).toEqual(reviewed);
     if (!retained) throw new Error("retained operation missing");
@@ -222,7 +222,7 @@ test("Archive recovery shows a failed query beside an unreadable journal", async
   fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
   fireEvent.click(screen.getByRole("button", { name: "Query outcome" }));
 
-  expect(await screen.findByText(/Couldn't reach mxr's daemon/)).toBeVisible();
+  expect(await screen.findByText(/mxr isn't running/)).toBeVisible();
   expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
 });
 

@@ -23,7 +23,7 @@ type Codes = Extract<Schemas["ResponseData"], { kind: "OneTimeCodes" }>;
 
 function expectKind<T extends { kind: string }>(answer: { kind?: unknown }, kind: T["kind"]): T {
   if (answer?.kind !== kind) {
-    throw new Error(`The daemon answered ${String(answer?.kind)} where ${kind} was expected`);
+    throw new Error(`mxr answered ${String(answer?.kind)} where ${kind} was expected`);
   }
   return answer as T;
 }

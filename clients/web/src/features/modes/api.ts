@@ -17,7 +17,7 @@ export async function fetchModeGuide(mode: ModeId): Promise<ModeGuide> {
     params: { query: { mode } },
   });
   const guide = answer.guides.find((entry) => entry.mode === mode);
-  if (!guide) throw new Error(`The daemon has no guide for ${mode}`);
+  if (!guide) throw new Error(`mxr has no guide for ${mode}`);
   return guide;
 }
 

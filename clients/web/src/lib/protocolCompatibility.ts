@@ -58,6 +58,6 @@ export function evaluateProtocolCompatibility(
     actualProtocol: typeof health.protocol_version === "number" ? health.protocol_version : null,
     requiredProtocol: PROTOCOL_VERSION,
     updateSteps: buildProtocolUpdateSteps(),
-    detail: "mxr Web needs a compatible bridge before it can safely use daemon APIs.",
+    detail: "This page and the mxr on this computer are different versions. Update mxr.",
   };
 }

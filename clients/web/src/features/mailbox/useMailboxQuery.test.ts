@@ -64,4 +64,29 @@ describe("mergeMailboxPages", () => {
     expect(merged?.mailbox.has_more).toBe(false);
     expect(merged?.mailbox.next_offset).toBeNull();
   });
+
+  test("a conversation matched on two pages covers the messages of both", () => {
+    const inbox = { ...row("m1", "t1"), message_ids: ["m1", "m2"], message_count: 2 };
+    const trashed = {
+      ...row("m9", "t1"),
+      message_ids: ["m2", "m9"],
+      message_count: 2,
+      unread: true,
+    };
+    const merged = mergeMailboxPages(
+      [
+        page([{ id: "today", label: "Today", rows: [inbox] }], true, 1),
+        page([{ id: "older", label: "Older", rows: [trashed] }], false, null),
+      ],
+      "threads",
+    );
+    expect(merged?.mailbox.groups.flatMap((group) => group.rows)).toEqual([
+      expect.objectContaining({
+        id: "m1",
+        message_ids: ["m1", "m2", "m9"],
+        message_count: 3,
+        unread: true,
+      }),
+    ]);
+  });
 });

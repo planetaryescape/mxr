@@ -33,6 +33,7 @@ import { MODE_GLYPHS } from "@/components/ModeMark";
 import { archiveResumeHref } from "@/features/archive/archiveNavigation";
 import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { holdTypeAhead } from "@/lib/keys/typeAhead";
+import { readSelectedText, searchForSelection } from "@/lib/selectedText";
 import { useModals } from "@/state/modalStore";
 import { runLatestUndo } from "@/state/undoStore";
 
@@ -61,7 +62,7 @@ export const navigationActions: ActionBehavior[] = [
     icon: Search,
     run: () => {
       holdTypeAhead();
-      useModals.getState().setSearchPaletteOpen(true);
+      useModals.getState().openSearchPalette(searchForSelection(readSelectedText()?.text ?? ""));
     },
   },
   {

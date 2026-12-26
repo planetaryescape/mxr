@@ -4723,6 +4723,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the other mxr apps the computer that runs mxr can use */
+        get: operations["companion_apps_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/apps/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start installing another mxr app */
+        post: operations["companion_app_install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/auth/sessions/start": {
         parameters: {
             query?: never;
@@ -7996,6 +8030,24 @@ export interface components {
         CommitmentDirectionData: "yours" | "theirs";
         /** @enum {string} */
         CommitmentStatusData: "open" | "resolved" | "expired";
+        CompanionAppData: {
+            description: string;
+            guide_url: string;
+            id: components["schemas"]["CompanionAppIdData"];
+            name: string;
+            problem?: string | null;
+            state: components["schemas"]["CompanionAppStateData"];
+            store_url?: string | null;
+        };
+        /** @enum {string} */
+        CompanionAppIdData: "email_todos" | "raycast";
+        /** @enum {string} */
+        CompanionAppStateData:
+            "not_installed" | "installing" | "installed" | "failed";
+        CompanionAppsResponse: {
+            apps: components["schemas"]["CompanionAppData"][];
+            computer: string;
+        };
         CompleteAuthSessionRequest: {
             authorization?: components["schemas"]["AuthCodeData"] | null;
             save_account?: boolean;
@@ -9436,6 +9488,9 @@ export interface components {
             offset: number;
             /** Format: int64 */
             total_length: number;
+        };
+        InstallCompanionAppRequest: {
+            app: components["schemas"]["CompanionAppIdData"];
         };
         InviteReplyRequest: {
             action: components["schemas"]["CalendarInviteActionData"];
@@ -12125,6 +12180,12 @@ export interface components {
                   discovery: components["schemas"]["AccountDiscoveryData"];
                   /** @enum {string} */
                   kind: "AccountDiscovery";
+              }
+            | {
+                  apps: components["schemas"]["CompanionAppData"][];
+                  computer: string;
+                  /** @enum {string} */
+                  kind: "CompanionApps";
               }
             | {
                   /** @enum {string} */
@@ -23825,6 +23886,66 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    companion_apps_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanionAppsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    companion_app_install: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallCompanionAppRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanionAppsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

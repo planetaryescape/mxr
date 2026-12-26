@@ -92,15 +92,18 @@ Attachments are metadata-only until explicitly downloaded. The `local_path` is p
 Threads are computed/aggregated from messages sharing a `thread_id`.
 
 A system mailbox's thread page is not grouped from `messages` at read time.
-`thread_role_pages` (migration 111) keeps one row per (role, account, thread)
+`thread_role_pages` (migration 112) keeps one row per (role, account, thread)
 with the newest date of that thread's messages in the role: All Mail is every
 message, Starred is the message flag, and every other role is the stored
 `labels.role` of a System label, or its name for a label that carries none.
-Triggers on `messages`, `message_labels` and `labels` rebuild one thread's rows
+Triggers on `messages`, `message_labels` and `labels` update one thread's rows
 in the same transaction as the write, and the first migration backfills the
-table. The page query is an ordered range scan of
-`idx_thread_role_pages_page(role, latest_date, thread_id)` that stops at LIMIT,
-instead of a mailbox-wide `GROUP BY thread_id ORDER BY MAX(date)` with a temp
+table. A star change touches only the `starred` row. Migration 138 repaired
+databases where removing a star had deleted the thread's other rows: it adds a
+missing row, or raises one that is too old, from the newest
+`messages.sort_date`, and leaves every other row as it is. The page query is an
+ordered range scan of `idx_thread_role_pages_page(role, latest_date, thread_id)`
+that stops at LIMIT, instead of a mailbox-wide `GROUP BY thread_id ORDER BY MAX(date)` with a temp
 B-tree. It is derived data: deleting the table and re-running the backfill
 reproduces it.
 

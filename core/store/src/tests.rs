@@ -77,6 +77,35 @@ async fn mutation_dedup_is_keyed_by_account() {
 }
 
 #[tokio::test]
+async fn extending_undo_moves_only_the_named_entries_and_never_back() {
+    use crate::undo::{UndoEntry, UndoableMutationKind};
+    let store = Store::in_memory().await.unwrap();
+    let ids = ["mut-a", "mut-b", "mut-c"].map(String::from);
+    for (id, expires_at) in ids.iter().zip([100, 900, 100]) {
+        store
+            .write_undo_entry(&UndoEntry {
+                mutation_id: id.clone(),
+                kind: UndoableMutationKind::Trash,
+                snapshots: Vec::new(),
+                desk: None,
+                applied_at: 40,
+                expires_at,
+            })
+            .await
+            .unwrap();
+    }
+
+    store.extend_undo_entries(&ids[..2], 500).await.unwrap();
+    store.extend_undo_entries(&[], 9_000).await.unwrap();
+
+    let mut expiries = Vec::new();
+    for id in &ids {
+        expiries.push(store.read_undo_entry(id).await.unwrap().unwrap().expires_at);
+    }
+    assert_eq!(expiries, [500, 900, 100]);
+}
+
+#[tokio::test]
 async fn delete_undo_entry_is_exact_and_idempotent() {
     use crate::undo::{UndoEntry, UndoableMutationKind};
     let store = Store::in_memory().await.unwrap();

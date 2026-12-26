@@ -93,6 +93,7 @@ Commands:
   burn                Destroy local mxr runtime state after stopping the daemon. Alias for `mxr reset --hard`. Preserves config.toml and credentials by default. Use --including-config to also delete config.toml. Destructive; use --dry-run to preview
   bug-report          Generate a sanitized diagnostic bundle
   accounts            Manage accounts
+  apps                See and install the other mxr apps for the computer that runs mxr
   doctor              Run diagnostics
   labels              Manage labels
   categories          Manage personal categories independently of provider labels

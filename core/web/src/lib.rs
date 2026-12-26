@@ -68,10 +68,10 @@ use base64::Engine as _;
 use chrome::{ack_mutation, ack_request, build_bridge_chrome, load_mailbox_selection};
 use chrono::{DateTime, Utc};
 use envelope_list::{
-    attachment_search_rows, dedupe_search_results_by_thread, format_date_full, format_date_label,
-    format_relative_label, group_envelopes, group_row_views, list_bodies_by_message_ids,
-    list_envelopes_by_message_ids, mailbox_message_rows, mailbox_thread_rows,
-    message_row_view_with_labels, reorder_envelopes, thread_reader_mode,
+    attachment_search_rows, format_date_full, format_date_label, format_relative_label,
+    group_envelopes, group_row_views, list_bodies_by_message_ids, list_envelopes_by_message_ids,
+    mailbox_message_rows, mailbox_thread_rows, message_row_view_with_labels, reorder_envelopes,
+    thread_reader_mode,
 };
 use mail_views::{
     MailboxCounts, MailboxPage, MailboxResponse, SearchPage, ThreadContextView, ThreadResponse,
@@ -261,13 +261,15 @@ async fn mailbox(
     } else {
         None
     };
-    let (lens_label, counts, mut rows, row_envelopes, page_size, degraded) = match thread_page {
+    let (lens_label, counts, mut rows, row_envelopes, page_size, degraded, more) = match thread_page
+    {
         Some(page) => (
             page.lens_label,
             page.counts,
             page.rows,
             page.row_envelopes,
             page.thread_count as u32,
+            None,
             None,
         ),
         None => {
@@ -281,17 +283,29 @@ async fn mailbox(
             )
             .await?;
             let page_size = mailbox.envelopes.len() as u32;
-            let mut rows = match view {
-                MailboxView::Threads => mailbox_thread_rows(mailbox.envelopes.clone()),
-                MailboxView::Messages => mailbox_message_rows(mailbox.envelopes.clone()),
+            let rows = if view == MailboxView::Threads && lens.kind == MailboxLensKind::SavedSearch
+            {
+                mailbox_threads::matched_thread_rows(
+                    &state.config.socket_path,
+                    account_id.as_ref(),
+                    &mailbox.envelopes,
+                    &chrome.labels,
+                )
+                .await?
+            } else {
+                let mut rows = match view {
+                    MailboxView::Threads => mailbox_thread_rows(mailbox.envelopes.clone()),
+                    MailboxView::Messages => mailbox_message_rows(mailbox.envelopes.clone()),
+                };
+                let catalog = row_labels::LabelCatalog::load(
+                    &state.config.socket_path,
+                    &mailbox.envelopes,
+                    &chrome.labels,
+                )
+                .await;
+                row_labels::annotate_row_labels(&mut rows, &mailbox.envelopes, &catalog);
+                rows
             };
-            let catalog = row_labels::LabelCatalog::load(
-                &state.config.socket_path,
-                &mailbox.envelopes,
-                &chrome.labels,
-            )
-            .await;
-            row_labels::annotate_row_labels(&mut rows, &mailbox.envelopes, &catalog);
             (
                 mailbox.lens_label,
                 mailbox.counts,
@@ -299,6 +313,7 @@ async fn mailbox(
                 mailbox.envelopes,
                 page_size,
                 mailbox.degraded,
+                mailbox.has_more,
             )
         }
     };
@@ -312,9 +327,10 @@ async fn mailbox(
             | MailboxLensKind::Starred
             | MailboxLensKind::Label
             | MailboxLensKind::Category
+            | MailboxLensKind::SavedSearch
     ) || (lens.kind == MailboxLensKind::Subscription
         && lens.sender_email.is_some());
-    let has_more = supports_pagination && page_size == query.limit;
+    let has_more = supports_pagination && more.unwrap_or(page_size == query.limit);
     let next_offset = has_more.then(|| query.offset.saturating_add(query.limit));
     Ok(Json(MailboxResponse {
         shell: chrome.shell,
@@ -599,7 +615,7 @@ async fn search(
             query: query.q,
             limit: query.limit.unwrap_or_else(default_limit),
             offset: query.offset,
-            account_id,
+            account_id: account_id.clone(),
             mode: query.mode,
             sort,
             explain: query.explain,
@@ -617,17 +633,16 @@ async fn search(
             limit: _,
             degraded,
         } => {
-            let effective_results = if thread_scope {
-                dedupe_search_results_by_thread(results)
-            } else {
-                results
-            };
             let response_total = if thread_scope {
-                effective_results.len() as u32
+                results
+                    .iter()
+                    .map(|result| &result.thread_id)
+                    .collect::<HashSet<_>>()
+                    .len() as u32
             } else {
                 total
             };
-            let message_ids = effective_results
+            let message_ids = results
                 .iter()
                 .map(|result| result.message_id.clone())
                 .collect::<Vec<_>>();
@@ -653,14 +668,27 @@ async fn search(
             } else {
                 Vec::new()
             };
-            let catalog =
-                row_labels::LabelCatalog::load(&state.config.socket_path, &envelopes, &[]).await;
-            let groups = if attachment_scope {
-                let mut rows = attachment_search_rows(&envelopes, &bodies);
-                row_labels::annotate_row_labels(&mut rows, &envelopes, &catalog);
-                group_row_views(rows)
+            let groups = if thread_scope {
+                group_row_views(
+                    mailbox_threads::matched_thread_rows(
+                        &state.config.socket_path,
+                        account_id.as_ref(),
+                        &envelopes,
+                        &[],
+                    )
+                    .await?,
+                )
             } else {
-                group_envelopes(envelopes, &catalog)
+                let catalog =
+                    row_labels::LabelCatalog::load(&state.config.socket_path, &envelopes, &[])
+                        .await;
+                if attachment_scope {
+                    let mut rows = attachment_search_rows(&envelopes, &bodies);
+                    row_labels::annotate_row_labels(&mut rows, &envelopes, &catalog);
+                    group_row_views(rows)
+                } else {
+                    group_envelopes(envelopes, &catalog)
+                }
             };
 
             Ok(Json(SearchPage {
@@ -2452,6 +2480,45 @@ async fn discover_account_settings(
     .await?
     {
         ResponseData::AccountDiscovery { discovery } => Ok(Json(json!({ "discovery": discovery }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn companion_apps(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    companion_apps_response(&state, &headers, Request::ListCompanionApps).await
+}
+
+async fn install_companion_app(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(request): Json<InstallCompanionAppRequest>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    let install = Request::InstallCompanionApp { app: request.app };
+    companion_apps_response(&state, &headers, install).await
+}
+
+async fn companion_apps_response(
+    state: &AppState,
+    headers: &HeaderMap,
+    request: Request,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    match ipc_request_with_id(
+        &state.config.socket_path,
+        bridge_request_id(headers),
+        request,
+    )
+    .await?
+    {
+        ResponseData::CompanionApps { computer, apps } => {
+            Ok(Json(json!({ "computer": computer, "apps": apps })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

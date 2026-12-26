@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::undo_policy::JOB_UNDO_WINDOW_SECS;
 pub(super) use super::undo_policy::UNDO_WINDOW_SECS;
 const MUTATION_JOB_CHUNK_SIZE: usize = 100;
 const MAX_RETAINED_JOBS: usize = 100;
@@ -1410,6 +1411,7 @@ async fn run_mutation_job(state: Arc<AppState>, mut job: JobData, spec: JobSpec)
         if let Some(mutation_id) = outcome.result.mutation_id.as_ref() {
             job.undo_ids.push(mutation_id.clone());
         }
+        keep_job_undo(&state, &job.undo_ids).await;
         merge_mutation_result(&mut aggregate, &outcome.result);
         for failure in outcome.failures {
             if job.failures.len() < MAX_JOB_FAILURES {
@@ -1463,6 +1465,7 @@ async fn run_mutation_job(state: Arc<AppState>, mut job: JobData, spec: JobSpec)
         terminal_error = Some(early_stop.message(&aggregate));
     }
     label_counts.refresh(&state).await;
+    keep_job_undo(&state, &job.undo_ids).await;
     let finished_at = chrono::Utc::now().timestamp_millis();
     if aggregate.mutation_id.is_none() && job.undo_ids.len() == 1 {
         aggregate.mutation_id = job.undo_ids.first().cloned();
@@ -1508,6 +1511,14 @@ async fn run_mutation_job(state: Arc<AppState>, mut job: JobData, spec: JobSpec)
             },
         ),
     }
+}
+
+async fn keep_job_undo(state: &AppState, undo_ids: &[String]) {
+    let expires_at = chrono::Utc::now().timestamp() + JOB_UNDO_WINDOW_SECS;
+    log_non_fatal(
+        "mutation job: could not keep the undo of earlier chunks",
+        state.store.extend_undo_entries(undo_ids, expires_at).await,
+    );
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1820,6 +1831,9 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
         .write_undo_entry(&UndoEntry {
             snapshots: retryable,
             desk: None,
+            expires_at: entry
+                .expires_at
+                .max(chrono::Utc::now().timestamp() + UNDO_WINDOW_SECS),
             ..entry
         })
         .await?;

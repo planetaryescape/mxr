@@ -1501,6 +1501,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "calendar_invites", column: "all_day", sql: "ALTER TABLE calendar_invites ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0" },
         MigrationStep::Sql(include_str!("../migrations/137_calendar_normalised_times.sql")),
     ]) },
+    Migration { version: 138, name: "thread_role_star_removal", kind: MigrationKind::Sql(include_str!("../migrations/138_thread_role_star_removal.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2366,7 +2367,8 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137
+                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137,
+                        138
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.396"
+    "version": "0.6.397"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -12382,6 +12382,63 @@
         }
       }
     },
+    "/api/v1/platform/apps": {
+      "get": {
+        "tags": [],
+        "summary": "List the other mxr apps the computer that runs mxr can use",
+        "operationId": "companion_apps_list",
+        "responses": {
+          "200": {
+            "description": "The name of the computer that runs mxr, and each app with its state there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionAppsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apps/install": {
+      "post": {
+        "tags": [],
+        "summary": "Start installing another mxr app",
+        "operationId": "companion_app_install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallCompanionAppRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every app, with the chosen one installing. List the apps to follow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanionAppsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          },
+          "422": {
+            "description": "The computer that runs mxr cannot install the app from mxr"
+          }
+        }
+      }
+    },
     "/api/v1/platform/auth/sessions/start": {
       "post": {
         "tags": [],
@@ -23769,6 +23826,81 @@
           "expired"
         ]
       },
+      "CompanionAppData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "state",
+          "guide_url"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "guide_url": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/CompanionAppIdData"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last install failed and what to do next."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CompanionAppStateData"
+          },
+          "store_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when only this store can install the app. Open it instead of\nsending `InstallCompanionApp`."
+          }
+        }
+      },
+      "CompanionAppIdData": {
+        "type": "string",
+        "enum": [
+          "email_todos",
+          "raycast"
+        ]
+      },
+      "CompanionAppStateData": {
+        "type": "string",
+        "enum": [
+          "not_installed",
+          "installing",
+          "installed",
+          "failed"
+        ]
+      },
+      "CompanionAppsResponse": {
+        "type": "object",
+        "required": [
+          "computer",
+          "apps"
+        ],
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompanionAppData"
+            }
+          },
+          "computer": {
+            "type": "string"
+          }
+        }
+      },
       "CompleteAuthSessionRequest": {
         "type": "object",
         "properties": {
@@ -29662,6 +29794,17 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "InstallCompanionAppRequest": {
+        "type": "object",
+        "required": [
+          "app"
+        ],
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/CompanionAppIdData"
           }
         }
       },
@@ -41058,6 +41201,13 @@
                     "type": "null"
                   }
                 ]
+              },
+              "thread_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadId"
+                },
+                "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out,\nexcept under an account allowlist, where they are an error."
               }
             }
           },
@@ -41754,6 +41904,38 @@
               },
               "email": {
                 "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ListCompanionApps"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "app",
+              "cmd"
+            ],
+            "properties": {
+              "app": {
+                "$ref": "#/components/schemas/CompanionAppIdData"
+              },
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "InstallCompanionApp"
+                ]
               }
             }
           },
@@ -43011,6 +43193,11 @@
               },
               "name": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },
@@ -51378,6 +51565,31 @@
                 "type": "string",
                 "enum": [
                   "AccountDiscovery"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "computer",
+              "apps",
+              "kind"
+            ],
+            "properties": {
+              "apps": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CompanionAppData"
+                }
+              },
+              "computer": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CompanionApps"
                 ]
               }
             }

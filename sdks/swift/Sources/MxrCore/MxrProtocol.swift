@@ -1,7 +1,7 @@
 import Foundation
 
 public enum MxrProtocol {
-    public static let currentVersion = 40
+    public static let currentVersion = 41
     public static let minSupportedVersion = 36
     public static let maxFrameBytes = 16 * 1024 * 1024
     public static let protocolHeader = "x-mxr-protocol"

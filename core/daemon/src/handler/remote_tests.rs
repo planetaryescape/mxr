@@ -504,6 +504,28 @@ async fn remote_new_and_legacy_path_drafts_are_rejected_before_host_files_are_op
 }
 
 #[tokio::test]
+async fn a_browser_on_another_computer_cannot_see_or_install_apps() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (id, mail) = registered_client(&state).await;
+    for request in [
+        Request::ListCompanionApps,
+        Request::InstallCompanionApp {
+            app: mxr_protocol::CompanionAppIdData::EmailTodos,
+        },
+    ] {
+        let error = remote::read_owned(&state, &id, &mail, &request, None)
+            .await
+            .unwrap_err()
+            .into_response();
+        assert!(
+            matches!(&error, mxr_protocol::Response::Error { message, .. }
+                if message.contains("runs only on the host")),
+            "{error:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn send_grant_pushes_portable_drafts_and_denials_name_the_missing_grant() {
     let state = Arc::new(AppState::in_memory().await.unwrap());
     let owner = owner(&state).await;

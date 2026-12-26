@@ -5,9 +5,11 @@ import { isDaemonDown, refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import { useSelection } from "@/state/selectionStore";
 import { runAction } from "./mailActionRequests";
+import { progressTitle } from "./actionPastTense";
+import { startBulkProgress } from "./bulkProgress";
 import { JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
-import { announceSuccess, claimUndo, keepPartialUndo } from "./mailUndo";
+import { adoptToast, announceSuccess, claimUndo, keepPartialUndo } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
 
 export type { MailAction, MailActionPayload };
@@ -48,13 +50,25 @@ export async function performMailAction(
     .add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
   if (isDestructive(action)) useSelection.getState().clear();
   const claim = options.silent ? null : claimUndo();
+  const command = jobCommand(action, ids, options.payload);
+  const large = ids.length >= JOB_THRESHOLD;
+  const progress =
+    claim && large
+      ? startBulkProgress(progressTitle(action, ids.length, options.payload), ids.length)
+      : null;
+  const finishProgress = () => {
+    const toastId = progress?.finish();
+    if (claim && toastId) adoptToast(claim, toastId);
+  };
 
   try {
-    const command = jobCommand(action, ids, options.payload);
     const response =
-      action !== "archive" && command && ids.length >= JOB_THRESHOLD
-        ? await runAsJob(action, command, ids.length, options.payload)
-        : await requestCoordinator.enqueueMutation(() => runAction(action, ids, options));
+      action !== "archive" && command && large
+        ? await runAsJob(command, progress?.report)
+        : await requestCoordinator.enqueueMutation(() =>
+            runAction(action, ids, options, progress?.report),
+          );
+    finishProgress();
     assertCompleted(response, ids.length);
     if (claim) claim.settle(announceSuccess(action, ids, response, claim.run, options.payload));
     if (!options.silent) playMailActionSound(action);
@@ -62,6 +76,7 @@ export async function performMailAction(
     return { ok: true, response };
   } catch (caught) {
     const error = caught instanceof Error ? caught : new Error(String(caught));
+    finishProgress();
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);
     const undo = claim && response ? keepPartialUndo(response, claim.run) : null;

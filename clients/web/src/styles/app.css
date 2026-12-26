@@ -893,10 +893,11 @@ svg.low-tide {
 html[data-desktop="macos"] {
   --desktop-titlebar: overlay;
   --desktop-titlebar-h: 48px;
+  --desktop-buttons-w: 88px;
 }
 
 html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
-  --shell-sidebar-collapsed-w: 88px;
+  --shell-sidebar-collapsed-w: var(--desktop-buttons-w);
 
   & .app-shell-sidebar {
     padding-top: var(--desktop-titlebar-h);
@@ -910,7 +911,7 @@ html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
 
   & header.app-shell-topbar,
   & header:not(.app-shell-topbar):has(+ #main) {
-    padding-left: 88px;
+    padding-left: var(--desktop-buttons-w);
   }
 
   & [data-window-size] {

@@ -132,6 +132,12 @@ and double-click there to zoom or minimise, as set in **System Settings →
 Desktop & Dock**. If a remote host runs an older mxr web app, the window shows
 the standard title bar instead.
 
+## Text size
+
+**View → Zoom In** (⌘+) and **Zoom Out** (⌘−) change text, icons and rows
+together, from 80% to 200%. **Actual Size** (⌘0) goes back to 100%. The app
+keeps the size when you open it again.
+
 ## New message from anywhere
 
 Press Control+Option+Command+M in any app. mxr comes forward and opens a new

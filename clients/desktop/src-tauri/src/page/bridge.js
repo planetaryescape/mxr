@@ -200,11 +200,17 @@
     else root.removeAttribute("data-desktop-fullscreen");
   }
 
+  function fitWindowButtons(scale) {
+    root.style.setProperty("--desktop-titlebar-h", 48 / scale + "px");
+    root.style.setProperty("--desktop-buttons-w", 88 / scale + "px");
+  }
+
   window.addEventListener(config.token, function (event) {
     event.stopImmediatePropagation();
     var detail = event.detail;
     if (detail.type === "banner") showBanner(detail);
     else if (detail.type === "full-screen") setFullScreen(detail.on);
+    else if (detail.type === "zoom") fitWindowButtons(detail.scale);
     else if (detail.type === "no-overlay") root.removeAttribute("data-desktop");
     else if (detail.type === "reply" && pending.has(detail.request)) {
       pending.get(detail.request)(detail.result);

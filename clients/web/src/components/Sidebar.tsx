@@ -400,11 +400,12 @@ export function Sidebar({
 
 function SidebarActions({ collapsed }: { collapsed: boolean }) {
   const setSearchOpen = useModals((s) => s.setSearchPaletteOpen);
+  const writing = useComposeUi((s) => s.intent !== null);
   const compose = (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
-          variant="default"
+          variant={writing ? "secondary" : "default"}
           size="icon-sm"
           className="shrink-0"
           onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}

@@ -9,6 +9,7 @@ mod settings;
 mod shortcut;
 mod updates;
 mod window_lifecycle;
+mod zoom;
 
 use engine_start::{
     after_start, runs_on_this_mac, AfterStart, StartAnswer, StartRequests, ON_ANOTHER_COMPUTER,
@@ -38,6 +39,7 @@ use updates::UpdateCheck;
 use window_lifecycle::{
     restorable_bridge_url, restore_navigation_target, WindowLifecycle, HIDDEN_UNLOAD_DELAY,
 };
+use zoom::Zoom;
 
 const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
@@ -428,6 +430,27 @@ fn run_page_command(app: &AppHandle, command: PageCommand) {
     }
 }
 
+fn show_zoom(app: &AppHandle, window: &WebviewWindow) {
+    let scale = zoom::scale(saved_zoom(app));
+    let _ = window.set_zoom(scale);
+    let _ = window.eval(app.state::<Arc<Shell>>().page.zoom_script(scale));
+}
+
+fn saved_zoom(app: &AppHandle) -> u16 {
+    settings_path(app)
+        .and_then(|path| Settings::load(&path).zoom)
+        .unwrap_or(zoom::ACTUAL)
+}
+
+fn change_zoom(app: &AppHandle, change: Zoom) {
+    let percent = change.from(saved_zoom(app));
+    if change_settings(app, |settings| settings.zoom = Some(percent)).is_err() {
+        show_banner(app, Banner::note("Could not save the new size."));
+    } else if let Some(window) = app.get_webview_window(MAIN) {
+        show_zoom(app, &window);
+    }
+}
+
 #[cfg(target_os = "macos")]
 fn fit_title_bar(window: &WebviewWindow) {
     let target = window.clone();
@@ -769,6 +792,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             let shell = load_app.state::<Arc<Shell>>();
             let full_screen = shell.full_screen.load(Ordering::SeqCst);
             let _ = window.eval(shell.page.full_screen_script(full_screen));
+            show_zoom(&load_app, &window);
             if let Some(banner) = shell.banner() {
                 let _ = window.eval(shell.page.banner_script(&banner));
             }
@@ -865,6 +889,8 @@ pub fn run() {
                 }
             } else if id == menu::NEW_MESSAGE_ID {
                 open_new_message(app);
+            } else if let Some(change) = menu::zoom(id) {
+                change_zoom(app, change);
             } else if let Some(command) = menu::find(id) {
                 run_menu_command(app, command);
             }
@@ -925,7 +951,10 @@ pub fn run() {
         .expect("failed to build the mxr desktop app");
 
     app.run(|app, event| match event {
-        RunEvent::Ready => native::show_menu_keys(&menu::shown_keys(None)),
+        RunEvent::Ready => {
+            native::set_zoom_in_keys();
+            native::show_menu_keys(&menu::shown_keys(None));
+        }
         RunEvent::Reopen { .. } => {
             show_main(app);
         }

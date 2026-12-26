@@ -4,6 +4,8 @@ use std::sync::OnceLock;
 use tauri::menu::{Menu, MenuItem, SubmenuBuilder, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime, Url};
 
+use crate::zoom::Zoom;
+
 pub const CHECK_FOR_UPDATES_ID: &str = "app.check-for-updates";
 
 const DEFINITION: &str = include_str!("../../../../core/keymap/keymap.toml");
@@ -114,7 +116,41 @@ pub const DOCUMENTATION_ID: &str = "help.documentation";
 pub const DOCUMENTATION_URL: &str = "https://mxr.sh/guides/desktop-app/";
 pub const NEW_MESSAGE_ID: &str = "shell.compose";
 
-const RESERVED: &[&str] = &["a", "c", "v", "x", "z", "w", "n", "q", ",", "h", "m"];
+pub const ZOOM_IN_TITLE: &str = "Zoom In";
+pub const ZOOM_IN_UNSHIFTED_TITLE: &str = "Zoom In Without Shift";
+
+const ZOOM: &[(&str, &str, &str, Zoom)] = &[
+    (
+        "view.actual-size",
+        "Actual Size",
+        "CmdOrCtrl+0",
+        Zoom::Actual,
+    ),
+    ("view.zoom-in", ZOOM_IN_TITLE, ZOOM_IN_KEY, Zoom::In),
+    #[cfg(target_os = "macos")]
+    (
+        "view.zoom-in-unshifted",
+        ZOOM_IN_UNSHIFTED_TITLE,
+        "CmdOrCtrl+=",
+        Zoom::In,
+    ),
+    ("view.zoom-out", "Zoom Out", "CmdOrCtrl+-", Zoom::Out),
+];
+
+#[cfg(target_os = "macos")]
+const ZOOM_IN_KEY: &str = "CmdOrCtrl+Shift+=";
+#[cfg(not(target_os = "macos"))]
+const ZOOM_IN_KEY: &str = "CmdOrCtrl+=";
+
+const RESERVED: &[&str] = &[
+    "a", "c", "v", "x", "z", "w", "n", "q", ",", "h", "m", "0", "=", "+", "-",
+];
+
+pub fn zoom(id: &str) -> Option<Zoom> {
+    ZOOM.iter()
+        .find(|(item, ..)| *item == id)
+        .map(|(.., zoom)| *zoom)
+}
 
 #[derive(Debug, Deserialize)]
 struct Definition {
@@ -380,7 +416,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .select_all()
         .separator();
     menu.append(&with_section(app, edit, "Edit")?.build()?)?;
-    let view = with_section(app, SubmenuBuilder::new(app, "View"), "View")?;
+    let mut view = with_section(app, SubmenuBuilder::new(app, "View"), "View")?.separator();
+    for (id, title, key, _) in ZOOM {
+        view = view.item(&MenuItem::with_id(app, *id, *title, true, Some(*key))?);
+    }
     #[cfg(target_os = "macos")]
     let view = view.separator().fullscreen();
     menu.append(&view.build()?)?;
@@ -518,6 +557,15 @@ mod tests {
             ]
         );
         assert_eq!(titles("Help"), ["Keyboard help"]);
+    }
+
+    #[test]
+    fn the_view_menu_changes_the_size_of_the_page() {
+        assert_eq!(zoom("view.zoom-in"), Some(Zoom::In));
+        assert_eq!(zoom("view.zoom-out"), Some(Zoom::Out));
+        assert_eq!(zoom("view.actual-size"), Some(Zoom::Actual));
+        assert_eq!(zoom("nav.inbox"), None);
+        assert!(ZOOM.iter().all(|(id, ..)| find(id).is_none()));
     }
 
     #[test]

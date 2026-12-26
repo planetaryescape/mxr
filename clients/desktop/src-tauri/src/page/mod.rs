@@ -158,6 +158,10 @@ impl PageChannel {
         self.event_script(json!({ "type": "full-screen", "on": on }))
     }
 
+    pub fn zoom_script(&self, scale: f64) -> String {
+        self.event_script(json!({ "type": "zoom", "scale": scale }))
+    }
+
     pub fn no_overlay_script(&self) -> String {
         self.event_script(json!({ "type": "no-overlay" }))
     }

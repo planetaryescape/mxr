@@ -2235,7 +2235,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D249: One filled button for each task
 
-**Chosen**: On a mail page, Compose is the only button with the full accent colour. Done, on an open to-do, has the colour of a selected row. A page with a task of its own, such as setup, an empty Rules page or a reply in Focus, has one filled button for that task. A choice between two texts has none.
+**Chosen**: On a mail page, Compose is the only button with the full accent colour. While a letter is open, Compose is grey and Send has the colour. Done, on an open to-do, has the colour of a selected row. A page with a task of its own, such as setup, an empty Rules page or a reply in Focus, has one filled button for that task. A choice between two texts has none.
 
 **Considered**: A filled Done button.
 
@@ -2542,3 +2542,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing.
 
 **Trade-offs accepted**: After a failure the person is on the next email and must go back.
+
+## D280: Text size is zoom, and the Mac app keeps it
+
+**Chosen**: The Mac app has Zoom In (⌘+ or ⌘=), Zoom Out (⌘−) and Actual Size (⌘0) in the View menu, from 80% to 200%. It keeps the size after a restart. The space for the close, minimise and zoom buttons of the window stays the same size on the screen. Settings has a "Text size" line that names these keys. In a browser, the same line points to the zoom of the browser.
+
+**Considered**: A list of text sizes in Settings that changes only the letters. Leaving it out, because the Mac has its own zoom.
+
+**Why**: ⌘+ did nothing in the Mac app, and a search in Settings for "font size" led to Row height, which does not change the text. Zoom keeps text, icons and rows in proportion, and it is what ⌘+ does in Mac apps that show pages.
+
+**Trade-offs accepted**: At a large size in a small window, the app changes to its phone layout, as a browser does.

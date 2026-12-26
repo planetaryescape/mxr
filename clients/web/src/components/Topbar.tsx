@@ -12,6 +12,7 @@ import { useModals } from "@/state/modalStore";
 export function Topbar() {
   const setSearchOpen = useModals((state) => state.setSearchPaletteOpen);
   const setHelpOpen = useModals((state) => state.setHelpOpen);
+  const writing = useComposeUi((state) => state.intent !== null);
 
   return (
     <div className="flex w-full min-w-0 items-center gap-2">
@@ -43,7 +44,7 @@ export function Topbar() {
       <AssistantToggle className="size-11 [&_svg]:size-5" />
       <Button
         size="icon-lg"
-        variant="default"
+        variant={writing ? "secondary" : "default"}
         className="size-11 shrink-0"
         onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
         aria-label="Compose new email"

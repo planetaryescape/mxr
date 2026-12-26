@@ -9,6 +9,7 @@ const first = (query: string) => findSettings(query, SECTIONS)[0];
 test.each([
   ["dark mode", "Theme"],
   ["density", "Row height"],
+  ["font size", "Text size"],
   ["undo send", "Time to undo a send"],
   ["chime", "Play a soft sound when I finish something"],
   ["tracking pixels", "Always load images from"],

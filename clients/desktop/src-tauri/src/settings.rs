@@ -11,6 +11,8 @@ pub struct Settings {
     pub shortcut: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed_update: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u16>,
 }
 
 impl Settings {
@@ -43,6 +45,7 @@ mod tests {
         let chosen = Settings {
             shortcut: Some("shift+super+KeyM".into()),
             installed_update: None,
+            zoom: Some(125),
         };
         chosen.save(&path).unwrap();
         assert_eq!(Settings::load(&path), chosen);

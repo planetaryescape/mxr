@@ -3,9 +3,11 @@ mod macos {
     use dispatch2::DispatchQueue;
     use objc2::runtime::AnyClass;
     use objc2::{AllocAnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSApplication, NSMenuItemBadge, NSWindow};
+    use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenuItemBadge, NSWindow};
     use objc2_foundation::{NSString, NSUserDefaults};
     use tauri::{Webview, WebviewWindow};
+
+    use crate::menu::{ZOOM_IN_TITLE, ZOOM_IN_UNSHIFTED_TITLE};
 
     pub fn show_menu_keys(keys: &[(&str, Option<String>)]) {
         let Some(mtm) = MainThreadMarker::new() else {
@@ -28,6 +30,25 @@ mod macos {
                     });
                     item.setBadge(badge.as_deref());
                 }
+            }
+        }
+    }
+
+    pub fn set_zoom_in_keys() {
+        let Some(menu) = MainThreadMarker::new()
+            .and_then(|mtm| NSApplication::sharedApplication(mtm).mainMenu())
+        else {
+            return;
+        };
+        for view in menu.itemArray().iter().filter_map(|item| item.submenu()) {
+            let item = |title| view.itemWithTitle(&NSString::from_str(title));
+            if let Some(shown) = item(ZOOM_IN_TITLE) {
+                shown.setKeyEquivalent(&NSString::from_str("+"));
+                shown.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
+            }
+            if let Some(unshifted) = item(ZOOM_IN_UNSHIFTED_TITLE) {
+                unshifted.setHidden(true);
+                unshifted.setAllowsKeyEquivalentWhenHidden(true);
             }
         }
     }
@@ -75,6 +96,8 @@ mod other {
     use tauri::WebviewWindow;
 
     pub fn show_menu_keys(_keys: &[(&str, Option<String>)]) {}
+
+    pub fn set_zoom_in_keys() {}
 
     pub fn set_dock_badge(_count: u32) {}
 

@@ -1,4 +1,7 @@
-import { SelectSetting } from "./settingsParts";
+import { KeyChip } from "@/components/KeyChip";
+import { desktopApp } from "@/features/desktop/desktopApp";
+import { isMacPlatform } from "@/lib/keys/chord";
+import { SelectSetting, SettingRow } from "./settingsParts";
 import {
   useUiPrefs,
   type Density,
@@ -73,6 +76,20 @@ export function AppearanceSection() {
         options={DENSITIES}
         onChange={setDensity}
       />
+      <SettingRow
+        label="Text size"
+        description={
+          desktopApp()
+            ? "Zoom In and Zoom Out in the View menu change text, icons and rows together."
+            : "Your browser's zoom changes text, icons and rows together."
+        }
+      >
+        <span className="flex gap-1">
+          {["+", "−", "0"].map((key) => (
+            <KeyChip key={key}>{isMacPlatform() ? `⌘${key}` : `Ctrl ${key}`}</KeyChip>
+          ))}
+        </span>
+      </SettingRow>
       <SelectSetting
         label="Motion"
         description="Reduced keeps fades and removes movement."

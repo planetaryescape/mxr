@@ -2759,17 +2759,17 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D301: Rich text sends the words that it shows
 
-**Chosen**: mxr writes each paragraph of a Rich text letter, reads it back and compares it with the letter. If they differ, it puts a backslash before the signs that would change the words, for example in `4*5*3` or `<your name>`. The plain text part of the email, and the copy in Sent, leave these backslashes out. The editor makes a link only when the person asks for one or pastes an address. Esc in Rich text saves and closes the letter, as in the other editors.
+**Chosen**: mxr writes each paragraph of a Rich text letter, reads it back and compares it with the letter. If they differ, it writes the signs that would change the words by number, for example `4&#42;5&#42;3` for `4*5*3`. A web address stays as it was typed. The plain text part of the email, and the copy in Sent, show the signs again. The editor makes a link only when the person asks for one or pastes an address. Esc in Rich text saves and closes the letter, as in the other editors.
 
-**Considered**: No backslashes, as D300 had it. A backslash before every sign.
+**Considered**: No protection, as D300 had it. Protection of every sign. A backslash before a sign: mxr could not tell it from a backslash that a person typed in Plain text, for example in `C:\_work`, and it broke web addresses.
 
-**Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". A backslash before every sign would fill the letter with them when the person changes to Plain text.
+**Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". Protection of every sign would fill the letter with numbers when the person changes to Plain text.
 
-**Trade-offs accepted**: A person who changes to Plain text can see some backslashes. The plain text part of a Markdown letter that was typed with backslashes now leaves them out too.
+**Trade-offs accepted**: A person who changes to Plain text can see some signs written by number. The recipient sees a web address between `<` and `>` as a link without the two signs.
 
 ## D302: A letter that is sending does not open again
 
-**Chosen**: From Send until mxr knows the result, the draft of that letter does not open: not with Reply, not from its row and not from Drafts. The page says "That message is still sending. Undo the send to change it." The row in Messages says "Sending:" and not "Draft:". Undo opens the letter again. A letter that was sent and not changed never comes back as a new draft.
+**Chosen**: From Send until mxr knows the result, the draft of that letter does not open: not with Reply, not from its row and not from Drafts. The countdown comes back to the front with its Undo and says "This message is still sending. Undo the send to change it." Undo works at once, also with `u` and ⌘Z. Other keys do nothing for a second, so that words typed for the reply change no mail. The row in Messages says "Sending:" and not "Draft:". Undo opens the letter again. A letter that was sent and not changed never comes back as a new draft. mxr says that a letter was sent only when the engine says so. If the engine took the send over, or the page lost it, mxr asks the engine when you open the letter, and opens it when nothing holds it.
 
 **Considered**: Open the letter and stop the send. A person who only looks would then stop an email without knowing.
 

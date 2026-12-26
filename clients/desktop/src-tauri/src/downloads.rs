@@ -45,9 +45,28 @@ fn fitted(stem: &str, ending: &str) -> String {
     format!("{}{ending}", kept.trim_end())
 }
 
-pub fn failed_script(name: &str) -> String {
-    let name = serde_json::json!(name);
-    format!("window.dispatchEvent(new CustomEvent('mxr:download-failed',{{detail:{name}}}));")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Saved,
+    Failed,
+    NoFolder,
+}
+
+pub fn outcome_script(name: &str, outcome: Outcome) -> String {
+    let detail = serde_json::json!({
+        "name": name,
+        "outcome": match outcome {
+            Outcome::Saved => "saved",
+            Outcome::Failed => "failed",
+            Outcome::NoFolder => "no-folder",
+        },
+    });
+    format!("window.dispatchEvent(new CustomEvent('mxr:download',{{detail:{detail}}}));")
+}
+
+pub fn file_name(path: Option<&Path>) -> String {
+    path.and_then(Path::file_name)
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 pub fn destination(
@@ -187,11 +206,25 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_name_cannot_leave_its_string() {
-        assert_eq!(
-            failed_script("a\");alert(1);//"),
-            r#"window.dispatchEvent(new CustomEvent('mxr:download-failed',{detail:"a\");alert(1);//"}));"#
-        );
+    fn a_name_cannot_leave_its_string() {
+        for (outcome, word) in [
+            (Outcome::Saved, "saved"),
+            (Outcome::Failed, "failed"),
+            (Outcome::NoFolder, "no-folder"),
+        ] {
+            assert_eq!(
+                outcome_script("a\");alert(1);//", outcome),
+                format!(
+                    r#"window.dispatchEvent(new CustomEvent('mxr:download',{{detail:{{"name":"a\");alert(1);//","outcome":"{word}"}}}}));"#
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_download_is_named_by_its_file() {
+        assert_eq!(file_name(Some(Path::new("/d/a (2).pdf"))), "a (2).pdf");
+        assert_eq!(file_name(None), "");
     }
 
     #[test]

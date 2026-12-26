@@ -1,11 +1,16 @@
 import { Download, ExternalLink, Paperclip } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { ATTACHMENT_TOAST_ID } from "@/features/desktop/failedDownload";
+import {
+  sayDownloaded,
+  sayDownloadFailed,
+  sayDownloading,
+  sayOpening,
+} from "@/features/desktop/downloads";
 import { downloadAttachment, openAttachment } from "@/features/mailbox/api";
 import type { AttachmentView } from "@/features/mailbox/types";
+import { fileKind } from "@/lib/fileType";
 import { cn, formatBytes } from "@/lib/utils";
 
 interface AttachmentActionsProps {
@@ -23,6 +28,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
   async function run(action: "open" | "download") {
     if (!resolvedMessageId || !attachment.id) return;
     setPending(action);
+    sayDownloading(filename);
     try {
       const result =
         action === "open"
@@ -34,18 +40,14 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
               messageId: resolvedMessageId,
               attachmentId: attachment.id,
             });
-      toast.success(result.opened ? "Opening attachment" : "Attachment downloaded", {
-        id: ATTACHMENT_TOAST_ID,
-        description:
-          action === "open" && !result.opened
-            ? `${result.filename} · open it from Downloads`
-            : result.filename,
-      });
+      if (result.opened) sayOpening(result.filename);
+      else sayDownloaded(result.filename, action);
     } catch (error) {
-      toast.error(action === "open" ? "Open failed" : "Download failed", {
-        id: ATTACHMENT_TOAST_ID,
-        description: error instanceof Error ? error.message : String(error),
-      });
+      const reason = error instanceof Error ? error.message : String(error);
+      sayDownloadFailed(
+        action === "open" ? "Open failed" : "Download failed",
+        `${filename} · ${reason}`,
+      );
     } finally {
       setPending(null);
     }
@@ -61,9 +63,11 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
     >
       <Paperclip className="size-3 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <div className="truncate font-medium text-foreground">{filename}</div>
+        <div title={filename} className="truncate font-medium text-foreground">
+          {filename}
+        </div>
         <div className="text-xs tabular-nums text-muted-foreground">
-          {attachment.mime_type || "unknown"} · {formatBytes(attachment.size_bytes ?? 0)}
+          {fileKind(attachment.mime_type)} · {formatBytes(attachment.size_bytes ?? 0)}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">

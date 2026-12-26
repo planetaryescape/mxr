@@ -222,6 +222,7 @@
     value: Object.freeze({
       platform: config.platform,
       version: config.version,
+      reportsDownloads: true,
       getShortcut: function () {
         return request("get-shortcut");
       },

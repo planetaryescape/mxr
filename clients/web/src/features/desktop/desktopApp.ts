@@ -13,6 +13,7 @@ export interface StartAnswer {
 export interface DesktopApp {
   platform: string;
   version: string;
+  reportsDownloads?: boolean;
   getShortcut: () => Promise<ShortcutState | null>;
   setShortcut: (keys: string | null) => Promise<ShortcutState | null>;
   refreshBadge: () => void;

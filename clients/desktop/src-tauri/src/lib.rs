@@ -23,6 +23,7 @@ use navigation::{
 use page::{Banner, BannerAction, PageChannel, PageCommand, OVERLAY_PROBE, UNSAVED_PROBE};
 use settings::Settings;
 use shortcut::ShortcutState;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -75,6 +76,7 @@ struct Shell {
     banner: Mutex<Option<Banner>>,
     shortcut: Mutex<Option<(Shortcut, bool)>>,
     badge_refresh: Mutex<Option<Sender<()>>>,
+    downloads: Mutex<HashMap<Url, String>>,
 }
 
 impl Shell {
@@ -837,34 +839,53 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         })
         .on_download(move |webview, event| {
             let shell = dl_app.state::<Arc<Shell>>();
+            let say = |name: &str, outcome| {
+                let on_bridge = webview
+                    .url()
+                    .is_ok_and(|page| downloads::is_from_bridge(&page, shell.bridge().as_ref()));
+                if on_bridge {
+                    let _ = webview.eval(downloads::outcome_script(name, outcome));
+                }
+            };
             match event {
                 DownloadEvent::Requested { url, destination } => {
                     if !downloads::is_from_bridge(&url, shell.bridge().as_ref()) {
                         return false;
                     }
-                    let Ok(dir) = dl_app.path().download_dir() else {
+                    let folder = dl_app
+                        .path()
+                        .download_dir()
+                        .ok()
+                        .filter(|dir| std::fs::create_dir_all(dir).is_ok());
+                    let Some(dir) = folder else {
+                        say(
+                            &downloads::file_name(Some(destination)),
+                            downloads::Outcome::NoFolder,
+                        );
                         return false;
                     };
                     *destination =
                         downloads::destination(&dir, destination.file_name(), |p| p.exists());
+                    if let Ok(mut names) = shell.downloads.lock() {
+                        names.insert(url, downloads::file_name(Some(destination)));
+                    }
                     true
                 }
-                DownloadEvent::Finished {
-                    url,
-                    path,
-                    success: false,
-                } => {
-                    let page = webview.url().ok();
-                    if downloads::is_from_bridge(&url, shell.bridge().as_ref())
-                        && page.is_some_and(|page| {
-                            downloads::is_from_bridge(&page, shell.bridge().as_ref())
-                        })
-                    {
-                        let name = path
-                            .as_deref()
-                            .and_then(std::path::Path::file_name)
-                            .map_or("The file".into(), std::ffi::OsStr::to_string_lossy);
-                        let _ = webview.eval(downloads::failed_script(&name));
+                DownloadEvent::Finished { url, path, success } => {
+                    if downloads::is_from_bridge(&url, shell.bridge().as_ref()) {
+                        let asked = shell
+                            .downloads
+                            .lock()
+                            .ok()
+                            .and_then(|mut names| names.remove(&url));
+                        say(
+                            &asked.unwrap_or_else(|| downloads::file_name(path.as_deref())),
+                            if success {
+                                downloads::Outcome::Saved
+                            } else {
+                                downloads::Outcome::Failed
+                            },
+                        );
                     }
                     true
                 }

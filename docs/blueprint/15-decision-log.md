@@ -1833,6 +1833,8 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: For a moment, the toast says that something is done while the daemon still works on it. The counts in the sidebar are dimmed until the change is confirmed.
 
+**Changed 2026-12-26**: how a toast keeps clear of the selected row, by D288.
+
 ## D209: When mxr stops, the page says so in its own row and keeps the mail
 
 **Chosen**: A strip at the top of the page says "mxr isn't running. Showing mail as of 14:32." and how to start it. It takes its own row and does not float over the page. The status bar does not show a "fresh" mark while mxr is stopped. A page whose code did not load shows a message and tries again when mxr is back; before, the whole app went blank. Pages keep the mail that they already loaded and show an error page only when they have nothing. This replaces the floating banner in [27](27-web-design-system.md#states).
@@ -2612,3 +2614,43 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On Now, `r` on a to-do did nothing, and "Hi please" then marked the to-do as done. In Messages on a slow connection, the same words pinned the person.
 
 **Trade-offs accepted**: A person who wants to answer from a to-do opens the email first.
+
+## D287: Let go of a notice takes the row and nothing else
+
+**Chosen**: `e` on Notices lets go of the emails in the selected row. Other rows stay, also when they come from the same source. A row with more than one email shows how many it holds, and the toast says what went. The request names the row (`line_id`). An older engine ignores that and lets go of the whole source.
+
+**Considered**: Telling the person before the key press how many rows go; one row for each source, which hides the different senders.
+
+**Why**: A source is a web domain, and a row is a sender name. `e` on "Payroll Notice" let go of five rows and 18 emails, and nothing said so first.
+
+**Trade-offs accepted**: To clear all the rows of one domain, the person presses `e` on each, or lets go of all.
+
+## D288: A toast never covers the selected row
+
+**Chosen**: The toast takes the first of these places that keeps the selected row and the letter's buttons free: the bottom left, the bottom right, just above the row, the top right. It stays where it is while that place is free, and it looks again when the page scrolls or the selection moves.
+
+**Considered**: A toast that is always at the top right, over the actions of an open email.
+
+**Why**: After the first screen of Inbox, the selected row is the last one on the page. The toast hid the sender and the subject of the next email for 10 seconds, and each `e` started that time again.
+
+**Trade-offs accepted**: The toast can show in different places during one session.
+
+## D289: The list keys work after a refused reply key
+
+**Chosen**: After "You can't reply from here", the arrow keys always work. `j`, `k`, Enter, `o` and `?` work until the person types a word. Other letters do nothing until there is a pause of one second. This narrows D286.
+
+**Considered**: A wait of one second from the refused key, whatever comes next. A person who types a sentence would then change mail after the first second.
+
+**Why**: Each key in the first second started the second again. So a person who kept pressing `j` could not move, just after the message told them to open an email.
+
+**Trade-offs accepted**: A sentence that starts with `j`, `k` or `o` can move the selection or open an email. It cannot change mail.
+
+## D290: Several shortcuts change as one
+
+**Chosen**: The form in Settings, Keyboard asks about all its fields in one request and saves them in one write (`actions` in `POST /platform/keymap`). Two actions can exchange keys. The form refuses the same key in two fields before it asks.
+
+**Considered**: One request for each field, as before. A swap was refused, and a failure in the second request left the first one saved.
+
+**Why**: "Undo last action" has two sets of keys in one form, so the form must save or refuse as one.
+
+**Trade-offs accepted**: An older engine refuses the new request. The app and its engine come in one download.

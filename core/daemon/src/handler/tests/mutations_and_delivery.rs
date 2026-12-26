@@ -2388,7 +2388,11 @@ async fn unsubscribe_keep_or_clear_uses_previewed_method_even_if_selected_issue_
             let preview =
                 sender_unsubscribe_result(sender_unsubscribe(&state, true, archive, None).await);
             assert_eq!(preview.method, method);
-            assert!(preview.message_ids.contains(&selected_id));
+            assert_eq!(
+                preview.message_ids.contains(&selected_id),
+                selected.unsubscribe != UnsubscribeMethod::None,
+                "a personal email from the same address is not an issue"
+            );
             assert!(preview.message_ids.contains(&previewed_issue.id));
             let mut before = Vec::new();
             for id in &preview.message_ids {

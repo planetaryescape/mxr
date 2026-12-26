@@ -10,6 +10,7 @@ import {
   trashMessages,
 } from "@/features/mailbox/api";
 import { archiveMessagesRecoverably } from "./archiveRecovery";
+import type { ReportProgress } from "./bulkProgress";
 import type { MutationResponse } from "@/features/mailbox/types";
 import type { MailMutationOptions } from "./mailMutations";
 import type { MailAction } from "./pendingMailOps";
@@ -18,11 +19,12 @@ export async function runAction(
   action: MailAction,
   ids: string[],
   options: MailMutationOptions,
+  report?: ReportProgress,
 ): Promise<MutationResponse> {
   const payload = options.payload;
   switch (action) {
     case "archive":
-      return archiveMessagesRecoverably(ids);
+      return archiveMessagesRecoverably(ids, report);
     case "trash":
       return trashMessages(ids);
     case "spam":
@@ -59,14 +61,21 @@ export async function runAction(
       if (!payload?.add?.length && !payload?.remove?.length) throw new Error("No label changes");
       return modifyLabels(ids, payload.add ?? [], payload.remove ?? []);
     case "snooze":
-      return snoozeAll(ids, options.until);
+      return snoozeAll(ids, options.until, report);
   }
 }
 
-async function snoozeAll(ids: string[], until?: string): Promise<MutationResponse> {
+async function snoozeAll(
+  ids: string[],
+  until?: string,
+  report?: ReportProgress,
+): Promise<MutationResponse> {
   if (!until) throw new Error("Choose when to snooze until");
+  let settled = 0;
   const results = await Promise.allSettled(
-    ids.map((messageId) => snoozeMessage({ messageId, until })),
+    ids.map((messageId) =>
+      snoozeMessage({ messageId, until }).finally(() => report?.((settled += 1), ids.length)),
+    ),
   );
   const failed = results.filter((result) => result.status === "rejected");
   const firstError = failed[0]?.status === "rejected" ? failed[0].reason : null;

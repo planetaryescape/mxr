@@ -7,7 +7,9 @@
 
 use super::chrome::{MessageLabelView, MessageRowView};
 use super::envelope_list::message_labels;
+use super::mailbox_threads::envelope_has_label;
 use super::*;
+use mxr_core::{MessageFlags, Role};
 
 /// Labels of every account that appears in a page, keyed by account.
 /// Provider label ids (`INBOX`, ...) repeat across accounts, so matching is
@@ -53,6 +55,30 @@ impl LabelCatalog {
             }
         }
         Self { by_account }
+    }
+
+    /// Whether this message's account answered with its labels.
+    pub(crate) fn knows(&self, envelope: &Envelope) -> bool {
+        self.by_account.contains_key(&envelope.account_id)
+    }
+
+    pub(crate) fn is_draft(&self, envelope: &Envelope) -> bool {
+        envelope.flags.contains(MessageFlags::DRAFT) || self.has_role(envelope, Role::Drafts)
+    }
+
+    /// Whether a message sits in the trash or in spam, by its flags or by its
+    /// own account's labels, as a pair.
+    pub(crate) fn trash_and_spam(&self, envelope: &Envelope) -> (bool, bool) {
+        (
+            envelope.flags.contains(MessageFlags::TRASH) || self.has_role(envelope, Role::Trash),
+            envelope.flags.contains(MessageFlags::SPAM) || self.has_role(envelope, Role::Spam),
+        )
+    }
+
+    fn has_role(&self, envelope: &Envelope, role: Role) -> bool {
+        self.labels_for(envelope).iter().any(|label| {
+            label.system_mailbox_role() == Some(role) && envelope_has_label(envelope, label)
+        })
     }
 
     fn labels_for(&self, envelope: &Envelope) -> &[Label] {

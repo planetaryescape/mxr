@@ -753,6 +753,7 @@ mod tests {
                 Request::RunSavedSearch {
                     name: "Unread".into(),
                     limit: 10,
+                    offset: 0,
                     account_id: None,
                 },
                 IpcCategory::MxrPlatform,

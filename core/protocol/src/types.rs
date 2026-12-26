@@ -908,6 +908,11 @@ pub enum Request {
         /// Same meaning as on `ListEnvelopes`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label_role: Option<String>,
+        /// Return these threads (at most 500), in this order, instead of a
+        /// page. Only `account_id` still filters. Unknown ids are left out,
+        /// except under an account allowlist, where they are an error.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        thread_ids: Vec<ThreadId>,
     },
     ListLabels {
         account_id: Option<AccountId>,
@@ -1261,6 +1266,8 @@ pub enum Request {
     RunSavedSearch {
         name: String,
         limit: u32,
+        #[serde(default)]
+        offset: u32,
         #[serde(default)]
         account_id: Option<AccountId>,
     },

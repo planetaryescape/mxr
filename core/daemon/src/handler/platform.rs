@@ -299,7 +299,8 @@ pub(super) async fn run_saved_search(
     state: &AppState,
     name: &str,
     limit: u32,
+    offset: u32,
     account_id: Option<&AccountId>,
 ) -> HandlerResult {
-    diagnostics_impl::run_saved_search(state, name, limit, account_id).await
+    diagnostics_impl::run_saved_search(state, name, limit, offset, account_id).await
 }

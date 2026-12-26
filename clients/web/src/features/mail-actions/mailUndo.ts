@@ -8,13 +8,15 @@ import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
-import { verb } from "./actionPastTense";
+import { doneTitle } from "./actionPastTense";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
+const UNDO_RUN_MS = 14 * 60_000;
+const SLOW_UNDO_MS = 500;
 export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
 export function undoDeadline(): number {
@@ -23,16 +25,19 @@ export function undoDeadline(): number {
 
 export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
+  const toastId = `undo-${mutationId}`;
+  const slow = setTimeout(() => toast.loading("Undoing…", { id: toastId }), SLOW_UNDO_MS);
   try {
-    await undoMutation(mutationId, expiresAt);
+    await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
     const undo = useUndo.getState();
     if (undo.lastMutationId === mutationId) undo.recordNoUndo();
-    toast.success("Undone");
+    toast.success("Undone", { id: toastId });
     await invalidateMailQueries();
     return true;
   } catch (error) {
+    toast.dismiss(toastId);
     const message = error instanceof Error ? error.message : String(error);
-    if (!isRetryableUndo(message) || !offerRetry([mutationId], message, expiresAt)) {
+    if (!isRetryableUndo(message) || !offerRetry([mutationId], message, undoDeadline())) {
       toast.error("Undo failed", { description: message });
     }
     await invalidateMailQueries().catch(() => undefined);
@@ -40,11 +45,18 @@ export async function performUndo(mutationId: string, expiresAt: number): Promis
   }
 }
 
+const LOST_UNDO = ["window expired", "irreversible", "expired or already undone"];
+
 function isRetryableUndo(message: string): boolean {
-  return message.includes("can be retried with the same undo");
+  return !LOST_UNDO.some((reason) => message.includes(reason));
 }
 
-function offerRetry(undoIds: string[], description: string, expiresAt: number): boolean {
+function offerRetry(
+  undoIds: string[],
+  description: string,
+  expiresAt: number,
+  partLost = false,
+): boolean {
   const duration = expiresAt - Date.now();
   if (duration <= 0) return false;
   const retry = async () => {
@@ -52,7 +64,9 @@ function offerRetry(undoIds: string[], description: string, expiresAt: number): 
     if (!expired && refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(retry);
     if (expired) return false;
-    return undoIds.length === 1 ? performUndo(undoIds[0]!, expiresAt) : undoAll(undoIds, expiresAt);
+    return undoIds.length === 1 && !partLost
+      ? performUndo(undoIds[0]!, expiresAt)
+      : undoAll(undoIds, expiresAt, partLost);
   };
   useUndo.getState().recordUndo(retry, undoIds.at(-1), expiresAt);
   toast.error("Some messages weren't restored", {
@@ -64,8 +78,9 @@ function offerRetry(undoIds: string[], description: string, expiresAt: number): 
 }
 
 const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
+const progressToasts = new WeakMap<() => Promise<boolean>, string>();
 
-interface UndoClaim {
+export interface UndoClaim {
   run: () => Promise<boolean>;
   settle: (undo: (() => Promise<boolean>) | null) => void;
 }
@@ -85,6 +100,9 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   return {
     run,
     settle: (undo) => {
+      const unanswered = progressToasts.get(run);
+      if (unanswered) toast.dismiss(unanswered);
+      progressToasts.delete(run);
       useUndo.getState().retireUndo(run);
       settle(undo);
     },
@@ -98,7 +116,13 @@ function successMessage(action: MailAction, count: number, payload?: MailActionP
       ? `Snoozed until ${until}`
       : `Snoozed ${plural(count, "message")} until ${until}`;
   }
-  return `${verb(action, payload)} ${plural(count, "message")}`;
+  return doneTitle(action, payload, plural(count, "message"));
+}
+
+function alreadyArchived(changed: number, unchanged: number): string {
+  return changed > 0
+    ? `Archived ${plural(changed, "message")}. ${unchanged.toLocaleString()} already archived`
+    : `Already archived: ${plural(unchanged, "message")}`;
 }
 
 export function announceSuccess(
@@ -109,7 +133,11 @@ export function announceSuccess(
   payload?: MailActionPayload,
 ): (() => Promise<boolean>) | null {
   const count = response.result?.succeeded ?? ids.length;
-  const message = successMessage(action, count, payload);
+  const unchanged = response.result?.unchanged ?? 0;
+  const message =
+    unchanged > 0
+      ? alreadyArchived(count - unchanged, unchanged)
+      : successMessage(action, count, payload);
   const mutationId = response.result?.mutation_id;
   const reverse = daemonReverse(response);
   return offerUndo(
@@ -174,6 +202,10 @@ export function registerUndo(
   return undo;
 }
 
+export function adoptToast(claim: UndoClaim, toastId: string): void {
+  progressToasts.set(claim.run, toastId);
+}
+
 export function offerUndo(
   kind: Verb,
   message: string,
@@ -183,49 +215,60 @@ export function offerUndo(
   mutationId?: string,
 ): (() => Promise<boolean>) | null {
   const show = toast[toneFor(kind)];
+  const id = progressToasts.get(claim) ?? toastId;
+  progressToasts.delete(claim);
   if (!reverse) {
     if (useUndo.getState().lastUndo === claim) useUndo.getState().recordNoUndo();
-    show(message);
+    show(message, { id, description: undefined, action: undefined });
     return null;
   }
-  const undo = registerUndo(reverse, { claim, mutationId, toastId, restoreSnapshot: true });
+  const undo = registerUndo(reverse, { claim, mutationId, toastId: id, restoreSnapshot: true });
   show(message, {
-    id: toastId,
+    id,
+    description: undefined,
     duration: UNDO_TOAST_DURATION_MS,
     action: { label: createElement(UndoLabel), onClick: () => void undo() },
   });
   return undo;
 }
 
-export async function undoAll(undoIds: string[], expiresAt: number): Promise<boolean> {
+export async function undoAll(
+  undoIds: string[],
+  expiresAt: number,
+  partLost = false,
+): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
-  let ok = true;
+  const toastId = `undo-${undoIds.join(",")}`;
+  if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
+  const finishBy = Date.now() + UNDO_RUN_MS;
+  let lost = partLost;
   const retryable: string[] = [];
   let retryMessage = "";
   for (const id of undoIds.toReversed()) {
-    if (Date.now() >= expiresAt) {
-      ok = false;
-      break;
-    }
     try {
       // oxlint-disable-next-line no-await-in-loop
-      await undoMutation(id, expiresAt);
+      await undoMutation(id, finishBy);
     } catch (error) {
-      ok = false;
       const message = error instanceof Error ? error.message : String(error);
       if (isRetryableUndo(message)) {
         retryable.unshift(id);
         retryMessage = message;
+      } else {
+        lost = true;
       }
     }
   }
   await invalidateMailQueries().catch(() => undefined);
-  if (ok) toast.success("Undone");
-  else if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
+  if (!lost && retryable.length === 0) {
+    toast.success("Undone", { id: toastId });
+    return true;
+  }
+  toast.dismiss(toastId);
+  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, undoDeadline(), lost))
     toast.error("Part of the batch couldn't be undone", {
       description: "Its undo window may have passed.",
     });
-  return ok;
+  return false;
 }
 
 async function wakeSnoozed(ids: string[], expiresAt: number): Promise<boolean> {

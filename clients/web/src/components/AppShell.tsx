@@ -38,6 +38,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { lazyNamed, loader } from "@/lib/lazyNamed";
+import { SelectionSearch } from "@/features/search/SelectionSearch";
 import { routeTitleForPath } from "@/lib/routePresentation";
 
 const loadPalette = loader(() => import("@/features/command-palette/CommandPalette"));
@@ -271,6 +272,7 @@ export function AppShell() {
                   </footer>
                   <MobileTabs />
                   <ShortcutGuide />
+                  <SelectionSearch />
                   {mountMore ? <MoreSheet /> : null}
                   <Suspense fallback={null}>
                     {mountPalette ? <CommandPaletteMount /> : null}

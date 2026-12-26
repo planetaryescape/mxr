@@ -4280,9 +4280,6 @@ pub(super) fn is_from_a_list(envelope: &Envelope) -> bool {
     !matches!(envelope.unsubscribe, UnsubscribeMethod::None)
 }
 
-/// The mail that unsubscribing from `address` ends. A person can also write
-/// from the address of a newsletter, so when the sender has mail that can be
-/// unsubscribed from, only that mail counts.
 async fn select_sender_footprint(
     state: &AppState,
     address: &str,

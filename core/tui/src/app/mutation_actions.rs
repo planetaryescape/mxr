@@ -556,6 +556,7 @@ impl App {
                             .filter(|candidate| {
                                 candidate.account_id == env.account_id
                                     && candidate.from.email.eq_ignore_ascii_case(&sender_email)
+                                    && !matches!(candidate.unsubscribe, UnsubscribeMethod::None)
                             })
                             .map(|candidate| candidate.id.clone())
                             .collect();

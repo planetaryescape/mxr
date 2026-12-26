@@ -183,7 +183,7 @@ User presses D on a message
     open confirmation modal
   → User chooses:
     → Unsubscribe only
-    → Unsubscribe + archive all from this sender
+    → Unsubscribe + archive the sender's newsletters
     → Cancel
   → On confirm:
     → OneClick: daemon fires HTTP POST silently. "Unsubscribed."

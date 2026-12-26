@@ -6,6 +6,8 @@ import { type ExternalToast, toast } from "sonner";
 
 import type { commitUnsubscribePreview, UnsubscribePurgeResponse } from "@/features/mailbox/api";
 
+import { runLatestUndo } from "@/state/undoStore";
+
 import type { ReadingSource } from "./api";
 import { ReadingUnsubscribeDialog } from "./ReadingDialogs";
 
@@ -13,6 +15,7 @@ const api = vi.hoisted(() => ({
   commitUnsubscribePreview: vi.fn<typeof commitUnsubscribePreview>(),
   unsubscribeAndClearSender: vi.fn<(input: unknown) => Promise<UnsubscribePurgeResponse>>(),
   unsubscribeFromSender: vi.fn<(input: unknown) => Promise<unknown>>(),
+  undoMutation: vi.fn<(id: string, expiresAt: number) => Promise<unknown>>(),
 }));
 vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mailbox/api")>()),
@@ -23,6 +26,9 @@ vi.mock("sonner", () => ({
     success: vi.fn<(message: string) => void>(),
     error: vi.fn<(message: string) => void>(),
     info: vi.fn<(message: string, options?: ExternalToast) => void>(),
+    dismiss: vi.fn<(id?: string) => void>(),
+    loading: vi.fn<(message: string) => void>(),
+    getToasts: vi.fn<() => { id: string }[]>(() => []),
   },
 }));
 
@@ -63,6 +69,7 @@ beforeEach(() => {
   api.unsubscribeFromSender.mockReset().mockResolvedValue({});
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.info).mockClear();
 });
 
 describe("ReadingUnsubscribeDialog", () => {
@@ -97,7 +104,32 @@ describe("ReadingUnsubscribeDialog", () => {
     );
     expect(api.unsubscribeFromSender).not.toHaveBeenCalled();
   });
-  test("the count names all mail from the sender, not only the inbox", async () => {
+  test("the cleared issues can be brought back", async () => {
+    api.commitUnsubscribePreview.mockResolvedValue({
+      ok: true,
+      result: {
+        ...preview.result!,
+        status: "unsubscribed",
+        archived_count: 12,
+        mutation_id: "mut-7",
+      },
+    });
+    renderDialog();
+    await vi.waitFor(() => expect(screen.getByTestId("unsubscribe-clear")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("unsubscribe-clear"));
+    await vi.waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "Unsubscribed from Weekly Digest and let go of 12 issues",
+        expect.objectContaining({ action: expect.anything() }),
+      ),
+    );
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(api.undoMutation).toHaveBeenCalledWith("mut-7", expect.any(Number)),
+    );
+  });
+
+  test("the count names all issues from the sender, not only the inbox", async () => {
     renderDialog();
     expect(await screen.findByText("Also lets go of 12 issues from it.")).toBeVisible();
     expect(screen.getByTestId("unsubscribe-count").textContent).not.toMatch(/inbox/i);

@@ -145,7 +145,8 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   const listKey = (token: KeyToken): ListKey | null => {
     const id = registry.resolve(token, options.context().scopes)?.action.id;
     if (id && REPEATABLE_ACTION_IDS.has(id)) return "moves";
-    return opening?.startsALetter(token) || (id && OPENS.test(id)) ? "opens" : null;
+    if (opening?.startsALetter(token)) return "replies";
+    return id && OPENS.test(id) ? "opens" : null;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

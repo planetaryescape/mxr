@@ -326,6 +326,29 @@ describe("a reply asked for while the next email opens", () => {
     expect(archive.run).not.toHaveBeenCalled();
   });
 
+  test("a sentence that opens an email on its way starts no letter", () => {
+    const open = runAction("list.open", "o");
+    registry.define(open.action);
+    type("for me the first date is best");
+    expect(open.run).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(2_000);
+    expect(noEmail).toEqual(["f"]);
+    expect(reply.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("a reply key after a move answers once no more letters come", () => {
+    const down = runAction("list.down", "j");
+    registry.define(down.action);
+    type("f");
+    arrival = "here";
+    type("jr");
+    expect(down.run).toHaveBeenCalledOnce();
+    expect(reply.run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(700);
+    expect(reply.run).toHaveBeenCalledOnce();
+  });
+
   test("a sentence after a refused reply key opens nothing and changes no mail", () => {
     const down = runAction("list.down", "j");
     const open = runAction("list.open", "o");

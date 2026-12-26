@@ -4,6 +4,7 @@ import { typesCharacter } from "./chord";
 
 export const EARLY_KEY_MS = 3000;
 export const TYPING_PAUSE_MS = 1000;
+export const REPLY_PAUSE_MS = 600;
 
 const TYPING_KEYS: ReadonlySet<string> = new Set([
   "Backspace",
@@ -49,7 +50,7 @@ export function mayRunLate(action: Pick<Action, "id" | "group">): boolean {
   );
 }
 
-export type ListKey = "moves" | "opens";
+export type ListKey = "moves" | "opens" | "replies";
 
 export interface EarlyKeys {
   ready: () => boolean;
@@ -89,13 +90,16 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
   let lostAt: number | null = null;
   let words = false;
   let lastKey = "";
+  let replyLater: ReturnType<typeof setTimeout> | undefined;
 
   const drop = () => {
+    clearTimeout(replyLater);
     kept = [];
     lostAt = null;
   };
 
   const lose = (typing = true) => {
+    clearTimeout(replyLater);
     kept = [];
     lostAt = Date.now();
     words = typing;
@@ -103,6 +107,7 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
   };
 
   const followsLostKey = (event: KeyboardEvent, listKey: () => ListKey | null) => {
+    clearTimeout(replyLater);
     if (lostAt === null) return false;
     const typed = belongsToTyping(event);
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
@@ -112,6 +117,14 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     lastKey = event.key;
     if (!typed) return false;
     const kind = listKey();
+    if (kind === "replies" && !words) {
+      const init = keyInit(event);
+      replyLater = setTimeout(() => {
+        lostAt = null;
+        pressAgain(init);
+      }, REPLY_PAUSE_MS);
+      return true;
+    }
     if (LINE_KEYS.has(event.key) || (kind && !words) || (kind === "moves" && again)) return false;
     words = true;
     return true;

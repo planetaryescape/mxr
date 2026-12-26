@@ -6,6 +6,7 @@ import { requestCoordinator } from "@/lib/requestCoordinator";
 import { useSelection } from "@/state/selectionStore";
 import { runAction } from "./mailActionRequests";
 import { progressTitle } from "./actionPastTense";
+import { ArchiveUnsettledError } from "./archiveUnsettled";
 import { archiveMessagesRecoverably, retainedArchive } from "./archiveRecovery";
 import { forgetBatch, rememberBatch, runningBatches, type RunningBatch } from "./bulkMemory";
 import { startBulkProgress, type BulkProgress } from "./bulkProgress";
@@ -19,6 +20,7 @@ import {
   keepPartialUndo,
   onUndoAsked,
   successMessage,
+  takeToast,
 } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
 
@@ -152,8 +154,16 @@ async function carryOut(
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);
     const undo = claim && response ? keepPartialUndo(response, claim.run) : null;
+    const toastId =
+      claim && !(error instanceof ArchiveUnsettledError) ? takeToast(claim) : undefined;
     claim?.settle(undo);
-    announceFailure(action, error, options.payload, undo, ids.length);
+    announceFailure(action, error, {
+      payload: options.payload,
+      undo,
+      requested: ids.length,
+      name: options.name,
+      toastId,
+    });
     const refreshed = invalidateMailQueries().catch(() => undefined);
     if (action === "archive") await refreshed;
     return { ok: false, error, response: response ?? undefined };

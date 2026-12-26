@@ -248,7 +248,7 @@ function ViewSwitch({ view }: { view: ReaderView }) {
         options={VIEWS.map((option) => [option.id, option.label])}
         keys={keys}
         onChange={choose}
-        className="mr-1 hidden sm:@xl:inline-flex"
+        className="mr-1 hidden sm:@2xl:inline-flex"
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -256,7 +256,7 @@ function ViewSwitch({ view }: { view: ReaderView }) {
             variant="ghost"
             size="sm"
             aria-label={`Message view: ${current}`}
-            className={cn(TOOL_BUTTON_CLASS, "max-sm:hidden @xl:hidden")}
+            className={cn(TOOL_BUTTON_CLASS, "max-sm:hidden @2xl:hidden")}
           >
             {current}
             <ChevronDown aria-hidden className="size-3.5" />

@@ -12,7 +12,7 @@ export function inReaderClock(
 ): string {
   if (!times?.length) return sentence;
   const known = new Set(times.map((time) => time.text));
-  return sentence.replace(/(?<![\d:])(\d{2}):(\d{2})(?![\d:])/g, (clock, hour, minute) =>
+  return sentence.replace(/(?<![\d:])(\d{2}):(\d{2})(?!:?\d)/g, (clock, hour, minute) =>
     known.has(clock) ? format(new Date(2000, 0, 1, Number(hour), Number(minute))) : clock,
   );
 }

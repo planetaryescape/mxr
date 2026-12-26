@@ -609,13 +609,16 @@ describe("undo", () => {
     expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["mut-second", "mut-first"]);
   });
 
-  test("a refused change takes back the toast that announced it", async () => {
+  test("a refused change turns the toast that announced it into the refusal", async () => {
     api.archiveMessages.mockRejectedValue(new Error("the mail server refused"));
     await performMailAction("archive", ["a-1"], { name: "Contract renewal, Samir" });
     const announced = toast.info.mock.calls[0]?.[1]?.id;
     expect(announced).toBeDefined();
-    expect(toast.dismiss).toHaveBeenCalledWith(announced);
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "Couldn't archive Contract renewal, Samir",
+      expect.objectContaining({ id: announced }),
+    );
   });
 
   test.each([

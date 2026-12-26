@@ -52,13 +52,14 @@ interface ListWithReaderProps extends Pick<
   | "rowGists"
   | "modeChips"
   | "inboxMark"
+  | "neverArchives"
   | "selectAllLabel"
 > {
   basePath: string;
   title: string;
   titleContent?: ReactNode;
   purpose?: ReactNode;
-  meta?: ReactNode;
+  meta?: ReactNode | ((kept: number) => ReactNode);
   primary?: ReactNode;
   overflow?: readonly PageAction[];
   toolbar?: ReactNode;
@@ -115,6 +116,10 @@ export function ListWithReader({
   const loadedCount = useMemo(
     () => groups.reduce((sum, group) => sum + group.rows.length, 0),
     [groups],
+  );
+  const listedCount = useMemo(
+    () => listedGroups.reduce((sum, group) => sum + group.rows.length, 0),
+    [listedGroups],
   );
   const shownCount = useMemo(
     () => visibleGroups.reduce((sum, group) => sum + group.rows.length, 0),
@@ -225,7 +230,7 @@ export function ListWithReader({
               <PageFrame
                 title={title}
                 titleContent={titleContent}
-                eyebrow={meta}
+                eyebrow={typeof meta === "function" ? meta(loadedCount - listedCount) : meta}
                 purpose={purpose}
                 primary={primary}
                 overflow={overflow}

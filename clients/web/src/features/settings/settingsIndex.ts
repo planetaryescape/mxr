@@ -135,6 +135,10 @@ export function settingAnchor(label: string): string {
     .replace(/^-|-$/g, "")}`;
 }
 
+export function listedSettings(): readonly SettingEntry[] {
+  return SETTINGS.filter((entry) => !entry.only || desktopApp());
+}
+
 export interface SearchableSection {
   id: string;
   label: string;
@@ -185,8 +189,8 @@ export function findSettings(
         match: { section: section.id, sectionLabel: section.label, label: section.label },
       });
     }
-    for (const entry of SETTINGS) {
-      if (entry.section !== section.id || (entry.only && !desktopApp())) continue;
+    for (const entry of listedSettings()) {
+      if (entry.section !== section.id) continue;
       const score = rank(terms, entry.label, `${section.label} ${entry.words ?? ""}`);
       if (score === null) continue;
       found.push({

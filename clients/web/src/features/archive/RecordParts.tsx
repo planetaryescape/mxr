@@ -11,7 +11,7 @@ import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { inReaderClock } from "@/lib/readerClock";
 
 import type { RecordAnswer, RecordAnswerList, RecordData, RecordField } from "./api";
-import { matchSpan, provenanceLine } from "./ledger";
+import { matchSpan, provenanceLine, recordTitle } from "./ledger";
 import { formatDate, formatShortDate, plural } from "@/lib/format";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
@@ -71,7 +71,7 @@ export const LedgerRow = memo(function LedgerRow({
   onDocument: (record: RecordData) => void;
 }) {
   useKeymapVersion();
-  const what = record.title ?? record.kind_label;
+  const what = recordTitle(record) ?? record.kind_label;
   const detail = record.detail_line && inReaderClock(record.detail_line, record.clock_times);
   const secondary = [what, record.stage_line, detail].filter(Boolean).join(" · ");
   return (
@@ -196,7 +196,9 @@ export function RecordCard({
           {record.source_count > 1 ? ` · ${record.source_count} emails` : ""}
         </p>
         <h2 className="mt-1 type-heading text-text-1">{record.issuer ?? record.kind_label}</h2>
-        {record.title ? <p className="type-body text-text-1">{record.title}</p> : null}
+        {recordTitle(record) ? (
+          <p className="type-body text-text-1">{recordTitle(record)}</p>
+        ) : null}
       </header>
       <dl className="type-body">
         {fields.map((field) => (
@@ -259,7 +261,7 @@ export function RecordCard({
             onClick={() =>
               openMovePicker({
                 messageId: record.message_id!,
-                label: record.title ?? record.issuer ?? record.kind_label,
+                label: recordTitle(record) ?? record.issuer ?? record.kind_label,
                 senderLabel: record.issuer ?? undefined,
                 here: "archive",
               })
@@ -382,7 +384,7 @@ export function AnswerCard({
         ) : null}
       </div>
       <p className="mt-1 type-body text-text-1">
-        {[record.issuer, record.title, formatDate(record.span_start ?? record.date)]
+        {[record.issuer, recordTitle(record), formatDate(record.span_start ?? record.date)]
           .filter(Boolean)
           .join(" · ")}
       </p>

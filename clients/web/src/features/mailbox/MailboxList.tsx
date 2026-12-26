@@ -65,6 +65,7 @@ export interface MailboxListProps {
   rowGists?: boolean;
   modeChips?: boolean;
   inboxMark?: boolean;
+  neverArchives?: boolean;
   selectAllLabel?: string;
 }
 
@@ -156,6 +157,7 @@ export function MailboxList({
   rowGists = false,
   modeChips = false,
   inboxMark = false,
+  neverArchives = false,
   selectAllLabel,
 }: MailboxListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -551,7 +553,7 @@ export function MailboxList({
       ? stripKeys("empty")
       : readOnly
         ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
-        : stripKeys("list"),
+        : stripKeys("list", neverArchives ? ["mail.archive"] : []),
   );
 
   useScopeController("list", {

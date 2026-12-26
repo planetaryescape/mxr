@@ -64,7 +64,7 @@ vi.mock("@/features/recovery/RecoveryNotice", () => ({
 vi.mock("@/features/mailbox/ListWithReader", () => ({
   ListWithReader: (props: {
     title: string;
-    meta?: ReactNode;
+    meta?: ReactNode | ((kept: number) => ReactNode);
     toolbar?: ReactNode;
     groups: MessageGroupView[];
     empty: ReactNode;
@@ -74,7 +74,7 @@ vi.mock("@/features/mailbox/ListWithReader", () => ({
   }) => (
     <div>
       <h1>{props.title}</h1>
-      <p>{props.meta}</p>
+      <p>{typeof props.meta === "function" ? props.meta(0) : props.meta}</p>
       {props.toolbar}
       <button onClick={props.onFilterKey}>Run filter shortcut</button>
       {props.groups.length === 0 ? (

@@ -79,6 +79,7 @@ export const navigationActions: ActionBehavior[] = [
     run: () => useComposeUi.getState().openCompose(newMessageIntent(), "overlay"),
   },
   { id: "mail.undo", icon: Undo2, run: undoLast },
+  { id: "mail.undo-chord", icon: Undo2, run: undoLast },
   { id: "nav.now", icon: MODE_GLYPHS.now, run: go("/now") },
   { id: "nav.messages", icon: MODE_GLYPHS.messages, run: go("/messages") },
   { id: "nav.updates", icon: MODE_GLYPHS.updates, run: go("/notices") },

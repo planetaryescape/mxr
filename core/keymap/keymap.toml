@@ -85,6 +85,17 @@ contexts = ["list", "reader", "sidebar", "todo", "catchup", "now", "messages", "
 
 # Now and the modes, in rail order. g + letter, as in the TUI.
 [[action]]
+id = "mail.undo-chord"
+label = "Undo last action"
+group = "Mail"
+scopes = ["global"]
+keys = ["Mod+z"]
+hide_in_palette = true
+clients = ["web"]
+note = "While you write, it takes back your typing."
+why = "A terminal keeps Ctrl+Z for itself, and never gets ⌘Z"
+
+[[action]]
 id = "nav.now"
 label = "Go to Now"
 description = "The few things that need you now, from every mode"
@@ -263,7 +274,7 @@ contexts = ["list", "reader", "sidebar", "todo", "catchup", "expired", "now", "m
 
 [[action]]
 id = "nav.logs"
-label = "Daemon logs"
+label = "Logs"
 group = "Diagnostics"
 scopes = ["global"]
 keys = ["g L"]
@@ -1386,7 +1397,7 @@ contexts = ["list"]
 # registers top, bottom and the half pages for its own rows.
 [[action]]
 id = "list.top"
-label = "First conversation"
+label = "First in the list"
 short_label = "First"
 group = "Move"
 scopes = ["list", "now", "messages", "todo", "catchup", "expired", "updates", "reading", "archive"]
@@ -1400,7 +1411,7 @@ contexts = ["list", "todo", "catchup", "expired", "now", "messages", "archive", 
 
 [[action]]
 id = "list.bottom"
-label = "Last conversation"
+label = "Last in the list"
 short_label = "Last"
 group = "Move"
 scopes = ["list", "now", "messages", "todo", "catchup", "expired", "updates", "reading", "archive"]

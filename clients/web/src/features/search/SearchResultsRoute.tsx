@@ -137,10 +137,10 @@ export function SearchResultsRoute() {
   const [foundFor, setFoundFor] = useState<string | null>(null);
   if (merged.length > 0 && foundFor !== searchScope) setFoundFor(searchScope);
   const total = results.data?.pages[0]?.total ?? loaded;
-  const counted =
+  const counted = (kept: number) =>
     scope === "threads" && results.hasNextPage
-      ? `${loaded.toLocaleString()}+ conversations`
-      : plural(scope === "threads" ? loaded : total, UNIT[scope]);
+      ? `${(loaded + kept).toLocaleString()}+ conversations`
+      : plural((scope === "threads" ? loaded : total) + kept, UNIT[scope]);
   const llmCalls = results.data?.pages[0]?.llm_calls;
 
   const save = useMutation({
@@ -201,7 +201,8 @@ export function SearchResultsRoute() {
         purpose={q.trim() ? undefined : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
-            ? `${counted}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
+            ? (kept) =>
+                `${counted(kept)}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
             : null
         }
         onFilterKey={() => {

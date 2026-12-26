@@ -16,6 +16,12 @@ describe("inReaderClock", () => {
     ).toBe("Nothing new since 3:39 PM. Next digest at 8:00 AM tomorrow.");
   });
 
+  it("writes a time that ends in a colon the way the reader does", () => {
+    expect(inReaderClock("Since 15:39: 4 arrived.", times, twelveHour)).toBe(
+      "Since 3:39 PM: 4 arrived.",
+    );
+  });
+
   it("leaves a time it knows nothing about, and text that only looks like one", () => {
     expect(inReaderClock("Run 15:39:12 failed at 11:20", times, twelveHour)).toBe(
       "Run 15:39:12 failed at 11:20",

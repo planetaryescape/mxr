@@ -319,6 +319,12 @@ export function adoptToast(claim: UndoClaim, toastId: string): void {
   pendingToasts.set(claim.run, toastId);
 }
 
+export function takeToast(claim: UndoClaim): string | undefined {
+  const toastId = pendingToasts.get(claim.run);
+  pendingToasts.delete(claim.run);
+  return toastId;
+}
+
 export function announcePending(kind: Verb, title: string, claim: UndoClaim): void {
   const id = `pending-${(pendingSequence += 1)}`;
   pendingToasts.set(claim.run, id);

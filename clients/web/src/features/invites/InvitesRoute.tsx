@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Calendar,
   CalendarDays,
@@ -188,12 +189,14 @@ function organizerText(metadata: CalendarMetadataView): string {
 function InviteRow({
   invite,
   rowProps,
+  onOpen,
   caldavConnected,
   syncedToCalDav,
   onCalendarChange,
 }: {
   invite: CalendarInviteData;
   rowProps: LitRowProps;
+  onOpen: () => void;
   caldavConnected: boolean;
   syncedToCalDav: boolean;
   onCalendarChange: (messageId: string, remove: boolean) => void;
@@ -300,6 +303,7 @@ function InviteRow({
     <Row
       accountId={invite.account_id}
       {...rowProps}
+      onClick={onOpen}
       lead={<Calendar aria-hidden className="size-4 text-text-3" />}
       primary={
         <span className={cancelled ? "line-through text-text-3" : undefined}>
@@ -367,11 +371,13 @@ function eventWhenText(event: CalendarEventData): string {
 function EventRow({
   event,
   rowProps,
+  onOpen,
   caldavConnected,
   onCalendarChange,
 }: {
   event: CalendarEventData;
   rowProps: LitRowProps;
+  onOpen: () => void;
   caldavConnected: boolean;
   onCalendarChange: (messageId: string, remove: boolean) => void;
 }) {
@@ -382,7 +388,7 @@ function EventRow({
   const canExport = typeof event.starts_at_utc === "number";
   const secondary = [
     kindLabel,
-    eventWhenText(event),
+    eventWhenText(event) || "No date given",
     event.location_or_url,
     event.organizer,
     event.confirmation_ref ? `Ref ${event.confirmation_ref}` : null,
@@ -424,6 +430,7 @@ function EventRow({
     <Row
       accountId={event.account_id}
       {...rowProps}
+      onClick={onOpen}
       lead={<Calendar aria-hidden className="size-4 text-text-3" />}
       primary={
         <span className={cancelled ? "line-through text-text-3" : undefined}>
@@ -457,6 +464,12 @@ function EventRow({
 
 export function InvitesRoute() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const openEmail = (messageId: string) => {
+    const threadId = events.data?.find((event) => event.message_id === messageId)?.thread_id;
+    if (threadId)
+      void navigate({ to: "/m/$mailbox/$threadId", params: { mailbox: "archive", threadId } });
+  };
   const account = useUiPrefs((s) => s.accountScope) ?? undefined;
   const invites = useQuery({
     queryKey: ["invites", account ?? "all"],
@@ -493,10 +506,14 @@ export function InvitesRoute() {
   const eventsByMessageId = new Map((events.data ?? []).map((ev) => [ev.message_id, ev]));
   const inviteMessageIds = new Set(inviteRows.map((invite) => invite.message_id));
   const extraEvents = (events.data ?? []).filter((ev) => !inviteMessageIds.has(ev.message_id));
-  const { rowProps } = useLitRow([
-    ...inviteRows.map((invite) => invite.id),
-    ...extraEvents.map((ev) => ev.id),
-  ]);
+  const listed = [...inviteRows, ...extraEvents];
+  const { rowProps } = useLitRow(
+    listed.map((row) => row.id),
+    (id) => {
+      const row = listed.find((item) => item.id === id);
+      if (row) openEmail(row.message_id);
+    },
+  );
 
   return (
     <Page title="Invites" description="Invitations and dates found in your mail.">
@@ -531,6 +548,7 @@ export function InvitesRoute() {
                   key={invite.id}
                   invite={invite}
                   rowProps={rowProps(invite.id)}
+                  onOpen={() => openEmail(invite.message_id)}
                   caldavConnected={caldavConnected}
                   syncedToCalDav={Boolean(eventsByMessageId.get(invite.message_id)?.caldav_href)}
                   onCalendarChange={askCalendarChange}
@@ -556,6 +574,7 @@ export function InvitesRoute() {
                       key={event.id}
                       event={event}
                       rowProps={rowProps(event.id)}
+                      onOpen={() => openEmail(event.message_id)}
                       caldavConnected={caldavConnected}
                       onCalendarChange={askCalendarChange}
                     />

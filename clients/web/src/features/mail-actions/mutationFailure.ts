@@ -31,7 +31,7 @@ export function assertCompleted(response: MutationResponse, requested: number): 
 function describeFailure(response: MutationResponse, requestedFallback: number): string {
   if (response.error) return response.error;
   const result = response.result;
-  if (!result) return "The daemon rejected the change.";
+  if (!result) return "mxr refused the change.";
   const requested = result.requested || requestedFallback;
   const accountErrors =
     result.accounts
@@ -60,12 +60,18 @@ function reauthableAccount(error: Error): AccountMutationResult | null {
   );
 }
 
+interface FailedChange {
+  payload?: MailActionPayload;
+  undo?: (() => Promise<boolean>) | null;
+  requested?: number;
+  name?: string;
+  toastId?: string;
+}
+
 export function announceFailure(
   action: MailAction,
   error: Error,
-  payload?: MailActionPayload,
-  undo?: (() => Promise<boolean>) | null,
-  requested?: number,
+  { payload, undo, requested, name, toastId }: FailedChange = {},
 ): void {
   if (error instanceof ArchiveUnsettledError) {
     toast.warning(error.title, {
@@ -87,8 +93,9 @@ export function announceFailure(
         payload,
         `${result!.succeeded} of ${plural(result!.requested, "message")}`,
       )
-    : failureTitle(action, payload, total ? plural(total, "message") : "the messages");
+    : failureTitle(action, payload, name ?? (total ? plural(total, "message") : "the messages"));
   toast[partial ? "warning" : "error"](title, {
+    id: toastId,
     description: undo
       ? `${error.message.replace(/\.?$/, ".")} Press u to undo what changed.`
       : error.message,

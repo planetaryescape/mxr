@@ -24,6 +24,7 @@ import {
   previewExport,
   previewFile,
 } from "./archiveVerbs";
+import { recordTitle } from "./ledger";
 import { Provenance } from "./RecordParts";
 
 function useDebouncedValue(value: string, ms: number): string {
@@ -320,7 +321,7 @@ export function PassToModeDialog({
             data-testid="file-preview"
           >
             <p className="font-medium">
-              {record.kind_label}: {[record.issuer, record.title].filter(Boolean).join(", ")}
+              {record.kind_label}: {[record.issuer, recordTitle(record)].filter(Boolean).join(", ")}
             </p>
             {record.amount ? <p className="tabular-nums">{record.amount.display}</p> : null}
             {record.reference ? (

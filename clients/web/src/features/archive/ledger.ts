@@ -23,6 +23,11 @@ export const KIND_CHIPS: KindChip[] = [
   { id: "documents", label: "Documents", kinds: ["contract", "warranty", "account"] },
 ];
 
+export function recordTitle(record: Pick<RecordData, "title" | "issuer">): string | null {
+  if (!record.title || record.title === record.issuer) return null;
+  return record.title.replace(" -> ", " to ");
+}
+
 const sameKinds = (a: readonly RecordKind[], b: readonly RecordKind[]) =>
   a.length === b.length && a.every((kind) => b.includes(kind));
 

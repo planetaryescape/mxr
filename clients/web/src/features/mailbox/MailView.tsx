@@ -121,7 +121,11 @@ function LensView({ lens }: { lens: MailLens }) {
       basePath={lens.path}
       title={lens.label}
       keepOpened={lens.section === "saved"}
-      meta={counts ? countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0) : null}
+      meta={
+        counts
+          ? (kept) => countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0, kept)
+          : null
+      }
       groups={groups}
       scopeKey={`${lens.key}|${account ?? "all"}|${listMode}`}
       status={mailbox}
@@ -132,6 +136,7 @@ function LensView({ lens }: { lens: MailLens }) {
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}
+      neverArchives={["archive", "drafts", "sent", "spam", "trash"].includes(lens.key)}
       inboxMark={!["inbox", "trash", "spam"].includes(lens.identity.kind)}
       empty={<EmptyLens lens={lens} />}
       purpose={lensPurpose(lens)}
@@ -175,9 +180,11 @@ function countLine(
   hasMore: boolean,
   listMode: string,
   messageTotal: number,
+  kept: number,
 ): string {
-  if (listMode !== "threads") return messageTotal === 0 ? "" : plural(messageTotal, "message");
-  const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  if (listMode !== "threads")
+    return messageTotal + kept === 0 ? "" : plural(messageTotal + kept, "message");
+  const loaded = groups.reduce((sum, group) => sum + group.rows.length, kept);
   if (loaded === 0) return "";
   return hasMore ? `${loaded.toLocaleString()}+ conversations` : plural(loaded, "conversation");
 }

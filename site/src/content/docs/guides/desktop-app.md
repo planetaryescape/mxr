@@ -110,8 +110,9 @@ and says so when it has nothing to act on.
 On macOS 14 or later, each command shows its key beside its title. `e` means
 press `e`. `g i` means press `g`, then `i`. If you change a key in
 `keys.toml`, the menu shows the new one the next time the app opens. These
-single keys work in the mail window, not while you type. The Edit menu keeps
-⌘Z, ⌘A and the other text shortcuts for typing.
+single keys work in the mail window, not while you type. While you type, ⌘Z,
+⌘A and the other text shortcuts change the text. When you are not in a text
+field, ⌘Z takes back your last mail change, as `u` does.
 
 To give a menu command a shortcut of your own, open **System Settings →
 Keyboard → Keyboard Shortcuts → App Shortcuts**, add one for mxr, and type the

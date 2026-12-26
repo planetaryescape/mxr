@@ -40,12 +40,12 @@ export function ParcelCard({ messageId }: { messageId: string }) {
           <p className="type-meta mt-1 flex flex-wrap gap-x-4 text-text-2">
             {tracking ? (
               <span>
-                Tracking <span className="select-all break-all font-mono">{tracking}</span>
+                Tracking <span className="select-all break-all tabular-nums">{tracking}</span>
               </span>
             ) : null}
             {order ? (
               <span>
-                Order <span className="select-all break-all font-mono">{order}</span>
+                Order <span className="select-all break-all tabular-nums">{order}</span>
               </span>
             ) : null}
           </p>

@@ -214,7 +214,7 @@ In the mail list, the reader, the sidebar and every mode.
 | `g l` | Go to label |
 | `g A` | Analytics |
 | `g Y` | Activity log |
-| `g L` | Daemon logs |
+| `g L` | Logs |
 | `g C` | Settings |
 | `g n` | Go to Snoozed |
 | `g #` | Go to Trash |
@@ -290,8 +290,8 @@ Inbox, labels and saved searches.
 |-----|--------|
 | `j`, `↓` | Next conversation |
 | `k`, `↑` | Previous conversation |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `→`, `l`, `o`, `Enter` | Open conversation |
@@ -376,8 +376,8 @@ The front page the TUI opens on. Acting on a row does it in that row's own mode.
 | `c` | Compose |
 | `u`, `z` | Undo last action |
 | `b` | Snooze… |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -404,8 +404,8 @@ People as rows with their topics inside. See [Messages](/guides/messages/).
 |-----|--------|
 | `/` | Search mail |
 | `u`, `z` | Undo last action |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -440,8 +440,8 @@ See [Todos](/guides/todos/).
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -473,8 +473,8 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `o` | Open the email it came from |
@@ -496,8 +496,8 @@ Tasks that expired or were let go.
 |-----|--------|
 | `/` | Search mail |
 | `c` | Compose |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `o` | Open the email it came from |
@@ -518,8 +518,8 @@ The briefing: the latest digest, one line per source, with what arrived since be
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -549,8 +549,8 @@ The [edition](/guides/newsletters/). Mail keys such as archive, star and reply d
 | `c` | Compose |
 | `u`, `z` | Undo last action |
 | `t` | Make a to-do from this |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -583,8 +583,8 @@ One item from the edition, open.
 | `c` | Compose |
 | `u`, `z` | Undo last action |
 | `t` | Make a to-do from this |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d` | Half page down |
 | `Ctrl+u` | Half page up |
 | `Enter` | Read |
@@ -612,8 +612,8 @@ The records lens, with the answer box focused.
 |-----|--------|
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `Home`, `g g` | First conversation |
-| `End`, `G` | Last conversation |
+| `Home`, `g g` | First in the list |
+| `End`, `G` | Last in the list |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `←`, `h` | Go to sidebar |
@@ -1668,6 +1668,7 @@ Work on every page except while typing in a field or compose.
 | `?` | Keyboard help |  |
 | `c` | Compose |  |
 | `u`, `z` | Undo last action | z also undoes, as in Gmail |
+| `⌘Z / Ctrl+Z` | Undo last action | While you write, it takes back your typing. |
 | `@`, `⌘. / Ctrl+.` | Show or hide the assistant | The second shortcut also works while you type |
 
 ### Go to
@@ -1690,7 +1691,7 @@ Work on every page except while typing in a field or compose.
 | `g l` | Go to label |  |
 | `g A` | Analytics |  |
 | `g Y` | Activity log |  |
-| `g L` | Daemon logs |  |
+| `g L` | Logs |  |
 | `g C` | Settings |  |
 | `g n` | Go to Snoozed |  |
 | `g #` | Go to Trash |  |
@@ -1747,8 +1748,8 @@ With a conversation open beside the list, the reader's view keys work from here 
 |-----|--------|------|
 | `j`, `ArrowDown` | Next conversation |  |
 | `k`, `ArrowUp` | Previous conversation |  |
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `Enter`, `o`, `l`, `ArrowRight` | Open conversation |  |
@@ -1881,8 +1882,8 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
@@ -1905,8 +1906,8 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
@@ -1935,8 +1936,8 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
@@ -1964,8 +1965,8 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `1` | To-dos by date |  |
@@ -1984,8 +1985,8 @@ Tasks that expired or were let go. `3` on Todos opens it.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `1` | To-dos by date |  |
@@ -2000,8 +2001,8 @@ Tasks that expired or were let go. `3` on Todos opens it.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
@@ -2025,8 +2026,8 @@ Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under 
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
@@ -2073,8 +2074,8 @@ One item in a 66-character column. The article is fetched only on `L` or the Art
 
 | Key | Action | Note |
 |-----|--------|------|
-| `g g`, `Home` | First conversation |  |
-| `G`, `End` | Last conversation |  |
+| `g g`, `Home` | First in the list |  |
+| `G`, `End` | Last in the list |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |

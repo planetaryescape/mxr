@@ -105,6 +105,7 @@ export function NoResults({
   const stillReading = useLinger(Boolean(syncing));
   const words = nameAsWords(q);
   const hasOperators = /\w+:/.test(q);
+  const unreadOnly = /^\s*is:unread\s*$/i.test(q);
   if (stillReading)
     return (
       <PageEmpty
@@ -113,6 +114,8 @@ export function NoResults({
         body="mxr is still reading your mail. More can match when it finishes."
       />
     );
+  if (unreadOnly)
+    return <PageEmpty framed title="No unread mail" body="You have read everything mxr has." />;
   return (
     <PageEmpty
       framed
@@ -121,7 +124,7 @@ export function NoResults({
         words
           ? "from: and to: need a whole address, for example from:ada@example.com. To find a person by name, search for the name on its own."
           : hasOperators
-            ? "Check the words with a colon, for example is:unread or has:attachment."
+            ? "No mail has all of these. Take one part away to see more."
             : mode === "lexical"
               ? "No message has these exact words. A search by meaning also finds messages that say it another way."
               : "Try fewer words, or different ones."

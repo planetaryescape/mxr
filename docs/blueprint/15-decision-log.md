@@ -1405,7 +1405,7 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D169: One key definition, dispatched by action id, served by the daemon
 
-**Chosen**: `crates/keymap` holds `keymap.toml` and its lint. The TUI and web dispatch keys to action ids from it; help, hints, palette, tooltips, docs and parity are generated from it. The daemon serves the effective map (defaults plus `keys.toml`) through `GetKeymap`, and `mxr keys` lists, checks and explains it. Every client (TUI, web, desktop, Raycast) binds the same key to the same action. A client differs only where it cannot deliver the key (no Cmd in a terminal, `Tab` kept for browser focus) or lacks the feature (TUI compose in `$EDITOR`), and the definition records which. Clients that need a modifier use `Mod` plus the verb's letter with its Shift (Raycast `⌘E` done here, `⌘⇧E` done for all), except where Raycast's own common shortcut exists for the same action (`⌘⇧C` copy, `⌘.` pin). (Amended 2026-10-28: the desktop app's menu gives a shortcut only to actions already on a `Mod` chord, such as `⌘K` palette and `⌘.` assistant. Every other verb is listed in the menu without one, and its single key still works in the page. A native menu shortcut fires whenever the page leaves the key alone, so `⌘B`, `⌘Z` or `⌘A` would be taken from the composer and text fields. People can still add their own through macOS App Shortcuts.)
+**Chosen**: `crates/keymap` holds `keymap.toml` and its lint. The TUI and web dispatch keys to action ids from it; help, hints, palette, tooltips, docs and parity are generated from it. The daemon serves the effective map (defaults plus `keys.toml`) through `GetKeymap`, and `mxr keys` lists, checks and explains it. Every client (TUI, web, desktop, Raycast) binds the same key to the same action. A client differs only where it cannot deliver the key (no Cmd in a terminal, `Tab` kept for browser focus) or lacks the feature (TUI compose in `$EDITOR`), and the definition records which. Clients that need a modifier use `Mod` plus the verb's letter with its Shift (Raycast `⌘E` done here, `⌘⇧E` done for all), except where Raycast's own common shortcut exists for the same action (`⌘⇧C` copy, `⌘.` pin). (Amended 2026-10-28: the desktop app's menu gives a shortcut only to actions already on a `Mod` chord, such as `⌘K` palette and `⌘.` assistant. Every other verb is listed in the menu without one, and its single key still works in the page. A native menu shortcut fires whenever the page leaves the key alone, so `⌘B`, `⌘Z` or `⌘A` would be taken from the composer and text fields. People can still add their own through macOS App Shortcuts. Amended 2026-12-26: ⌘Z outside a text field is `u`, see D281.)
 
 **Considered**: Keeping two definitions with a probe-and-compare parity test (#252); a TypeScript source the TUI reads.
 
@@ -2552,3 +2552,23 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: ⌘+ did nothing in the Mac app, and a search in Settings for "font size" led to Row height, which does not change the text. Zoom keeps text, icons and rows in proportion, and it is what ⌘+ does in Mac apps that show pages.
 
 **Trade-offs accepted**: At a large size in a small window, the app changes to its phone layout, as a browser does.
+
+## D281: ⌘Z takes back a mail change when you are not writing
+
+**Chosen**: In the web and Mac apps, ⌘Z (Ctrl+Z on Windows and Linux) does what `u` does when the caret is in no text field. In a text field it takes back typing, as before. The page handles the key, so the Edit menu keeps its own Undo for text.
+
+**Considered**: `u` and `z` only, as before (D169).
+
+**Why**: ⌘Z is the first key that a Mac user presses after a wrong archive, and it did nothing. The concern in D169 was a menu shortcut that takes ⌘Z from the composer. The page knows where the caret is, so that cannot happen here.
+
+**Trade-offs accepted**: The terminal app cannot have this key.
+
+## D282: The bottom line follows the caret
+
+**Chosen**: While the caret is in a letter, the bottom line shows Send and the key that leaves the letter. The keys of the page come back when the caret leaves.
+
+**Considered**: The keys of the page at all times.
+
+**Why**: The line offered "e archive" while `e` typed the letter e.
+
+**Trade-offs accepted**: The line changes each time that you go into or out of a letter.

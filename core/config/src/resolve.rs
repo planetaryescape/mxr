@@ -111,10 +111,18 @@ pub fn scoped_credential_service(service: &str) -> String {
 }
 
 pub fn gmail_oauth_keychain_service() -> String {
+    oauth_keychain_service("gmail")
+}
+
+pub fn outlook_oauth_keychain_service() -> String {
+    oauth_keychain_service("outlook")
+}
+
+fn oauth_keychain_service(provider: &str) -> String {
     if app_instance_name() == PROD_INSTANCE_NAME {
-        "mxr-gmail-oauth".to_string()
+        format!("mxr-{provider}-oauth")
     } else {
-        format!("{}-gmail-oauth", app_instance_name())
+        format!("{}-{provider}-oauth", app_instance_name())
     }
 }
 

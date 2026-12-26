@@ -2,21 +2,17 @@ use std::io::{self, Write};
 use std::path::Path;
 
 #[derive(Clone, Copy)]
-pub(crate) enum ReplaceStage {
+pub enum ReplaceStage {
     Created,
     BeforeRename,
     AfterRename,
 }
 
-pub(crate) fn write(path: &Path, contents: &str) -> io::Result<()> {
+pub fn write(path: &Path, contents: &str) -> io::Result<()> {
     write_with_hook(path, contents, |_| Ok(()))
 }
 
-/// Replaces `path` with `contents` atomically. The temporary file is created
-/// private (0600) at open, so the token is never readable more broadly, and it
-/// gets a unique name so concurrent writers cannot clobber each other's
-/// temporary file. Any error drops the temporary file, which removes it.
-pub(crate) fn write_with_hook(
+pub fn write_with_hook(
     path: &Path,
     contents: &str,
     mut hook: impl FnMut(ReplaceStage) -> io::Result<()>,
@@ -90,6 +86,37 @@ mod tests {
         })?;
 
         assert_eq!(mode(&path)?, 0o600);
+        Ok(())
+    }
+
+    #[test]
+    fn replacement_restricts_existing_permissions_and_replaces_symlink() -> TestResult {
+        let directory = tempdir()?;
+        let target = directory.path().join("target.json");
+        let path = directory.path().join("tokens.json");
+        std::fs::write(&target, "target")?;
+        std::fs::write(&path, "old")?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644))?;
+        write(&path, "new")?;
+        assert_eq!(mode(&path)?, 0o600);
+
+        std::fs::remove_file(&path)?;
+        std::os::unix::fs::symlink(&target, &path)?;
+        write(&path, "cache")?;
+        assert_eq!(std::fs::read_to_string(&path)?, "cache");
+        assert_eq!(std::fs::read_to_string(target)?, "target");
+        Ok(())
+    }
+
+    #[test]
+    fn rename_failure_preserves_destination_and_cleans_up_temporary_file() -> TestResult {
+        let directory = tempdir()?;
+        let path = directory.path().join("tokens.json");
+        std::fs::create_dir(&path)?;
+
+        assert!(write(&path, "new").is_err());
+        assert!(path.is_dir());
+        assert!(temporary_files(directory.path())?.is_empty());
         Ok(())
     }
 

@@ -215,7 +215,7 @@ client_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
 
 ## Token Storage
 
-Outlook tokens are stored as JSON at:
+Outlook tokens are stored at:
 
 ```
 <token_dir>/<sanitized-token-ref>.json
@@ -225,9 +225,14 @@ Outlook tokens are stored as JSON at:
 identity and can be overridden with `MXR_TOKEN_DIR`. File permissions:
 `0600`.
 
-The token file contains:
+The file is encrypted like a Gmail token file. Its key is the item
+`mxr-outlook-oauth-key` in the OS secret store, with the per-instance prefix. A
+plain file from an older build is encrypted when it loads. With no secret
+store, or with `MXR_KEYCHAIN=off`, the file stays plain.
+
+The decrypted content has:
 - `access_token` — short-lived (~1 hour)
 - `refresh_token` — long-lived
-- `expires_at` — RFC 3339 timestamp
+- `expires_at` — Unix timestamp in seconds
 
 Both sync (IMAP) and send (SMTP) share the same token file via the same `token_ref`. The access token is auto-refreshed when within 5 minutes of expiry.

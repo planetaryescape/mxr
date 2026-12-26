@@ -136,7 +136,7 @@ export const Row = memo(function Row({
           <div
             className={cn(
               "type-meta flex max-sm:max-w-[60%] shrink-0 items-center text-text-3",
-              over && "relative",
+              over && "relative self-stretch",
             )}
           >
             {trail ? (

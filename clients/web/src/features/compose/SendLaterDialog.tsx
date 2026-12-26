@@ -38,7 +38,7 @@ export function SendLaterDialog({
   scheduling,
   onConfirm,
   title = "Send later",
-  description = "Schedule this message instead of sending it now. The draft is stored locally and dispatched by the daemon.",
+  description = "mxr sends it at the time you choose, if this computer is on. If not, it goes out when mxr next runs.",
   confirmLabel = "Schedule send",
   presets = PRESETS,
 }: SendLaterDialogProps) {

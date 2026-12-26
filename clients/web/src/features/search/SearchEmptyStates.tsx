@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { PageEmpty } from "@/components/PageParts";
+import { useFreshnessQuery } from "@/features/freshness/api";
 import { searchSyntaxRows } from "@/lib/searchSyntax";
 import { useConnectionStore } from "@/state/connectionStore";
 import type { SearchMode } from "./api";
@@ -86,7 +87,9 @@ export function NoResults({
   mode: SearchMode;
   onSearchByMeaning: () => void;
 }) {
-  const syncing = useConnectionStore((s) => s.syncProgress !== undefined);
+  const progress = useConnectionStore((s) => s.syncProgress !== undefined);
+  const accounts = useFreshnessQuery().data?.accounts;
+  const syncing = progress || accounts?.some((account) => account.sync_in_progress);
   const hasOperators = /\w+:/.test(q);
   if (syncing)
     return (

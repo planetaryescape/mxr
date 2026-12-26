@@ -721,6 +721,10 @@ function Ledger({
               <p className="mx-5 mt-3 type-meta text-text-2">Looking…</p>
             ) : null}
 
+            {answer && !answer.answer && !list ? (
+              <h2 className="mx-5 mt-5 type-heading text-text-1">All records</h2>
+            ) : null}
+
             {/* A listed query is not narrowed by the ledger's chips and filters. */}
             {list ? null : (
               <>

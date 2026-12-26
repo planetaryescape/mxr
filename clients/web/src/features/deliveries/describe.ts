@@ -59,7 +59,7 @@ export function deliveryTitle(delivery: Delivery): string {
   return delivery.merchant || (delivery.carrier ? carrierName(delivery.carrier) : "Package");
 }
 
-export function deliveryDay(delivery: Delivery): string | null {
+export function deliveryDay(delivery: Delivery, now = new Date()): string | null {
   const delivered = moment(delivery.delivered_at);
   if (delivered) return formatDay(delivered);
   const from = moment(delivery.eta_from);
@@ -72,6 +72,7 @@ export function deliveryDay(delivery: Delivery): string | null {
       : `Expected from ${formatDay(from!)}`;
   }
   const last = formatDay(until);
+  if (startOfDay(until) < startOfDay(now)) return `Late: it was expected ${last}`;
   if (from && startOfDay(from) < startOfDay(until)) {
     return fromTime
       ? `Expected from ${formatDay(from)}, ${fromTime} to ${last}`

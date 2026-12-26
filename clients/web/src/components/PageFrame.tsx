@@ -99,7 +99,9 @@ export function PageFrame({
               data-testid={titleTestId}
               className={cn(
                 "type-title min-w-0 text-text-1",
-                wrapTitle ? "line-clamp-3 text-balance" : "truncate",
+                wrapTitle
+                  ? "line-clamp-3 text-balance"
+                  : "line-clamp-2 sm:line-clamp-1 sm:break-all",
               )}
             >
               {titleContent ?? title}

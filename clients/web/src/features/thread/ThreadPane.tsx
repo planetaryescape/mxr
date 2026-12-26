@@ -6,6 +6,7 @@ import { useThreadModes } from "@/features/modes/membership";
 import { threadPageQuery } from "@/features/mailbox/api";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import { PageError } from "@/components/PageParts";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useOpenThread } from "@/state/openThreadStore";
 
 import { threadContextQuery, threadGistQuery } from "./context/api";
@@ -48,6 +49,7 @@ function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPa
     const timer = setTimeout(() => setGraceExpired(true), CONTEXT_GRACE_MS);
     return () => clearTimeout(timer);
   }, [waitingForContext]);
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
   const setOpenThread = useOpenThread((s) => s.setThreadId);
   useEffect(() => {
     setOpenThread(threadId);
@@ -59,6 +61,7 @@ function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPa
       <div className="flex min-w-0 flex-1 flex-col">
         <PageError
           framed
+          as={singlePane ? "h1" : "h2"}
           title="Couldn't open this conversation"
           subject="this conversation"
           error={query.error}

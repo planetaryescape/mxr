@@ -167,7 +167,13 @@ describe("the words for the arrival", () => {
     ],
     [{ delivered_at: local(16, 12) }, /^[^:]*16[^:]*$/],
   ])("%j", (changes, wanted) => {
-    expect(deliveryDay(parcel(changes))).toMatch(wanted);
+    expect(deliveryDay(parcel(changes), new Date(local(16, 9)))).toMatch(wanted);
+  });
+
+  it("says that it is late from the day after, not before", () => {
+    const sameNight = new Date(local(17, 23));
+    expect(deliveryDay(parcel({}), sameNight)).toMatch(/^Expected /);
+    expect(deliveryDay(parcel({}), new Date(local(18, 0)))).toMatch(/^Late: it was expected .*17/);
   });
 
   it("gives nothing when no day is known", () => {

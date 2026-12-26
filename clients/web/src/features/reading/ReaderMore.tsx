@@ -68,7 +68,7 @@ export function ReaderMore({
       icon: BookOpenText,
       run: onMarginalia,
     },
-    { id: "modes.move", label: "Move to another mode…", icon: Shuffle, run: onMove },
+    { id: "modes.move", label: "Move to…", icon: Shuffle, run: onMove },
     {
       id: "reading.reader-unsubscribe",
       label: "Unsubscribe…",

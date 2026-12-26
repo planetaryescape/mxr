@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { ModeFrame } from "@/components/ModeFrame";
+import { PageFrame } from "@/components/PageFrame";
 import { rowPrimaryTone } from "@/components/rowTone";
 import { Button } from "@/components/ui/button";
 import { stripKeys } from "@/lib/actions/definition";
@@ -47,13 +48,7 @@ function useScrollIntoView(index: number) {
   return ref;
 }
 
-function BackLink() {
-  return (
-    <Link to="/todos" className="text-xs text-muted-foreground hover:text-foreground">
-      Back to Todos
-    </Link>
-  );
-}
+const BACK = { to: "/todos", label: "Back to Todos" };
 
 function PlainRow({
   todo,
@@ -125,6 +120,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
   const now = runway?.now.length ?? 0;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="todo-catchup">
+      <PageFrame parent={BACK} title="Older to-dos" />
       <ModeFrame>
         <section
           aria-label="Your last two weeks, sorted"
@@ -145,7 +141,7 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
           ) : null}
         </section>
         <header className="mx-5 mt-5 flex flex-wrap items-baseline gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 max-sm:basis-full sm:flex-1">
             <h2 className="text-md font-semibold" data-testid="catchup-title">
               {catchup.data?.title ?? "Catch up"}
             </h2>
@@ -164,7 +160,6 @@ export function TodoCatchupView({ runway }: { runway: TodoRunway | undefined }) 
               Let go of all
             </Button>
           ) : null}
-          <BackLink />
         </header>
         {catchup.isError ? (
           <p className="mx-5 mt-4 text-sm text-muted-foreground">
@@ -237,17 +232,12 @@ export function TodoExpiredView() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-testid="todo-expired">
+      <PageFrame
+        parent={BACK}
+        title="Expired"
+        purpose="To-dos that are past their window, and the ones you let go. Restore puts one back in Todos, and it stays until you act."
+      />
       <ModeFrame>
-        <header className="mx-5 mt-4 flex flex-wrap items-baseline gap-x-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-md font-semibold">Expired</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Past their window, or let go in the catch-up. Restore puts one back in Todos, and it
-              stays until you act.
-            </p>
-          </div>
-          <BackLink />
-        </header>
         {expired.data && rows.length === 0 ? (
           <p className="mx-5 mt-6 text-sm text-muted-foreground">Nothing has expired.</p>
         ) : null}

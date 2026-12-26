@@ -343,7 +343,7 @@ function moreItems(state: {
     },
     ...phoneItems(state.view, state.canGo),
     {
-      label: "Move to another mode…",
+      label: "Move to…",
       command: "moveToMode",
       action: "modes.move",
       icon: Shuffle,

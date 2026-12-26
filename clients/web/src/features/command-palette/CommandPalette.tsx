@@ -126,7 +126,9 @@ export function CommandPaletteMount() {
     >
       <LensIcon lens={lens} />
       <span>{lens.label}</span>
-      {lens.unread > 0 ? <CommandShortcut>{lens.unread.toLocaleString()}</CommandShortcut> : null}
+      {lens.unread > 0 ? (
+        <CommandShortcut>{lens.unread.toLocaleString()} unread</CommandShortcut>
+      ) : null}
     </CommandItem>
   );
   const actionItem = (action: Action) => (

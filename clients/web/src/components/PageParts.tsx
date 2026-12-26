@@ -183,6 +183,7 @@ export function PageError({
   backLabel = "Back",
   subject,
   framed = false,
+  as: Heading = "h2",
 }: {
   title?: string;
   error: unknown;
@@ -191,6 +192,7 @@ export function PageError({
   backLabel?: string;
   subject?: string;
   framed?: boolean;
+  as?: "h1" | "h2";
 }) {
   const explanation = explainError(error, subject);
   const heading = explanation.generic && title ? title : explanation.heading;
@@ -198,7 +200,7 @@ export function PageError({
   return (
     <StateColumn framed={framed} testId="page-error" className="flex flex-col items-start gap-1">
       <div role="alert" className="flex min-w-0 flex-col items-start gap-1">
-        <h2 className="type-heading text-text-1">{heading}</h2>
+        <Heading className="type-heading text-text-1">{heading}</Heading>
         <p className="type-body max-w-[65ch] text-text-2">{explanation.body}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
           <ErrorAction fix={explanation.fix} onRetry={onRetry} />

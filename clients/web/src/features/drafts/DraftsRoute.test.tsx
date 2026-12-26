@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+import { useWaitingSends } from "@/state/waitingSendsStore";
 import { fetchSendOutcome } from "./sendOutcomes";
 import { DraftsRoute } from "./DraftsRoute";
 
@@ -112,6 +113,25 @@ describe("DraftsRoute", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel send" }));
 
     await waitFor(() => expect(api.cancelScheduledSend).toHaveBeenCalledWith("draft-9"));
+  });
+
+  test("cancelling a send that counts down in this window also ends its countdown", async () => {
+    const onUndo = vi.fn<() => void>();
+    const deadline = Date.now() + 10_000;
+    useWaitingSends.setState({
+      waiting: [{ id: 1, summary: "To Ada", draftId: "draft-9", seconds: 10, deadline, onUndo }],
+    });
+    api.cancelScheduledSend.mockClear();
+    api.fetchDrafts.mockResolvedValue({ drafts: [] });
+    api.fetchScheduledSends.mockResolvedValue([
+      { draft_id: "draft-9", send_at: new Date(deadline).toISOString(), subject: "Launch note" },
+    ]);
+    renderWithClient(<DraftsRoute />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel send" }));
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(api.cancelScheduledSend).not.toHaveBeenCalled();
+    useWaitingSends.setState({ waiting: [] });
   });
 
   test("a message that waits to be sent is listed only as scheduled", async () => {

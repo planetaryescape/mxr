@@ -295,6 +295,7 @@ async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_comman
                 send_identity: Some(identity.clone()),
                 draft: changed,
                 override_safety_token: None,
+                only_if_held: false,
             },
         )
         .await,
@@ -483,4 +484,72 @@ async fn a_refused_send_does_not_leave_a_hold_that_tries_again_unasked() {
         None
     );
     assert_eq!(send_long_after_the_hold(&state).await, 0);
+}
+
+fn send_if_held(draft: &Draft, identity: SendIdentity) -> Request {
+    Request::SendDraft {
+        send_identity: Some(identity),
+        draft: draft.clone(),
+        override_safety_token: None,
+        only_if_held: true,
+    }
+}
+
+async fn cancel_hold(state: &Arc<AppState>, draft: &Draft) -> Response {
+    call(
+        state,
+        Request::CancelScheduledSend {
+            draft_id: draft.id.clone(),
+            undo_window: false,
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_cancel_that_comes_first_stops_the_send_that_waited_for_it() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    assert!(matches!(
+        cancel_hold(&state, &draft).await,
+        Response::Ok { .. }
+    ));
+    match call(&state, send_if_held(&draft, identity)).await {
+        Response::Error {
+            kind,
+            code,
+            message,
+            ..
+        } => {
+            assert_eq!(kind, mxr_protocol::IpcErrorKind::NotFound, "{message}");
+            assert_eq!(code, "send_not_scheduled");
+        }
+        other => panic!("a cancelled send went out: {other:?}"),
+    }
+    assert!(fake.sent_drafts().is_empty());
+    assert_eq!(
+        state.store.get_draft_status(&draft.id).await.unwrap(),
+        Some(mxr_core::DraftStatus::Draft)
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_that_comes_after_the_send_says_it_is_too_late() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send_if_held(&draft, identity.clone())).await;
+    assert_eq!(
+        outcome(&state, &draft, &identity).await.state,
+        SendOutcomeState::Accepted
+    );
+    error_contains(cancel_hold(&state, &draft).await, "Too late to stop it");
+    assert_eq!(fake.sent_drafts().len(), 1);
 }

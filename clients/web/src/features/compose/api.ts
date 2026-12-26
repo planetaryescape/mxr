@@ -162,6 +162,7 @@ export function sendComposeSession(
   overrideSafetyToken?: string,
   expectedRevision?: number | null,
   operationId?: string,
+  onlyIfHeld = false,
 ): Promise<ComposeSendResponse> {
   return mxr().post("/api/v1/mail/compose/session/send", {
     workspace: composeOwner(draftPath),
@@ -170,6 +171,7 @@ export function sendComposeSession(
       draft_path: draftPath,
       account_id: accountId,
       expected_revision: expectedRevision,
+      only_if_held: onlyIfHeld,
       ...(overrideSafetyToken ? { override_safety_token: overrideSafetyToken } : {}),
     },
   });

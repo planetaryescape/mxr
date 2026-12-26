@@ -1132,6 +1132,7 @@ async fn draft_only_safety_policy_blocks_send_but_allows_local_draft() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft: draft.clone(),
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     match handle_request(&state, &send).await.payload {
@@ -1367,6 +1368,7 @@ async fn mcp_profile_send_gate_blocks_provider_send() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     match handle_request(&state, &msg).await.payload {
@@ -1423,6 +1425,7 @@ async fn dispatch_send_draft_preserves_keychain_repair_error() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     };
     let resp = handle_request(&state, &msg).await;
@@ -1629,6 +1632,7 @@ async fn send_uses_registered_alias_from_override() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     )
     .await;
@@ -1667,6 +1671,7 @@ async fn send_rejects_unowned_from_override() {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         }),
     )
     .await;

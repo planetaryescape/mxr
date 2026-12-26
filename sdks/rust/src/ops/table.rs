@@ -1509,6 +1509,7 @@ operations! {
     SendDraft {
         required { draft: types::Draft }
         optional { send_identity: types::SendIdentity, override_safety_token: String [into] }
+        default { only_if_held: bool = false }
     } -> replies::SendReply {
         types::Reply::SendReceipt { local_message_id, provider_message_id, rfc2822_message_id } => replies::SendReply::Accepted(replies::SendReceipt { local_message_id, provider_message_id, rfc2822_message_id }),
         types::Reply::SendOutcome { outcome } => replies::SendReply::Outcome(outcome),

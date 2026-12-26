@@ -3551,7 +3551,7 @@ pub(super) async fn send_draft(
     override_safety_token: Option<&str>,
 ) -> HandlerResult {
     let identity = mxr_core::SendIdentity::for_draft(draft);
-    send_draft_reviewed(state, draft, Some(&identity), override_safety_token).await
+    send_draft_reviewed(state, draft, Some(&identity), override_safety_token, false).await
 }
 
 pub(super) async fn send_draft_reviewed(
@@ -3559,8 +3559,13 @@ pub(super) async fn send_draft_reviewed(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
+    only_if_held: bool,
 ) -> HandlerResult {
-    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, false).await
+    let limits = SendLimits {
+        portable: false,
+        only_if_held,
+    };
+    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, limits).await
 }
 
 pub(super) async fn send_draft_remote(
@@ -3568,8 +3573,21 @@ pub(super) async fn send_draft_remote(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
+    only_if_held: bool,
 ) -> HandlerResult {
-    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, true).await
+    let limits = SendLimits {
+        portable: true,
+        only_if_held,
+    };
+    send_draft_reviewed_scoped(state, draft, identity, override_safety_token, limits).await
+}
+
+/// `portable`: the request came from another machine, so the draft may not
+/// name local files. `only_if_held`: a cancel that came first wins.
+#[derive(Debug, Clone, Copy, Default)]
+struct SendLimits {
+    portable: bool,
+    only_if_held: bool,
 }
 
 async fn send_draft_reviewed_scoped(
@@ -3577,8 +3595,9 @@ async fn send_draft_reviewed_scoped(
     draft: &Draft,
     identity: Option<&mxr_core::SendIdentity>,
     override_safety_token: Option<&str>,
-    portable: bool,
+    limits: SendLimits,
 ) -> HandlerResult {
+    let portable = limits.portable;
     let identity = identity.ok_or("Reviewed send identity is required; upgrade the client")?;
     if identity.expected_revision != draft.revision.unwrap_or(0) {
         return Err("Reviewed draft revision does not match send identity".into());
@@ -3651,7 +3670,7 @@ async fn send_draft_reviewed_scoped(
             .insert_draft_if_absent(&materialize_text_alternative(draft))
             .await?;
     }
-    send_stored_draft_locked(state, &draft.id, identity, override_safety_token, portable).await
+    send_stored_draft_locked(state, &draft.id, identity, override_safety_token, limits).await
 }
 
 pub(super) async fn check_before_send(state: &AppState, draft: &Draft) -> Result<(), HandlerError> {
@@ -3709,7 +3728,15 @@ pub(super) async fn cancel_scheduled_send(
     if state.store.cancel_scheduled_send(draft_id).await? {
         return Ok(ResponseData::Ack);
     }
-    Err(if state.store.send_has_started(draft_id).await? {
+    Err(stopped_send(state, draft_id).await?)
+}
+
+/// Why a draft is no longer held: its send started, or someone cancelled it.
+async fn stopped_send(
+    state: &AppState,
+    draft_id: &mxr_core::DraftId,
+) -> Result<HandlerError, HandlerError> {
+    Ok(if state.store.send_has_started(draft_id).await? {
         HandlerError::ScheduledSendStarted
     } else {
         HandlerError::SendNotScheduled
@@ -3751,7 +3778,14 @@ pub(crate) async fn send_stored_draft_reviewed(
         return Err("A saved draft's reviewed revision is required".into());
     }
     let _draft_guard = state.acquire_draft_operation(draft_id).await;
-    send_stored_draft_locked(state, draft_id, identity, override_safety_token, false).await
+    send_stored_draft_locked(
+        state,
+        draft_id,
+        identity,
+        override_safety_token,
+        SendLimits::default(),
+    )
+    .await
 }
 
 pub(crate) async fn send_stored_draft_reviewed_locked(
@@ -3762,7 +3796,7 @@ pub(crate) async fn send_stored_draft_reviewed_locked(
     if identity.expected_revision <= 0 {
         return Err("A saved draft's reviewed revision is required".into());
     }
-    send_stored_draft_locked(state, draft_id, identity, None, false).await
+    send_stored_draft_locked(state, draft_id, identity, None, SendLimits::default()).await
 }
 
 pub(super) async fn send_stored_draft_remote(
@@ -3776,7 +3810,11 @@ pub(super) async fn send_stored_draft_remote(
         return Err("A saved draft's reviewed revision is required".into());
     }
     let _guard = state.acquire_draft_operation(draft_id).await;
-    send_stored_draft_locked(state, draft_id, identity, override_safety_token, true).await
+    let limits = SendLimits {
+        portable: true,
+        only_if_held: false,
+    };
+    send_stored_draft_locked(state, draft_id, identity, override_safety_token, limits).await
 }
 
 async fn send_stored_draft_locked(
@@ -3784,8 +3822,9 @@ async fn send_stored_draft_locked(
     draft_id: &mxr_core::DraftId,
     identity: &mxr_core::SendIdentity,
     override_safety_token: Option<&str>,
-    portable: bool,
+    limits: SendLimits,
 ) -> HandlerResult {
+    let portable = limits.portable;
     state
         .ensure_effects_allowed()
         .map_err(HandlerError::Message)?;
@@ -3913,7 +3952,12 @@ async fn send_stored_draft_locked(
     .await?;
     let advanced = match state
         .store
-        .claim_approved_send(identity, &approval, &rfc2822_message_id)
+        .claim_approved_send(
+            identity,
+            &approval,
+            &rfc2822_message_id,
+            limits.only_if_held,
+        )
         .await
     {
         Ok(advanced) => advanced,
@@ -3924,6 +3968,9 @@ async fn send_stored_draft_locked(
     };
     if !advanced {
         super::send_recovery::discard_files(state, identity, &approval).await;
+        if limits.only_if_held && !state.store.is_send_held(draft_id).await? {
+            return Err(stopped_send(state, draft_id).await?);
+        }
         return Err("Draft send is blocked or the reviewed revision changed; inspect its send outcome before retrying".into());
     }
     draft = approval.draft;

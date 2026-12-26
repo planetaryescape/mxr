@@ -216,6 +216,10 @@ pub(super) struct ComposeSessionSendRequest {
     /// blockers. Forwarded to `SendDraft`; ignored by save/check handlers.
     #[serde(default)]
     pub(super) override_safety_token: Option<String>,
+    /// The client holds this send for its undo window. Answer 404 and send
+    /// nothing if the hold is gone. Read by the send handler only.
+    #[serde(default)]
+    pub(super) only_if_held: bool,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]

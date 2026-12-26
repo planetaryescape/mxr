@@ -1935,6 +1935,10 @@ pub enum Request {
         draft: Draft,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         override_safety_token: Option<String>,
+        /// Send only while `ScheduleSend` still holds this draft. If the
+        /// hold is gone, someone cancelled it, and nothing is sent.
+        #[serde(default)]
+        only_if_held: bool,
     },
     GetSendOutcome {
         account_id: AccountId,

@@ -30,7 +30,7 @@ async function mount() {
   render(<Toaster />);
   return (summary: string, label?: string, onUndo = vi.fn<() => void>()) => ({
     onUndo,
-    countdown: showSendCountdown({ seconds: 10, summary, label, onUndo }),
+    countdown: showSendCountdown({ seconds: 10, summary, label, draftId: summary, onUndo }),
   });
 }
 

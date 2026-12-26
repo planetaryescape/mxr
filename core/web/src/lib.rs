@@ -1337,6 +1337,7 @@ async fn send_compose_session(
             send_identity: Some(identity),
             draft,
             override_safety_token: request.override_safety_token.clone(),
+            only_if_held: request.only_if_held,
         },
     )
     .await
@@ -2987,13 +2988,15 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
                     | "remote_request_conflict"
                     | "draft_not_found"
                     | "draft_sent"
+                    | "send_not_scheduled"
                     | "conflict"
             ) =>
         {
             let status = match code.as_str() {
-                "remote_target_not_found" | "draft_not_found" | "draft_sent" => {
-                    StatusCode::NOT_FOUND
-                }
+                "remote_target_not_found"
+                | "draft_not_found"
+                | "draft_sent"
+                | "send_not_scheduled" => StatusCode::NOT_FOUND,
                 "remote_request_expired" => StatusCode::GONE,
                 _ => StatusCode::CONFLICT,
             };

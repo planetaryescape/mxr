@@ -80,9 +80,10 @@ impl HandlerError {
             Self::ScheduledSendStarted => {
                 Response::error_kinded(self.to_string(), IpcErrorKind::InvalidRequest)
             }
-            Self::SendNotScheduled => {
-                Response::error_kinded(self.to_string(), IpcErrorKind::NotFound)
-            }
+            Self::SendNotScheduled => Response::Error {
+                message: self.to_string(), kind: IpcErrorKind::NotFound,
+                code: "send_not_scheduled".into(), retryable: false, details: None,
+            },
             Self::RemoteResponse(response) => *response,
             Self::PortableDraft => Response::Error {
                 message: self.to_string(), kind: IpcErrorKind::InvalidRequest,

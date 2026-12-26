@@ -36,7 +36,7 @@ test("a released send is the page's again", async () => {
 });
 
 test("the page sends while the daemon still holds it, so a closed tab loses nothing", async () => {
-  expect(await hold().claim()).toBe("here");
+  expect(await hold().claim()).toBe("held");
   expect(releaseHeldSend).not.toHaveBeenCalled();
 });
 

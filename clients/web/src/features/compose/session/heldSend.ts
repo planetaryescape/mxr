@@ -12,7 +12,7 @@ export type Released = "here" | "daemon" | "stopped" | "unsure" | "unreachable";
 
 export interface HeldSend {
   ready: Promise<Held>;
-  claim: () => Promise<Released>;
+  claim: () => Promise<Released | "held">;
   release: () => Promise<Released>;
   releaseWhenBack: () => Promise<Released>;
 }
@@ -20,6 +20,10 @@ export interface HeldSend {
 function refusedBy(error: unknown): number | null {
   if (!(error instanceof BridgeRequestError) || error instanceof UnauthorizedError) return null;
   return error.status >= 400 && error.status < 500 ? error.status : null;
+}
+
+export function wasStopped(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === "send_not_scheduled";
 }
 
 export async function stillHeld(draftId: string, binding?: WorkspaceBinding): Promise<boolean> {
@@ -54,9 +58,9 @@ export function holdInDaemon(input: {
       return held === "held" ? "unreachable" : "unsure";
     }
   };
-  const claim = async (): Promise<Released> =>
+  const claim = async (): Promise<Released | "held"> =>
     (await ready) === "held" && (await stillHeld(input.draftId, input.binding))
-      ? "here"
+      ? "held"
       : release();
   const releaseWhenBack = async (left = RETRIES): Promise<Released> => {
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS));

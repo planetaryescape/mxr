@@ -4158,6 +4158,9 @@
           "401": {
             "description": "Missing bridge token"
           },
+          "404": {
+            "description": "`only_if_held` was set and the hold is gone; nothing was sent"
+          },
           "409": {
             "description": "Stale draft revision; preserve unsent text",
             "content": {
@@ -24628,6 +24631,10 @@
               "null"
             ],
             "format": "int64"
+          },
+          "only_if_held": {
+            "type": "boolean",
+            "description": "The client holds this send for its undo window. Answer 404 and send\nnothing if the hold is gone. Read by the send handler only."
           },
           "operation_id": {
             "type": [
@@ -45929,6 +45936,10 @@
               },
               "draft": {
                 "$ref": "#/components/schemas/Draft"
+              },
+              "only_if_held": {
+                "type": "boolean",
+                "description": "Send only while `ScheduleSend` still holds this draft. If the\nhold is gone, someone cancelled it, and nothing is sent."
               },
               "override_safety_token": {
                 "type": [

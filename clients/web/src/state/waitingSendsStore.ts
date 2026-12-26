@@ -4,6 +4,7 @@ export interface WaitingSend {
   id: number;
   summary: string;
   label?: string;
+  draftId: string;
   seconds: number;
   deadline: number;
   onUndo: () => void;

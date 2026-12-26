@@ -13,6 +13,7 @@ import { detectComposePromises } from "@/features/promises/api";
 import { offerPromises } from "@/features/promises/promiseOffers";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { requestCoordinator } from "@/lib/requestCoordinator";
+import { beginOwnChange } from "@/state/ownChangeStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useUndo } from "@/state/undoStore";
 import {
@@ -39,8 +40,8 @@ import {
   type ComposeIntent,
 } from "./composeDraft";
 import { SentElsewhereError } from "./goneDraft";
-import { holdInDaemon, type HeldSend, type Released } from "./heldSend";
-import { forgetPendingSend, rememberPendingSend } from "./resumeSend";
+import { holdInDaemon, wasStopped, type HeldSend, type Released } from "./heldSend";
+import { forgetPendingSend, rememberPendingSend, STOPPED_ELSEWHERE } from "./resumeSend";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
@@ -109,13 +110,23 @@ export function useComposeSend({
       overrideToken,
       expectedRevision,
       operationId,
+      onlyIfHeld,
     }: {
       draftPath: string;
       accountId: string;
       overrideToken?: string;
       expectedRevision?: number | null;
       operationId: string;
-    }) => sendComposeSession(draftPath, accountId, overrideToken, expectedRevision, operationId),
+      onlyIfHeld: boolean;
+    }) =>
+      sendComposeSession(
+        draftPath,
+        accountId,
+        overrideToken,
+        expectedRevision,
+        operationId,
+        onlyIfHeld,
+      ),
   });
   const scheduleSession = useMutation({
     mutationFn: async (at: Date) => {
@@ -400,6 +411,7 @@ export function useComposeSend({
 
     const archiveSource = async () => {
       if (!archiveSourceId) return;
+      const change = beginOwnChange({ messageIds: [archiveSourceId] });
       try {
         if (sendReference.binding) assertWorkspaceBinding(sendReference.binding);
         await archiveMessages([archiveSourceId]);
@@ -408,6 +420,8 @@ export function useComposeSend({
         toast.success("Conversation archived");
       } catch (error) {
         toast.error("Archive after send failed", { description: errorMessage(error) });
+      } finally {
+        change.end();
       }
     };
     const afterSend = async (response: Awaited<ReturnType<typeof sendComposeSession>>) => {
@@ -440,7 +454,16 @@ export function useComposeSend({
     };
     let tellBesideOthers: SendCountdown["tellBesideOthers"] | undefined;
     let held: HeldSend | null = null;
-    const fire = async () => {
+    const refreshWaiting = () => {
+      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
+    };
+    const stoppedElsewhere = () => {
+      releaseSendLock();
+      emitSendEvent({ kind: "cancelled", ...sendEvent });
+      toast.warning("Not sent", { description: STOPPED_ELSEWHERE });
+    };
+    const fire = async (onlyIfHeld: boolean) => {
       let reviewedReference;
       try {
         if (sendReference.binding) assertWorkspaceBinding(sendReference.binding);
@@ -462,6 +485,7 @@ export function useComposeSend({
           overrideToken,
           expectedRevision,
           operationId: reviewedReference.operationId,
+          onlyIfHeld,
         })
         .then(
           (response) =>
@@ -471,6 +495,10 @@ export function useComposeSend({
               }),
             ),
           async (error: unknown) => {
+            if (onlyIfHeld && wasStopped(error)) {
+              stoppedElsewhere();
+              return;
+            }
             await held?.release();
             emitSendEvent({ kind: "failed", ...sendEvent });
             toast.error("Check if this was sent", {
@@ -481,6 +509,7 @@ export function useComposeSend({
         .finally(() => {
           setPendingSends((count) => Math.max(0, count - 1));
           releaseSendLock();
+          refreshWaiting();
         });
     };
 
@@ -490,7 +519,7 @@ export function useComposeSend({
       .then((detection) => offerPromises(sendEvent.sendId, detection))
       .catch(() => undefined);
     if (windowSeconds === 0) {
-      void fire();
+      void fire(false);
       return;
     }
 
@@ -516,6 +545,7 @@ export function useComposeSend({
     const stopped = () => {
       releaseSendLock();
       emitSendEvent({ kind: "cancelled", ...sendEvent });
+      refreshWaiting();
     };
     const backToEditor = () => {
       stopped();
@@ -525,7 +555,7 @@ export function useComposeSend({
     const daemonHasIt = () => {
       markSessionFinished();
       forgetOnLeave();
-      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+      refreshWaiting();
       releaseSendLock();
       emitSendEvent({ kind: "sent", ...sendEvent });
     };
@@ -533,7 +563,6 @@ export function useComposeSend({
       if (released === "here" || released === "stopped") {
         if (countdown.tellBesideOthers("stopped")) {
           stopped();
-          void queryClient.invalidateQueries({ queryKey: ["drafts"] });
           return;
         }
         backToEditor();
@@ -573,6 +602,7 @@ export function useComposeSend({
       seconds: windowSeconds,
       summary,
       label,
+      draftId: sendReference.draftId,
       onUndo: cancel,
     });
     ({ tellBesideOthers } = countdown);
@@ -584,8 +614,8 @@ export function useComposeSend({
       forgetPendingSend(sendReference.draftId);
       const released = (await held?.claim()) ?? "here";
       window.removeEventListener("pagehide", forgetOnLeave);
-      if (released === "here") {
-        if (!refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) await fire();
+      if (released === "here" || released === "held") {
+        if (!refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) await fire(released === "held");
         else {
           await held?.release();
           keepHere();
@@ -607,12 +637,8 @@ export function useComposeSend({
       }
       setPendingSends((count) => Math.max(0, count - 1));
       if (released === "stopped") {
-        releaseSendLock();
-        emitSendEvent({ kind: "cancelled", ...sendEvent });
-        void queryClient.invalidateQueries({ queryKey: ["drafts"] });
-        toast.warning("Not sent", {
-          description: "The send was stopped outside this composer. The message is in Drafts.",
-        });
+        stoppedElsewhere();
+        refreshWaiting();
         return;
       }
       daemonHasIt();
@@ -635,6 +661,7 @@ export function useComposeSend({
       void sendNow().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
     void held?.ready.then((state) => {
+      if (state === "held") refreshWaiting();
       if (state === "refused" || !waitingSends.has(cancelThis)) return;
       window.addEventListener("pagehide", forgetOnLeave);
       if (state === "held" && sendReference.binding)

@@ -1539,6 +1539,7 @@ mod tests {
             send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
             draft,
             override_safety_token: None,
+            only_if_held: false,
         })
         .expect("a send must be recorded");
         let context = entry.context.expect("a send must carry context");
@@ -1586,6 +1587,7 @@ mod tests {
                     send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
                     draft,
                     override_safety_token: None,
+                    only_if_held: false,
                 },
                 Request::UpsertAccountConfig {
                     account: secret_bearing_account_config(),

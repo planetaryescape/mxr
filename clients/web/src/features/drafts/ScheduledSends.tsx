@@ -8,6 +8,7 @@ import { PageError, RuledList, RuledRow } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { formatDayTime, formatRelative } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { useWaitingSends } from "@/state/waitingSendsStore";
 
 const OUTCOME_TEXT: Record<string, string> = {
   sent: "The last attempt sent it",
@@ -93,7 +94,13 @@ export function ScheduledSends() {
                 variant="outline"
                 size="sm"
                 disabled={cancel.isPending}
-                onClick={() => cancel.mutate(send)}
+                onClick={() => {
+                  const waiting = useWaitingSends
+                    .getState()
+                    .waiting.find((here) => here.draftId === send.draft_id);
+                  if (waiting) waiting.onUndo();
+                  else cancel.mutate(send);
+                }}
               >
                 Cancel send
               </Button>

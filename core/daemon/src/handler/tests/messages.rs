@@ -1247,6 +1247,7 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
             send_identity: Some(identity),
             draft: saved,
             override_safety_token: None,
+            only_if_held: false,
         },
     )
     .await

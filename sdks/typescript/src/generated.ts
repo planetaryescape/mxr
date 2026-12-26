@@ -8209,6 +8209,7 @@ export interface components {
             draft_path: string;
             /** Format: int64 */
             expected_revision?: number | null;
+            only_if_held?: boolean;
             operation_id?: string | null;
             override_safety_token?: string | null;
             save_to_server?: boolean;
@@ -17726,6 +17727,12 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

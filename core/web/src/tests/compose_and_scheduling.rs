@@ -483,6 +483,60 @@ async fn a_sent_message_reports_success_even_when_session_cleanup_fails() {
 }
 
 #[tokio::test]
+async fn a_send_whose_hold_was_cancelled_says_so_and_keeps_the_letter() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let account = sample_account(&AccountId::new());
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::ListAccounts => ok(ResponseData::Accounts {
+                accounts: vec![account.clone()],
+            }),
+            Request::SendDraft {
+                only_if_held: true, ..
+            } => Some(Response::Error {
+                message: "This draft has no send waiting".into(),
+                kind: mxr_protocol::IpcErrorKind::NotFound,
+                code: "send_not_scheduled".into(),
+                retryable: false,
+                details: None,
+            }),
+            _ => None,
+        },
+        None,
+    )
+    .await;
+    let addr = serve(socket_path).await;
+    let client = test_http_client();
+    let (draft_path, account_id, expected_revision) = prepared_session(
+        &client,
+        addr,
+        serde_json::json!({ "kind": "new" }),
+        "alice@example.com",
+    )
+    .await;
+
+    let response = client
+        .post(format!("http://{addr}/api/v1/mail/compose/session/send"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({
+            "draft_path": draft_path,
+            "account_id": account_id,
+            "expected_revision": expected_revision,
+            "only_if_held": true,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+    let json: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(json["code"], "send_not_scheduled");
+    assert!(Path::new(&draft_path).exists(), "the letter is kept");
+    let _ = std::fs::remove_file(draft_path);
+}
+
+#[tokio::test]
 async fn stale_shared_path_send_cannot_send_another_editors_message() {
     let temp = TempDir::new().unwrap();
     let socket = temp.path().join("mxr.sock");

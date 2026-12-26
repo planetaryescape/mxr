@@ -10,9 +10,11 @@ import { useUndo } from "@/state/undoStore";
 import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../api";
 import { showSendCountdown } from "../SendCountdown";
 import { asSentence, errorMessage } from "./composeDraft";
-import { stillHeld } from "./heldSend";
+import { stillHeld, wasStopped } from "./heldSend";
 
 const KEY = "mxr.pendingSend.";
+export const STOPPED_ELSEWHERE =
+  "The send was stopped somewhere else. If the message was kept, it is in Drafts.";
 const LATE_MS = 20_000;
 const RELOAD_MS = 3_000;
 
@@ -232,6 +234,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         undefined,
         send.expectedRevision,
         reference.operationId,
+        true,
       );
       if (state === "waiting")
         toast.info("Waiting for the mail server", {
@@ -239,6 +242,11 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         });
       else if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
     } catch (error) {
+      if (wasStopped(error)) {
+        toast.warning("Not sent", { description: STOPPED_ELSEWHERE });
+        refreshDrafts();
+        return;
+      }
       await releaseHeldSend(send.draftId, send.binding).catch(() => undefined);
       toast.error("Check if this was sent", {
         description: `${asSentence(errorMessage(error))} Look in Drafts before you send it again.`,
@@ -251,6 +259,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     seconds,
     summary: send.summary,
     label: send.label,
+    draftId: send.draftId,
     deadline: send.deadline,
     onUndo: cancel,
   });

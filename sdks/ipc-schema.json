@@ -24091,6 +24091,10 @@
             "draft": {
               "$ref": "#/$defs/Draft"
             },
+            "only_if_held": {
+              "description": "Send only while `ScheduleSend` still holds this draft. If the\nhold is gone, someone cancelled it, and nothing is sent.",
+              "type": "boolean"
+            },
             "override_safety_token": {
               "type": [
                 "string",

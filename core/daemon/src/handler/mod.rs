@@ -2248,12 +2248,14 @@ async fn dispatch(
             draft,
             send_identity,
             override_safety_token,
+            only_if_held,
         } => {
             mutations::send_draft_reviewed(
                 state,
                 draft,
                 send_identity.as_ref(),
                 override_safety_token.as_deref(),
+                *only_if_held,
             )
             .await
         }

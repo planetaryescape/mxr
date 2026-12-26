@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { useWaitingSends } from "@/state/waitingSendsStore";
+import { BridgeRequestError } from "@/api/client";
 import { isSendHeld, releaseHeldSend, sendComposeSession } from "../api";
 import { forgetPendingSend, rememberPendingSend, resumeSend, takeOverSends } from "./resumeSend";
 
@@ -27,6 +28,7 @@ vi.mock("sonner", () => ({
       dismiss: vi.fn<() => void>(),
       success: vi.fn<() => void>(),
       info: vi.fn<() => void>(),
+      warning: vi.fn<() => void>(),
       error: vi.fn<() => void>(),
     },
   ),
@@ -92,7 +94,19 @@ describe("a send that was waiting when the page reloaded", () => {
       undefined,
       4,
       "draft:4",
+      true,
     );
+  });
+
+  test("a stop that lands just before it goes is not called a doubt", async () => {
+    vi.mocked(sendComposeSession).mockRejectedValue(
+      new BridgeRequestError(404, "no send waiting", "send_not_scheduled"),
+    );
+    sendIn(1_000);
+    reload();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(toast.warning).toHaveBeenCalledWith("Not sent", expect.anything());
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   test("two of them keep their own countdowns, and undo takes them back newest first", async () => {

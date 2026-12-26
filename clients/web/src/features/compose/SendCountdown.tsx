@@ -125,12 +125,14 @@ export function showSendCountdown({
   seconds,
   summary,
   label,
+  draftId,
   deadline = Date.now() + seconds * 1000,
   onUndo,
 }: {
   seconds: number;
   summary: string;
   label?: string;
+  draftId: string;
   deadline?: number;
   onUndo: () => void;
 }): SendCountdown {
@@ -138,7 +140,7 @@ export function showSendCountdown({
   const before = useWaitingSends.getState();
   const toastId = `waiting-sends-${id}`;
   if (before.toastId) toast.dismiss(before.toastId);
-  const send = { id, summary, label, seconds, deadline, onUndo };
+  const send = { id, summary, label, draftId, seconds, deadline, onUndo };
   useWaitingSends.setState({
     toastId,
     waiting: [...before.waiting, send].toSorted((a, b) => a.deadline - b.deadline),

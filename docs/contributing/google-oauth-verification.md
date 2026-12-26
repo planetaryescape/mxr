@@ -182,8 +182,9 @@ The fourth email is written in mxr during the video. Its subject is
 
 ### Record with your own mailbox
 
-The table in [What to show](#what-to-show) applies here too. A mail list shows senders and subjects before you open an email. Show mxr and
-Gmail only through a search for `mxrdemo`.
+A mail list shows senders and subjects before you open an email. Show mxr and
+Gmail only through a search for `mxrdemo`. Where the table in [What to
+show](#what-to-show) names a Gmail page, open the matching link below.
 
 Before you record:
 
@@ -235,7 +236,7 @@ or add them as captions.
 | Show the first sync page and its list of other mxr apps. Do not install one. Select **Manage accounts**. | "mxr is ready. Other mxr apps are optional, and mxr installs nothing until I choose it." |
 | Search for `subject:mxrdemo`. Open the picnic email, then select **Open** beside its attachment. The Mac app saves the file in Downloads. | "mxr downloads my mail to this computer so that I can read and search it." |
 | Star the picnic email and archive the second one. In a test mailbox, also apply a label. Show each change in Gmail. | "I organize mail in mxr, and Gmail shows the same change." |
-| Write the fourth email. Press `i` before you type the text. Wait until **Unsaved changes** goes away, then show the draft in Gmail's drafts. Go back to mxr and send it. Stay on that page for the 10-second countdown, then show the email in Sent. | "I can write drafts and send mail. This needs the same permission." |
+| Write the fourth email. Press `i` before you type the text. Wait until **Unsaved changes** goes away, then show the draft in Gmail. Go back to mxr and send it. Stay on that page for the 10-second countdown, then show the email in Sent. | "I can write drafts and send mail. This needs the same permission." |
 | Move the third email to trash and show it in Gmail's trash. | "mxr can move mail to trash. It cannot delete mail permanently." |
 | Open **Settings → Language model** and show that no hosted model is set. | "Nothing goes to an AI service unless I set one up." |
 

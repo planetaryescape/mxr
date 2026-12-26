@@ -422,6 +422,36 @@ Each archive contains:
 
 The build and signed desktop jobs have no Rust cache or `cache: npm` step: each release runs on a new tag, so a tag cannot restore another tag's cache, and on the self-hosted Mac runner `~/.npm` is already warm on disk (enforced by `scripts/release_workflow_test.sh`).
 
+The macOS CLI builds keep compiled dependencies between releases with sccache, on
+the runner's own disk (`SCCACHE_DIR`, 20 GB, set by
+`.github/actions/self-hosted-rust-home`). Before 25 December 2026 `release.yml`
+sent sccache to the GitHub Actions cache under the release tag, so no later
+release could read it: the builds checked that day hit 0 to 11 of about 1,660
+compiles. The signed desktop job did not have that setting. It already used
+sccache on disk, in the developer's own cache folder, which is how it reused the
+0.6.389 shell. Both jobs now use the runner's folder. Linux builds and the smoke
+job run on fresh GitHub machines and use no compiler cache.
+
+A cache that lasts between releases can return a stale crate when the crate reads
+something sccache cannot see. sccache hashes the compiler, its flags, every source
+file and `env!`/`option_env!` variable that rustc reports, and all `CARGO_*`
+variables. For the CLI:
+
+- 44 of its 46 in-repo crates take the workspace version, so `CARGO_PKG_VERSION`
+  changes in each release and they always compile again. The desktop shell keeps
+  one version, which is why it alone went stale. The other two in-repo crates
+  (`vendor/hnsw_rs` and `vendor/imap-proto`) read no environment and embed no files.
+- `include_str!` and the web app's `include_dir!` expand to file includes that
+  rustc reports. The bundled Google and Microsoft client IDs use `option_env!`.
+- `sqlx` macros read `.sqlx/` without reporting it. Only `mxr-store` uses them,
+  and its version changes in each release.
+
+"Verify the engine and web app are this release's" is the backstop: on both Mac
+targets, `scripts/verify_release_binary.sh` fails the release unless the `mxr`
+binary contains its own version and the web bundle that this build produced. Keep
+that check while the cache lasts between releases. To clear the cache, delete the
+`sccache` folder in the runner's Rust home.
+
 Independent packages under `packages/` (nine standalone Rust crates) and the TypeScript SDK under `sdks/typescript/` are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-sdk-v*` tags publish `mxr-sdk` to npm with `id-token: write` OIDC provenance.
 
 Package releases are published without a draft step, and GitHub marks a new release as Latest by default. The config therefore sets `"make-latest": false` for every release that release-please creates. Only `scripts/publish_github_release.sh` marks a release as Latest, after the app downloads are attached. Before this setting, `mxr-sdk-v0.1.9` became Latest on 23 December 2026 and broke the `releases/latest` download links, because `v0.6.370` had no downloads and did not take the marker back. On each package tag, the `latest-release` job in `publish-packages.yml` fails if Latest is not an app release with downloads.

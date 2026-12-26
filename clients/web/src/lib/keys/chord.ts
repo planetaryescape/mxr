@@ -52,7 +52,7 @@ export function tokenFromEvent(
   }
   if (modifiers.length > 0) {
     const lower = key.toLowerCase();
-    if (event.shiftKey && lower !== key) modifiers.push("Shift");
+    if (event.shiftKey && lower !== key.toUpperCase()) modifiers.push("Shift");
     return [...modifiers, lower].join("+");
   }
   return key;

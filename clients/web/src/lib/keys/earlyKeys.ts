@@ -51,6 +51,17 @@ export interface EarlyKeys {
   isBound: (token: string) => boolean;
 }
 
+export function keyInit(event: KeyboardEvent): KeyboardEventInit {
+  const { key, code, shiftKey, metaKey, ctrlKey, altKey } = event;
+  return { key, code, shiftKey, metaKey, ctrlKey, altKey };
+}
+
+export function pressAgain(init: KeyboardEventInit): void {
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }),
+  );
+}
+
 interface KeptKey {
   init: KeyboardEventInit;
   at: number;
@@ -96,9 +107,7 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
         const [next, ...rest] = kept;
         kept = rest;
         if (!next || Date.now() - next.at > EARLY_KEY_MS) continue;
-        (document.activeElement ?? document.body).dispatchEvent(
-          new KeyboardEvent("keydown", { ...next.init, bubbles: true, cancelable: true }),
-        );
+        pressAgain(next.init);
       }
     } finally {
       replaying = false;
@@ -110,8 +119,7 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     if (!early.isBound(token) && !(plain && kept.length > 0)) return;
     event.preventDefault();
     if (event.repeat) return;
-    const { key, code, shiftKey, metaKey, ctrlKey, altKey } = event;
-    kept = [...kept, { init: { key, code, shiftKey, metaKey, ctrlKey, altKey }, at: Date.now() }];
+    kept = [...kept, { init: keyInit(event), at: Date.now() }];
     if (loading) return;
     loading = true;
     early

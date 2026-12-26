@@ -247,3 +247,78 @@ describe("single-key shortcuts off", () => {
     expect(archive.run).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a reply asked for while the next email opens", () => {
+  let ready: boolean;
+  let gaveUp: string[];
+  let reply: ReturnType<typeof runAction>;
+  let archive: ReturnType<typeof runAction>;
+
+  beforeEach(() => {
+    uninstall();
+    ready = false;
+    gaveUp = [];
+    reply = runAction("mail.reply", "r");
+    archive = runAction("mail.archive", "e");
+    registry.defineMany([reply.action, archive.action]);
+    uninstall = installKeyDispatcher(window, {
+      registry,
+      context: () => ctxWith(scopes),
+      isSuspended: () => suspended,
+      mac: false,
+      opening: {
+        holds: (token) => !ready && token === "r",
+        ready: () => ready,
+        onGiveUp: (key) => gaveUp.push(key),
+      },
+    });
+  });
+
+  const type = (text: string) => [...text].forEach((key) => press({ key }));
+
+  test("waits for the email, and the words after it go to the letter", () => {
+    const words: string[] = [];
+    const letter = (event: KeyboardEvent) => {
+      if (reply.run.mock.calls.length === 0) return;
+      event.stopImmediatePropagation();
+      words.push(event.key);
+    };
+    window.addEventListener("keydown", letter, true);
+    type("reed");
+    expect(reply.run).not.toHaveBeenCalled();
+    ready = true;
+    vi.advanceTimersByTime(20);
+    window.removeEventListener("keydown", letter, true);
+    expect(reply.run).toHaveBeenCalledOnce();
+    expect(words.join("")).toBe("eed");
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("drops the words when no letter takes them", () => {
+    type("ree");
+    ready = true;
+    vi.advanceTimersByTime(20);
+    expect(reply.run).toHaveBeenCalledOnce();
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("says so when the email takes too long", () => {
+    type("re");
+    vi.advanceTimersByTime(5100);
+    expect(gaveUp).toEqual(["r"]);
+    ready = true;
+    vi.advanceTimersByTime(100);
+    expect(reply.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test.each([{ key: "Escape" }, { key: "k", ctrlKey: true }])("ends with %o", (init) => {
+    type("re");
+    press(init);
+    ready = true;
+    vi.advanceTimersByTime(100);
+    expect(reply.run).not.toHaveBeenCalled();
+    type("e");
+    expect(archive.run).toHaveBeenCalledOnce();
+  });
+});

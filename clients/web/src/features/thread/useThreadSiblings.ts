@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { useOpenThread } from "@/state/openThreadStore";
 import type { ReaderNav } from "@/features/mailbox/readerNav";
 
 const LOAD_AHEAD = 3;
@@ -29,6 +30,14 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
     nav.loadMore();
   }, [nav, position, siblings]);
 
+  const goTo = useCallback(
+    (next: string) => {
+      useOpenThread.getState().leave(threadId);
+      nav?.open(next, { focusReader: true });
+    },
+    [nav, threadId],
+  );
+
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   useEffect(() => {
     if (!waiting) return;
@@ -38,21 +47,21 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
     if (waiting.from !== threadId || index < 0) setWaiting(null);
     else if (next) {
       setWaiting(null);
-      nav?.open(next, { focusReader: true });
+      goTo(next);
     } else if (nav?.loadingMore) {
       if (!waiting.loading) setWaiting({ ...waiting, loading: true });
     } else if (waiting.loading || !nav?.hasMore) {
       setWaiting(null);
       toast.info(nav?.hasMore ? "Couldn't load more conversations" : NO_NEXT);
     }
-  }, [nav, siblings, threadId, waiting]);
+  }, [goTo, nav, siblings, threadId, waiting]);
 
   const step = useCallback(
     (delta: 1 | -1) => {
       const ids = siblings();
       const index = ids.indexOf(threadId);
       const next = index >= 0 ? ids[index + delta] : undefined;
-      if (next) nav?.open(next, { focusReader: true });
+      if (next) goTo(next);
       else if (delta === 1 && index >= 0 && nav?.hasMore && nav.loadMore) {
         setWaiting({ from: threadId, loading: false });
         if (!nav.loadingMore) nav.loadMore();
@@ -60,7 +69,7 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
       }
       return Boolean(next);
     },
-    [threadId, nav, siblings],
+    [goTo, threadId, nav, siblings],
   );
 
   const leave = useCallback(
@@ -68,10 +77,10 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
       const ids = siblings();
       const index = ids.indexOf(threadId);
       const next = ids[index + direction] ?? ids[index - direction];
-      if (index >= 0 && next && next !== threadId) nav?.open(next, { focusReader: true });
+      if (index >= 0 && next && next !== threadId) goTo(next);
       else nav?.close();
     },
-    [threadId, nav, siblings],
+    [goTo, threadId, nav, siblings],
   );
 
   return { position, step, leave };

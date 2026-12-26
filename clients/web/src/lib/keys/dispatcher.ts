@@ -9,6 +9,7 @@ import { isCharacterKey } from "@/state/keymapStore";
 import { isComposingKey } from "./composition";
 import { keepEarlyKeys, mayRunLate, type EarlyKeys } from "./earlyKeys";
 import { focusActivePane } from "./focusPane";
+import { holdReply, type OpeningEmail } from "./heldReply";
 
 export const SEQUENCE_TIMEOUT_MS = 4000;
 
@@ -58,6 +59,7 @@ export interface DispatcherOptions {
   isSuspended?: () => boolean;
   singleKeysOff?: () => boolean;
   early?: EarlyKeys;
+  opening?: OpeningEmail;
   mac?: boolean;
 }
 
@@ -80,6 +82,16 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   let deferred: (() => void) | null = null;
   const early = options.early;
   const keeper = early ? keepEarlyKeys(early) : null;
+  const { opening } = options;
+  const heldReply = opening
+    ? holdReply({
+        ...opening,
+        onGiveUp: (key) => {
+          keeper?.lose();
+          opening.onGiveUp(key);
+        },
+      })
+    : null;
 
   const setPending = (tokens: KeyToken[]) => {
     buffer = tokens;
@@ -118,6 +130,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (!token) return;
     if (ownsKeyboard(event.target) || options.isSuspended?.()) {
       clear();
+      heldReply?.drop();
       const closes = token !== "Escape" && definedKeys("overlay.close").includes(token);
       if (closes && closesOnQ(event.target)) {
         event.preventDefault();
@@ -150,6 +163,22 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     }
     if (keeper?.followsLostKey(event)) {
       event.preventDefault();
+      return;
+    }
+
+    if (heldReply?.isReplaying() === "after") {
+      event.preventDefault();
+      heldReply.drop();
+      keeper?.lose();
+      return;
+    }
+    if (heldReply?.isHolding()) {
+      if (token === "Escape") event.preventDefault();
+      if (token === "Escape" || token === "Tab" || isModifierChord(token)) heldReply.drop();
+      else heldReply.hold(event);
+      if (event.defaultPrevented) return;
+    } else if (buffer.length === 0 && opening?.holds(token)) {
+      heldReply?.hold(event);
       return;
     }
 
@@ -212,6 +241,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   };
   const onPointerDown = () => {
     keeper?.drop();
+    heldReply?.drop();
     clear();
   };
   target.addEventListener("focusin", onFocusIn);
@@ -219,6 +249,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   target.addEventListener("blur", clear);
   return () => {
     keeper?.drop();
+    heldReply?.drop();
     target.removeEventListener("keydown", onKeyDown);
     target.removeEventListener("focusin", onFocusIn);
     target.removeEventListener("pointerdown", onPointerDown);

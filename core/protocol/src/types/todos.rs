@@ -20,7 +20,7 @@ pub mod todo_copy {
     pub const ADD_ONE_KEYS: &str = "Press `t` on any email to add one yourself.";
     pub const ADD_ONE_CLI: &str = "`mxr todos add --from MESSAGE_ID` adds one yourself.";
     /// The empty state once everything is done, before the next item's
-    /// line: "Nothing needs you. Renew car insurance comes up on
+    /// line: "Nothing needs you. Renew car insurance is due on
     /// Mon 19 Oct." Only true when no older, possible or undated to-do waits.
     pub const CLEAR_FOR_NOW: &str = "Nothing needs you.";
     /// Leads the empty state while something still waits: "Nothing is due

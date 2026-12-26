@@ -88,7 +88,7 @@ async fn time_resolve_forwards_input_and_now_and_passes_the_payload_through() {
     ));
 }
 
-async fn preset_names(now: &'static str) -> Vec<String> {
+async fn preset_names(now: String) -> Vec<String> {
     let temp = TempDir::new().unwrap();
     let socket_path = temp.path().join("mxr.sock");
     let _ipc = spawn_fake_ipc_server(
@@ -99,7 +99,7 @@ async fn preset_names(now: &'static str) -> Vec<String> {
             };
             let result = mxr_core::natural_time::resolve_time(
                 input,
-                &chrono::DateTime::parse_from_rfc3339(now).unwrap(),
+                &chrono::DateTime::parse_from_rfc3339(&now).unwrap(),
                 &mxr_core::natural_time::TimePrefs::default(),
             );
             Some(Response::Ok {
@@ -128,17 +128,12 @@ async fn preset_names(now: &'static str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn snooze_offers_each_day_once() {
-    assert_eq!(
-        preset_names("2026-12-23T10:00:00Z").await,
-        ["tomorrow", "tonight", "weekend", "monday"]
-    );
-    assert_eq!(
-        preset_names("2026-12-25T10:00:00Z").await,
-        ["tomorrow", "tonight", "monday"]
-    );
-    assert_eq!(
-        preset_names("2026-12-22T10:00:00Z").await,
-        ["tomorrow", "tonight", "weekend", "monday", "in_3_days"]
-    );
+async fn every_snooze_preset_answers_on_every_weekday() {
+    for day in 20..27 {
+        assert_eq!(
+            preset_names(format!("2026-12-{day}T10:00:00Z")).await,
+            ["tomorrow", "tonight", "weekend", "monday", "in_3_days"],
+            "on 2026-12-{day}"
+        );
+    }
 }

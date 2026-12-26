@@ -32,6 +32,9 @@ pub enum Asked {
 pub struct Query {
     pub asked: Asked,
     pub kinds: Vec<RecordKind>,
+    /// The words that named those kinds. A record with one in its title is
+    /// a match whatever kind it was filed as.
+    pub kind_words: Vec<String>,
     pub year: Option<i32>,
     pub month: Option<u32>,
     /// Lowercased words that must each match a field.
@@ -127,6 +130,7 @@ pub fn parse(text: &str) -> Query {
     let mut month = None;
     let mut terms = Vec::new();
     let mut booking_types = Vec::new();
+    let mut named = Vec::new();
     for word in lower.split_whitespace() {
         if STOPWORDS.contains(&word) {
             continue;
@@ -137,6 +141,7 @@ pub fn parse(text: &str) -> Query {
                     kinds.push(*kind);
                 }
             }
+            named.push(word.strip_suffix('s').unwrap_or(word).to_string());
             continue;
         }
         if let Some(found) = booking_type(word) {
@@ -160,6 +165,7 @@ pub fn parse(text: &str) -> Query {
     Query {
         asked,
         kinds,
+        kind_words: named,
         year,
         month,
         terms,
@@ -239,7 +245,9 @@ fn rank_as(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
             }
         }
         let kind = RecordKind::parse(&record.kind);
-        let kind_hit = kind.is_some_and(|kind| query.kinds.contains(&kind));
+        let title = record.title.as_deref().map(tokens).unwrap_or_default();
+        let kind_hit = kind.is_some_and(|kind| query.kinds.contains(&kind))
+            || query.kind_words.iter().any(|word| matches(word, &title));
         if !query.kinds.is_empty() && !kind_hit {
             continue;
         }
@@ -257,7 +265,7 @@ fn rank_as(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
             ),
             (2.5, record.place.as_deref().map(tokens).unwrap_or_default()),
             (2.0, candidate.group_title.map(tokens).unwrap_or_default()),
-            (2.0, record.title.as_deref().map(tokens).unwrap_or_default()),
+            (2.0, title),
             (1.0, tokens(&record.reason)),
         ];
         let mut score = 0.0;

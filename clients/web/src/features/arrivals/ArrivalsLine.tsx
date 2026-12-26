@@ -25,7 +25,6 @@ export function ArrivalsView({
 }) {
   const [open, setOpen] = useState(false);
   const questions = arrivals.not_sure ?? [];
-  const waiting = Math.max(questions.length, arrivals.not_sure_pending_total ?? 0);
   const provisional = arrivals.classification_report?.fallback ?? 0;
   return (
     <section aria-label="New mail" data-testid="arrivals" className="mx-5 mt-5">
@@ -36,15 +35,15 @@ export function ArrivalsView({
         onClick={() => setOpen(!open)}
         className="type-eyebrow inline-flex min-h-7 pointer-coarse:min-h-11 items-center gap-1.5 text-left text-text-2 hover:text-text-1"
       >
-        {waiting > 0
-          ? `Help sort ${waiting} ${waiting === 1 ? "email" : "emails"}`
+        {questions.length > 0
+          ? `Help sort ${plural(questions.length, "email")}`
           : arrivals.total > 0
             ? `${plural(arrivals.total, "new email")} ${sinceLine(arrivals)}`
             : "New mail"}
         <ChevronRight aria-hidden className={open ? "size-3.5 rotate-90" : "size-3.5"} />
       </button>
       {open ? (
-        <div className="grid gap-3 pt-1">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 pt-1">
           <NotSureSection questions={questions} hint={arrivals.not_sure_hint ?? undefined} />
           <div className="grid gap-1">
             <ArrivalsLine arrivals={arrivals} nowWaiting={nowWaiting} />

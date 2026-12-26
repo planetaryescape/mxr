@@ -275,6 +275,7 @@ pub(super) struct Bands {
     pub whenever: Vec<TodoData>,
     pub done_this_week: Vec<TodoData>,
     pub next_surface: Option<TodoNextData>,
+    pub next_says: Option<String>,
     pub first_now: Option<TodoRecord>,
 }
 
@@ -316,7 +317,9 @@ where
     });
     done.sort_by_key(|record| std::cmp::Reverse(record.done_at));
 
-    let next_surface = coming.first().or_else(|| later.first()).and_then(|record| {
+    let next = coming.first().or_else(|| later.first());
+    let next_says = next.and_then(|record| says_when(record, now, tz));
+    let next_surface = next.and_then(|record| {
         let at = effective_surface(record)?;
         Some(TodoNextData {
             todo_id: record.id.clone(),
@@ -361,6 +364,7 @@ where
             .map(|record| to_data_in(record, now, tz))
             .collect(),
         next_surface,
+        next_says,
     }
 }
 
@@ -461,18 +465,36 @@ pub(super) fn older_label(count: usize) -> String {
     }
 }
 
-pub(super) fn empty_state(
-    never_had_any: bool,
-    waiting: Waiting,
-    next: Option<&TodoNextData>,
-) -> String {
+/// The next to-do in the words its own row uses: its due day, or the day a
+/// snoozed one comes back.
+fn says_when<Tz: TimeZone>(record: &TodoRecord, now: DateTime<Utc>, tz: &Tz) -> Option<String>
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if let Some(due) = record.due_at {
+        return Some(format!(
+            "{} is due on {}.",
+            record.title,
+            day_label(due, tz)
+        ));
+    }
+    let at = effective_surface(record)?;
+    let day = |time: DateTime<Utc>| time.with_timezone(tz).date_naive();
+    Some(if day(at) == day(now) {
+        format!("{} comes back later today.", record.title)
+    } else {
+        format!("{} comes back on {}.", record.title, day_label(at, tz))
+    })
+}
+
+pub(super) fn empty_state(never_had_any: bool, waiting: Waiting, next: Option<&str>) -> String {
     let line = waiting.line();
     if never_had_any && line.is_none() {
         return todo_copy::NEVER_HAD_ANY.to_string();
     }
     let lead = line.unwrap_or_else(|| todo_copy::CLEAR_FOR_NOW.to_string());
     match next {
-        Some(next) => format!("{lead} {} comes up on {}.", next.title, next.label),
+        Some(next) => format!("{lead} {next}"),
         None => lead,
     }
 }

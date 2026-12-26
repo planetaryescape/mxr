@@ -109,28 +109,48 @@ export function BulkMeters() {
   );
 }
 
+export function ProgressBar({
+  label,
+  completed,
+  total,
+  className,
+}: {
+  label: string;
+  completed: number;
+  total: number;
+  className?: string;
+}) {
+  const share = total > 0 ? completed / total : 0;
+  return (
+    <span
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={total}
+      aria-valuenow={completed}
+      className={cn("block h-1 w-full overflow-hidden rounded-sm bg-rule", className)}
+    >
+      <span
+        className="block h-full w-full origin-left bg-signal transition-transform duration-slow motion-reduce:transition-none"
+        style={{ transform: `scaleX(${share})` }}
+      />
+    </span>
+  );
+}
+
 function BulkMeter({ batch, named }: { batch: BulkBatch; named: boolean }) {
   const { title, completed, total, running, undoing } = batch;
-  const share = total > 0 ? completed / total : 0;
   return (
     <span className="block">
       {named ? <span className="block">{title}</span> : null}
-      <span
-        role="progressbar"
-        aria-label={title}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={completed}
-        className={cn(
-          "block h-1 w-full overflow-hidden rounded-sm bg-rule",
-          running && completed < total && "animate-pulse motion-reduce:animate-none",
-        )}
-      >
-        <span
-          className="block h-full w-full origin-left bg-signal transition-transform duration-slow motion-reduce:transition-none"
-          style={{ transform: `scaleX(${share})` }}
-        />
-      </span>
+      <ProgressBar
+        label={title}
+        completed={completed}
+        total={total}
+        className={
+          running && completed < total ? "animate-pulse motion-reduce:animate-none" : undefined
+        }
+      />
       <span aria-hidden className="mt-1 block tabular-nums">
         {named && !running
           ? "Waiting for the change before it"

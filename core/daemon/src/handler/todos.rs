@@ -367,7 +367,7 @@ pub(super) async fn runway_at(
     let empty_state = bands
         .now
         .is_empty()
-        .then(|| empty_state(never_had_any, waiting, bands.next_surface.as_ref()));
+        .then(|| empty_state(never_had_any, waiting, bands.next_says.as_deref()));
     let mut runway = TodoRunwayData {
         might_need_you,
         generated_at: now,

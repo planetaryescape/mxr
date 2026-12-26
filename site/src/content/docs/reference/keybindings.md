@@ -458,9 +458,9 @@ See [Todos](/guides/todos/).
 | `X` | Correct to-do |
 | `o` | Open the email it came from |
 | `Space` | Peek: why it is here, its email and where each field came from |
-| `1` | Runway |
-| `3` | Expired list |
-| `2` | Catch-up |
+| `1` | To-dos by date |
+| `3` | Expired to-dos |
+| `2` | Older to-dos |
 | `Esc` | Dismiss the hint |
 | `q` | Quit view |
 
@@ -478,9 +478,9 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `o` | Open the email it came from |
-| `1` | Runway |
-| `3` | Expired list |
-| `2` | Catch-up |
+| `1` | To-dos by date |
+| `3` | Expired to-dos |
+| `2` | Older to-dos |
 | `↓`, `j` | Next |
 | `↑`, `k` | Previous |
 | `Enter` | Keep: it still needs me |
@@ -501,9 +501,9 @@ Tasks that expired or were let go.
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
 | `o` | Open the email it came from |
-| `1` | Runway |
-| `3` | Expired list |
-| `2` | Catch-up |
+| `1` | To-dos by date |
+| `3` | Expired to-dos |
+| `2` | Older to-dos |
 | `↓`, `j` | Next |
 | `↑`, `k` | Previous |
 | `Enter`, `u` | Restore to Todos |
@@ -1953,9 +1953,9 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `X` | Correct to-do |  |
 | `o` | Open the email it came from |  |
 | `Space` | Peek: why it is here, its email and where each field came from |  |
-| `1` | Runway |  |
-| `3` | Expired list |  |
-| `2` | Catch-up |  |
+| `1` | To-dos by date |  |
+| `3` | Expired to-dos |  |
+| `2` | Older to-dos |  |
 | `Esc` | Dismiss the hint |  |
 
 ### Todos: catch-up
@@ -1968,9 +1968,9 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `G`, `End` | Last conversation |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
-| `1` | Runway |  |
-| `3` | Expired list |  |
-| `2` | Catch-up |  |
+| `1` | To-dos by date |  |
+| `3` | Expired to-dos |  |
+| `2` | Older to-dos |  |
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Keep: it still needs me |  |
@@ -1988,9 +1988,9 @@ Tasks that expired or were let go. `3` on Todos opens it.
 | `G`, `End` | Last conversation |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
-| `1` | Runway |  |
-| `3` | Expired list |  |
-| `2` | Catch-up |  |
+| `1` | To-dos by date |  |
+| `3` | Expired to-dos |  |
+| `2` | Older to-dos |  |
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Restore to Todos |  |

@@ -4874,8 +4874,8 @@
     },
     {
       "id": "todo.runway",
-      "label": "Runway",
-      "short_label": "Runway",
+      "label": "To-dos by date",
+      "short_label": "By date",
       "group": "Triage",
       "scopes": [
         "todo",
@@ -4901,7 +4901,7 @@
     },
     {
       "id": "todo.expired",
-      "label": "Expired list",
+      "label": "Expired to-dos",
       "short_label": "Expired",
       "group": "Triage",
       "scopes": [
@@ -4928,8 +4928,8 @@
     },
     {
       "id": "todo.catchup",
-      "label": "Catch-up",
-      "short_label": "Catch-up",
+      "label": "Older to-dos",
+      "short_label": "Older",
       "group": "Triage",
       "scopes": [
         "todo",

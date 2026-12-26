@@ -36,7 +36,7 @@ export function PageHint({
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss hint (Esc)"
-        className="-my-0.5 grid size-6 shrink-0 place-items-center rounded-sm text-text-3 hover:text-text-1"
+        className="-my-0.5 grid size-6 shrink-0 pointer-coarse:-my-1.5 pointer-coarse:-mr-1.5 pointer-coarse:size-11 place-items-center rounded-sm text-text-3 hover:text-text-1"
       >
         <X className="size-3.5" aria-hidden />
       </button>

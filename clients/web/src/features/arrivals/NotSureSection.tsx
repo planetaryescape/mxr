@@ -62,7 +62,7 @@ export function NotSureSection({ questions, hint }: { questions: NotSure[]; hint
   if (shown.length === 0 && !ask) return null;
   return (
     <section aria-label="Emails to sort" data-testid="not-sure" className="-mx-3">
-      <ul className="grid gap-0.5">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
         {shown.map((question, at) => (
           <li key={question.message_id}>
             <NotSureRow question={question} onAnswer={answer} />
@@ -74,8 +74,13 @@ export function NotSureSection({ questions, hint }: { questions: NotSure[]; hint
                 onKeyDown={(event) => event.key === "Escape" && firstHint.dismiss()}
               >
                 <span className="flex-1">
-                  Select one and press its letter to move it. Hold Shift to move everything from
-                  that sender.
+                  <span className="pointer-coarse:hidden">
+                    Select one and press its letter to move it. Hold Shift to move everything from
+                    that sender.
+                  </span>
+                  <span className="hidden pointer-coarse:inline">
+                    Tap where each email belongs. mxr then asks if that goes for the sender too.
+                  </span>
                 </span>
                 <button
                   type="button"

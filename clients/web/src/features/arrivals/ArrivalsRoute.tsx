@@ -493,8 +493,8 @@ const ArrivalRow = memo(function ArrivalRow({
         </span>
       }
       time={
-        <time dateTime={item.first_seen_at} className="whitespace-nowrap tabular-nums">
-          {formatWhen(item.first_seen_at)}
+        <time dateTime={item.date} className="whitespace-nowrap tabular-nums">
+          {formatWhen(item.date)}
         </time>
       }
       verbs={

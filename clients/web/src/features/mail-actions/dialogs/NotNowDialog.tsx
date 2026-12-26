@@ -37,7 +37,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
     staleTime: 60_000,
   });
   const offered = (presets.data?.presets ?? []).filter(isDisplayablePreset);
-  const choices = offered.filter(isFirstAtItsTime);
+  const choices = offered.filter(isFirstOnItsDay);
   const presetKeys = definedKeys("not-now.preset");
 
   const hasChoices = choices.length > 0;
@@ -254,9 +254,15 @@ function presetUntil(preset: SnoozePreset): string {
   return preset.wakeAt ?? preset.wake_at ?? presetValue(preset);
 }
 
-function isFirstAtItsTime(preset: SnoozePreset, index: number, all: SnoozePreset[]): boolean {
+function presetDay(preset: SnoozePreset): string {
   const until = presetUntil(preset);
-  return all.findIndex((other) => presetUntil(other) === until) === index;
+  const date = new Date(until);
+  return Number.isNaN(date.getTime()) ? until : date.toDateString();
+}
+
+function isFirstOnItsDay(preset: SnoozePreset, index: number, all: SnoozePreset[]): boolean {
+  const day = presetDay(preset);
+  return all.findIndex((other) => presetDay(other) === day) === index;
 }
 
 function isDisplayablePreset(preset: SnoozePreset): boolean {

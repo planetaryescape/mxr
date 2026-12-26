@@ -161,13 +161,19 @@ export const TodoRow = memo(function TodoRow({
             />
             {todo.thread_id ? (
               <RowVerb
+                className="@max-xl/list:hidden"
                 keys={shownShortcut("todo.open-email")}
                 label="email"
                 Icon={Mail}
                 onClick={() => onOpenEmail(todo)}
               />
             ) : null}
-            <RowVerb label="details" Icon={Info} onClick={() => onToggleDetails(todo)} />
+            <RowVerb
+              className="@max-xl/list:hidden"
+              label="details"
+              Icon={Info}
+              onClick={() => onToggleDetails(todo)}
+            />
           </>
         )
       }

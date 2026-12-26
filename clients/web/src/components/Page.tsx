@@ -135,6 +135,7 @@ export function PageTabs<T extends string>({
   onChange: (id: T) => void;
   label: string;
 }) {
+  const reachable = tabs.some((tab) => tab.id === value) ? value : tabs[0]?.id;
   return (
     <div
       role="tablist"
@@ -147,7 +148,7 @@ export function PageTabs<T extends string>({
           type="button"
           role="tab"
           aria-selected={value === tab.id}
-          tabIndex={value === tab.id ? 0 : -1}
+          tabIndex={reachable === tab.id ? 0 : -1}
           onClick={() => onChange(tab.id)}
           onKeyDown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

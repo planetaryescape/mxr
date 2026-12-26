@@ -96,6 +96,22 @@ describe("Not sure", () => {
   });
 });
 
+describe("the line that offers sorting", () => {
+  test("counts the emails it shows, not older ones that it does not ask about", () => {
+    const { rerender } = render(
+      <ArrivalsView
+        arrivals={arrivals({ not_sure: [notSure()], not_sure_pending_total: 11 })}
+        nowWaiting
+      />,
+    );
+    expect(screen.getByTestId("arrivals-summary")).toHaveTextContent("Help sort 1 email");
+    rerender(
+      <ArrivalsView arrivals={arrivals({ not_sure: [], not_sure_pending_total: 11 })} nowWaiting />,
+    );
+    expect(screen.getByTestId("arrivals-summary")).not.toHaveTextContent("Help sort");
+  });
+});
+
 describe("Not sure: failures and the last answer", () => {
   const one = () =>
     arrivals({

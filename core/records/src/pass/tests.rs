@@ -585,3 +585,21 @@ async fn sparse_invoice_email_files_record_from_downloaded_attachment_text() {
     assert_eq!(records[0].amount_minor, Some(18_450));
     assert_eq!(records[0].currency.as_deref(), Some("GBP"));
 }
+
+#[test]
+fn a_record_from_a_todo_is_named_after_the_thing_and_never_starts_mid_sentence() {
+    for (title, named) in [
+        ("Pay council tax", "Council tax"),
+        ("Sign and send back Lease renewal", "Lease renewal"),
+        ("Sign and return it", "Sign and return it"),
+        (
+            "Sign Lease renewal and send the original to the office",
+            "Sign Lease renewal and send the original to the office",
+        ),
+        ("Send Sam and Priya the plan", "Sam and Priya the plan"),
+        ("Pay", "Pay"),
+        ("Book the dentist", "Book the dentist"),
+    ] {
+        assert_eq!(strip_verb(title), named);
+    }
+}

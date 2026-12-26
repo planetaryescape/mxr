@@ -492,7 +492,7 @@ async fn a_bill_due_in_five_days_shows_up_three_days_early_once_and_opens_its_em
         today
             .empty_state
             .as_deref()
-            .map(|s| s.starts_with("Nothing needs you. Pay council tax comes up on ")),
+            .map(|s| s.starts_with("Nothing needs you. Pay council tax is due on ")),
         Some(true)
     );
 

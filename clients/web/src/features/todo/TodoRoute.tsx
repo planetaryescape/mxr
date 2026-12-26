@@ -1,3 +1,4 @@
+import { ActionKey } from "@/components/ActionKey";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -274,9 +275,6 @@ function Bands({
     ready: firstRow !== undefined,
     alone: items.length === 1 && runway.catchup_count === 0,
   });
-  const catchupHint = useHint("todo", "todo.catchup", {
-    ready: runway.catchup_count > 0,
-  });
   const { dismiss: dismissRunwayHint } = runwayHint;
   const closeHint = useActiveHintDismiss();
 
@@ -413,10 +411,8 @@ function Bands({
     setCursorId(next.todo.id);
   };
   const actionable = current && current.band !== "done" ? current.todo : undefined;
-  const openView = (view: "catchup" | "expired") => {
-    if (view === "catchup") catchupHint.dismiss();
+  const openView = (view: "catchup" | "expired") =>
     getRuntimeNavigate().navigate(`/todos?view=${view}`);
-  };
 
   useShortcutScope("todo", !params.threadId || activePane !== "reader");
   useScopeController("todo", {
@@ -533,15 +529,12 @@ function Bands({
               <Link
                 to="/todos"
                 search={{ view: "catchup" }}
-                onClick={catchupHint.dismiss}
                 className="text-text-1 underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >
                 {runway.catchup_count === 1 ? "Go through it" : "Go through the older ones"}
               </Link>
+              <ActionKey id="todo.catchup" className="ml-2 pointer-coarse:hidden" />
             </p>
-            {catchupHint.hint ? (
-              <PageHint hint={catchupHint.hint} onDismiss={catchupHint.dismiss} />
-            ) : null}
           </div>
         ) : null}
 

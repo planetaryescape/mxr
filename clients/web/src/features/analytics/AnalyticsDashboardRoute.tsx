@@ -63,7 +63,7 @@ const DASHBOARDS: { id: DashboardId; label: string; description: string; ranged:
   {
     id: "subscriptions",
     label: "Newsletters",
-    description: "What you subscribe to, and how much of it you open.",
+    description: "What you subscribe to, and how much of it you read.",
     ranged: false,
   },
   {

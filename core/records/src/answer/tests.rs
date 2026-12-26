@@ -243,3 +243,32 @@ fn a_hotel_search_with_no_hotel_shows_the_bookings() {
         vec!["booking"]
     );
 }
+
+#[test]
+fn a_word_for_a_kind_also_finds_a_record_with_that_word_in_its_title() {
+    let booking = record(
+        "stay",
+        "booking",
+        "Casa Azul",
+        "Two nights",
+        None,
+        None,
+        2026,
+    );
+    let filed_as_receipt = record(
+        "table",
+        "receipt",
+        "Osteria",
+        "Reservation MXR-57514",
+        None,
+        None,
+        2026,
+    );
+    let laptop = record("laptop", "receipt", "Dell", "Laptop", None, None, 2026);
+    let records = [booking, filed_as_receipt, laptop];
+    for query in ["reservation", "reservations"] {
+        let mut found = ids(query, &records, &[None, None, None]);
+        found.sort();
+        assert_eq!(found, vec!["stay", "table"], "{query}");
+    }
+}

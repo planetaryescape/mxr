@@ -1928,8 +1928,9 @@ struct SnoozePresetsQuery {
 
 /// Presets resolved by the daemon's `ResolveTime`, in the browser's zone,
 /// so the time a preset shows is the time the web app stores. A preset that
-/// has passed (tonight, after the evening hour) is left out, and so is one on
-/// the same day as an earlier preset (the weekend, on a Friday).
+/// has passed (tonight, after the evening hour) is left out. Two presets can
+/// name the same day (Monday and in 3 days, on a Friday): a caller may ask for
+/// either by its id.
 async fn snooze_presets(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1975,7 +1976,6 @@ async fn snooze_presets(
         ),
         None => None,
     };
-    let mut days = std::collections::HashSet::new();
     let presets = presets
         .into_iter()
         .zip(answers)
@@ -1984,21 +1984,13 @@ async fn snooze_presets(
             ResponseData::ResolvedTime {
                 resolution: Some(resolution),
                 ..
-            } => {
-                let day = DateTime::parse_from_rfc3339(&resolution.choices.first()?.local)
-                    .ok()
-                    .map(|local| local.date_naive());
-                if day.is_some_and(|day| !days.insert(day)) {
-                    return None;
-                }
-                Some(json!({
-                    "id": name,
-                    "name": name,
-                    "label": label,
-                    "wakeAt": resolution.at,
-                    "description": resolution.description,
-                }))
-            }
+            } => Some(json!({
+                "id": name,
+                "name": name,
+                "label": label,
+                "wakeAt": resolution.at,
+                "description": resolution.description,
+            })),
             _ => None,
         })
         .collect::<Vec<_>>();

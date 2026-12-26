@@ -2285,7 +2285,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D254: An open tab takes over a waiting send
 
-**Chosen**: When the tab that counts down a send closes, a tab that is already open shows the countdown and its Undo.
+**Chosen**: When the tab that counts down a send closes, a tab that is already open shows the countdown and its Undo. It waits three seconds first, so a tab that only reloads keeps its own countdown.
 
 **Considered**: Only the next new tab, as in D247.
 
@@ -2392,3 +2392,63 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On a phone, every link opened behind the assistant until the person closed it.
 
 **Trade-offs accepted**: On a phone, a person opens the assistant again after a reload.
+
+## D265: One toast holds every email that waits to go out
+
+**Chosen**: When two or more emails wait, one toast lists them. Each has its recipient, its subject, its own countdown and its own Undo. `u` stops the newest. While another email still waits, a stopped one stays in Drafts and does not open. The last one opens in the composer, as before.
+
+**Considered**: One toast for each email.
+
+**Why**: The countdown of the second email took the place of the first, so the first could not be stopped. "Send and next" in Focus makes this common.
+
+**Trade-offs accepted**: A person who stops one of two emails opens it from Drafts.
+
+## D266: A narrow to-do row shows no buttons over its title
+
+**Chosen**: When the list is narrow, a row keeps only its Done box. "email" and "details" are in the to-do itself and on their keys.
+
+**Considered**: Cutting the title to make room.
+
+**Why**: At 1024 px the buttons covered the title.
+
+**Trade-offs accepted**: On a narrow list, a mouse user opens the to-do first.
+
+## D267: Activity records what happened, not what was asked
+
+**Chosen**: Looking at the unsubscribe box makes no entry. A failed unsubscribe makes no "Unsubscribed" entry. A page that only opened says so. A success names the sender, and says if old mail was cleared. Opening the same conversation several times in a row is one line with a count.
+
+**Considered**: Recording each request, as before.
+
+**Why**: Activity said "Unsubscribed and cleared old mail" to a person who chose "Keep it".
+
+**Trade-offs accepted**: Activity does not list a failed unsubscribe. The toast tells the person at the time.
+
+## D268: "Help sort" counts the emails that it shows
+
+**Chosen**: The line on Now counts only the emails that mxr asks about today. With none to ask about, it shows the normal line about new mail.
+
+**Considered**: Counting every unsure email of the last 14 days, as before.
+
+**Why**: It said "Help sort 11 emails" and opened an empty list.
+
+**Trade-offs accepted**: The older unsure emails show only on their rows, with "Not sure".
+
+## D269: Keys act on the open email, or on nothing
+
+**Chosen**: When an email is open, `r`, `e` and the other mail keys act on it, even when the list beside it does not hold it. They never fall back to the first row.
+
+**Considered**: Moving to the first row when the list does not hold the open email, as before.
+
+**Why**: With an old email open from Analytics, `r` started a reply to a different person and `e` archived a different email.
+
+**Trade-offs accepted**: In that state no row is highlighted until the person presses `j` or `k`.
+
+## D270: In a narrow list, a row's buttons are icons
+
+**Chosen**: The buttons that show on hover show their key and name when the list is 768 pixels wide or more. Below that each is an icon, and a tooltip gives the name and the key.
+
+**Considered**: Names from 576 pixels, as before.
+
+**Why**: Beside an open email, "archive" came up under the middle of the row, so a click to open the email archived it.
+
+**Trade-offs accepted**: On a narrow list, the keys of the buttons show only in the tooltip.

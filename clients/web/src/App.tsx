@@ -51,7 +51,8 @@ declare module "@tanstack/react-router" {
 export default function App() {
   const toastPosition = useRouterState({
     router,
-    select: (state) => (state.location.pathname === "/focus" ? "top-right" : "bottom-left"),
+    select: (state) =>
+      state.location.pathname === "/focus" && window.innerWidth < 768 ? "top-right" : "bottom-left",
   });
 
   return (

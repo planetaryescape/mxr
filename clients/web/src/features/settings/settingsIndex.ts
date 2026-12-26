@@ -17,7 +17,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   {
     section: "theme",
     label: "Row height",
-    words: "density compact comfortable spacing size font text bigger larger",
+    words: "density compact comfortable spacing size bigger larger taller",
   },
   { section: "theme", label: "Motion", words: "animation reduce transitions movement" },
   { section: "theme", label: "Contrast", words: "accessibility stronger text legibility" },

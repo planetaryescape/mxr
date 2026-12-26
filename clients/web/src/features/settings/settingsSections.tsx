@@ -128,7 +128,7 @@ export const SECTION_GROUPS: readonly (readonly SettingsSection[])[] = [
     },
     {
       id: "marginalia",
-      label: "Newsletter app (Marginalia)",
+      label: "Marginalia",
       description: "Send newsletters to Marginalia, a separate reading app.",
       icon: BookOpenText,
       render: () => <MarginaliaSection />,

@@ -389,7 +389,7 @@ pub async fn handle_request_with_peer(
                     account_id_for_activity.as_deref(),
                     ok,
                 ) {
-                    crate::activity::mapper::attach_undo(&mut entry, &response);
+                    crate::activity::mapper::attach_outcome(&mut entry, &response);
                     state.activity.record(entry);
                 }
                 crate::chimes::play_for_request_response(state, msg.source, req, &response);
@@ -2542,6 +2542,14 @@ fn response_succeeded(response: &Response) -> bool {
         Response::Ok {
             data: ResponseData::AccountOperation { result },
         } => result.ok || result.saved,
+        Response::Ok {
+            data: ResponseData::UnsubscribePurgeResult { result },
+        } => !matches!(
+            result.status,
+            mxr_protocol::UnsubscribePurgeStatusData::Preview
+                | mxr_protocol::UnsubscribePurgeStatusData::NoMethod
+                | mxr_protocol::UnsubscribePurgeStatusData::Failed
+        ),
         Response::Ok { .. } => true,
         _ => false,
     }

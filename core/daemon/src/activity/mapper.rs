@@ -34,15 +34,23 @@ fn truncate(input: &str, max: usize) -> String {
     }
 }
 
-pub fn attach_undo(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
+/// Adds what only the answer knows: the change to undo, and what an
+/// unsubscribe really did.
+pub fn attach_outcome(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
     let mxr_protocol::Response::Ok { data } = response else {
         return;
     };
+    if let mxr_protocol::ResponseData::UnsubscribePurgeResult { result } = data {
+        entry.action = unsubscribe_action(result).into();
+    }
     let mutation_id = match data {
         mxr_protocol::ResponseData::MutationResult { result } => result.mutation_id.as_deref(),
         mxr_protocol::ResponseData::DeskItemsResolved { mutation_id, .. }
         | mxr_protocol::ResponseData::ThreadsDeferred { mutation_id, .. }
         | mxr_protocol::ResponseData::ModeDone { mutation_id, .. } => mutation_id.as_deref(),
+        mxr_protocol::ResponseData::UnsubscribePurgeResult { result } => {
+            result.mutation_id.as_deref()
+        }
         _ => None,
     };
     let Some(mutation_id) = mutation_id else {
@@ -53,6 +61,16 @@ pub fn attach_undo(entry: &mut OwnedEntry, response: &mxr_protocol::Response) {
         .get_or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
     if let Some(fields) = context.as_object_mut() {
         fields.insert("mutation_id".into(), mutation_id.into());
+    }
+}
+
+fn unsubscribe_action(result: &mxr_protocol::UnsubscribePurgeResultData) -> &'static str {
+    use mxr_protocol::UnsubscribePurgeStatusData as Status;
+    match result.status {
+        Status::ArchiveOnly => "mail.archive",
+        Status::OpenPage => "mail.unsubscribe_page",
+        _ if result.archived_count > 0 => "mail.unsubscribe_purge",
+        _ => "mail.unsubscribe",
     }
 }
 
@@ -279,7 +297,7 @@ pub fn map_request(
         Request::CommitUnsubscribePreview {
             address, archive, ..
         } => (
-            "mail.unsubscribe_preview.commit",
+            "mail.unsubscribe_purge",
             Some("sender"),
             Some(address.clone()),
             Some(serde_json::json!({"archive": archive})),

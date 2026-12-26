@@ -20,6 +20,7 @@ enum ActivityText {
         "mail.route": "Routed a sender",
         "mail.unsubscribe": "Unsubscribed",
         "mail.unsubscribe_purge": "Unsubscribed and cleared old mail",
+        "mail.unsubscribe_page": "Opened an unsubscribe page",
         "mail.calendar_rsvp": "Answered an invite",
         "draft.create": "Started a draft",
         "draft.save": "Saved a draft",

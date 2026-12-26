@@ -17,6 +17,8 @@ const WORDS: Record<string, string> = {
   "mail.route": "Chose where a sender goes",
   "mail.unsubscribe": "Unsubscribed",
   "mail.unsubscribe_purge": "Unsubscribed and cleared old mail",
+  "mail.unsubscribe_page": "Opened an unsubscribe page",
+  "mail.unsubscribe_preview.commit": "Asked to unsubscribe",
   "mail.calendar_rsvp": "Answered an invite",
   "draft.create": "Started a draft",
   "draft.ensure_reply": "Opened a reply",
@@ -94,7 +96,18 @@ export function describeContext(context: unknown): string {
   return typeof name === "string" ? name : "";
 }
 
-export function describeAction(action: string): string {
+function wasOnlyAPreview(context: unknown): boolean {
+  return (
+    typeof context === "object" &&
+    context !== null &&
+    "dry_run" in context &&
+    context.dry_run === true
+  );
+}
+
+export function describeAction(action: string, context?: unknown): string {
+  if (action === "mail.unsubscribe_purge" && wasOnlyAPreview(context))
+    return "Looked at unsubscribing";
   const known = WORDS[action];
   if (known) return known;
   const plain = action.replace(/[._]+/g, " ").trim();

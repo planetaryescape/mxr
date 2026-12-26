@@ -2530,6 +2530,101 @@ async fn unsubscribe_preview_token_allows_only_one_parallel_commit() {
     assert_eq!(fake.sent_drafts().len(), 1);
 }
 
+async fn unsubscribes_in_activity(state: &Arc<AppState>) -> Vec<(String, Option<String>)> {
+    crate::activity::settle(&state.activity).await;
+    let request = IpcMessage {
+        expected_workspace: None,
+        id: 1,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::ListActivity {
+            filter: mxr_protocol::ActivityFilter {
+                target_kind: Some("sender".into()),
+                ..Default::default()
+            },
+            limit: 10,
+            cursor: None,
+        }),
+    };
+    let IpcPayload::Response(Response::Ok {
+        data: ResponseData::ActivityEntries { entries, .. },
+    }) = handle_request(state, &request).await.payload
+    else {
+        panic!("expected activity entries");
+    };
+    entries
+        .into_iter()
+        .map(|entry| (entry.action, entry.about))
+        .collect()
+}
+
+#[tokio::test]
+async fn activity_says_unsubscribed_only_after_an_unsubscribe_that_worked() {
+    let (state, fake) = AppState::in_memory_with_fake().await.unwrap();
+    state
+        .sync_engine
+        .sync_account(state.default_provider().as_ref())
+        .await
+        .unwrap();
+    let state = Arc::new(state);
+    let initial = sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+    for id in &initial.message_ids {
+        let mut envelope = state.store.get_envelope(id).await.unwrap().unwrap();
+        envelope.from.name = Some("Alice Rivers".into());
+        envelope.unsubscribe = mxr_core::types::UnsubscribeMethod::Mailto {
+            address: "off@example.test".into(),
+            subject: None,
+        };
+        state.store.upsert_envelope(&envelope).await.unwrap();
+    }
+
+    let preview = sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+    assert_eq!(unsubscribes_in_activity(&state).await, []);
+
+    fake.fail_sends_after_accepting(true);
+    let failed = sender_unsubscribe_result(
+        sender_unsubscribe(&state, false, true, preview.preview_token).await,
+    );
+    assert_eq!(
+        failed.status,
+        mxr_protocol::UnsubscribePurgeStatusData::Failed
+    );
+    assert_eq!(unsubscribes_in_activity(&state).await, []);
+}
+
+#[tokio::test]
+async fn activity_names_the_sender_and_says_if_old_mail_was_cleared() {
+    for (archive, action) in [
+        (false, "mail.unsubscribe"),
+        (true, "mail.unsubscribe_purge"),
+    ] {
+        let (state, _fake) = AppState::in_memory_with_fake().await.unwrap();
+        state
+            .sync_engine
+            .sync_account(state.default_provider().as_ref())
+            .await
+            .unwrap();
+        let state = Arc::new(state);
+        let initial =
+            sender_unsubscribe_result(sender_unsubscribe(&state, true, false, None).await);
+        for id in &initial.message_ids {
+            let mut envelope = state.store.get_envelope(id).await.unwrap().unwrap();
+            envelope.from.name = Some("Alice Rivers".into());
+            envelope.unsubscribe = mxr_core::types::UnsubscribeMethod::Mailto {
+                address: "off@example.test".into(),
+                subject: None,
+            };
+            state.store.upsert_envelope(&envelope).await.unwrap();
+        }
+        let preview =
+            sender_unsubscribe_result(sender_unsubscribe(&state, true, archive, None).await);
+        sender_unsubscribe(&state, false, archive, preview.preview_token).await;
+        assert_eq!(
+            unsubscribes_in_activity(&state).await,
+            [(action.to_string(), Some("Alice Rivers".to_string()))]
+        );
+    }
+}
+
 fn config_account(key: &str, name: &str, is_default: bool) -> AccountConfigData {
     AccountConfigData {
         key: key.into(),

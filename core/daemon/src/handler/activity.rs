@@ -109,6 +109,7 @@ async fn attach_mail_names(state: &AppState, entries: &mut [ActivityEntry]) -> s
             messages: ids_of("message"),
             threads: ids_of("thread"),
             drafts: ids_of("draft"),
+            senders: ids_of("sender"),
         })
         .await?;
     for entry in entries.iter_mut().filter(|entry| !entry.redacted) {

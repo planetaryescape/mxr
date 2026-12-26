@@ -3,6 +3,7 @@ import { Pause, Play, RefreshCw, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { groupByDay, toggleAll } from "./activityRuns";
 import {
   fetchActivityCount,
   fetchActivityList,
@@ -40,7 +41,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { undoHistoryMutation } from "@/features/mailbox/api";
-import { formatDay, formatTime, plural } from "@/lib/format";
+import { formatTime, plural } from "@/lib/format";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 const WINDOWS = {
@@ -74,13 +75,6 @@ const TIERS: readonly (readonly [ActivityTier | "any", string])[] = [
 
 interface ActivityBrowserProps {
   embedded?: boolean;
-}
-
-function toggle<T>(set: Set<T>, item: T): Set<T> {
-  const next = new Set(set);
-  if (next.has(item)) next.delete(item);
-  else next.add(item);
-  return next;
 }
 
 export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
@@ -174,7 +168,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
 
   const entries: ActivityEntry[] = list.data?.entries ?? [];
 
-  const days = groupByDay(entries);
+  const days = groupByDay(entries, technical);
 
   const recording = paused ? (
     <div className="mb-4 flex flex-wrap items-center gap-3 border border-rule px-3 py-2">
@@ -264,13 +258,14 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
           <section key={day.label} aria-label={day.label} className="mb-6">
             <SectionHeading className="mb-1 px-2">{day.label}</SectionHeading>
             <ul>
-              {day.entries.map((entry) => (
+              {day.runs.map(({ entry, ids }) => (
                 <Entry
                   key={entry.id}
                   entry={entry}
+                  times={ids.length}
                   technical={technical}
-                  selected={selectedIds.has(entry.id)}
-                  onSelect={() => setSelectedIds(toggle(selectedIds, entry.id))}
+                  selected={ids.every((id) => selectedIds.has(id))}
+                  onSelect={() => setSelectedIds(toggleAll(selectedIds, ids))}
                   onUndo={
                     entry.mutation_id
                       ? () => entry.mutation_id && undoMut.mutate(entry.mutation_id)
@@ -380,19 +375,9 @@ export function ActivityRoute() {
   return <ActivityBrowser />;
 }
 
-function groupByDay(entries: readonly ActivityEntry[]) {
-  const days: { label: string; entries: ActivityEntry[] }[] = [];
-  for (const entry of entries) {
-    const label = formatDay(new Date(entry.ts));
-    const last = days.at(-1);
-    if (last?.label === label) last.entries.push(entry);
-    else days.push({ label, entries: [entry] });
-  }
-  return days;
-}
-
 function Entry({
   entry,
+  times,
   technical,
   selected,
   onSelect,
@@ -400,13 +385,14 @@ function Entry({
   undoing,
 }: {
   entry: ActivityEntry;
+  times: number;
   technical: boolean;
   selected: boolean;
   onSelect: () => void;
   onUndo?: () => void;
   undoing: boolean;
 }) {
-  const what = describeAction(entry.action);
+  const what = describeAction(entry.action, entry.context);
   const time = formatTime(new Date(entry.ts));
   const about = entry.redacted ? "Details erased" : (entry.about ?? describeContext(entry.context));
   return (
@@ -421,6 +407,7 @@ function Entry({
         <p className="type-body break-words text-text-1">
           {what}
           {about ? <span className="text-text-2"> · {about}</span> : null}
+          {times > 1 ? <span className="text-text-2"> · {times} times</span> : null}
         </p>
         {technical ? (
           <p className="type-meta break-all text-text-2">
@@ -438,7 +425,14 @@ function Entry({
         ) : null}
       </div>
       {onUndo ? (
-        <Button type="button" variant="outline" size="sm" disabled={undoing} onClick={onUndo}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="-my-1.5"
+          disabled={undoing}
+          onClick={onUndo}
+        >
           <Undo2 className="size-3.5" />
           Undo
         </Button>

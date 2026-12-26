@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.398](https://github.com/planetaryescape/mxr/compare/v0.6.397...v0.6.398) (2026-12-26)
+
+
+### Bug Fixes
+
+* keep personal mail when you unsubscribe and clear a sender ([#1514](https://github.com/planetaryescape/mxr/issues/1514)) ([963b337](https://github.com/planetaryescape/mxr/commit/963b3371832bc6b425180db8e13e6c5a0bc5c5c5))
+* keep the letter as it was typed, and read names with a comma ([#1511](https://github.com/planetaryescape/mxr/issues/1511)) ([742b473](https://github.com/planetaryescape/mxr/commit/742b473418e067357cf38ff0efabd59547824d46))
+* one key press acts on one email, and an open letter stays open ([#1513](https://github.com/planetaryescape/mxr/issues/1513)) ([fbb07ae](https://github.com/planetaryescape/mxr/commit/fbb07aebd104ce739d0898d549b80c7e427b8141))
+
+
+### Documentation
+
+* give exact steps for the Google verification video ([#1509](https://github.com/planetaryescape/mxr/issues/1509)) ([b8bfb2b](https://github.com/planetaryescape/mxr/commit/b8bfb2b3020997fc211e50707dc91e51fc16f236))
+* record two setup problems and the website upload that works ([#1510](https://github.com/planetaryescape/mxr/issues/1510)) ([87c400e](https://github.com/planetaryescape/mxr/commit/87c400e5ab054947c77e4e634a55c6f7e572e33a))
+
 ## [0.6.397](https://github.com/planetaryescape/mxr/compare/v0.6.396...v0.6.397) (2026-12-26)
 
 

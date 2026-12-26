@@ -65,6 +65,7 @@ import {
   type FilterSearch,
   type MessagesFilter,
 } from "./filters";
+import { ConversationSkeleton } from "./ConversationSkeleton";
 import { MessagesList } from "./MessagesList";
 import {
   afterDone,
@@ -532,7 +533,9 @@ function MessagesBody({
   useEffect(() => {
     if (!resume) return;
     const giveUp = setTimeout(() => {
-      if (!useComposeUi.getState().expected) return;
+      const { expected, loseExpected } = useComposeUi.getState();
+      if (!expected) return;
+      loseExpected();
       setResume(null);
       toast.info("The conversation isn't open yet", {
         description: "Reply again when you see it.",
@@ -978,7 +981,9 @@ function MessagesBody({
           >
             {page ? (
               <div className="reader-arrive flex min-h-0 min-w-0 flex-1">
-                <Suspense fallback={null}>
+                <Suspense
+                  fallback={<ConversationSkeleton name={page.row.title} onBack={clearSelection} />}
+                >
                   <PersonPane
                     page={page}
                     topic={topic}
@@ -1047,7 +1052,7 @@ function MessagesBody({
                 backLabel="Back to Messages"
               />
             ) : selectedId ? (
-              <div className="flex-1" aria-busy="true" />
+              <ConversationSkeleton name={openedRow?.title} onBack={clearSelection} />
             ) : null}
           </ResizablePanel>
         ) : null}

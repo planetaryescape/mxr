@@ -1,6 +1,5 @@
 import { ActionKey } from "@/components/ActionKey";
 import {
-  ArrowLeft,
   Check,
   ListTodo,
   MessageSquareReply,
@@ -24,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { mergePeople, refreshMessages, type MergeSuggestion, type PersonPage } from "./api";
 
 import { ConversationView } from "./Conversation";
+import { BackToMessages } from "./ConversationSkeleton";
 import { ConversationPeople } from "./ConversationPeople";
 import { GotItBar } from "./GotItBar";
 import { type Arrival } from "./messagesView";
@@ -104,16 +104,7 @@ export function PersonPane(props: PersonPaneProps) {
         publishTitle={false}
         titleTestId="person-name"
         purposeTestId="relationship-line"
-        eyebrow={
-          <button
-            type="button"
-            onClick={props.onBack}
-            aria-label="Back to Messages"
-            className="inline-flex min-h-6 items-center gap-1 py-0.5 hover:text-text-1 md:hidden"
-          >
-            <ArrowLeft className="size-3" /> Messages
-          </button>
-        }
+        eyebrow={<BackToMessages onBack={props.onBack} />}
         title={row.title}
         titleContent={<PersonIdentity row={row} interactive={!props.loading} />}
         purpose={page.relationship_line}

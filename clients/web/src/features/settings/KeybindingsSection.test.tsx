@@ -55,22 +55,27 @@ describe("KeybindingsSection", () => {
   it("names a conflict and keeps Save off", async () => {
     updateKeys.mockResolvedValue(
       answer({
-        problems: ["mail.archive: web scope `list`: `s` is bound to mail.archive, mail.star"],
+        problems: [
+          "[actions] mail.archive: web scope `list`: `s` is bound to mail.archive, mail.star",
+          "[actions] mail.archive: TUI context `list`: `s` is bound to mail.archive, mail.star",
+        ],
       }),
     );
     renderSection();
     const { input, save, form } = editArchive();
     fireEvent.change(input, { target: { value: "s" } });
-    expect(await form.findByText(/is bound to mail.archive, mail.star/)).toBeVisible();
+    expect(await form.findByText("s is already used by Star or unstar.")).toBeVisible();
     expect(save).toBeDisabled();
     expect(updateKeys).not.toHaveBeenCalledWith(expect.anything(), false);
   });
 
-  it("keeps the change to one shortcut when the other one is saved", async () => {
+  it("saves both shortcuts of one row together", async () => {
     updateKeys.mockResolvedValue(answer({ saved: true }));
     renderSection();
     fireEvent.click(screen.getAllByLabelText("Change keys for Undo last action")[0]!);
-    const [first, second] = screen.getAllByLabelText(/Keys for Undo last action/);
+    const [first, second] = screen.getAllByLabelText(/eys for Undo last action/, {
+      selector: "input",
+    });
     expect(first).toHaveFocus();
     fireEvent.change(first!, { target: { value: "u, y" } });
     fireEvent.change(second!, { target: { value: "Mod+Shift+u" } });
@@ -78,6 +83,10 @@ describe("KeybindingsSection", () => {
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     await waitFor(() => expect(first).not.toBeInTheDocument());
-    expect(second).toHaveValue("Mod+Shift+u");
+    expect(second).not.toBeInTheDocument();
+    expect(updateKeys.mock.calls.filter(([, dryRun]) => !dryRun)).toEqual([
+      [{ kind: "set_action", id: "mail.undo", keys: ["u", "y"] }, false],
+      [{ kind: "set_action", id: "mail.undo-chord", keys: ["Mod+Shift+u"] }, false],
+    ]);
   });
 });

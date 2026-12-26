@@ -29,6 +29,7 @@ export interface RowProps extends Omit<ComponentPropsWithoutRef<"li">, "children
   time?: ReactNode;
   verbs?: ReactNode;
   verbsOnTouch?: boolean;
+  verbsKeepPlace?: boolean;
   renderMain?: (content: ReactNode, className: string) => ReactNode;
   hint?: ReactNode;
   accountId?: string | null;
@@ -70,6 +71,7 @@ export const Row = memo(function Row({
   time,
   verbs,
   verbsOnTouch = true,
+  verbsKeepPlace = false,
   renderMain,
   hint,
   accountId,
@@ -147,6 +149,7 @@ export const Row = memo(function Row({
                     !over &&
                     "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden",
                   verbs && lit && "pointer-coarse:hidden",
+                  verbs && verbsKeepPlace && "max-sm:pointer-coarse:flex!",
                   verbs && !verbsOnTouch && "pointer-coarse:@max-xl/list:flex!",
                 )}
               >
@@ -160,9 +163,12 @@ export const Row = memo(function Row({
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
                   over && VERBS_OVER,
                   wrapping === "phone" && "max-sm:-my-0.5",
+                  over && "pointer-coarse:-my-0.5",
                   over && (lit ? "bg-selection" : "bg-background"),
                   "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                   lit && "pointer-coarse:flex",
+                  verbsKeepPlace && "max-sm:pointer-coarse:flex",
+                  verbsKeepPlace && !lit && "max-sm:pointer-coarse:invisible",
                   !verbsOnTouch && "pointer-coarse:@max-xl/list:hidden!",
                 )}
               >

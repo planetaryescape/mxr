@@ -49,11 +49,13 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
       ...items,
       ...batch.map((entry) => ({ id: entry.id, name: entry.file.name })),
     ]);
+    let failing = fileList[0]?.name ?? "";
     try {
       if (!(await supportsDraftAttachmentUpload()))
         throw new Error("This version of mxr cannot store attachments. Update mxr first.");
       let revision = current.revision;
       for (const { id, file } of batch) {
+        failing = file.name;
         const bytes = await file.arrayBuffer();
         const digest = await crypto.subtle.digest("SHA-256", bytes);
         const sha256 = Array.from(new Uint8Array(digest), (byte) =>
@@ -113,7 +115,7 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
         setUploadProgress((items) => items.filter((item) => item.id !== id));
       }
     } catch (error) {
-      toast.error("Attachment failed", { description: errorMessage(error) });
+      toast.error(`Couldn't attach ${failing}`, { description: errorMessage(error) });
     } finally {
       setUploading((value) => Math.max(0, value - fileList.length));
       const batchIds = new Set<string>(batch.map((entry) => entry.id));

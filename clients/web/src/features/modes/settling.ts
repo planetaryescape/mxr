@@ -1,10 +1,11 @@
 import { useTodoHidden } from "@/features/todo/todoVerbs";
-
 import { useUpdatesHidden } from "@/features/updates/updatesVerbs";
+import { useDelayedPending } from "@/hooks/useDelayedPending";
 
 import { useModeDone, type HiddenByMode } from "./modeDone";
 
-const SETTLING_CLASS = "opacity-60 transition-opacity delay-300 duration-base";
+const DIMMED = "text-text-3";
+const DIM_AFTER_MS = 300;
 
 interface PendingLines {
   todos: boolean;
@@ -30,5 +31,9 @@ export function useSettling(place: string): { "aria-busy"?: true; className?: st
   const todos = useTodoHidden((s) => s.hidden.size > 0 || s.leaving.size > 0);
   const notices = useUpdatesHidden((s) => s.hidden.size > 0 || s.leaving.size > 0);
   const settling = useModeDone((s) => isSettling(place, s.hidden, { todos, notices }));
-  return settling ? { "aria-busy": true, className: SETTLING_CLASS } : {};
+  const dimmed = useDelayedPending(settling, DIM_AFTER_MS) === "skeleton";
+  return {
+    ...(settling ? { "aria-busy": true } : {}),
+    ...(dimmed ? { className: DIMMED } : {}),
+  };
 }

@@ -2595,10 +2595,20 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D285: A count is exact only when the whole list is fresh
 
-**Chosen**: While an undo runs, the lists keep the mail that they had before the change, and read it again once when the undo ends. A list of up to 600 rows is always read again as a whole. In a longer list, the page reads only the part that you see. Until it has read the rest, the count shows a plus ("750+ conversations"), and Select all reads the rest before it says "All".
+**Chosen**: While an undo runs, the lists keep the mail that they had before the change, and read it again once when the undo ends. They wait 30 seconds at most. An undo with no answer after 20 seconds (longer for a large one) says so and offers Retry. A list of up to 600 rows is always read again as a whole. In a longer list, the page reads only the part that you see. Until it has read the rest, the count shows a plus ("750+ conversations"), and Select all reads the rest before it says "All".
 
 **Considered**: Reading only the rows in view for each list, as before.
 
 **Why**: After the undo of a large archive, the page counted old rows. It said 222 conversations when there were 239, and "All 233 selected" was false.
 
-**Trade-offs accepted**: A change in a list of 151 to 600 rows needs up to three more requests. New mail does not show during an undo.
+**Trade-offs accepted**: A change in a list of 151 to 600 rows needs up to three more requests. New mail does not show during the first 30 seconds of an undo.
+
+## D286: A reply key starts a letter, or says why not
+
+**Chosen**: `r`, `a` and `f` have two results. A letter starts, or a message says "You can't reply from here" and how to go on. The words typed after a refused key do nothing. In Messages, the letter counts as started from the key press: the words typed while the conversation loads go into it. Esc or a click stops a letter that has not opened yet. After five seconds mxr gives up and says so.
+
+**Considered**: A reply from a to-do on Now to its email. That would differ from Todos, where the same key refuses.
+
+**Why**: On Now, `r` on a to-do did nothing, and "Hi please" then marked the to-do as done. In Messages on a slow connection, the same words pinned the person.
+
+**Trade-offs accepted**: A person who wants to answer from a to-do opens the email first.

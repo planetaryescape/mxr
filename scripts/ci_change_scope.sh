@@ -143,7 +143,7 @@ classify_path() {
 # diff still counts.
 normalize_lock() {
   awk 'BEGIN { RS = ""; ORS = "\n\n" }
-    !/\nsource = / && /\nname = "mxr(-[a-z0-9-]+)?"\n/ { sub(/\nversion = "[^"]*"/, "\nversion = \"*\"") }
+    !/\nsource = / && /\nname = "(mail-events|mxr(-[a-z0-9-]+)?)"\n/ { sub(/\nversion = "[^"]*"/, "\nversion = \"*\"") }
     { print }'
 }
 

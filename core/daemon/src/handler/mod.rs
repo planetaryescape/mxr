@@ -3543,7 +3543,7 @@ async fn set_private_file_permissions(_path: &Path) -> Result<(), mxr_core::MxrE
 }
 
 fn sanitized_attachment_filename(filename: &str, attachment_id: &mxr_core::AttachmentId) -> String {
-    const MAX_ATTACHMENT_FILENAME_BYTES: usize = 220;
+    const MAX_ATTACHMENT_FILENAME_BYTES: usize = 200;
     const MAX_EXTENSION_BYTES: usize = 16;
 
     let candidate = std::path::Path::new(filename)

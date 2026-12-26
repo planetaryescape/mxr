@@ -49,6 +49,22 @@ fn sanitized_attachment_filename_rejects_special_or_unsafe_components() {
     }
 }
 
+#[test]
+fn an_attachment_with_a_long_name_fits_in_a_file_name_with_its_prefix() {
+    let target_dir = tempfile::tempdir().unwrap();
+    for filename in [format!("{}.pdf", "a".repeat(316)), "\u{8acb}".repeat(120)] {
+        let attachment_id = mxr_core::AttachmentId::from_provider_id("test", &filename);
+        let sanitized = sanitized_attachment_filename(&filename, &attachment_id);
+        let path = target_dir
+            .path()
+            .join(format!("{}.{sanitized}", uuid::Uuid::now_v7()));
+
+        std::fs::write(&path, b"saved").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"saved");
+        assert_eq!(sanitized.ends_with(".pdf"), filename.ends_with(".pdf"));
+    }
+}
+
 #[tokio::test]
 async fn dispatch_list_envelopes_by_label() {
     let state = Arc::new(AppState::in_memory().await.unwrap());

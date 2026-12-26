@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { ATTACHMENT_TOAST_ID } from "@/features/desktop/failedDownload";
 import { downloadAttachment, openAttachment } from "@/features/mailbox/api";
 import type { AttachmentView } from "@/features/mailbox/types";
 import { cn, formatBytes } from "@/lib/utils";
@@ -34,6 +35,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
               attachmentId: attachment.id,
             });
       toast.success(result.opened ? "Opening attachment" : "Attachment downloaded", {
+        id: ATTACHMENT_TOAST_ID,
         description:
           action === "open" && !result.opened
             ? `${result.filename} · open it from Downloads`
@@ -41,6 +43,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
       });
     } catch (error) {
       toast.error(action === "open" ? "Open failed" : "Download failed", {
+        id: ATTACHMENT_TOAST_ID,
         description: error instanceof Error ? error.message : String(error),
       });
     } finally {

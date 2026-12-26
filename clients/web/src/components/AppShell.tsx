@@ -19,6 +19,7 @@ import {
   SidebarResizeHandle,
 } from "@/components/ui/resizable";
 import { fetchAccounts } from "@/features/accounts/api";
+import { useFailedDownloads } from "@/features/desktop/failedDownload";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
 import { chimeSettingsQuery } from "@/features/sound/api";
@@ -172,6 +173,7 @@ export function AppShell() {
   const mountLauncher = useOnceTrue(launcherOpen);
   useNewMessageEvent();
   useDesktopMenu();
+  useFailedDownloads();
   useDesktopBadge();
   const mountCompose = useOnceTrue(composing);
   const mountDialogs = useOnceTrue(mailDialog);

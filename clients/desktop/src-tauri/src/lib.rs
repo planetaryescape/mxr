@@ -835,7 +835,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             open_externally(&url);
             tauri::webview::NewWindowResponse::Deny
         })
-        .on_download(move |_webview, event| {
+        .on_download(move |webview, event| {
             let shell = dl_app.state::<Arc<Shell>>();
             match event {
                 DownloadEvent::Requested { url, destination } => {
@@ -847,6 +847,25 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                     };
                     *destination =
                         downloads::destination(&dir, destination.file_name(), |p| p.exists());
+                    true
+                }
+                DownloadEvent::Finished {
+                    url,
+                    path,
+                    success: false,
+                } => {
+                    let page = webview.url().ok();
+                    if downloads::is_from_bridge(&url, shell.bridge().as_ref())
+                        && page.is_some_and(|page| {
+                            downloads::is_from_bridge(&page, shell.bridge().as_ref())
+                        })
+                    {
+                        let name = path
+                            .as_deref()
+                            .and_then(std::path::Path::file_name)
+                            .map_or("The file".into(), std::ffi::OsStr::to_string_lossy);
+                        let _ = webview.eval(downloads::failed_script(&name));
+                    }
                     true
                 }
                 _ => true,

@@ -10093,6 +10093,37 @@
           "type": "object"
         },
         {
+          "description": "Change several actions as one: the keys for each id, or null for its\ndefault keys. Two actions can exchange keys this way.",
+          "properties": {
+            "keys": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "propertyNames": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "kind": {
+              "enum": [
+                "actions"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "keys",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Turn single-character shortcuts on or off.",
           "properties": {
             "kind": {
@@ -27794,7 +27825,7 @@
           "type": "object"
         },
         {
-          "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
+          "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only, and `line_id` narrows that to one line of the digest:\nthe emails in its `message_ids`. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
           "properties": {
             "account_id": {
               "oneOf": [
@@ -27821,6 +27852,12 @@
             },
             "dry_run": {
               "type": "boolean"
+            },
+            "line_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "selection_token": {
               "type": [

@@ -1,4 +1,4 @@
-import { useMutation, useQueries } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -49,23 +49,20 @@ function byLabel(hints: readonly ShortcutHint[]): HintRow[] {
   return [...rows.values()];
 }
 
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const NEXT_START = "The terminal app uses this the next time it starts.";
+
 function useSaved(onSaved: (update: KeysUpdate) => void) {
   return useMutation({
-    mutationFn: async ([first, ...others]: readonly [KeysChange, ...KeysChange[]]) => {
-      const update = await updateKeys(first, false);
-      return others.reduce(async (earlier, change) => {
-        const last = await earlier;
-        if (!last.saved) return last;
-        applyServedKeymap(last.keymap);
-        return updateKeys(change, false);
-      }, Promise.resolve(update));
-    },
+    mutationFn: (change: KeysChange) => updateKeys(change, false),
     onSuccess: (update) => {
       if (!update.saved) return;
       applyServedKeymap(update.keymap);
       onSaved(update);
     },
-    onError: (error) => toast.error("Couldn't save your shortcuts", { description: String(error) }),
+    onError: (error) =>
+      toast.error("Couldn't save your shortcuts", { description: reasonOf(error) }),
   });
 }
 
@@ -113,7 +110,7 @@ export function KeybindingsSection() {
   const toggle = useSaved((update) =>
     toast.success(
       update.keymap.single_keys ? "Single-key shortcuts are on" : "Single-key shortcuts are off",
-      { description: "The terminal app uses this the next time it starts." },
+      { description: NEXT_START },
     ),
   );
 
@@ -126,7 +123,7 @@ export function KeybindingsSection() {
         checked={singleKeys}
         onChange={(on) => {
           if (refuseWhileDaemonDown("change keys")) return;
-          toggle.mutate([{ kind: "single_keys", on }]);
+          toggle.mutate({ kind: "single_keys", on });
         }}
       />
       <NewMessageShortcutRow />
@@ -215,10 +212,17 @@ export function KeybindingsSection() {
 
 const sameKeys = (a: readonly string[], b: readonly string[]) => a.join("\n") === b.join("\n");
 
-function several(changes: readonly KeysChange[]): [KeysChange, ...KeysChange[]] | null {
-  const [first, ...others] = changes;
-  return first ? [first, ...others] : null;
+type NewKeys = readonly (readonly [id: string, keys: string[] | null])[];
+
+function changeOf(all: NewKeys): KeysChange {
+  const [first, ...others] = all;
+  if (!first || others.length > 0) return { kind: "actions", keys: Object.fromEntries(all) };
+  const [id, keys] = first;
+  return keys ? { kind: "set_action", id, keys } : { kind: "reset_action", id };
 }
+
+const inTerminal = (update: KeysUpdate | undefined, id: string) =>
+  update?.keymap.actions.find((action) => action.id === id)?.clients.includes("tui") ?? false;
 
 function KeyEditor({
   label,
@@ -248,37 +252,47 @@ function KeyEditor({
       changed: !sameKeys(keys, chordsOf(action)),
     };
   });
-  const previews = useQueries({
-    queries: fields.map(({ id, keys, changed }) => ({
-      queryKey: ["keymap", "preview", id, keys],
-      queryFn: () => updateKeys({ kind: "set_action", id, keys }, true),
-      enabled: changed,
-      retry: false,
-      staleTime: 0,
-    })),
+  const ids = actions.map(({ id }) => id);
+  const changes = fields.filter(({ changed }) => changed);
+  const change = changeOf(changes.map(({ id, keys }) => [id, keys]));
+  const settled = fields.every((field) => field.settled);
+  const inBoth = fields.flatMap(({ keys }, at) =>
+    keys.filter((key) => fields.slice(0, at).some((earlier) => earlier.keys.includes(key))),
+  );
+  const preview = useQuery({
+    queryKey: ["keymap", "preview", change],
+    queryFn: () => updateKeys(change, true),
+    enabled: changes.length > 0 && inBoth.length === 0,
+    retry: false,
+    staleTime: 0,
   });
-  const done = (what: string) => () => {
-    toast.success(what, {
-      description: "The terminal app uses this the next time it starts.",
-    });
+  const done = (what: string) => (update: KeysUpdate) => {
+    toast.success(
+      what,
+      ids.some((id) => inTerminal(update, id)) ? { description: NEXT_START } : undefined,
+    );
     onClose();
   };
   const save = useSaved(done(`${label} keys saved`));
   const reset = useSaved(done(`${label} has its default keys again`));
-  const refused = save.data?.problems.length ? save.data.problems : (reset.data?.problems ?? []);
-  const changes = fields.filter(({ changed }) => changed);
-  const canSave =
+  const checking = !settled || preview.isFetching;
+  const problems =
+    inBoth.length > 0
+      ? inBoth.map((key) => `${formatChord(key)} is in both fields. Keep it in one of them.`)
+      : plainProblems(
+          (changes.length > 0 ? preview.data?.problems : undefined) ??
+            save.data?.problems ??
+            reset.data?.problems ??
+            [],
+          ids,
+        );
+  const allowed =
     changes.length > 0 &&
-    fields.every(({ settled }) => settled) &&
-    fields.every(({ changed }, at) => {
-      const preview = previews[at];
-      return !changed || (preview?.isSuccess && preview.data.problems.length === 0);
-    });
-  const defaults = several(
-    actions
-      .filter(({ id }) => remapped.includes(id))
-      .map(({ id }) => ({ kind: "reset_action", id })),
-  );
+    inBoth.length === 0 &&
+    preview.isSuccess &&
+    preview.data.problems.length === 0;
+  const canSave = allowed && !checking;
+  const mine = ids.filter((id) => remapped.includes(id));
 
   return (
     <form
@@ -290,57 +304,57 @@ function KeyEditor({
       }}
       onSubmit={(event) => {
         event.preventDefault();
-        const wanted = several(changes.map(({ id, keys }) => ({ kind: "set_action", id, keys })));
-        if (!canSave || !wanted || refuseWhileDaemonDown("change keys")) return;
-        save.mutate(wanted);
+        if (!canSave || refuseWhileDaemonDown("change keys")) return;
+        save.mutate(change);
       }}
     >
-      {fields.map(({ id, text, keys, settled, changed }, at) => {
-        const preview = previews[at];
-        const problems = changed ? (preview?.data?.problems ?? []) : [];
-        const waiting = preview?.isFetching || !settled;
-        return (
-          <Fragment key={id}>
-            <label className="type-body block font-medium" htmlFor={`keys-${id}`}>
-              {at === 0 ? `Keys for ${label}, main one first` : `More keys for ${label}`}
-            </label>
-            <Input
-              id={`keys-${id}`}
-              value={text}
-              onChange={({ target }) =>
-                setTexts((all) => all.map((old, index) => (index === at ? target.value : old)))
-              }
-              placeholder="x, g x, Mod+Shift+k"
-              className="h-8 text-sm"
-              autoFocus={at === 0}
-            />
-            {changed || !settled ? (
-              <p className="type-meta text-text-2" aria-live="polite">
-                {waiting
-                  ? "Checking…"
-                  : problems.length > 0 || preview?.isError
-                    ? null
-                    : keys.length === 0
-                      ? "No shortcut here. You can still find it with ⌘K."
-                      : `Will be ${keys.map((key) => formatChord(key)).join(", ")} here and in the terminal app.`}
-              </p>
-            ) : null}
-            <Problems problems={problems} own={[id]} />
-            {preview?.isError ? (
-              <p className="type-meta text-destructive">Couldn't check: {String(preview.error)}</p>
-            ) : null}
-          </Fragment>
-        );
-      })}
+      {fields.map(({ id, text, keys, changed }, at) => (
+        <Fragment key={id}>
+          <label className="type-body block font-medium" htmlFor={`keys-${id}`}>
+            {at === 0 ? `Keys for ${label}, main one first` : `More keys for ${label}`}
+          </label>
+          <Input
+            id={`keys-${id}`}
+            value={text}
+            onChange={({ target }) =>
+              setTexts((all) => all.map((old, index) => (index === at ? target.value : old)))
+            }
+            placeholder="x, g x, Mod+Shift+k"
+            className="h-8 text-sm"
+            autoFocus={at === 0}
+          />
+          {canSave && changed ? (
+            <p className="type-meta text-text-2" aria-live="polite">
+              {keys.length === 0
+                ? "No shortcut here. You can still find it with ⌘K."
+                : `Will be ${keys.map((key) => formatChord(key)).join(", ")} here${
+                    inTerminal(preview.data, id) ? " and in the terminal app" : ""
+                  }.`}
+            </p>
+          ) : null}
+        </Fragment>
+      ))}
+      <div aria-live="polite" className="type-meta">
+        {checking ? (
+          <p className="text-text-2">Checking…</p>
+        ) : problems.length > 0 ? (
+          <ul className="list-disc pl-4 text-destructive">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        ) : preview.isError ? (
+          <p className="text-destructive">Couldn't check these keys: {reasonOf(preview.error)}</p>
+        ) : null}
+      </div>
       <p className="type-meta text-text-2">
         Separate shortcuts with commas. Write Mod for ⌘ on a Mac and Ctrl elsewhere.
       </p>
-      <Problems problems={refused} own={actions.map(({ id }) => id)} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={!canSave || save.isPending}>
           Save
         </Button>
-        {defaults ? (
+        {mine.length > 0 ? (
           <Button
             type="button"
             size="sm"
@@ -348,7 +362,7 @@ function KeyEditor({
             disabled={reset.isPending}
             onClick={() => {
               if (refuseWhileDaemonDown("change keys")) return;
-              reset.mutate(defaults);
+              reset.mutate(changeOf(mine.map((id) => [id, null])));
             }}
           >
             Use the default keys
@@ -360,14 +374,4 @@ function KeyEditor({
       </div>
     </form>
   );
-}
-
-function Problems({ problems, own }: { problems: readonly string[]; own: readonly string[] }) {
-  return problems.length > 0 ? (
-    <ul className="list-disc pl-4 type-meta text-destructive" aria-live="polite">
-      {plainProblems(problems, own).map((problem) => (
-        <li key={problem}>{problem}</li>
-      ))}
-    </ul>
-  ) : null;
 }

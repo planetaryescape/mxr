@@ -30299,6 +30299,37 @@
           },
           {
             "type": "object",
+            "description": "Change several actions as one: the keys for each id, or null for its\ndefault keys. Two actions can exchange keys this way.",
+            "required": [
+              "keys",
+              "kind"
+            ],
+            "properties": {
+              "keys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "actions"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Turn single-character shortcuts on or off.",
             "required": [
               "on",
@@ -49636,7 +49667,7 @@
           },
           {
             "type": "object",
-            "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
+            "description": "Let go of a digest: every update in the cut leaves Notices, shown or\nhidden by tuning or expiry, and nothing that arrived after it. A\nthread no other mode holds is archived at the provider when\n`modes.archive_on_last_done` is on. `source_key` lets go of one\nsource only, and `line_id` narrows that to one line of the digest:\nthe emails in its `message_ids`. `dry_run` returns the same selection; pass its\n`selection_token` back and the run refuses if the cut changed in\nbetween. Returns `ResponseData::UpdatesLetGo`.",
             "required": [
               "cmd"
             ],
@@ -49666,6 +49697,12 @@
               },
               "dry_run": {
                 "type": "boolean"
+              },
+              "line_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "selection_token": {
                 "type": [
@@ -60053,6 +60090,13 @@
           "dry_run": {
             "type": "boolean",
             "description": "Preview only; nothing changes."
+          },
+          "line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One line of that source only: the `id` of a line in the digest."
           },
           "selection_token": {
             "type": [

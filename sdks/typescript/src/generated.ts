@@ -9599,6 +9599,13 @@ export interface components {
                   kind: "reset_action";
               }
             | {
+                  keys: {
+                      [key: string]: string[] | null;
+                  };
+                  /** @enum {string} */
+                  kind: "actions";
+              }
+            | {
                   /** @enum {string} */
                   kind: "single_keys";
                   on: boolean;
@@ -14245,6 +14252,7 @@ export interface components {
             /** Format: date-time */
             cut?: string | null;
             dry_run?: boolean;
+            line_id?: string | null;
             selection_token?: string | null;
             source_key?: string | null;
         };

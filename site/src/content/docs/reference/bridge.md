@@ -408,7 +408,7 @@ if the cut changed since.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `GET` | `/mail/updates` | The digest at the latest cut (`?account=`, `?cut=` RFC3339, `?mark_seen=true`, `?expired=true`) |
-| `POST` | `/mail/updates/let-go` | Let go of the cut, or one source in it (`{account_id?, cut?, source_key?, selection_token?, dry_run}`); returns the line, the threads and the undo `mutation_id` |
+| `POST` | `/mail/updates/let-go` | Let go of the cut, one source in it, or one line of that source (`{account_id?, cut?, source_key?, line_id?, selection_token?, dry_run}`); returns the line, the threads and the undo `mutation_id` |
 | `GET` | `/mail/codes` | One-time codes from the last day's mail, newest first, each current or expired (`?account=`, `?limit=` default 10, at most 50) |
 | `POST` | `/mail/updates/sources` | Tune a source (`{account_id?, source, setting, dry_run}`, `setting` one of `every_digest`, `changes_only`, `muted`, `breakthrough`); returns the prior setting |
 
@@ -745,7 +745,7 @@ The daemon owns OAuth flows so the renderer never sees a refresh token.
 | `GET` | `/platform/llm/config` | The editable part of `[llm]`, without secrets; `fallback`, `gist_concurrency` and `background_request_timeout_secs` are config-file only |
 | `POST` | `/platform/llm/config` | Update the editable part of `[llm]` and reload the provider; keys it doesn't carry are kept |
 | `GET` | `/platform/keymap` | Every key in every client with `keys.toml` applied, the single-key switch and what in the file is ignored (`Keymap`) |
-| `POST` | `/platform/keymap` | Change `keys.toml`: `{change: {kind: "set_action", id, keys} \| {kind: "reset_action", id} \| {kind: "single_keys", on}, dry_run}`; nothing is written on a dry run or a conflict (`KeysUpdate`) |
+| `POST` | `/platform/keymap` | Change `keys.toml`: `{change: {kind: "set_action", id, keys} \| {kind: "reset_action", id} \| {kind: "actions", keys: {<id>: [<key>] or null}} \| {kind: "single_keys", on}, dry_run}`; nothing is written on a dry run or a conflict (`KeysUpdate`) |
 | `GET` | `/platform/notifications/chimes` | The shared chime setting (`NotificationChimes`) |
 | `POST` | `/platform/notifications/chimes` | Change fields of the chime setting: the body is a `NotificationChimesPatchData` (only the fields to change), applied by the daemon to the current setting |
 | `GET` | `/platform/llm/status` | Runtime provider + model status and process-local typed outcomes by feature route; status does not probe the endpoint |

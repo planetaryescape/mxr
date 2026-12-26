@@ -421,6 +421,32 @@ fn an_action_key_replaces_its_keys_in_both_clients() {
 }
 
 #[test]
+fn two_actions_exchange_keys_and_a_clash_beside_them_is_left_out() {
+    let defaults = defaults();
+    let keys = |id: &str| {
+        let action = defaults.get(id).expect("the action is defined");
+        action.keys.clone()
+    };
+    let mut actions = BTreeMap::from([
+        ("mail.archive".to_string(), keys("mail.star")),
+        ("mail.star".to_string(), keys("mail.archive")),
+    ]);
+    let swapped = defaults.remapped(&actions);
+    assert_eq!(swapped.problems, Vec::<String>::new());
+    assert_eq!(swapped.applied, actions);
+
+    let swap = actions.clone();
+    actions.insert("mail.trash".to_string(), keys("mail.star"));
+    let clashing = defaults.remapped(&actions);
+    assert_eq!(clashing.applied, swap);
+    assert!(!clashing.problems.is_empty());
+    assert!(clashing
+        .problems
+        .iter()
+        .all(|problem| problem.starts_with("mail.trash: ")));
+}
+
+#[test]
 fn edits_keep_the_rest_of_keys_toml() {
     let text = "# my keys\n[todo]\n\"x\" = \"todo.done\" # tick\n";
     let set = edit_keys_toml(

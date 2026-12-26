@@ -104,6 +104,21 @@ test("a typing mistake put right after a lost key deletes no mail", async () => 
   expect(log).toEqual([]);
 });
 
+test.each([
+  ["a word", { altKey: true }],
+  ["the line", { metaKey: true }],
+  ["a word on Linux", { ctrlKey: true }],
+])("deleting %s right after a lost key is still typing", async (_what, held) => {
+  fireEvent.keyDown(document.body, { key: "e" });
+  await load();
+  fireEvent.keyDown(document.body, { key: "j" });
+  fireEvent.keyDown(document.body, { key: "Backspace", ...held });
+  fireEvent.keyDown(document.body, { key: "a", metaKey: true });
+  fireEvent.keyDown(document.body, { key: "Backspace" });
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(log).toEqual([]);
+});
+
 test("a click ends the wait after a lost key", async () => {
   fireEvent.keyDown(document.body, { key: "e" });
   await load();

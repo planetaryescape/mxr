@@ -13,6 +13,14 @@ const TYPING_KEYS: ReadonlySet<string> = new Set([
   "ArrowDown",
 ]);
 
+const TEXT_CHORDS: ReadonlySet<string> = new Set(["a", "c", "v", "x", "z"]);
+
+function belongsToTyping({ key, metaKey, ctrlKey }: KeyboardEvent): boolean {
+  if (TYPING_KEYS.has(key)) return true;
+  if (metaKey || ctrlKey) return TEXT_CHORDS.has(key.toLowerCase());
+  return key.length === 1;
+}
+
 const HARMLESS_GROUPS: ReadonlySet<ActionGroup> = new Set([
   "Navigate",
   "Search",
@@ -71,10 +79,8 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
 
   const followsLostKey = (event: KeyboardEvent) => {
     if (lostAt === null) return false;
-    const letter = event.key.length === 1 || TYPING_KEYS.has(event.key);
-    const typed = letter && !event.metaKey && !event.ctrlKey && !event.altKey;
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
-    lostAt = typed && sameBurst ? Date.now() : null;
+    lostAt = belongsToTyping(event) && sameBurst ? Date.now() : null;
     return lostAt !== null;
   };
 

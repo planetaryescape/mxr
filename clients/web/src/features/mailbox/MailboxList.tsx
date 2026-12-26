@@ -40,7 +40,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 
 export interface MailboxListProps {
-  groups: MessageGroupView[];
+  groups: readonly MessageGroupView[];
   scopeKey: string;
   activeThreadId?: string;
   previewOnFocus?: boolean;
@@ -92,7 +92,7 @@ const QUICK_ACTION_IDS: Record<RowQuickAction, (row: MessageRowView) => string> 
   snooze: () => "mail.snooze",
 };
 
-function flatten(groups: MessageGroupView[]): FlatItem[] {
+function flatten(groups: readonly MessageGroupView[]): FlatItem[] {
   const items: FlatItem[] = [];
   for (const group of groups) {
     items.push({ kind: "header", id: `header-${group.id}`, group });
@@ -416,11 +416,9 @@ export function MailboxList({
 
   const broughtIntoView = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (broughtIntoView.current === activeThreadId) return;
-    const open = rows.find((row) => row.thread_id === activeThreadId);
-    if (activeThreadId && !open) return;
+    if (broughtIntoView.current === activeThreadId || rows.length === 0) return;
     broughtIntoView.current = activeThreadId;
-    scrollToRow(open);
+    scrollToRow(rows.find((row) => row.thread_id === activeThreadId));
   }, [activeThreadId, rows, scrollToRow]);
 
   const showRow = (row: MessageRowView | undefined) => {

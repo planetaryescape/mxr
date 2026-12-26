@@ -13,7 +13,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useSelection } from "@/state/selectionStore";
 
 // jsdom has no layout, so the real virtualizer renders nothing. Render every
-// item; scrolling isn't what these tests are about.
+// item, and only record where the list would scroll.
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: (options: { count: number; getItemKey: (index: number) => string | number }) => ({
     getVirtualItems: () =>
@@ -28,9 +28,11 @@ vi.mock("@tanstack/react-virtual", () => ({
     getTotalSize: () => options.count * 40,
     measure: () => undefined,
     measureElement: () => undefined,
-    scrollToIndex: () => undefined,
+    scrollToIndex: scrolled,
   }),
 }));
+
+const scrolled = vi.hoisted(() => vi.fn<(index: number) => void>());
 
 vi.mock("./BulkActionBar", () => ({ BulkActionBar: () => null }));
 
@@ -72,7 +74,7 @@ const rows = [row(1), row(2, { unread: true }), row(3), row(4, { unread: true })
 const groups: MessageGroupView[] = [{ id: "today", label: "Today", rows }];
 
 function Inbox(props: Omit<MailboxListProps, "scopeKey" | "empty" | "label">) {
-  const projected = useProjectedGroups(props.groups, { kind: "inbox" });
+  const projected = useProjectedGroups([...props.groups], { kind: "inbox" });
   return (
     <MailboxList
       {...props}
@@ -276,6 +278,16 @@ describe("an open email that is not in the loaded list", () => {
     expect(cursor()).toBeNull();
     everyVerb();
     nothingHappened();
+  });
+
+  test("the list does not jump to it when a scroll loads its row", () => {
+    scrolled.mockClear();
+    const { rerenderList } = renderList({ activeThreadId: "thread-400" });
+    const longer = [{ id: "today", label: "Today", rows: [...rows, row(400)] }];
+    rerenderList({ groups: longer });
+    expect(scrolled).not.toHaveBeenCalled();
+    rerenderList({ groups: longer, activeThreadId: "thread-3" });
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(3, { align: "auto" });
   });
 
   test("no neighbour takes its place when its row leaves a reloaded list", () => {

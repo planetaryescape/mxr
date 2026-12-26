@@ -116,6 +116,7 @@ test("a deferred approved send shows waiting without claiming sent, archiving, o
         markSessionFinished: finished,
         markSendAttempted: vi.fn<() => void>(),
         onValidationBlocked: vi.fn<() => void>(),
+        uploadsRef: { current: null },
       });
     },
     { wrapper },
@@ -168,6 +169,7 @@ test("a save that fails sends nothing, gives the reason once, and offers Retry",
         markSessionFinished: () => undefined,
         markSendAttempted: () => undefined,
         onValidationBlocked: () => undefined,
+        uploadsRef: { current: null },
       });
     },
     {
@@ -191,4 +193,59 @@ test("a save that fails sends nothing, gives the reason once, and offers Retry",
       action.onClick(new MouseEvent("click") as never);
   });
   await waitFor(() => expect(sendComposeSession).toHaveBeenCalledOnce());
+});
+
+test("no way to send leaves while a file uploads, and each says why", async () => {
+  const saved = vi.fn<() => Promise<undefined>>(async () => undefined);
+  const uploadsRef = { current: Promise.resolve() as Promise<void> | null };
+  const client = new QueryClient();
+  const hook = renderHook(
+    () => {
+      const [draft, setDraft] = useState<ComposeDraftState | null>(approvedDraft);
+      return useComposeSend({
+        intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+        options: {},
+        navigate: async () => undefined,
+        queryClient: client,
+        draftRef: useRef(draft),
+        setDraft,
+        saveCurrentDraft: saved,
+        isCurrentDraftSaved: () => true,
+        markSessionFinished: () => undefined,
+        markSendAttempted: () => undefined,
+        onValidationBlocked: () => undefined,
+        uploadsRef,
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  const { requestSend, requestSendAndArchive, requestSendAndRemind, requestSendLater } =
+    hook.result.current;
+  const ways = [
+    requestSend,
+    requestSendAndArchive,
+    () => requestSendAndRemind(tomorrow, "tomorrow"),
+    requestSendLater,
+    () => void hook.result.current.scheduleSend(tomorrow),
+  ];
+  for (const send of ways) {
+    vi.mocked(toast.info).mockClear();
+    act(send);
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^Not (sent|scheduled) yet$/),
+      expect.objectContaining({ description: expect.stringContaining("still uploading") }),
+    );
+  }
+  expect(saved).not.toHaveBeenCalled();
+  expect(hook.result.current.sendLaterOpen).toBe(false);
+  expect(hook.result.current.sendLocked).toBe(false);
+
+  uploadsRef.current = null;
+  act(() => hook.result.current.requestSend());
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
 });

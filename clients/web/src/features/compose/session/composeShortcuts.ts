@@ -5,6 +5,7 @@ import type { ActionBehavior } from "@/lib/actions/types";
 
 export interface ComposeShortcutHandlers {
   busy: boolean;
+  locked: boolean;
   openDraftHelp: () => void;
   canServerSave: boolean;
   revealCc: () => void;
@@ -21,7 +22,7 @@ export interface ComposeShortcutHandlers {
   requestDiscard: () => void;
 }
 
-type Command = Exclude<keyof ComposeShortcutHandlers, "busy" | "canServerSave">;
+type Command = Exclude<keyof ComposeShortcutHandlers, "busy" | "locked" | "canServerSave">;
 
 const COMPOSE_COMMANDS = {
   "compose.send": "requestSend",
@@ -59,13 +60,16 @@ const composeChords = (): Readonly<Record<string, Command>> =>
   );
 
 const WAITS_WHILE_BUSY = new Set<Command>([
-  "requestSendLater",
   "handleRefreshClick",
   "handleServerSaveClick",
   "handleSaveClick",
+  "requestDiscard",
+]);
+
+const WAITS_WHILE_LOCKED = new Set<Command>([
+  "requestSendLater",
   "requestSendAndArchive",
   "requestSend",
-  "requestDiscard",
 ]);
 
 interface ChordEvent {
@@ -118,6 +122,7 @@ export function handleComposeShortcut(
   event.stopPropagation();
   if (event.repeat) return;
   if (WAITS_WHILE_BUSY.has(command) && handlers.busy) return;
+  if (WAITS_WHILE_LOCKED.has(command) && handlers.locked) return;
   if (command === "handleServerSaveClick" && !handlers.canServerSave) return;
   void handlers[command]();
 }

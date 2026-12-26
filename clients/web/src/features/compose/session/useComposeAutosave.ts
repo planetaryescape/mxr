@@ -41,6 +41,7 @@ interface ComposeAutosaveInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   operationLockRef?: MutableRefObject<boolean>;
   operationPaused?: boolean;
+  uploadsRef?: MutableRefObject<Promise<void> | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   dirty: boolean;
   setDirty: Dispatch<SetStateAction<boolean>>;
@@ -55,6 +56,7 @@ export function useComposeAutosave({
   draftRef,
   operationLockRef,
   operationPaused = false,
+  uploadsRef,
   setDraft,
   dirty,
   setDirty,
@@ -141,6 +143,7 @@ export function useComposeAutosave({
   );
 
   const saveOnce = useCallback(async () => {
+    if (uploadsRef?.current) await uploadsRef.current;
     const current = draftRef.current;
     if (!current) return undefined;
     const snapshot = captureSaveSnapshot(current);
@@ -441,7 +444,7 @@ export function useComposeAutosave({
     } finally {
       pendingSavesRef.current -= 1;
     }
-  }, [draftRef, intentKey, queryClient, setDirty, setDraft, updateSession]);
+  }, [draftRef, intentKey, queryClient, setDirty, setDraft, updateSession, uploadsRef]);
 
   const saveCurrentDraft = useCallback(async () => {
     const target = draftRef.current;
@@ -484,7 +487,7 @@ export function useComposeAutosave({
   }, [daemonDown]);
 
   useEffect(() => {
-    if (!dirty || !draft || activeOperationLockRef.current) return;
+    if (!dirty || !draft || activeOperationLockRef.current || uploadsRef?.current) return;
     if (draft.draftId && draft.draftId === sentDraftId) return;
     if (daemonDown) {
       if (!draft.recoverySourcePath) setSaveError(DAEMON_DOWN_NOTE);
@@ -492,7 +495,7 @@ export function useComposeAutosave({
     }
     if (`${draft.draftPath}:${draftFingerprint(draft)}` === attemptedFingerprintRef.current) return;
     const handle = window.setTimeout(() => {
-      if (activeOperationLockRef.current) return;
+      if (activeOperationLockRef.current || uploadsRef?.current) return;
       void saveCurrentDraft().catch((error: Error) => {
         if (error instanceof DaemonUnavailableError || error instanceof SentElsewhereError) return;
         toast.error("Autosave failed", { description: error.message });
@@ -507,6 +510,7 @@ export function useComposeAutosave({
     activeOperationLockRef,
     saveCurrentDraft,
     sentDraftId,
+    uploadsRef,
   ]);
 
   useEffect(() => {

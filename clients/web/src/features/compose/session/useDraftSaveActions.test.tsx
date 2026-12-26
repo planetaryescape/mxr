@@ -109,6 +109,7 @@ function setup(path: string) {
         ...autosave,
         markSendAttempted: () => {},
         onValidationBlocked: () => {},
+        uploadsRef: { current: null },
       });
       return {
         ...autosave,

@@ -78,6 +78,7 @@ interface ComposeSendInput {
   markSessionFinished: () => void;
   markSendAttempted: () => void;
   onValidationBlocked: () => void;
+  uploadsRef: MutableRefObject<Promise<void> | null>;
 }
 
 const KEPT_WHILE_DOWN = "Your message stays here. Send it when mxr is running again.";
@@ -101,6 +102,7 @@ export function useComposeSend({
   markSessionFinished,
   markSendAttempted,
   onValidationBlocked,
+  uploadsRef,
 }: ComposeSendInput) {
   const [sendConfirmOpen, setSendConfirmOpen] = useState(false);
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
@@ -196,6 +198,15 @@ export function useComposeSend({
     startSendPipeline(true);
   }
 
+  function refuseWhileUploading(step: "sent" | "scheduled"): boolean {
+    if (!uploadsRef.current) return false;
+    toast.info(`Not ${step} yet`, {
+      id: "files-still-uploading",
+      description: "Your files are still uploading. Try again when they are attached.",
+    });
+    return true;
+  }
+
   function acquireSendLock(): boolean {
     if (sendLockRef.current) return false;
     sendLockRef.current = true;
@@ -221,6 +232,7 @@ export function useComposeSend({
     if (!current) return;
     if (sendLockRef.current) return;
     if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) return;
+    if (refuseWhileUploading("sent")) return;
     markSendAttempted();
     if (hasBlockingIssues(current)) {
       onValidationBlocked();
@@ -306,6 +318,7 @@ export function useComposeSend({
     if (!current) return;
     if (sendLockRef.current) return;
     if (refuseWhileDaemonDown("schedule a send", KEPT_WHILE_DOWN)) return;
+    if (refuseWhileUploading("scheduled")) return;
     markSendAttempted();
     if (hasBlockingIssues(current)) {
       onValidationBlocked();
@@ -316,6 +329,7 @@ export function useComposeSend({
 
   async function scheduleSend(at: Date, label?: string) {
     if (refuseWhileDaemonDown("schedule a send", KEPT_WHILE_DOWN)) return;
+    if (refuseWhileUploading("scheduled")) return;
     if (!draftRef.current || hasBlockingIssues(draftRef.current)) return;
     if (!acquireSendLock()) return;
     try {
@@ -397,7 +411,11 @@ export function useComposeSend({
 
   function dispatchSend(overrideToken?: string) {
     const current = draftRef.current;
-    if (!current || refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) {
+    if (
+      !current ||
+      refuseWhileDaemonDown("send", KEPT_WHILE_DOWN) ||
+      refuseWhileUploading("sent")
+    ) {
       releaseSendLock();
       return;
     }

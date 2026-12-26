@@ -3,8 +3,9 @@
 import { useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { toast } from "sonner";
 
+import { requestCoordinator } from "@/lib/requestCoordinator";
 import { supportsDraftAttachmentUpload, uploadComposeAttachment } from "../api";
-import { errorMessage, type ComposeDraftState } from "./composeDraft";
+import { composeQueueKey, errorMessage, type ComposeDraftState } from "./composeDraft";
 
 export interface ComposeUploadProgress {
   id: string;
@@ -15,6 +16,7 @@ interface ComposeAttachmentsInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
+  uploadsRef: MutableRefObject<Promise<void> | null>;
 }
 
 interface FailedFile {
@@ -59,28 +61,54 @@ function sayNotAttached(failed: readonly FailedFile[], asked: number): void {
 const MB = 1024 * 1024;
 const LARGEST_FILE_MB = 25;
 
-export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeAttachmentsInput) {
+export function useComposeAttachments({
+  draftRef,
+  setDraft,
+  setDirty,
+  uploadsRef,
+}: ComposeAttachmentsInput) {
   const [uploading, setUploading] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<ComposeUploadProgress[]>([]);
+
+  function changeDraft(
+    draftPath: string,
+    change: (draft: ComposeDraftState) => ComposeDraftState,
+  ): boolean {
+    if (draftRef.current?.draftPath !== draftPath) return false;
+    draftRef.current = change(draftRef.current);
+    setDraft((latest) => (latest?.draftPath === draftPath ? change(latest) : latest));
+    return true;
+  }
+
+  function afterEarlierUploads(work: () => Promise<void>): Promise<void> {
+    const mine = (uploadsRef.current ?? Promise.resolve()).then(work).finally(() => {
+      if (uploadsRef.current === mine) uploadsRef.current = null;
+    });
+    uploadsRef.current = mine;
+    return mine;
+  }
 
   async function addFiles(files: FileList | File[], folders: readonly string[] = []) {
     const current = draftRef.current;
     if (!current) return;
-    const fileList = Array.from(files);
-    const asked = fileList.length + folders.length;
-    const failed: FailedFile[] = folders.map((name) => ({
-      name,
-      reason: "It is a folder. Attach the files in it.",
-    }));
+    const given = Array.from(files);
+    const fits = (file: File) => file.size <= LARGEST_FILE_MB * MB;
+    const fileList = given.filter(fits);
+    const asked = given.length + folders.length;
+    const failed: FailedFile[] = [
+      ...folders.map((name) => ({
+        name,
+        reason: "It is a folder. Attach the files in it.",
+      })),
+      ...given
+        .filter((file) => !fits(file))
+        .map(({ name, size }) => ({
+          name,
+          reason: `It is ${Math.ceil(size / MB)} MB. The limit is ${LARGEST_FILE_MB} MB.`,
+        })),
+    ];
     if (fileList.length === 0) {
       sayNotAttached(failed, asked);
-      return;
-    }
-    const tooLarge = fileList.find((file) => file.size > LARGEST_FILE_MB * MB);
-    if (tooLarge) {
-      toast.error(`${tooLarge.name} is ${Math.ceil(tooLarge.size / MB)} MB`, {
-        description: `The limit is ${LARGEST_FILE_MB} MB. Nothing was attached.`,
-      });
       return;
     }
     const { draftId } = current;
@@ -120,6 +148,7 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
         },
       });
       revision = declared.revision;
+      changeDraft(current.draftPath, (latest) => ({ ...latest, revision: declared.revision }));
       for (let offset = 0; offset < bytes.byteLength; offset += 256 * 1024) {
         const chunk = new Uint8Array(bytes.slice(offset, offset + 256 * 1024));
         let binary = "";
@@ -141,26 +170,25 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
         expectedRevision: revision,
       });
       revision = uploaded.revision;
-      if (draftRef.current?.draftPath !== current.draftPath) return false;
-      setDraft((latest) =>
-        latest && latest.draftPath === current.draftPath
-          ? {
-              ...latest,
-              revision: uploaded.revision,
-              frontmatter: {
-                ...latest.frontmatter,
-                attach: [...latest.frontmatter.attach, uploaded.path],
-              },
-            }
-          : latest,
-      );
+      const attached = changeDraft(current.draftPath, (latest) => ({
+        ...latest,
+        revision: uploaded.revision,
+        frontmatter: {
+          ...latest.frontmatter,
+          attach: [...latest.frontmatter.attach, uploaded.path],
+        },
+      }));
+      if (!attached) return false;
       setDirty(true);
       setUploadProgress((items) => items.filter((item) => item.id !== id));
       return true;
     };
-    try {
+    const uploadAll = async () => {
       if (!(await supportsDraftAttachmentUpload()))
         throw new Error("This version of mxr cannot store attachments. Update mxr first.");
+      await requestCoordinator.settleCompose(
+        composeQueueKey(current.draftPath, current.recoverySourcePath),
+      );
       for (const { id, file } of batch) {
         try {
           if (!(await upload(id, file))) return;
@@ -169,6 +197,9 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
           setUploadProgress((items) => items.filter((item) => item.id !== id));
         }
       }
+    };
+    try {
+      await afterEarlierUploads(uploadAll);
     } catch (error) {
       failed.push(...fileList.map(({ name }) => ({ name, reason: errorMessage(error) })));
     } finally {

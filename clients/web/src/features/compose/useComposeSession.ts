@@ -133,13 +133,16 @@ export function useComposeSession(
     },
   });
 
+  const uploadsRef = useRef<Promise<void> | null>(null);
+  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty, uploadsRef });
   const autosave = useComposeAutosave({
     intentKey: intent.key,
     queryClient,
     draft,
     draftRef,
     operationLockRef: audienceOperationLockedRef,
-    operationPaused: changingAudience || discardSession.isPending,
+    operationPaused: changingAudience || discardSession.isPending || attachments.uploading > 0,
+    uploadsRef,
     setDraft,
     dirty,
     setDirty,
@@ -178,8 +181,8 @@ export function useComposeSession(
       const current = draftRef.current;
       if (current && !current.frontmatter.to.trim()) toInputRef.current?.focus();
     },
+    uploadsRef,
   });
-  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty });
   const assist = useDraftAssist({ intent, draftRef, setDraft, setDirty });
 
   const { handleSaveClick, handleServerSaveClick, handleRefreshClick, handleRecoveryClick } =
@@ -232,7 +235,8 @@ export function useComposeSession(
       );
   }, [draft, intent.key, setSaveError]);
 
-  const hasUnsavedWork = dirty || autosave.saving || send.pendingSends > 0;
+  const hasUnsavedWork =
+    dirty || autosave.saving || send.pendingSends > 0 || attachments.uploading > 0;
   useEffect(() => {
     if (!hasUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -264,12 +268,9 @@ export function useComposeSession(
   const recipientCount = draft ? countRecipients(draft.frontmatter) : 0;
   const canServerSave =
     !draft?.recoverySourcePath && Boolean(selectedAccount?.capabilities?.supports_server_drafts);
-  const busy =
-    changingAudience ||
-    send.sendLocked ||
-    send.sendPending ||
-    discardSession.isPending ||
-    attachments.uploading > 0;
+  const locked =
+    changingAudience || send.sendLocked || send.sendPending || discardSession.isPending;
+  const busy = locked || attachments.uploading > 0;
 
   useEffect(() => {
     audienceOperationRef.current += 1;
@@ -485,6 +486,7 @@ export function useComposeSession(
   function handleComposeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     handleComposeShortcut(event, {
       busy,
+      locked,
       canServerSave,
       revealCc,
       revealBcc,
@@ -622,6 +624,8 @@ export function useComposeSession(
       return;
     }
     const alreadyApart = Boolean(current?.recoverySourcePath);
+    if (uploadsRef.current)
+      toast.info("This closes when your files are attached", { id: "closes-after-upload" });
     try {
       const saved = await saveCurrentDraft();
       const latest = draftRef.current;

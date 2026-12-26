@@ -2455,7 +2455,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D271: The desktop and web apps use the computer's own font, and colour is quiet
 
-**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber means money, a star or a warning. An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
+**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber is for warnings only (D262). An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
 
 **Considered**: Keeping Recursive and its mono labels; keeping navy and cyan; one colour per person.
 
@@ -2465,17 +2465,17 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D272: mxr keeps its hold on a waiting email until the send takes it
 
-**Chosen**: When the countdown ends, the page asks mxr if it still holds the email, and then sends it. The send itself ends the hold, in one database step. If the send is refused, the page lets the hold go, so mxr does not try again by itself. This changes the end of the countdown in D254 and the web send in D195.
+**Chosen**: When the countdown ends, the page asks mxr if it still holds the email, and then sends it. The send itself ends the hold, in one database step, and it goes only if the hold is still there. If the send is refused, the page lets the hold go, so mxr does not try again by itself. This changes the end of the countdown in D254 and the web send in D195.
 
 **Considered**: Taking the hold back first and sending after that, as before. Placing the hold again when the tab closes.
 
 **Why**: Between the two steps, for 10 to 170 ms, nobody had the email. When the tab closed in that time, the email stayed in Drafts and nothing told the person.
 
-**Trade-offs accepted**: If the tab closes at that moment, the email can leave up to a minute later. If a person stops the send somewhere else in the last few milliseconds, the stop comes too late.
+**Trade-offs accepted**: If the tab closes at that moment, the email can leave up to two minutes after Send: mxr holds it for one minute, and then looks for it once each minute. If a person stops the send somewhere else at the same moment, one of the two comes first. A stop that comes first wins, and a stop that comes second says that it is too late.
 
 ## D273: A letter cannot change after it is sent
 
-**Chosen**: From the moment a person presses Send until the composer closes, keys and paste do not change the letter. Escape, Tab and the shortcuts still work.
+**Chosen**: From the moment a person presses Send until the composer closes, nothing changes the letter: not keys, paste, cut, drop, the Edit menu or a click in it. Escape, Tab and the shortcuts still work.
 
 **Considered**: Sending the later text too. Letting the change stop the send, as before.
 
@@ -2485,10 +2485,30 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D274: Focus & reply says which keys need Esc first, and how many are left
 
-**Chosen**: While the caret is in the letter, the bar shows the keys that work there, then "Esc then", then Skip, Done and Snooze. The heading says "3 left" and not "1 of 3".
+**Chosen**: While the caret is in the letter, the bar shows the keys that work there, then "Esc then", then Skip, Done and Snooze. The line at the bottom of the window shows Send and Esc, and the page keys after Esc. The heading says "3 left" and not "1 of 3".
 
 **Considered**: New keys for Skip and Done that work while a person types.
 
 **Why**: The bar showed `n` as Skip while `n` typed a letter into the reply. "1 of 3" did not change after a skip, because the skipped person goes to the end.
 
 **Trade-offs accepted**: Skip takes two keys while a person writes.
+
+## D275: An open email closes or gives way only to a change made in this window
+
+**Chosen**: The web app opens the next email when a person archives, trashes, snoozes, moves or finishes the open one in this window. When the open email leaves its list for another reason, it stays open and its row keeps its place. A search also keeps each email that was opened in it, until the search changes. While a letter is open, only an action on that same conversation can close it.
+
+**Considered**: Opening the next email each time the open one leaves the list, as before. Closing the email when it leaves the list.
+
+**Why**: In a search for unread mail, opening an email marks it as read, so it left the list and the next one opened. One Enter opened 22 emails in 25 seconds. When a second tab archived a conversation, the letter closed in the first tab and the rest of the sentence ran as shortcuts, which archived four other conversations.
+
+**Trade-offs accepted**: A search for unread mail can show emails that are read now. An email that was archived somewhere else stays in the list until the person leaves it.
+
+## D276: Drafts shows an email that counts down, and its "Cancel send" is Undo
+
+**Chosen**: An email moves to "Scheduled" in Drafts as soon as mxr holds it. In the window that sends it, "Cancel send" there does the same as Undo in the countdown: the countdown ends and the letter opens again. In other windows it cancels the send and keeps the letter in Drafts.
+
+**Considered**: Hiding the email in Drafts until it leaves. Cancelling the send in Drafts but leaving the countdown on the screen.
+
+**Why**: The email stayed under "Not sent yet" for the whole countdown. A person could open it there and type, or delete it, and then the send failed with an error about revisions.
+
+**Trade-offs accepted**: The countdown and Drafts show the same email at the same time.

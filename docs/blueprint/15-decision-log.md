@@ -2756,3 +2756,31 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Rich text saved the words only, so the recipient got no bold, no lists and no links. On a busy computer it stopped with "Something went wrong". The link button used a browser prompt, which the Mac app does not show. The add-on lost tables and images, made a heading from a typed `#`, and put `&amp;` in the plain text of the email.
 
 **Trade-offs accepted**: The first edit in Rich text can write the same formatting in another way, for example `*` bullets become `-`. A line break inside a paragraph becomes a line break in the sent email. Two formats that touch in the middle of a word can show their signs.
+
+## D301: Rich text sends the words that it shows
+
+**Chosen**: mxr writes each paragraph of a Rich text letter, reads it back and compares it with the letter. If they differ, it puts a backslash before the signs that would change the words, for example in `4*5*3` or `<your name>`. The plain text part of the email, and the copy in Sent, leave these backslashes out. The editor makes a link only when the person asks for one or pastes an address. Esc in Rich text saves and closes the letter, as in the other editors.
+
+**Considered**: No backslashes, as D300 had it. A backslash before every sign.
+
+**Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". A backslash before every sign would fill the letter with them when the person changes to Plain text.
+
+**Trade-offs accepted**: A person who changes to Plain text can see some backslashes. The plain text part of a Markdown letter that was typed with backslashes now leaves them out too.
+
+## D302: A letter that is sending does not open again
+
+**Chosen**: From Send until mxr knows the result, the draft of that letter does not open: not with Reply, not from its row and not from Drafts. The page says "That message is still sending. Undo the send to change it." The row in Messages says "Sending:" and not "Draft:". Undo opens the letter again. A letter that was sent and not changed never comes back as a new draft.
+
+**Considered**: Open the letter and stop the send. A person who only looks would then stop an email without knowing.
+
+**Why**: Reply on the same email opened the letter during the countdown. One key in it stopped the send, and the message blamed another tab. When the answer about the person was slow, the sent letter came back as a draft with Send ready to press.
+
+**Trade-offs accepted**: Another window can still open the letter during the countdown. A change there stops the send, and both windows say so.
+
+## D303: Undo of a new snooze time brings the first time back
+
+**Chosen**: Before mxr snoozes an email, it reads the time that the email already has. Undo puts that time back. An email that was not snoozed goes back to its list, as before.
+
+**Considered**: Undo always wakes the email.
+
+**Why**: Undo of a changed time put the email in the Inbox and lost the first time.

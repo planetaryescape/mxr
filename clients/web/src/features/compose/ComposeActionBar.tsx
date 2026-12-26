@@ -119,7 +119,12 @@ export function ComposeActionBar({
         </div>
       ) : null}
       <div className="mx-auto flex min-h-14 w-full max-w-[860px] flex-wrap items-center gap-x-1 gap-y-1 sm:gap-x-2 px-3 py-2 sm:px-5">
-        <Button type="button" onClick={onSend} disabled={busy} className="gap-2">
+        <Button
+          type="button"
+          onClick={onSend}
+          disabled={busy}
+          className="gap-2 pointer-coarse:h-11"
+        >
           <Send className="size-4" />
           Send
           <kbd className="ml-0.5 rounded-sm max-sm:hidden border border-primary-foreground/25 bg-primary-foreground/10 px-1 py-0.5 text-xs tabular-nums leading-none">
@@ -207,7 +212,6 @@ export function ComposeActionBar({
                 >
                   <Trash2 className="size-3.5" />
                   Discard draft
-                  <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
                 </DropdownMenuItem>
               </>
             ) : null}

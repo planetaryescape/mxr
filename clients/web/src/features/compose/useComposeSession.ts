@@ -237,7 +237,7 @@ export function useComposeSession(
 
   useComposeAutofocus(draft?.draftPath, draftRef, toInputRef);
 
-  const collaboratorSuggestions = useCollaboratorSuggestions(draft);
+  const collaboratorSuggestions = useCollaboratorSuggestions(draft, dirty || autosave.saving);
   const { runtimeAccounts, selectedAccount, accountAddresses } = useSenderAccounts(draft);
   const saveStatus = saveStatusLabel({
     saving: autosave.saving,

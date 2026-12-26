@@ -4,6 +4,7 @@ import { toast, Toaster as SonnerToaster, useSonner } from "sonner";
 
 import { useBulkProgress } from "@/state/bulkProgressStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { useWaitingSends } from "@/state/waitingSendsStore";
 
 import { cornerAvoiding, type ToastCorner } from "./toastPlacement";
 
@@ -48,11 +49,13 @@ interface ToastPlace {
 function useOneAtATime(preferred: ToastCorner): ToastPlace {
   const toasts = useSonner().toasts.filter((item) => item.id !== KEY_HINT_ID);
   const running = useBulkProgress((s) => s.toastId);
+  const sending = useWaitingSends((s) => s.toastId);
   const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0 });
   const newest = toasts[0]?.id;
   useEffect(() => {
-    for (const older of toasts.slice(1)) if (older.id !== running) toast.dismiss(older.id);
-  }, [toasts, running]);
+    for (const older of toasts.slice(1))
+      if (older.id !== running && older.id !== sending) toast.dismiss(older.id);
+  }, [toasts, running, sending]);
   useEffect(() => {
     if (newest === undefined) {
       setPlace({ corner: preferred, left: mainEdge() });

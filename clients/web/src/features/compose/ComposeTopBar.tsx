@@ -100,7 +100,6 @@ export function ComposeTopBar({
               >
                 <Trash2 className="size-3.5" />
                 Discard draft
-                <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

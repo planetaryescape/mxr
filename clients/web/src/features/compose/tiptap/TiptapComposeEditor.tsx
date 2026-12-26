@@ -97,7 +97,8 @@ export function TiptapComposeEditor({
 
   useEffect(() => {
     if (!editor || focusNonce === 0) return;
-    editor.commands.focus("end");
+    const caretIsPlaced = editor.state.selection.from > 1;
+    editor.commands.focus(caretIsPlaced ? null : "end");
   }, [editor, focusNonce]);
 
   useLayoutEffect(() => {

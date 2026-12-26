@@ -3,7 +3,7 @@ import { observeWorkspace, resetWorkspaceOwnerForTest } from "@/lib/workspaceOwn
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUndo } from "@/state/undoStore";
+import { useWaitingSends } from "@/state/waitingSendsStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
@@ -103,14 +104,21 @@ function MockEditor({
   value,
   onChange,
   onSend,
+  focusNonce = 0,
 }: {
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  focusNonce?: number;
 }) {
+  const text = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (focusNonce > 0) text.current?.focus();
+  }, [focusNonce]);
   return (
     <div>
       <textarea
+        ref={text}
         aria-label="Message body"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
@@ -235,7 +243,8 @@ afterEach(async () => {
   cleanup();
   act(() => useComposeUi.setState({ intent: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
-  useUndo.setState({ pendingSendCancel: null });
+  useUndo.setState({ pendingSends: [] });
+  useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
   vi.useRealTimers();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -255,10 +264,7 @@ describe("ComposeHost send safety", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
     await waitFor(() =>
-      expect(toasts).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ duration: 5000 }),
-      ),
+      expect(useWaitingSends.getState().waiting).toEqual([expect.objectContaining({ seconds: 5 })]),
     );
 
     await act(async () => {
@@ -304,10 +310,10 @@ describe("ComposeHost send safety", () => {
 
     const send = await screen.findByRole("button", { name: "Send⌘↵" });
     fireEvent.click(send);
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     expect(screen.queryByRole("button", { name: "Send⌘↵" })).toBeNull();
 
-    act(() => useUndo.getState().pendingSendCancel?.());
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
@@ -317,7 +323,7 @@ describe("ComposeHost send safety", () => {
     const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
     await waitFor(() => expect(sendAgain).toBeEnabled());
     fireEvent.click(sendAgain);
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
@@ -331,7 +337,7 @@ describe("ComposeHost send safety", () => {
     openNewMessage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     act(() => useConnectionStore.getState().setState({ daemonDown: true }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -358,7 +364,7 @@ describe("ComposeHost send safety", () => {
     openNewMessage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     expect(api.holdSend).toHaveBeenCalledWith(
       expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
     );
@@ -386,8 +392,8 @@ describe("ComposeHost send safety", () => {
     openNewMessage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
-    act(() => useUndo.getState().pendingSendCancel?.());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
     expect(toasts.info).not.toHaveBeenCalledWith("Send cancelled");
     await act(async () => released());
@@ -401,7 +407,7 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
@@ -417,8 +423,8 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
-    await waitFor(() => expect(useUndo.getState().pendingSendCancel).not.toBeNull());
-    const cancel = useUndo.getState().pendingSendCancel!;
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    const cancel = useUndo.getState().pendingSends.at(-1)!.cancel;
     act(() => {
       cancel();
       cancel();
@@ -943,6 +949,27 @@ describe("saved draft discard preview", () => {
     expect(api.discardComposeSession).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Subject")).toBeVisible();
   });
+
+  test.each([
+    ["Cancel", () => fireEvent.click(screen.getByRole("button", { name: "Cancel" }))],
+    ["Escape", () => fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" })],
+    ["n", () => fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "n" })],
+  ])("keeping the draft with %s puts the cursor back in the text", async (_name, keepDraft) => {
+    api.restoreComposeSession.mockResolvedValue(session({ draftId: "kept-draft", revision: 1 }));
+    renderHost();
+    act(() => useComposeUi.getState().openCompose(draftIntent("kept-draft"), "overlay"));
+    await screen.findByLabelText("Subject");
+    fireEvent.keyDown(screen.getByRole("button", { name: "More compose actions" }), {
+      key: "Backspace",
+      metaKey: true,
+    });
+    await screen.findByText("Discard draft?");
+    keepDraft();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
+    );
+  });
+
   test("editor deletion chords never ask to delete a saved draft", async () => {
     api.restoreComposeSession.mockResolvedValue(
       session({ draftId: "editing-delete", revision: 1 }),

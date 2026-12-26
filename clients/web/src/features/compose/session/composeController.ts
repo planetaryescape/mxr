@@ -70,6 +70,7 @@ export interface ComposeController extends DraftAssistController {
     value: ComposeFrontmatter[K],
   ) => void;
   updateBody: (value: string) => void;
+  focusEditor: () => void;
   updateAccount: (accountId: string) => void;
   handleSaveClick: () => Promise<void>;
   handleServerSaveClick: () => Promise<void>;

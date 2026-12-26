@@ -9,6 +9,8 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { doneTitle, verb } from "./actionPastTense";
+import { ProgressBar } from "./bulkProgress";
+import { JOB_THRESHOLD } from "./mailMutationJobs";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
@@ -29,9 +31,10 @@ export async function performUndo(
   mutationId: string,
   expiresAt: number,
   toastId = `undo-${mutationId}`,
+  count = 0,
 ): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
-  const slow = setTimeout(() => toast.loading("Undoing…", { id: toastId }), SLOW_UNDO_MS);
+  const slow = setTimeout(() => showUndoing(toastId, count), SLOW_UNDO_MS);
   const change = beginMailChange();
   try {
     await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
@@ -180,7 +183,8 @@ function daemonReverse(response: MutationResponse): UndoReverse | null {
   const mutationId = response.result?.mutation_id;
   const jobUndoIds = response.result?.undo_ids ?? [];
   const snoozedIds = response.snoozedIds ?? [];
-  if (mutationId) return (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId);
+  const count = response.result?.succeeded ?? 0;
+  if (mutationId) return (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId, count);
   if (jobUndoIds.length > 0)
     return (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId);
   return snoozedIds.length > 0
@@ -256,8 +260,20 @@ export function resumeUndo(): void {
   useUndo.getState().recordUndo(undo, kept.ids.at(-1), kept.expiresAt);
 }
 
-function showUndoing(toastId: string): void {
-  toast.loading("Undoing…", { id: toastId, description: undefined, action: undefined });
+function showUndoing(toastId: string, count = 0): void {
+  toast.loading(count >= JOB_THRESHOLD ? `Undoing ${plural(count, "message")}…` : "Undoing…", {
+    id: toastId,
+    description: undefined,
+    action: undefined,
+  });
+}
+
+function showUndoneSoFar(toastId: string, done: number, total: number): void {
+  toast.loading("Undoing…", {
+    id: toastId,
+    description: createElement(ProgressBar, { label: "Undoing", completed: done, total }),
+    action: undefined,
+  });
 }
 
 function isStillLoading(toastId: string): boolean {
@@ -326,13 +342,14 @@ export async function undoAll(
   toastId = `undo-${undoIds.join(",")}`,
 ): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
-  if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
+  if (undoIds.length > 1) showUndoneSoFar(toastId, 0, undoIds.length);
   const change = beginMailChange();
   const finishBy = Date.now() + UNDO_RUN_MS;
   let lost = partLost;
   const retryable: string[] = [];
   let retryMessage = "";
-  for (const id of undoIds.toReversed()) {
+  for (const [at, id] of undoIds.toReversed().entries()) {
+    if (undoIds.length > 1) showUndoneSoFar(toastId, at, undoIds.length);
     try {
       // oxlint-disable-next-line no-await-in-loop
       await undoMutation(id, finishBy);

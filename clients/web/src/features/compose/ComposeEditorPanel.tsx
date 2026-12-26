@@ -145,18 +145,15 @@ export function ComposeEditorPanel({
     controller.intent.kind === "reply" ||
     controller.intent.kind === "reply_all";
   const replyAudienceControl = isReply ? (
-    <select
-      aria-label="Reply type"
-      className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-      value={replyKind === "Reply all" ? "all" : "single"}
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-7 px-2 text-xs font-normal text-text-2 pointer-coarse:h-11"
       disabled={controller.busy || controller.changingAudience}
-      onChange={(event) =>
-        void controller.requestReplyAudience(event.currentTarget.value === "all")
-      }
+      onClick={() => void controller.requestReplyAudience(!replyAll)}
     >
-      <option value="single">Reply</option>
-      <option value="all">Reply all</option>
-    </select>
+      {replyAll ? "Reply to sender only" : "Reply to all"}
+    </Button>
   ) : null;
 
   return (
@@ -365,7 +362,7 @@ export function ComposeEditorPanel({
         aria-label="Message body"
         className={
           inline
-            ? "relative min-h-40 flex-none overflow-visible sm:min-h-[320px]"
+            ? "relative flex min-h-40 flex-[1_0_auto] flex-col overflow-visible sm:min-h-[320px]"
             : "relative min-h-0 flex-1 overflow-hidden"
         }
         onKeyDownCapture={(event) => {
@@ -406,7 +403,7 @@ export function ComposeEditorPanel({
           </div>
         ) : null}
         <div
-          className={cn("mx-auto w-full max-w-[860px]", inline ? "h-auto" : "h-full")}
+          className={cn("mx-auto w-full max-w-[860px]", inline ? "flex flex-1 flex-col" : "h-full")}
           hidden={controller.proofOpen}
         >
           <Suspense
@@ -665,6 +662,7 @@ export function ComposeEditorPanel({
         onOpenChange={controller.setDiscardConfirmOpen}
         discarding={controller.discarding}
         onConfirm={controller.discardDraft}
+        onKept={controller.focusEditor}
       />
     </div>
   );
@@ -732,6 +730,7 @@ function DiscardConfirmDialog({
   onOpenChange,
   discarding,
   onConfirm,
+  onKept,
 }: {
   saved: boolean;
   recovery: boolean;
@@ -739,10 +738,22 @@ function DiscardConfirmDialog({
   onOpenChange: (open: boolean) => void;
   discarding: boolean;
   onConfirm: () => void;
+  onKept: () => void;
 }) {
+  const kept = useRef(false);
+  const changeOpen = (next: boolean) => {
+    kept.current = !next;
+    onOpenChange(next);
+  };
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={changeOpen}>
       <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          if (!kept.current) return;
+          kept.current = false;
+          event.preventDefault();
+          onKept();
+        }}
         onKeyDown={(event) => {
           if (discarding || event.ctrlKey || event.metaKey || event.altKey) return;
           if (pressedOverlayKey(event, "overlay.yes")) {
@@ -750,7 +761,7 @@ function DiscardConfirmDialog({
             onConfirm();
           } else if (pressedOverlayKey(event, "overlay.no")) {
             event.preventDefault();
-            onOpenChange(false);
+            changeOpen(false);
           }
         }}
       >

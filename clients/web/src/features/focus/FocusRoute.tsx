@@ -16,6 +16,7 @@ import { useReplaceSearch } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { stripKeys } from "@/lib/actions/definition";
 import { runPointerCommand } from "@/lib/actions/keyHints";
+import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
@@ -132,6 +133,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
       <PageFrame
+        width="full"
         title="Focus & reply"
         purpose={
           focus.gathering && current ? (
@@ -281,7 +283,9 @@ function FocusKeys({
     ["remind", "Send, remind if no reply"],
     ["draft", "Draft in your voice"],
   ] as const;
-  const shown = replying ? keys : keys.filter(([command]) => WITHOUT_A_REPLY.has(command));
+  const llm = useLlmStatus();
+  const offered = keys.filter(([command]) => command !== "draft" || llm.enabled);
+  const shown = replying ? offered : offered.filter(([command]) => WITHOUT_A_REPLY.has(command));
   return (
     <div
       role="toolbar"

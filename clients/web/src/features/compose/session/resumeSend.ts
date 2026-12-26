@@ -12,6 +12,7 @@ import { errorMessage } from "./composeDraft";
 
 const KEY = "mxr.pendingSend.";
 const LATE_MS = 20_000;
+const RELOAD_MS = 3_000;
 
 export interface PendingSend {
   draftPath: string;
@@ -21,6 +22,7 @@ export interface PendingSend {
   operationId: string;
   binding: WorkspaceBinding;
   summary: string;
+  label?: string;
   deadline: number;
 }
 
@@ -83,6 +85,7 @@ function isPendingSend(value: unknown): value is PendingSend {
   const texts = [send.draftPath, send.draftId, send.accountId, send.operationId, send.summary];
   return (
     texts.every((text) => typeof text === "string") &&
+    (send.label === undefined || typeof send.label === "string") &&
     typeof send.expectedRevision === "number" &&
     typeof send.deadline === "number" &&
     typeof send.binding === "object" &&
@@ -111,6 +114,7 @@ function waitingDraftIds(): string[] {
 }
 
 export function resumeSend(queryClient: QueryClient): void {
+  const countingHere = useUndo.getState().pendingSends.length > 0;
   for (const draftId of waitingDraftIds()) {
     if (navigator.locks) {
       void navigator.locks.request(lockName(draftId), { ifAvailable: true }, (lock) =>
@@ -119,31 +123,48 @@ export function resumeSend(queryClient: QueryClient): void {
       continue;
     }
     const send = recallPendingSend(draftId);
-    if (send && !useUndo.getState().pendingSendCancel) countDownAgain(queryClient, send);
+    if (send && !countingHere) countDownAgain(queryClient, send);
   }
 }
 
 export function takeOverSends(queryClient: QueryClient): () => void {
   if (!navigator.locks) return () => undefined;
-  const queued = new Set<string>();
+  const followed = new Set<string>();
   const stop = new AbortController();
-  const onStorage = (event: StorageEvent) => {
-    if (!event.key?.startsWith(KEY) || !event.newValue) return;
-    const draftId = event.key.slice(KEY.length);
-    if (queued.has(draftId)) return;
-    queued.add(draftId);
-    navigator.locks
-      .request(lockName(draftId), { signal: stop.signal }, () => {
-        queued.delete(draftId);
-        return carryOn(queryClient, draftId);
-      })
-      .catch(() => queued.delete(draftId));
+
+  const follow = async (draftId: string): Promise<void> => {
+    if (stop.signal.aborted || !recallPendingSend(draftId)) return;
+    await navigator.locks.request(lockName(draftId), { signal: stop.signal }, () => undefined);
+    await timeForItsTabToReload();
+    if (stop.signal.aborted) return;
+    await navigator.locks.request(lockName(draftId), { ifAvailable: true }, (lock) =>
+      lock ? carryOn(queryClient, draftId) : undefined,
+    );
+    await follow(draftId);
   };
+  const start = (draftId: string) => {
+    if (followed.has(draftId)) return;
+    followed.add(draftId);
+    void follow(draftId)
+      .catch(() => undefined)
+      .finally(() => followed.delete(draftId));
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key?.startsWith(KEY) && event.newValue) start(event.key.slice(KEY.length));
+  };
+
+  waitingDraftIds().forEach(start);
   window.addEventListener("storage", onStorage);
   return () => {
     stop.abort();
     window.removeEventListener("storage", onStorage);
   };
+}
+
+function timeForItsTabToReload(): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, RELOAD_MS);
+  });
 }
 
 function carryOn(queryClient: QueryClient, draftId: string): Promise<void> | undefined {
@@ -170,16 +191,17 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
   };
   const takeBack = async () => {
     window.clearTimeout(timer);
-    toast.dismiss(toastId);
+    countdown.close();
     forgetPendingSend(send.draftId);
-    useUndo.getState().clearPendingSendCancel(cancel);
+    useUndo.getState().dropPendingSend(cancel);
     await releaseHeldSend(send.draftId, send.binding);
   };
   const cancel = () => {
     takeBack().then(
       () => {
         refreshDrafts();
-        toast.info("Send cancelled", { description: "The message is in Drafts." });
+        if (!countdown.tellBesideOthers("stopped"))
+          toast.info("Send cancelled", { description: "The message is in Drafts." });
       },
       (error: unknown) =>
         toast.error("Couldn't stop the send", { description: errorMessage(error) }),
@@ -211,7 +233,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         toast.info("Waiting for the mail server", {
           description: "mxr sends your message when the server is back. Do not send it again.",
         });
-      else toast.success(VERB_FEEDBACK.send.pastTense);
+      else if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
     } catch (error) {
       toast.error("Check if this was sent", {
         description: `${errorMessage(error)} Look in Drafts before you send it again.`,
@@ -220,7 +242,12 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     refreshDrafts();
   };
   const seconds = Math.max(1, Math.ceil(left / 1000));
-  const toastId = showSendCountdown({ seconds, summary: send.summary, onUndo: cancel });
+  const countdown = showSendCountdown({
+    seconds,
+    summary: send.summary,
+    label: send.label,
+    onUndo: cancel,
+  });
   const timer = window.setTimeout(() => void finish(), seconds * 1000);
-  useUndo.getState().setPendingSendCancel(cancel);
+  useUndo.getState().addPendingSend(cancel);
 }

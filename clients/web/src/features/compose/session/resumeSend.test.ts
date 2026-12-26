@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BridgeRequestError } from "@/api/client";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
+import { useWaitingSends } from "@/state/waitingSendsStore";
 import { releaseHeldSend, sendComposeSession } from "../api";
 import { forgetPendingSend, rememberPendingSend, resumeSend, takeOverSends } from "./resumeSend";
 
@@ -52,7 +53,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   localStorage.clear();
-  useUndo.setState({ pendingSendCancel: null });
+  useUndo.setState({ pendingSends: [] });
+  useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
   vi.clearAllMocks();
   vi.mocked(releaseHeldSend).mockResolvedValue({});
   vi.mocked(sendComposeSession).mockResolvedValue({ state: "accepted" } as Awaited<
@@ -89,6 +91,29 @@ describe("a send that was waiting when the page reloaded", () => {
       4,
       "draft:4",
     );
+  });
+
+  test("two of them keep their own countdowns, and undo takes them back newest first", async () => {
+    sendIn(6_000);
+    sendIn(9_000, "second");
+    reload();
+    const waiting = () => useWaitingSends.getState().waiting.map((send) => send.seconds);
+    expect(waiting()).toEqual([6, 9]);
+
+    expect(runLatestUndo()).toBe("send");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(releaseHeldSend).toHaveBeenLastCalledWith("second", expect.anything());
+    expect(waiting()).toEqual([6]);
+    expect(useWaitingSends.getState().settled).toEqual([
+      expect.objectContaining({ outcome: "stopped" }),
+    ]);
+
+    expect(runLatestUndo()).toBe("send");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(releaseHeldSend).toHaveBeenLastCalledWith("draft", expect.anything());
+    expect(waiting()).toEqual([]);
+    expect(sendComposeSession).not.toHaveBeenCalled();
+    expect(runLatestUndo()).toBeNull();
   });
 
   test("can still be stopped with undo", async () => {
@@ -164,8 +189,9 @@ describe("a send that was waiting when its tab closed", () => {
           const options = rest.length > 1 ? (rest[0] as { ifAvailable?: boolean }) : {};
           if (!owner.has(name)) return give(name, grant);
           if (options.ifAvailable) return Promise.resolve(grant(null));
-          waiting.push({ name, grant });
-          return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            waiting.push({ name, grant: (lock) => Promise.resolve(grant(lock)).finally(resolve) });
+          });
         },
       },
     });
@@ -224,6 +250,46 @@ describe("a send that was waiting when its tab closed", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(toast).not.toHaveBeenCalled();
     closeTab();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(toast).toHaveBeenCalledOnce();
+    expect(runLatestUndo()).toBe("send");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sendComposeSession).not.toHaveBeenCalled();
+    expect(owner.size).toBe(0);
+    stop();
+  });
+
+  test("comes back in its own tab after a reload, not in the other open tab", async () => {
+    shareLocks();
+    const other = new QueryClient();
+    const own = new QueryClient();
+    const refreshedInOther = vi.spyOn(other, "invalidateQueries");
+    const refreshedInOwn = vi.spyOn(own, "invalidateQueries");
+    const stop = takeOverSends(other);
+    sendIn(6_000);
+    heardByOtherTabs();
+    await vi.advanceTimersByTimeAsync(1_000);
+    closeTab();
+    await vi.advanceTimersByTimeAsync(500);
+    resumeSend(own);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(toast).toHaveBeenCalledOnce();
+    expect(sendComposeSession).toHaveBeenCalledOnce();
+    expect(refreshedInOwn).toHaveBeenCalled();
+    expect(refreshedInOther).not.toHaveBeenCalled();
+    expect(owner.size).toBe(0);
+    stop();
+  });
+
+  test("moves to a tab opened during the countdown, once its own tab closes", async () => {
+    shareLocks();
+    sendIn(9_000);
+    resumeSend(new QueryClient());
+    const stop = takeOverSends(new QueryClient());
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(toast).not.toHaveBeenCalled();
+    closeTab();
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(toast).toHaveBeenCalledOnce();
     expect(runLatestUndo()).toBe("send");
     await vi.advanceTimersByTimeAsync(10_000);

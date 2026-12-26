@@ -25,7 +25,7 @@ import {
   type ComposeSession,
   type DraftSafetyReport,
 } from "../api";
-import { showSendCountdown } from "../SendCountdown";
+import { showSendCountdown, type SendCountdown } from "../SendCountdown";
 import { acceptedDraftRevision } from "./acceptedDraftRevision";
 import { forgetActiveDraft } from "./activeDrafts";
 import {
@@ -427,7 +427,7 @@ export function useComposeSend({
         ...sendEvent,
         sentMessageId: response.message_id ?? undefined,
       });
-      toast.success(VERB_FEEDBACK.send.pastTense);
+      if (!tellBesideOthers?.("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
       if (remind)
         await setReminderAfterSend(response.message_id ?? undefined, remind, sendReference.binding);
       await archiveSource();
@@ -437,6 +437,7 @@ export function useComposeSend({
         await navigate({ to: "/m/$mailbox", params: { mailbox: "sent" } });
       }
     };
+    let tellBesideOthers: SendCountdown["tellBesideOthers"] | undefined;
     const fire = async () => {
       let reviewedReference;
       try {
@@ -469,7 +470,7 @@ export function useComposeSend({
           (err: Error) => {
             emitSendEvent({ kind: "failed", ...sendEvent });
             toast.error("Send outcome needs checking", {
-              description: `${err.message} Operation ${reviewedReference.operationId}; check Send outcomes in Drafts before trying again.`,
+              description: `${err.message} Look under Messages to check in Drafts before you send it again.`,
             });
           },
         )
@@ -506,11 +507,14 @@ export function useComposeSend({
       waitingSends.delete(cancelThis);
       pendingCancelsRef.current.delete(cancelThis);
       setPendingSends((count) => Math.max(0, count - 1));
-      toast.dismiss(toastId);
+      countdown.close();
     };
-    const backToEditor = () => {
+    const stopped = () => {
       releaseSendLock();
       emitSendEvent({ kind: "cancelled", ...sendEvent });
+    };
+    const backToEditor = () => {
+      stopped();
       options.onCancelled?.();
     };
     const forgetOnLeave = () => forgetActiveDraft(intent.key, sendReference.binding);
@@ -523,6 +527,11 @@ export function useComposeSend({
     };
     const settleUndo = (released: Released) => {
       if (released === "here" || released === "stopped") {
+        if (countdown.tellBesideOthers("stopped")) {
+          stopped();
+          void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+          return;
+        }
         backToEditor();
         toast.info("Send cancelled");
         return;
@@ -550,16 +559,19 @@ export function useComposeSend({
       if (cancelled) return;
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
-      useUndo.getState().clearPendingSendCancel(cancel);
+      useUndo.getState().dropPendingSend(cancel);
       void undo();
     };
     const summary = sendSummary(current);
+    const label = sendLabel(current);
     const deadline = Date.now() + windowSeconds * 1000;
-    const toastId = showSendCountdown({
+    const countdown = showSendCountdown({
       seconds: windowSeconds,
       summary,
+      label,
       onUndo: cancel,
     });
+    ({ tellBesideOthers } = countdown);
     const keepHere = () => {
       setPendingSends((count) => Math.max(0, count - 1));
       backToEditor();
@@ -611,8 +623,8 @@ export function useComposeSend({
     const timer = window.setTimeout(() => {
       if (cancelled) return;
       pendingCancelsRef.current.delete(cancelThis);
-      useUndo.getState().clearPendingSendCancel(cancel);
-      toast.dismiss(toastId);
+      useUndo.getState().dropPendingSend(cancel);
+      countdown.close();
       void sendNow().finally(() => waitingSends.delete(cancelThis));
     }, windowSeconds * 1000);
     void held?.ready.then((state) => {
@@ -625,6 +637,7 @@ export function useComposeSend({
           draftPath,
           expectedRevision,
           summary,
+          label,
           deadline,
         });
       if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
@@ -632,7 +645,7 @@ export function useComposeSend({
     pendingCancelsRef.current.add(cancelThis);
     waitingSends.add(cancelThis);
     window.addEventListener("beforeunload", warnBeforeUnload);
-    useUndo.getState().setPendingSendCancel(cancel);
+    useUndo.getState().addPendingSend(cancel);
     options.onQueued?.();
   }
 
@@ -663,13 +676,21 @@ function hasBlockingIssues(draft: ComposeDraftState): boolean {
   return localComposeIssues(draft).some((issue) => issue.severity === "error");
 }
 
-function sendSummary(draft: ComposeDraftState): string {
+function sendRecipients(draft: ComposeDraftState): string {
   const recipients = splitAddresses(
     `${draft.frontmatter.to},${draft.frontmatter.cc},${draft.frontmatter.bcc}`,
   );
   const more = recipients.length > 1 ? ` and ${recipients.length - 1} more` : "";
+  return `${recipients[0] ?? "no one"}${more}`;
+}
+
+function sendSummary(draft: ComposeDraftState): string {
   const from = draft.frontmatter.from.trim();
-  return `To ${recipients[0] ?? "no one"}${more}${from ? `, from ${from}` : ""}.`;
+  return `To ${sendRecipients(draft)}${from ? `, from ${from}` : ""}.`;
+}
+
+function sendLabel(draft: ComposeDraftState): string {
+  return `${sendRecipients(draft)} · ${draft.frontmatter.subject.trim() || "No subject"}`;
 }
 
 async function setReminderAfterSend(

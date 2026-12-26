@@ -145,7 +145,8 @@ app with separate settings, mail and port:
 1. Update mxr, then quit it with **Cmd+Q**.
 2. Run `bash scripts/record-google-video.sh` from the repository root.
 3. Record the video.
-4. Quit mxr, then open it as usual. Your own mail is there again.
+4. Quit mxr with **Cmd+Q**. The script then stops the test copy's background
+   engine. Open mxr as usual, and your own mail is there again.
 5. After Google approves the app, move `~/mxr-video-test` to the Trash and
    remove mxr's access in the test account's
    [Google connections](https://myaccount.google.com/connections).

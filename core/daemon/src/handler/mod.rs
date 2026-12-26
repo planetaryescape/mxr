@@ -2006,16 +2006,20 @@ async fn dispatch(
             account_id,
             cut,
             source_key,
+            line_id,
             selection_token,
             dry_run,
         } => {
             Box::pin(updates::let_go(
                 state,
-                account_id.as_ref(),
-                *cut,
-                source_key.as_deref(),
-                selection_token.as_deref(),
-                *dry_run,
+                &updates::LetGo {
+                    account_id: account_id.as_ref(),
+                    cut: *cut,
+                    source_key: source_key.as_deref(),
+                    line_id: line_id.as_deref(),
+                    selection_token: selection_token.as_deref(),
+                    dry_run: *dry_run,
+                },
             ))
             .await
         }

@@ -893,7 +893,7 @@ this), `signal` (`routine`, `changed`, `new_source`, `anomaly`,
 |   + 4 quieter sources                                                       8       |
 | - arriving for 16:30 ------------------------------------------------- 4 so far -  |
 +-------------------------------------------------------------------------------------+
-  A let go of digest  e let go of source  t this needs me  K tune source  L link  o email
+  A let go of digest  e let go of row     t this needs me  K tune source  L link  o email
 ```
 
 **View and actions.** Three sections by signal, not date: Needs a look,
@@ -906,7 +906,7 @@ alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
 lets go of the cut with a dry-run preview ("Let go of 31 notices from 12
 sources." and "It also clears 3 that this page does not show. 2 are in Todos too
 and stay there."). The page and the preview count the same notices, and the page
-says how many more are hidden and why. `e` lets go of one source (it asks
+says how many more are hidden and why. `e` lets go of one row, and only of the emails in it (it asks
 first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
@@ -1282,7 +1282,7 @@ test checks it). A hint shared by two modes has one id and one seen state.
 | `done_here` | Now, Messages | The toast after the first `e` on a conversation (TUI: the status line) | "Done here (e) clears it from this page. If it also has a to-do, that stays in Todos." |
 | `updates.let_go` | Now, Updates | The first "Let go of this digest" button; in the TUI, the Updates card row on Now and the first line in Updates | "A lets go of this digest only; new mail arrives in the next one." |
 | `updates.suggestion` | Updates | The first suggested to-do in Needs a look | "Nothing becomes a to-do on its own; t adds this one to To do." |
-| `updates.source` | Updates | The first source line | "e lets go of this source only; the rest of the digest stays." |
+| `updates.source` | Updates | The first source line | "e lets go of this row only; the rest of the digest stays." |
 | `todo.runway` | To do | The first runway bar | "The bar fills from when this showed up to when it's due; Enter does what the button says." |
 | `todo.catchup` | To do | The catch-up line (TUI: the first row, under it) | "These came in before mxr sorted your mail. C goes through them: keep or let go of each." |
 | `messages.topics` | Messages | A person's topic list, when it has more than one topic | "Every conversation with this person, yours to answer first; { and } step through them." |

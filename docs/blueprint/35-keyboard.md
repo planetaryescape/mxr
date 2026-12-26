@@ -21,7 +21,7 @@ Counted across both clients at `f14f0b0b3`:
 
 | Key | What it does today |
 |---|---|
-| `e` | Archive (list); done (Now, Messages, To do); let go (Reading); let go of the source (Updates); **open the email** (Archive); toggle a rule (Rules); edit (drafts, saved searches, highlights); expand steps (assistant) |
+| `e` | Archive (list); done (Now, Messages, To do); let go (Reading); let go of the row (Updates); **open the email** (Archive); toggle a rule (Rules); edit (drafts, saved searches, highlights); expand steps (assistant) |
 | `p` | Sender profile (list); pin (Updates, place); person page (Messages); issuer page (Archive); push a draft (drafts); Paper trail (screener) |
 | `A` | Attachments (list); sweep the place; let go of all (Now, Updates, Reading, catch-up); apply a treatment (Rules); confirm recovery (Diagnostics) |
 | `o` | Open (list); open in the browser (TUI reader); toggle one message (web reader); show as sent (Messages); open the email (modes); override send (web send confirm) |
@@ -164,7 +164,7 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `h` / `Esc` / `q` | Back | See "Back and quit" | V | — |
 | `o` | Open the email itself | List: open the row. Reader: expand or collapse the focused message (Gmail). Modes: the email behind the item | G, 22 | `e` and `v` aliases retire; TUI reader `o` moves to `O` |
 | `O` | Open outside mxr | The browser or original HTML; Reading opens in Marginalia (D121) | rule 4 | Reading `M` |
-| `e` | Done here | Archive (mail); tick off (To do); let go (Reading, Updates source); done (Now, Messages, Focus) | G, 22 | Archive `e` (open email) moves to `o` |
+| `e` | Done here | Archive (mail); tick off (To do); let go (Reading, Updates row); done (Now, Messages, Focus) | G, 22 | Archive `e` (open email) moves to `o` |
 | `E` | Done for everything in view | With a dry-run preview first | rule 4 | `A` let go of all, `S` sweep; export moves to the palette |
 | `[` / `]` | Done here, then previous / next | Reader | G | — |
 | `{` / `}` | Previous / next group | Topic (Messages), year (Archive), section (sidebar, where `Enter` on a section header collapses or expands it) | V paragraph | `[` / `]` in Messages and Archive; sidebar `[` / `]` collapse and expand |

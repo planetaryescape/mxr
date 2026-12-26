@@ -292,12 +292,12 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const advancePast = useCallback(
     (line: UpdateLine) => {
       const read = rows.find((row) => row.line.latest_thread_id === params.threadId);
-      if (!params.threadId || read?.line.source_key !== line.source_key) return;
+      if (!params.threadId || read?.line.id !== line.id) return;
       const at = rows.findIndex((row) => row.line.id === line.id);
       const next = rows
         .slice(at + 1)
         .concat(rows.slice(0, Math.max(at, 0)))
-        .find((row) => row.line.source_key !== line.source_key && row.line.latest_thread_id);
+        .find((row) => row.line.id !== line.id && row.line.latest_thread_id);
       if (next?.line.latest_thread_id) {
         setCursorId(next.line.id);
         nav?.open(next.line.latest_thread_id);

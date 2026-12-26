@@ -98,6 +98,7 @@ export interface LetGoInput {
   account: string | null;
   cut?: string;
   sourceKey?: string;
+  lineId?: string;
   selectionToken?: string;
   dryRun: boolean;
 }
@@ -108,6 +109,7 @@ export async function letGoRequest(input: LetGoInput): Promise<UpdatesLetGo> {
       account_id: input.account ?? undefined,
       cut: input.cut,
       source_key: input.sourceKey,
+      line_id: input.lineId,
       selection_token: input.selectionToken,
       dry_run: input.dryRun,
     },

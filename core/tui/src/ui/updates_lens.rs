@@ -433,8 +433,8 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &UpdatesView<'_>, theme: &crate
     );
 
     if let Some(preview) = &view.page.let_go_preview {
-        let title = if view.page.let_go_source.is_some() {
-            " Let go of this source "
+        let title = if view.page.let_go_line.is_some() {
+            " Let go of this row "
         } else {
             " Let go of this digest "
         };

@@ -181,16 +181,16 @@ fn y_copies_the_lines_code_and_names_its_host() {
 }
 
 #[test]
-fn letting_go_of_one_small_source_needs_no_second_key_and_a_large_one_asks() {
+fn letting_go_of_one_small_row_needs_no_second_key_and_a_large_one_asks() {
     for (emails, asks) in [(20, false), (21, true)] {
         let mut app = updates_app();
         select_source(&mut app, "Stripe (stripe.com)");
         press(&mut app, KeyCode::Char('e'));
-        let source = app.mailbox.updates_page.let_go_source.clone();
+        let source = app.mailbox.updates_page.let_go_line.clone();
         select_source(&mut app, "Strava");
         press(&mut app, KeyCode::Char('e'));
         assert_ne!(
-            app.mailbox.updates_page.let_go_source, source,
+            app.mailbox.updates_page.let_go_line, source,
             "a second source is asked about before the first preview answers"
         );
         let threads: Vec<ThreadId> = (0..emails).map(|_| ThreadId::new()).collect();
@@ -200,12 +200,12 @@ fn letting_go_of_one_small_source_needs_no_second_key_and_a_large_one_asks() {
         let sent = queued(&app);
         assert_eq!(sent.is_empty(), asks, "{emails} emails");
         if asks {
-            assert_eq!(app.mailbox.updates_page.let_go_source, source);
+            assert_eq!(app.mailbox.updates_page.let_go_line, source);
         } else {
             assert!(matches!(
                 sent.as_slice(),
-                [Command::LetGoDigest(ops::LetGoDigest { source_key, selection_token: Some(token), dry_run: false, .. })]
-                    if *source_key == source.map(|(_, key)| key) && token == &preview.selection_token
+                [Command::LetGoDigest(ops::LetGoDigest { line_id, selection_token: Some(token), dry_run: false, .. })]
+                    if *line_id == source.map(|line| line.line_id) && token == &preview.selection_token
             ));
         }
     }

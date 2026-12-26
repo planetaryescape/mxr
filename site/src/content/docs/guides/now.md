@@ -261,7 +261,7 @@ still holds.
 
 In Todos, `e` ticks off that one to-do. Another to-do on the same email stays
 open, and the email stays in the inbox until the last one is ticked off. In
-Notices, `e` lets go of one source in the digest.
+Notices, `e` lets go of one row in the digest.
 
 On the web Todos page, press `e` to tick off the lit row. When the left
 checkbox has focus, `Space` ticks it off or reopens it. When another button or

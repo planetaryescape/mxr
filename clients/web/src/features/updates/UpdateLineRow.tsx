@@ -172,6 +172,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       onAnimationEnd={leaving ? () => hide([line.id]) : undefined}
       lead={<SourceMark name={name} />}
       wrap="phone"
+      verbsKeepPlace
       primary={
         <span className={note ? "max-sm:flex max-sm:items-baseline" : undefined}>
           <span

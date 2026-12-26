@@ -34,6 +34,7 @@ pub(super) struct Scope {
     pub account_id: Option<AccountId>,
     pub cut: Option<DateTime<Utc>>,
     pub source_key: Option<String>,
+    pub line_id: Option<String>,
     pub list_expired: bool,
 }
 
@@ -178,13 +179,18 @@ fn token(ids: &[&MessageId], cut_at: DateTime<Utc>) -> String {
         .collect()
 }
 
+struct PageRows<'a> {
+    shown: HashSet<&'a MessageId>,
+    line: Option<HashSet<&'a MessageId>>,
+}
+
 fn select(
     items: &[Item],
     scope: &Scope,
     deliveries: &[Delivery],
     delivery_sources: &HashMap<mxr_core::DeliveryId, HashSet<MessageId>>,
     cut_at: DateTime<Utc>,
-    shown: &HashSet<&MessageId>,
+    PageRows { shown, line }: &PageRows<'_>,
     todo_threads: &HashSet<&ThreadId>,
 ) -> Selection {
     let parcel_scope = parcel_delivery_id(scope).is_some();
@@ -193,6 +199,9 @@ fn select(
         .filter(|item| {
             (parcel_scope || item.message.date <= cut_at || shown.contains(&item.message.id))
                 && in_scope(item, scope, deliveries, delivery_sources)
+                && line
+                    .as_ref()
+                    .is_none_or(|line| line.contains(&item.message.id))
         })
         .collect();
     let ids: Vec<&MessageId> = picked.iter().map(|item| &item.message.id).collect();
@@ -1270,14 +1279,22 @@ where
     } else {
         Vec::new()
     };
-    let shown_ids: HashSet<&MessageId> = shown().flat_map(|line| &line.message_ids).collect();
+    let rows = PageRows {
+        shown: shown().flat_map(|line| &line.message_ids).collect(),
+        line: inputs.scope.line_id.as_deref().map(|id| {
+            shown()
+                .filter(|line| line.id == id)
+                .flat_map(|line| &line.message_ids)
+                .collect()
+        }),
+    };
     let selection = select(
         inputs.items,
         inputs.scope,
         inputs.deliveries,
         inputs.delivery_sources,
         window.at,
-        &shown_ids,
+        &rows,
         &todo_by_thread.keys().copied().collect(),
     );
     let hidden_line = hidden_line(

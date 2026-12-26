@@ -2794,7 +2794,7 @@ operations! {
     /// `selection_token` back and the run refuses if the cut changed in
     /// between. Returns `Reply::UpdatesLetGo`.
     LetGoDigest {
-        optional { account_id: types::AccountId, cut: chrono::DateTime<chrono::Utc>, source_key: String [into], selection_token: String [into] }
+        optional { account_id: types::AccountId, cut: chrono::DateTime<chrono::Utc>, source_key: String [into], line_id: String [into], selection_token: String [into] }
         default { dry_run: bool = false }
     } -> types::UpdatesLetGoData {
         types::Reply::UpdatesLetGo { result } => result,

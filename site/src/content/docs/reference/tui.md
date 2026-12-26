@@ -124,7 +124,7 @@ The keys are in the [keybindings reference](/reference/keybindings/#focus--reply
 **Notices** (`gu`) is the briefing lens: the latest digest in Needs a look,
 Changed and Routine, one line per source, with what arrived after the cut
 below it ([Read Notices as a briefing](/guides/notices/)). `E` lets go of
-the digest after a preview, `e` lets go of one source, `t` makes a to-do
+the digest after a preview, `e` lets go of one row, `t` makes a to-do
 from a line, `P` tunes the source, `L` opens the line's link and `o` the
 email. `Space` opens the lit line's details under it, as the web app's peek
 does: the whole fact when the row cuts it, when the latest email arrived and

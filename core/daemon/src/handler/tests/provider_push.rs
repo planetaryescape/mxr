@@ -38,6 +38,7 @@ async fn let_go(fx: &Fixture, token: Option<String>) -> UpdatesLetGoData {
             account_id: None,
             cut: None,
             source_key: None,
+            line_id: None,
             selection_token: token,
             dry_run,
         },

@@ -29,6 +29,8 @@ export interface DigestRows {
   shown: { sources: number; messages: number };
 }
 
+const sourceOf = (line: UpdateLine) => `${line.account_id}|${line.source_key}`;
+
 export function digestRows(
   digest: UpdatesDigest,
   options: {
@@ -61,11 +63,13 @@ export function digestRows(
   const gone = lines.filter(
     ({ id }) => hidden.has(id) || (leaving.has(id) && (allAtOnce || options.letGo?.has(id))),
   );
+  const left = new Set(lines.filter((line) => !gone.includes(line)).map(sourceOf));
+  const goneSources = new Set(gone.map(sourceOf).filter((source) => !left.has(source)));
   return {
     rows,
     bySection,
     shown: {
-      sources: Math.max(0, digest.source_count - gone.length),
+      sources: Math.max(0, digest.source_count - goneSources.size),
       messages: Math.max(
         0,
         digest.message_count -
@@ -171,17 +175,8 @@ export function tuneToast(sourceName: string, setting: UpdateSetting): string {
   return `${sourceName}: ${effect[setting]}.`;
 }
 
-export function sharesSource(line: UpdateLine, digest: UpdatesDigest): boolean {
-  return [...digest.needs_a_look, ...digest.changed, ...digest.routine].some(
-    (other) =>
-      other.source_key === line.source_key &&
-      other.account_id === line.account_id &&
-      other.source_name !== line.source_name,
-  );
-}
-
-export function letGoTitle(line: UpdateLine, count: number, shared = false): string {
-  const source = shared && count > 1 ? line.source_key : displaySourceName(line.source_name);
+export function letGoTitle(line: UpdateLine, count: number): string {
+  const source = displaySourceName(line.source_name);
   return count === 1 && line.fact
     ? `Let go: ${line.fact}, ${source}`
     : `Let go of ${plural(count, "notice")} from ${source}`;
@@ -273,7 +268,7 @@ export function trailingItem(line: UpdateLine, shown = line.fact): TrailingItem 
   }
   const amount = numberNotInFact(line, shown);
   if (amount) return { kind: "amount", text: amount.raw };
-  if (line.section === "routine" && line.count > 1) {
+  if (!isParcel(line) && line.count > 1) {
     return { kind: "count", text: plural(line.count, "email") };
   }
   return null;

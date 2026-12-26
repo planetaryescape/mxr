@@ -34,7 +34,6 @@ import {
   displaySourceName,
   letGoAllTitle,
   letGoTitle,
-  sharesSource,
   tuneToast,
   type Refusal,
 } from "./digestView";
@@ -114,7 +113,7 @@ export async function letGo(
   titleFor?: (count: number) => string,
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
-  const flightKey = `${input.account ?? "all"}:${input.sourceKey ?? "all"}:${input.cut}`;
+  const flightKey = `${input.account ?? "all"}:${input.lineId ?? "all"}:${input.cut}`;
   if (inFlightLetGo.has(flightKey)) return null;
   inFlightLetGo.add(flightKey);
   startLeaving(lineIds);
@@ -189,23 +188,22 @@ export async function letGo(
   }
 }
 
+const onlyLine = (line: UpdateLine, digest: UpdatesDigest) => ({
+  account: line.account_id,
+  cut: digest.cut.at,
+  sourceKey: line.source_key,
+  lineId: line.id,
+});
+
 export function letGoSource(line: UpdateLine, digest: UpdatesDigest, selection: Selected) {
-  const shared = sharesSource(line, digest);
-  return letGo(
-    { account: line.account_id, cut: digest.cut.at, sourceKey: line.source_key, selection },
-    [line.id],
-    (count) => letGoTitle(line, count, shared),
+  return letGo({ ...onlyLine(line, digest), selection }, [line.id], (count) =>
+    letGoTitle(line, count),
   );
 }
 
 export function letGoSmallSource(line: UpdateLine, digest: UpdatesDigest, ask: () => void) {
   return letGoSource(line, digest, async () => {
-    const preview = await letGoRequest({
-      account: line.account_id,
-      cut: digest.cut.at,
-      sourceKey: line.source_key,
-      dryRun: true,
-    });
+    const preview = await letGoRequest({ ...onlyLine(line, digest), dryRun: true });
     if (preview.message_count <= LET_GO_ASKS_ABOVE) {
       return preview;
     }

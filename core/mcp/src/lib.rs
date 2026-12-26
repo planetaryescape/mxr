@@ -1838,6 +1838,7 @@ impl MxrMcpServer {
             account_id: parse_optional_id(input.account_id)?,
             cut: None,
             source_key: input.source_key,
+            line_id: None,
             selection_token: None,
             dry_run: true,
         })

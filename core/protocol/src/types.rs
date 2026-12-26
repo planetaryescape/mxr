@@ -3102,7 +3102,8 @@ pub enum Request {
     /// hidden by tuning or expiry, and nothing that arrived after it. A
     /// thread no other mode holds is archived at the provider when
     /// `modes.archive_on_last_done` is on. `source_key` lets go of one
-    /// source only. `dry_run` returns the same selection; pass its
+    /// source only, and `line_id` narrows that to one line of the digest:
+    /// the emails in its `message_ids`. `dry_run` returns the same selection; pass its
     /// `selection_token` back and the run refuses if the cut changed in
     /// between. Returns `ResponseData::UpdatesLetGo`.
     LetGoDigest {
@@ -3112,6 +3113,8 @@ pub enum Request {
         cut: Option<chrono::DateTime<chrono::Utc>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         selection_token: Option<String>,
         #[serde(default)]

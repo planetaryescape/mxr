@@ -90,7 +90,7 @@ tui  rules                 e  tui.rules.toggle           Turn rule on or off  (T
 tui  search                e  mail.archive               Archive  (Archive)
 tui  search-preview        e  mail.archive               Archive  (Archive)
 tui  todo                  e  todo.done                  Done  (TodoDone)
-tui  updates               e  updates.let-go-source      Let go of this source  (UpdatesLetGoSource)
+tui  updates               e  updates.let-go-source      Let go of this row  (UpdatesLetGoSource)
 ```
 
 `--client` is `tui` or `web`. `--context` takes a TUI context or a web scope
@@ -527,7 +527,7 @@ The briefing: the latest digest, one line per source, with what arrived since be
 | `↑`, `k` | Previous |
 | `Enter` | Show routine |
 | `E` | Let go of the digest… |
-| `e` | Let go of this source |
+| `e` | Let go of this row |
 | `t` | This needs me: make it a to-do |
 | `P` | Tune this source… |
 | `L` | Open the link |
@@ -2010,7 +2010,7 @@ Tasks that expired or were let go. `3` on Todos opens it.
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Show routine |  |
 | `E` | Let go of the digest… | Shows what will change first. You can undo it. |
-| `e` | Let go of this source |  |
+| `e` | Let go of this row |  |
 | `t` | This needs me: make it a to-do |  |
 | `P` | Tune this source… |  |
 | `L` | Open the link |  |

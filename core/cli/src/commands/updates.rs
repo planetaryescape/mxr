@@ -152,6 +152,7 @@ async fn let_go(
                 account_id,
                 cut,
                 source_key,
+                line_id: None,
                 selection_token,
                 dry_run,
             })

@@ -59,12 +59,14 @@ test("a small source goes at once and commits exactly what the dry run selected"
       account: "account",
       dryRun: true,
       sourceKey: "source",
+      lineId: "line",
       cut: digest.cut.at,
     }),
     expect.objectContaining({
       account: "account",
       dryRun: false,
       sourceKey: "source",
+      lineId: "line",
       selectionToken: "token",
     }),
   ]);

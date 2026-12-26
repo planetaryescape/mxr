@@ -49,9 +49,11 @@ export function LetGoAllDialog({
   source?: UpdateLine | null;
   onConfirm: (selection: LetGoSelection) => void;
 }) {
-  const scope = source ? { account: source.account_id, sourceKey: source.source_key } : { account };
+  const scope = source
+    ? { account: source.account_id, sourceKey: source.source_key, lineId: source.id }
+    : { account };
   const preview = useQuery({
-    queryKey: ["updates-let-go-preview", scope.account ?? "all", cut, source?.source_key ?? ""],
+    queryKey: ["updates-let-go-preview", scope.account ?? "all", cut, source?.id ?? ""],
     queryFn: () => letGoRequest({ ...scope, cut, dryRun: true }),
     enabled: open,
     staleTime: 0,

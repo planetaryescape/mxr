@@ -7091,7 +7091,7 @@
     },
     {
       "id": "updates.let-go-source",
-      "label": "Let go of this source",
+      "label": "Let go of this row",
       "short_label": "Let go",
       "group": "Triage",
       "scopes": [

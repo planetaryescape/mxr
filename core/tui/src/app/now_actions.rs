@@ -315,6 +315,7 @@ impl App {
                     account_id: None,
                     cut: Some(preview.cut_at),
                     source_key: None,
+                    line_id: None,
                     selection_token: Some(preview.selection_token),
                     dry_run: false,
                 }),

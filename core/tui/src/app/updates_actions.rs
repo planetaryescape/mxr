@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::state::{UpdatesRow, UpdatesTuneMenu};
+use crate::app::state::{LetGoLine, UpdatesRow, UpdatesTuneMenu};
 use mxr_sdk::types::{
     UpdateLineData, UpdateSignalData, UpdateSourceSettingData, UpdatesDigestData,
 };
@@ -18,6 +18,30 @@ pub(crate) const TUNE_CHOICES: [(UpdateSourceSettingData, &str); 4] = [
 ];
 
 const LET_GO_ASKS_ABOVE: usize = 20;
+
+impl LetGoLine {
+    pub(crate) fn request(
+        line: Option<Self>,
+        cut: Option<chrono::DateTime<chrono::Utc>>,
+        selection_token: Option<String>,
+    ) -> ops::LetGoDigest {
+        let (account_id, source_key, line_id) = line.map_or((None, None, None), |line| {
+            (
+                Some(line.account_id),
+                Some(line.source_key),
+                Some(line.line_id),
+            )
+        });
+        ops::LetGoDigest {
+            account_id,
+            cut,
+            source_key,
+            line_id,
+            dry_run: selection_token.is_none(),
+            selection_token,
+        }
+    }
+}
 
 pub(crate) fn is_tracker_line(line: &UpdateLineData) -> bool {
     line.tracker.as_ref().is_some_and(|t| t.kind == "parcel")
@@ -160,24 +184,21 @@ impl App {
     fn updates_let_go_all(&mut self) {
         let page = &mut self.mailbox.updates_page;
         if let Some(preview) = page.let_go_preview.take() {
-            let source = page.let_go_source.take();
+            let line = page.let_go_line.take();
             if preview.message_ids.is_empty() {
                 return;
             }
-            match &source {
-                Some((_, key)) => page.remove_source(key),
+            match &line {
+                Some(line) => page.remove_line(&line.line_id),
                 None => page.clear_digest(),
             }
             self.clamp_updates_selection();
-            let (account_id, source_key) = source.unzip();
             self.queue_mutation(
-                Command::LetGoDigest(ops::LetGoDigest {
-                    account_id,
-                    cut: Some(preview.cut_at),
-                    source_key,
-                    selection_token: Some(preview.selection_token),
-                    dry_run: false,
-                }),
+                Command::LetGoDigest(LetGoLine::request(
+                    line,
+                    Some(preview.cut_at),
+                    Some(preview.selection_token),
+                )),
                 MutationEffect::ModeDone(String::new()),
                 "Letting go...".into(),
             );
@@ -191,14 +212,14 @@ impl App {
             self.status_message = Some("Nothing in this digest to let go of".into());
             return;
         }
-        page.let_go_source = None;
+        page.let_go_line = None;
         page.pending_let_go_preview = true;
         self.status_message = Some("Checking what letting go would change…".into());
     }
 
     pub(crate) fn show_updates_let_go_preview(
         &mut self,
-        source: Option<(mxr_core::id::AccountId, String)>,
+        line: Option<LetGoLine>,
         preview: mxr_sdk::types::UpdatesLetGoData,
     ) {
         self.status_message = None;
@@ -207,11 +228,11 @@ impl App {
             return;
         }
         let page = &mut self.mailbox.updates_page;
-        page.let_go_source = source;
-        let small_source =
-            page.let_go_source.is_some() && preview.message_ids.len() <= LET_GO_ASKS_ABOVE;
+        page.let_go_line = line;
+        let small_line =
+            page.let_go_line.is_some() && preview.message_ids.len() <= LET_GO_ASKS_ABOVE;
         page.let_go_preview = Some(preview);
-        if small_source {
+        if small_line {
             self.updates_let_go_all();
         }
     }
@@ -225,7 +246,11 @@ impl App {
             return;
         }
         let page = &mut self.mailbox.updates_page;
-        page.let_go_source = Some((line.account_id.clone(), line.source_key.clone()));
+        page.let_go_line = Some(LetGoLine {
+            account_id: line.account_id.clone(),
+            source_key: line.source_key.clone(),
+            line_id: line.id.clone(),
+        });
         page.pending_let_go_preview = true;
         self.status_message = Some(format!(
             "Checking what letting go of {} would change…",
@@ -409,7 +434,7 @@ impl App {
             return;
         }
         if page.let_go_preview.take().is_some() {
-            page.let_go_source = None;
+            page.let_go_line = None;
             self.status_message = Some("Kept the digest".into());
             return;
         }

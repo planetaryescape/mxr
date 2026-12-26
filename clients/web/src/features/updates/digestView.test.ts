@@ -6,9 +6,7 @@ import {
   letGoDetail,
   letGoQuestion,
   letGoRefusal,
-  letGoTitle,
   openableLink,
-  sharesSource,
   trackLabel,
 } from "./digestView";
 import { digestFixture, lineFixture } from "./testing";
@@ -77,16 +75,13 @@ describe("what a line offers", () => {
   });
 });
 
-test("a let go that takes several senders names what they share", () => {
-  const line = lineFixture({ source_key: "shop.example", source_name: "Harbor Hotels" });
+test("letting go of one row of a source keeps its other row, and the source count", () => {
+  const line = lineFixture({ source_key: "shop.example", count: 2 });
   const other = { ...line, id: "other", source_name: "Payroll" };
-  const digest = digestFixture({ changed: [line], routine: [] });
-  expect(letGoTitle(line, 14, sharesSource(line, digest))).toBe(
-    "Let go of 14 notices from Harbor Hotels",
-  );
-  expect(letGoTitle(line, 14, sharesSource(line, { ...digest, routine: [other] }))).toBe(
-    "Let go of 14 notices from shop.example",
-  );
+  const digest = digestFixture({ changed: [line, other], message_count: 25 });
+  const { shown, rows } = digestRows(digest, { routineOpen: false, hidden: new Set([line.id]) });
+  expect(shown).toEqual({ sources: digest.source_count, messages: 23 });
+  expect(rows.map((row) => row.line.id)).toContain("other");
 });
 
 describe("a row's facts", () => {

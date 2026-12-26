@@ -75,6 +75,7 @@ async fn let_go(
             account_id: None,
             cut: None,
             source_key: None,
+            line_id: None,
             selection_token: token,
             dry_run,
         },
@@ -244,6 +245,62 @@ async fn the_page_and_its_let_go_preview_give_one_count_and_explain_what_is_hidd
         page.hidden_line.as_deref(),
         Some("1 more notice is hidden: from sources you muted. Letting go of the digest clears it too.")
     );
+}
+
+#[tokio::test]
+async fn letting_go_of_a_line_leaves_the_other_lines_of_its_source() {
+    let fx = Fixture::new().await;
+    let (cut, now) = clock();
+    let failed = "[acme/api] Run failed: CI - main (9f8e7d6)";
+    let mention = "[acme/api] You were mentioned in #412";
+    for (subject, hours) in [(failed, 1), (failed, 2), (mention, 3)] {
+        update(
+            &fx,
+            &ThreadId::new(),
+            "notifications@github.com",
+            subject,
+            cut - Duration::hours(hours),
+        )
+        .await;
+    }
+    let before = digest(&fx, now).await;
+    let lines = all_lines(&before);
+    let [chosen, other] = lines.as_slice() else {
+        panic!("one source on two lines: {lines:?}");
+    };
+    assert_eq!(chosen.source_key, other.source_key);
+    let of_line = |token: Option<String>| {
+        let fx = &fx;
+        async move {
+            let request = LetGo {
+                account_id: Some(&chosen.account_id),
+                cut: Some(before.cut.at),
+                source_key: Some(&chosen.source_key),
+                line_id: Some(&chosen.id),
+                selection_token: token.as_deref(),
+                dry_run: token.is_none(),
+            };
+            updates::let_go_at(&fx.state, &request, now, &utc())
+                .await
+                .unwrap()
+        }
+    };
+
+    let preview = of_line(None).await;
+    let sorted = |ids: &[MessageId]| {
+        let mut ids: Vec<String> = ids.iter().map(MessageId::as_str).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(sorted(&preview.message_ids), sorted(&chosen.message_ids));
+    of_line(Some(preview.selection_token)).await;
+
+    let after = digest(&fx, now).await;
+    let left: Vec<&str> = all_lines(&after)
+        .iter()
+        .map(|line| line.id.as_str())
+        .collect();
+    assert_eq!(left, [other.id.as_str()]);
 }
 
 #[tokio::test]

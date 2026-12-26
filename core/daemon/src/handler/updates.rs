@@ -352,6 +352,7 @@ where
         account_id: account_id.cloned(),
         cut,
         source_key: None,
+        line_id: None,
         list_expired: expired,
     };
     let (digest, _, _) = Box::pin(digest_from(state, &accounts, placed, &scope, now, tz)).await?;
@@ -376,27 +377,8 @@ where
     Ok(digest)
 }
 
-pub(super) async fn let_go(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    cut: Option<DateTime<Utc>>,
-    source_key: Option<&str>,
-    selection_token: Option<&str>,
-    dry_run: bool,
-) -> HandlerResult {
-    let result = let_go_at(
-        state,
-        &LetGo {
-            account_id,
-            cut,
-            source_key,
-            selection_token,
-            dry_run,
-        },
-        Utc::now(),
-        &Local,
-    )
-    .await?;
+pub(super) async fn let_go(state: &AppState, request: &LetGo<'_>) -> HandlerResult {
+    let result = let_go_at(state, request, Utc::now(), &Local).await?;
     Ok(ResponseData::UpdatesLetGo { result })
 }
 
@@ -404,6 +386,7 @@ pub(super) struct LetGo<'a> {
     pub account_id: Option<&'a AccountId>,
     pub cut: Option<DateTime<Utc>>,
     pub source_key: Option<&'a str>,
+    pub line_id: Option<&'a str>,
     pub selection_token: Option<&'a str>,
     pub dry_run: bool,
 }
@@ -421,6 +404,7 @@ where
         account_id,
         cut,
         source_key,
+        line_id,
         selection_token,
         dry_run,
     } = *request;
@@ -430,6 +414,7 @@ where
         account_id: account_id.cloned(),
         cut,
         source_key: source_key.map(str::to_string),
+        line_id: line_id.map(str::to_string),
         list_expired: false,
     };
     let (digest, items, selection) =

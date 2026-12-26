@@ -418,7 +418,7 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
 /// Notices' keys: the digest is let go in one key, a source in another.
 const UPDATES_KEYS: &[(&str, &str)] = &[
     ("updates.let-go-all", "let go of digest"),
-    ("updates.let-go-source", "let go of this source"),
+    ("updates.let-go-source", "let go of this row"),
     ("updates.pin", "pin latest email"),
     ("updates.needs-me", "this needs me"),
     ("updates.tune", "tune a source"),
@@ -452,9 +452,9 @@ pub const UPDATES_GUIDE: ModeGuideCopy = ModeGuideCopy {
         HintCopy {
             id: "updates.source",
             anchor: "The first source line",
-            text: "{key} lets go of this source only; the rest of the digest stays.",
-            touch: "This lets go of this source only; the rest of the digest stays.",
-            key: ("updates.let-go-source", "let go of this source"),
+            text: "{key} lets go of this row only; the rest of the digest stays.",
+            touch: "This lets go of this row only; the rest of the digest stays.",
+            key: ("updates.let-go-source", "let go of this row"),
         },
         let_go_digest_hint("updates.let-go-all"),
     ],

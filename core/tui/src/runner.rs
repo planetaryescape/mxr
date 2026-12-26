@@ -1949,13 +1949,13 @@ pub async fn run() -> anyhow::Result<()> {
                 .digest
                 .as_ref()
                 .map(|digest| digest.cut.at);
-            let source = app.mailbox.updates_page.let_go_source.clone();
+            let line = app.mailbox.updates_page.let_go_line.clone();
             let bg = bg.clone();
             spawn_interactive(&result_tx, async move {
                 AsyncResult::UpdatesLetGoPreview(
-                    preview_let_go(&bg, cut, source.clone())
+                    preview_let_go(&bg, cut, line.clone())
                         .await
-                        .map(|preview| (source, preview)),
+                        .map(|preview| (line, preview)),
                 )
             });
         }
@@ -4114,8 +4114,8 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::NowDigestPreview(Ok(preview)) => {
                             app.show_now_digest_preview(preview);
                         }
-                        AsyncResult::UpdatesLetGoPreview(Ok((source, preview))) => {
-                            app.show_updates_let_go_preview(source, preview);
+                        AsyncResult::UpdatesLetGoPreview(Ok((line, preview))) => {
+                            app.show_updates_let_go_preview(line, preview);
                         }
                         AsyncResult::LatestCodes(Ok(codes)) => app.copy_latest_code(&codes),
                         AsyncResult::LatestCodes(Err(e)) => {
@@ -5009,21 +5009,10 @@ pub(crate) fn updates_pin_outcome(
 async fn preview_let_go(
     bg: &Mxr,
     cut: Option<chrono::DateTime<chrono::Utc>>,
-    source: Option<(mxr_core::id::AccountId, String)>,
+    line: Option<app::LetGoLine>,
 ) -> Result<mxr_sdk::types::UpdatesLetGoData, MxrError> {
-    let (account_id, source_key) = source.unzip();
-    let resp = ipc_call(
-        bg,
-        ops::LetGoDigest {
-            account_id,
-            cut,
-            source_key,
-            selection_token: None,
-            dry_run: true,
-        },
-    )
-    .await;
-    resp
+    let request = app::LetGoLine::request(line, cut, None);
+    ipc_call(bg, request).await
 }
 
 async fn fetch_updates(

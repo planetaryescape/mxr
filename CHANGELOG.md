@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.396](https://github.com/planetaryescape/mxr/compare/v0.6.395...v0.6.396) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep retry check green on cancelled runs ([#1503](https://github.com/planetaryescape/mxr/issues/1503)) ([911f277](https://github.com/planetaryescape/mxr/commit/911f277637adec0ab383eb6342303015a3027c2a))
+
 ## [0.6.395](https://github.com/planetaryescape/mxr/compare/v0.6.394...v0.6.395) (2026-12-25)
 
 

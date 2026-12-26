@@ -24,8 +24,10 @@ A push to `main` does not repeat suites that its pull request already passed.
 - that run started in the last 24 hours and passed every job in the push's lanes.
   A draft run, which skips the heavy suites, does not count. The time limit keeps
   the dependency audits recent
-- no Cargo manifest, lockfile, toolchain file or `.cargo` setting changed, apart
-  from mxr's own version, because only `main` saves the Rust caches
+- nothing that decides the build cache keys changed, because pull requests can
+  only reuse the caches that `main` saves. That covers Cargo manifests, lockfiles,
+  toolchain files and `.cargo` settings, apart from mxr's own version, and also
+  `ci.yml`, the Rust cache action and the Raycast extension's Swift packages
 
 In every other case, including a GitHub API error, the push runs its lanes in
 full. The always-on checks below run on every push.
@@ -43,10 +45,15 @@ workspace's nextest run with `semantic-local`, a nextest run of `mxr` and
 checks, and MSRV checks when the expensive lane is enabled. The full-set
 classifier eval runs only when the code that decides a graded answer changes
 (`scripts/ci_change_scope.sh`). Because `.cargo/config.toml` sets
-`target-dir = "target-cli"`, every root-workspace `Swatinem/rust-cache@v2` step
-sets `workspaces: ". -> target-cli"` (`". -> target-cli/llvm-cov-target"` for
-Coverage) and `save-if: ${{ github.ref == 'refs/heads/main' }}`, enforced by
-`scripts/ci_workflow_test.sh`.
+`target-dir = "target-cli"`, every root-workspace job
+restores its cache with `./.github/actions/rust-cache`, enforced by
+`scripts/ci_workflow_test.sh`. The action saves only on `main` and hides
+`[workspace.package].version` while `Swatinem/rust-cache` computes its key. Until
+25 December 2026 each release changed that version, so every Rust cache got a new
+key and was saved again, about 9 GB each time under GitHub's 10 GB limit.
+`Test (fast / no semantic)` and Classifier Eval share one cache, because the
+eval compiles a subset of the same units. SDK Conformance Suite, Blood SDK and
+Build E2E Daemon share another, because all three build `cargo build -p mxr`.
 
 Web-affecting changes run npm audit, typecheck, lint, unit tests, and a focused
 Playwright smoke against a real mxr daemon.
@@ -240,7 +247,7 @@ A run that fails before publication leaves a draft. A re-run on an already publi
 | `homebrew-verify` fails or is cancelled | Release is published and the tap is updated; only the macOS install check did not finish. | Re-run the failed `homebrew-verify` job alone (`gh run rerun <id> --failed`). It pushes nothing. |
 | A full workflow re-run after a successful publish | Nothing is written: the script sees a published release, confirms its asset names and sizes, and compares the published `.sha256` contents with this run's rebuilt ones. A mismatch (the rebuilt tarball differs) fails the job so Homebrew is not updated from checksums that do not match the published tarballs. A published release that is missing assets is never modified; ship a new version. | None needed when it passes. |
 
-GitHub cancels a job that waits 15 minutes for a hosted runner, which happens to the macOS jobs. [retry-unassigned-jobs.yml](../../.github/workflows/retry-unassigned-jobs.yml) starts such a job again after the run ends, up to the fifth attempt. It leaves jobs that ran and failed alone.
+GitHub cancels a job that waits 15 minutes for a hosted runner, which happens to the macOS jobs. [retry-unassigned-jobs.yml](../../.github/workflows/retry-unassigned-jobs.yml) runs [scripts/retry_unassigned_jobs.sh](../../scripts/retry_unassigned_jobs.sh) after the run ends and starts such a job again, up to the fifth attempt. It leaves jobs that ran and failed alone, and it does not re-run a workflow that concurrency cancelled after other jobs had already started. HTTP 404, 403, and 422 from a run or job that can no longer be retried are logged and leave the retry check green.
 
 If no `release.yml` run exists for a tag, dispatch it on the existing tag (`gh workflow run release.yml --ref vX.Y.Z`); the script reuses the draft.
 

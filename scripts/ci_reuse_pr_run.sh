@@ -84,7 +84,9 @@ only_mxr_version_changed() {
   [[ "$old" == "$new" ]]
 }
 manifests="$(git -c core.quotePath=false diff --name-only --no-renames "$before" "$sha" -- \
-  ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' ':(glob)**/rust-toolchain*' .cargo)"
+  ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' ':(glob)**/rust-toolchain*' .cargo \
+  .github/workflows/ci.yml .github/actions/rust-cache scripts/hide_workspace_version.sh \
+  clients/raycast/ReplyComposer/Package.resolved clients/raycast/ReplyComposer/Package.swift)"
 while IFS= read -r manifest; do
   if [[ -n "$manifest" ]] && ! only_mxr_version_changed "$manifest"; then
     run_everything "${manifest} changed, and only main saves the build caches"

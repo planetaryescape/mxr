@@ -165,7 +165,9 @@ write_scope
 expect 'an empty scope stays empty' run
 
 write_scope rust
-for manifest in core/a/Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml; do
+for manifest in core/a/Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml .github/workflows/ci.yml \
+  .github/actions/rust-cache/action.yml scripts/hide_workspace_version.sh \
+  clients/raycast/ReplyComposer/Package.resolved clients/raycast/ReplyComposer/Package.swift; do
   git checkout -q -B manifest "$base"
   mkdir -p "$(dirname "$manifest")"
   echo changed >"$manifest"

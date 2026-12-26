@@ -1113,6 +1113,13 @@ pub(crate) async fn post_sync_classification(
     {
         tracing::error!(account = %account_id, %error, "rule execution failed");
     }
+    if let Err(error) = state
+        .sync_engine
+        .recount_labels_if_changed(account_id)
+        .await
+    {
+        tracing::warn!(account = %account_id, %error, "label recount after rules failed");
+    }
 
     if config.deliveries_enabled() {
         if !initial_backfill_in_progress {
@@ -4206,6 +4213,72 @@ mod tests {
             status.last_error, None,
             "it must not be recorded as aborted"
         );
+    }
+
+    #[tokio::test]
+    async fn mail_that_a_rule_archives_leaves_the_inbox_count_at_once() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let provider = state.default_provider();
+        let account_id = provider.account_id().clone();
+        let outcome = state
+            .sync_engine
+            .sync_account_with_outcome(provider.as_ref())
+            .await
+            .unwrap();
+        let inbox = || async {
+            let labels = state
+                .store
+                .list_labels_by_account(&account_id)
+                .await
+                .unwrap();
+            labels
+                .into_iter()
+                .find(|label| label.provider_id == "INBOX")
+                .unwrap()
+        };
+        let before = inbox().await;
+        assert!(before.total_count > 0);
+        let now = chrono::Utc::now();
+        let rule = serde_json::json!({
+            "id": "rule-archive",
+            "name": "Archive unread",
+            "enabled": true,
+            "priority": 10,
+            "conditions": {"type":"field","field":"is_unread"},
+            "actions": [{"type":"archive"}],
+            "created_at": now,
+            "updated_at": now
+        });
+        let _ = crate::handler::handle_request(
+            &state,
+            &IpcMessage {
+                expected_workspace: None,
+                id: 1,
+                source: ::mxr_protocol::ClientKind::default(),
+                payload: IpcPayload::Request(Request::UpsertRule { rule }),
+            },
+        )
+        .await;
+
+        post_sync_classification(
+            &state,
+            &account_id,
+            provider.as_ref(),
+            &outcome.upserted_message_ids,
+            false,
+            now,
+        )
+        .await;
+
+        let after = inbox().await;
+        assert!(after.total_count < before.total_count);
+        assert_eq!(after.unread_count, 0);
+        state
+            .store
+            .recalculate_label_counts(&account_id)
+            .await
+            .unwrap();
+        assert_eq!(inbox().await.total_count, after.total_count);
     }
 
     #[tokio::test]

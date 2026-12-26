@@ -135,7 +135,7 @@ impl SyncEngine {
     /// Recount an account's labels unless no counted write has landed since
     /// its last recount. Local flag changes, which no provider reports back,
     /// move the change feed too.
-    async fn recount_labels_if_changed(&self, account_id: &AccountId) -> Result<(), MxrError> {
+    pub async fn recount_labels_if_changed(&self, account_id: &AccountId) -> Result<(), MxrError> {
         let changes = self.store.label_inputs_landed(LABEL_COUNT_LAND_WAIT).await;
         let counted_from = self
             .label_counts_from

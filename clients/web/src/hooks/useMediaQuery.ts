@@ -14,6 +14,7 @@ export function useMediaQuery(query: string): boolean {
   );
 }
 
+export const PANEL_OVER_QUERY = "(max-width: 1439px)";
 export const NARROW_SHELL_QUERY = "(max-width: 1279px)";
 export const SINGLE_PANE_QUERY = "(max-width: 1023px)";
 export const PHONE_QUERY = "(max-width: 639px)";

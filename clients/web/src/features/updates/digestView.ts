@@ -98,6 +98,20 @@ export function canPinSource(line: UpdateLine): boolean {
   return Boolean(line.latest_message_id);
 }
 
+export interface Refusal {
+  title: string;
+  description?: string;
+}
+
+export function letGoRefusal(line: UpdateLine): Refusal {
+  return isParcel(line)
+    ? {
+        title: "A parcel leaves Notices by itself",
+        description: "It goes a day after it arrives. To end it now, dismiss it in Deliveries.",
+      }
+    : { title: "Nothing to let go of." };
+}
+
 export function openableLink(line: UpdateLine): UpdateLink | undefined {
   if (line.signal === "needs_you" || line.section === "needs_a_look") return undefined;
   return line.link ?? undefined;

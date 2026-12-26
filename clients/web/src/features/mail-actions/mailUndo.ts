@@ -285,7 +285,12 @@ export function resumeUndo(): void {
   useUndo.getState().recordUndo(undo, kept.ids.at(-1), kept.expiresAt);
 }
 
+let undoingToast: string | null = null;
+
 function showUndoing(toastId: string, count = 0): void {
+  if (undoingToast !== null && undoingToast !== toastId && isStillLoading(undoingToast))
+    toast.dismiss(undoingToast);
+  undoingToast = toastId;
   toast.loading(count >= JOB_THRESHOLD ? `Undoing ${plural(count, "message")}…` : "Undoing…", {
     id: toastId,
     description: undefined,
@@ -427,10 +432,7 @@ async function wakeSnoozed(
   expiresAt: number,
   toastId = `undo-${ids.join(",")}`,
 ): Promise<boolean> {
-  const slow = setTimeout(
-    () => toast.loading("Undoing…", { id: toastId }),
-    ids.length > 1 ? 0 : SLOW_UNDO_MS,
-  );
+  const slow = setTimeout(() => showUndoing(toastId), ids.length > 1 ? 0 : SLOW_UNDO_MS);
   const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt))).finally(
     () => clearTimeout(slow),
   );

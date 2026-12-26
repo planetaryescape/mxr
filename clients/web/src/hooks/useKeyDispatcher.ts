@@ -10,6 +10,7 @@ import { bootActionCatalog, isKeyCatalogLoaded } from "@/lib/actions/servedKeyma
 import { isMacPlatform } from "@/lib/keys/chord";
 import { getController } from "@/lib/keys/controllers";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
+import type { Arrival } from "@/lib/keys/heldReply";
 import { useKeyScope } from "@/state/keyScopeStore";
 import { useKeymapStore } from "@/state/keymapStore";
 import { useModals } from "@/state/modalStore";
@@ -29,6 +30,18 @@ const OPENS_A_LETTER = ["mail.reply", "mail.reply-all", "mail.forward"];
 function emailIsOpening(): boolean {
   const { threadId, leaving } = useOpenThread.getState();
   return threadId !== null && (leaving === threadId || !getController("reader"));
+}
+
+const emailToOpen = () => {
+  const { threadId, opening } = useOpenThread.getState();
+  return opening ?? threadId;
+};
+
+function arrivalOf(email: string | null): Arrival {
+  const { threadId, leaving } = useOpenThread.getState();
+  if (threadId === null || threadId === leaving) return "coming";
+  if (threadId !== email) return "another";
+  return emailIsOpening() ? "coming" : "here";
 }
 
 function startsALetter(token: string): boolean {
@@ -59,10 +72,15 @@ export function useKeyDispatcher(): void {
         },
         opening: {
           holds: (token) => emailIsOpening() && startsALetter(token),
-          ready: () => !emailIsOpening(),
+          email: emailToOpen,
+          arrival: arrivalOf,
           onGiveUp: (key) =>
             toast.info("The email isn't open yet", {
               description: `Press ${key} again when you see it.`,
+            }),
+          onAnother: (key) =>
+            toast.info("A different email opened, so no letter started", {
+              description: `Press ${key} to write about this one.`,
             }),
         },
       }),

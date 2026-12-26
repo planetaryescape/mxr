@@ -227,6 +227,11 @@ export function useDraftSaveActions({
   }
 
   async function handleRefreshClick() {
+    const opened = draftRef.current;
+    if (!opened) return;
+    await requestCoordinator.settleCompose(
+      composeQueueKey(opened.draftPath, opened.recoverySourcePath),
+    );
     const current = draftRef.current;
     if (!current) return;
     try {

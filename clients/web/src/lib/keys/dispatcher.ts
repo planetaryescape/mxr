@@ -90,6 +90,10 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
           keeper?.lose();
           opening.onGiveUp(key);
         },
+        onAnother: (key) => {
+          keeper?.lose();
+          opening.onAnother(key);
+        },
       })
     : null;
 

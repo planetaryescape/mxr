@@ -62,6 +62,7 @@ import {
   canSweepSource,
   canTune,
   gistThread,
+  letGoRefusal,
   type SuggestedSetting,
 } from "./digestView";
 import { LetGoAllDialog, TuneDialog } from "./UpdatesDialogs";
@@ -73,6 +74,7 @@ import {
   letGoSource,
   type LetGoSelection,
   needsMe,
+  refuse,
   sweepSource,
   togglePinSource,
   tuneSource,
@@ -300,7 +302,10 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const letGoLine = useCallback(
     (line: UpdateLine) => {
-      if (!canLetGoSource(line)) return;
+      if (!canLetGoSource(line)) {
+        refuse(letGoRefusal(line));
+        return;
+      }
       dismissSourceHint();
       const ask = () => {
         setLetGoLineOf(line);
@@ -325,12 +330,15 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const tune = useCallback((line: UpdateLine) => {
     if (canTune(line)) setTuning(line);
+    else refuse({ title: "A parcel has no settings to change" });
   }, []);
   const sweep = useCallback((line: UpdateLine) => {
     if (canSweepSource(line)) sweepSource(line);
+    else refuse({ title: "This notice has no sender to sweep" });
   }, []);
   const pin = useCallback((line: UpdateLine) => {
     if (canPinSource(line)) void togglePinSource(line);
+    else refuse({ title: "This notice has no email to pin" });
   }, []);
   const tuneTo = useCallback(
     (line: UpdateLine, setting: SuggestedSetting) => void tuneSource(line, setting),

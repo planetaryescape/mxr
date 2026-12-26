@@ -249,15 +249,17 @@ describe("single-key shortcuts off", () => {
 });
 
 describe("a reply asked for while the next email opens", () => {
-  let ready: boolean;
+  let arrival: "coming" | "here" | "another";
   let gaveUp: string[];
+  let another: string[];
   let reply: ReturnType<typeof runAction>;
   let archive: ReturnType<typeof runAction>;
 
   beforeEach(() => {
     uninstall();
-    ready = false;
+    arrival = "coming";
     gaveUp = [];
+    another = [];
     reply = runAction("mail.reply", "r");
     archive = runAction("mail.archive", "e");
     registry.defineMany([reply.action, archive.action]);
@@ -267,9 +269,11 @@ describe("a reply asked for while the next email opens", () => {
       isSuspended: () => suspended,
       mac: false,
       opening: {
-        holds: (token) => !ready && token === "r",
-        ready: () => ready,
+        holds: (token) => arrival === "coming" && token === "r",
+        email: () => "next",
+        arrival: () => arrival,
         onGiveUp: (key) => gaveUp.push(key),
+        onAnother: (key) => another.push(key),
       },
     });
   });
@@ -286,7 +290,7 @@ describe("a reply asked for while the next email opens", () => {
     window.addEventListener("keydown", letter, true);
     type("reed");
     expect(reply.run).not.toHaveBeenCalled();
-    ready = true;
+    arrival = "here";
     vi.advanceTimersByTime(20);
     window.removeEventListener("keydown", letter, true);
     expect(reply.run).toHaveBeenCalledOnce();
@@ -296,7 +300,7 @@ describe("a reply asked for while the next email opens", () => {
 
   test("drops the words when no letter takes them", () => {
     type("ree");
-    ready = true;
+    arrival = "here";
     vi.advanceTimersByTime(20);
     expect(reply.run).toHaveBeenCalledOnce();
     expect(archive.run).not.toHaveBeenCalled();
@@ -306,8 +310,17 @@ describe("a reply asked for while the next email opens", () => {
     type("re");
     vi.advanceTimersByTime(5100);
     expect(gaveUp).toEqual(["r"]);
-    ready = true;
+    arrival = "here";
     vi.advanceTimersByTime(100);
+    expect(reply.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("starts no letter on a different email, and drops the words", () => {
+    type("ree");
+    arrival = "another";
+    vi.advanceTimersByTime(20);
+    expect(another).toEqual(["r"]);
     expect(reply.run).not.toHaveBeenCalled();
     expect(archive.run).not.toHaveBeenCalled();
   });
@@ -315,7 +328,7 @@ describe("a reply asked for while the next email opens", () => {
   test.each([{ key: "Escape" }, { key: "k", ctrlKey: true }])("ends with %o", (init) => {
     type("re");
     press(init);
-    ready = true;
+    arrival = "here";
     vi.advanceTimersByTime(100);
     expect(reply.run).not.toHaveBeenCalled();
     type("e");

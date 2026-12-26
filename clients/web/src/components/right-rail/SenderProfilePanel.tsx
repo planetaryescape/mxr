@@ -11,6 +11,7 @@ import { resolveCommitment } from "@/features/mailbox/api";
 import { showResolvedToast } from "@/features/promises/resolvedToast";
 import { formatWhen } from "@/lib/format";
 import { useModals } from "@/state/modalStore";
+import { useOpenThread } from "@/state/openThreadStore";
 
 import { PromiseList } from "./PromiseList";
 import {
@@ -31,6 +32,7 @@ export function SenderProfilePanel({
 }) {
   const queryClient = useQueryClient();
   const openRail = useModals((state) => state.openRightRail);
+  const openThread = useOpenThread((state) => state.threadId);
   const refreshThread = () => queryClient.invalidateQueries({ queryKey: ["thread"] });
   const finish = useMutation({
     mutationFn: resolveCommitment,
@@ -61,7 +63,6 @@ export function SenderProfilePanel({
   const summary = relationship?.summary?.text.trim();
   const topics = relationship?.summary?.known_topics ?? [];
   const promises = relationship?.open_commitments ?? [];
-  const openThread = currentThreadIdFromPath();
   const emails = (profile.recent_messages ?? []).filter((email) => email.thread_id !== openThread);
   const facts = [
     ...senderFacts(profile),
@@ -172,9 +173,4 @@ function EmailLink({ email }: { email: SenderEmailReference }) {
       </Link>
     </li>
   );
-}
-
-function currentThreadIdFromPath(): string | null {
-  const parts = window.location.pathname.split("/").filter(Boolean);
-  return parts[0] === "m" && parts.length >= 3 ? (parts.at(-1) ?? null) : null;
 }

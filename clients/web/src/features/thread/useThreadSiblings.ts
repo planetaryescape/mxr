@@ -32,7 +32,7 @@ export function useThreadSiblings(threadId: string, nav: ReaderNav | null) {
 
   const goTo = useCallback(
     (next: string) => {
-      useOpenThread.getState().leave(threadId);
+      useOpenThread.getState().leave(threadId, next);
       nav?.open(next, { focusReader: true });
     },
     [nav, threadId],

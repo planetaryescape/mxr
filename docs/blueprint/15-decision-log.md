@@ -2535,7 +2535,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D279: The reader goes on at once after Archive
 
-**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, mxr drops them and says so. If the archive fails, a message says so, and the email is back in its list.
+**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, or a different email opens, mxr drops them and says so. If the archive fails, a message says so, and the email is back in its list.
 
 **Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
 
@@ -2575,10 +2575,20 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D283: The side panel lies over the email in a window under 1440px
 
-**Chosen**: The panel for attachments, the sender and similar details takes its own column at 1440px and wider. In a smaller window it lies over the right side of the email. The list keeps its width.
+**Chosen**: The panel for attachments, the sender and similar details takes its own column at 1440px and wider. In a smaller window it lies over the right side of the email, takes the keyboard focus, and keeps Tab inside until it closes. The list keeps its width.
 
 **Considered**: Its own column from 1024px, as before.
 
 **Why**: In a Mac window of 1061px the panel left about 240px for a list of search results. The title was one letter and the search words were not visible.
 
 **Trade-offs accepted**: The panel covers part of the email until the person closes it.
+
+## D284: Send works while a draft saves
+
+**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft.
+
+**Considered**: Buttons that are off during each save, as before.
+
+**Why**: The automatic save starts one second after the last key press. A click on Send at that moment did nothing and gave no message.
+
+**Trade-offs accepted**: On a slow connection, Send takes longer by the time that the save needs.

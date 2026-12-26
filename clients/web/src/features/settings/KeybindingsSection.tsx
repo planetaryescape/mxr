@@ -35,6 +35,18 @@ export function parseKeyList(text: string): string[] {
     .filter((key) => key.length > 0);
 }
 
+type HintRow = [ShortcutHint, ...ShortcutHint[]];
+
+function byLabel(hints: readonly ShortcutHint[]): HintRow[] {
+  const rows = new Map<string, HintRow>();
+  for (const hint of hints) {
+    const row = rows.get(hint.label);
+    if (row) row.push(hint);
+    else rows.set(hint.label, [hint]);
+  }
+  return [...rows.values()];
+}
+
 function useSaved(onSaved: (update: KeysUpdate) => void) {
   return useMutation({
     mutationFn: (change: KeysChange) => updateKeys(change, false),
@@ -120,15 +132,18 @@ export function KeybindingsSection() {
         {keySections.map((section) => (
           <SettingGroup key={section.id} label={section.title}>
             <ul className="divide-y divide-rule-soft">
-              {section.hints.map((hint, at) => {
-                const action = getRegistry().get(hint.id);
-                const chords = action ? chordsOf(action) : [];
+              {byLabel(section.hints).map(([hint, ...others]) => {
+                const actions = [hint, ...others].flatMap(({ id }) => getRegistry().get(id) ?? []);
+                const chords = [
+                  ...new Set(actions.flatMap((action) => chordsOf(action).slice(0, 2))),
+                ];
+                const changed = actions.some(({ id }) => remapped.includes(id));
                 const editingThis = editing === `${section.id}:${hint.id}`;
                 return (
                   <li key={hint.id} className="type-body py-1.5 text-text-1">
                     <div className="flex items-center gap-3">
                       <span className="order-2 flex shrink-0 flex-wrap justify-end gap-1">
-                        {chords.slice(0, 2).map((chord) => (
+                        {chords.map((chord) => (
                           <KeyChip
                             key={chord}
                             className={cn(
@@ -142,10 +157,7 @@ export function KeybindingsSection() {
                       </span>
                       <span className="min-w-0 flex-1">
                         {hint.label}{" "}
-                        {section.hints.findIndex(({ label }) => label === hint.label) < at ? (
-                          <span className="type-meta ml-1.5 text-text-2">(second shortcut)</span>
-                        ) : null}
-                        {remapped.includes(hint.id) ? (
+                        {changed ? (
                           <span className="type-meta ml-1.5 text-text-2">changed by you</span>
                         ) : null}
                         {hint.note ? (
@@ -165,11 +177,12 @@ export function KeybindingsSection() {
                         <Pencil />
                       </Button>
                     </div>
-                    {editingThis && action ? (
+                    {(editingThis ? actions : []).map((action, at) => (
                       <KeyEditor
+                        key={action.id}
                         id={action.id}
-                        label={action.label}
-                        keys={chords}
+                        label={at === 0 ? action.label : `${action.label} (second shortcut)`}
+                        keys={chordsOf(action)}
                         remapped={remapped.includes(action.id)}
                         onClose={() => {
                           const opener = `${section.id}:${hint.id}`;
@@ -183,7 +196,7 @@ export function KeybindingsSection() {
                           );
                         }}
                       />
-                    ) : null}
+                    ))}
                   </li>
                 );
               })}

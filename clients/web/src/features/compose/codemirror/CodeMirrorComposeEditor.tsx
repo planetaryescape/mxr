@@ -259,6 +259,12 @@ export function CodeMirrorComposeEditor({
     cm?.on("vim-mode-change", (event: { mode: string; subMode?: string }) => {
       setVimMode(event.subMode ? `${event.mode} ${event.subMode}` : event.mode);
     });
+    const showCaret = () =>
+      requestAnimationFrame(() => {
+        if (viewRef.current === view)
+          view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+      });
+    view.contentDOM.addEventListener("focus", showCaret, { once: true });
     if (autoFocus) window.setTimeout(() => view.focus(), 0);
     return () => {
       rememberCaret(view.state.doc.toString(), view.state.selection.main.head);

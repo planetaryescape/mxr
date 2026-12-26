@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
-import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
+import { invalidateMailQueries, isMailList } from "@/features/mail-actions/mailQueryInvalidation";
 import {
   announcePending,
   claimUndo,
@@ -18,6 +18,7 @@ import { playSound } from "@/features/sound/player";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 import type { ModeKind } from "./membership";
@@ -234,4 +235,5 @@ export async function refreshModes(): Promise<void> {
     qc?.invalidateQueries({ queryKey: ["rail"] }).catch(() => undefined),
     qc?.invalidateQueries({ queryKey: MESSAGES_KEY }).catch(() => undefined),
   ]);
+  await listsLoaded({ predicate: isMailList });
 }

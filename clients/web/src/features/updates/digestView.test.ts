@@ -1,6 +1,14 @@
 import { describe, expect, test } from "vitest";
 
-import { digestRows, letGoDetail, letGoQuestion, openableLink, trackLabel } from "./digestView";
+import {
+  canLetGoSource,
+  digestRows,
+  letGoDetail,
+  letGoQuestion,
+  letGoRefusal,
+  openableLink,
+  trackLabel,
+} from "./digestView";
 import { digestFixture, lineFixture } from "./testing";
 
 describe("the digest's layout", () => {
@@ -43,6 +51,22 @@ describe("what a line offers", () => {
 });
 
 describe("a row's facts", () => {
+  test("a parcel that stays says when it goes and how to end it now", () => {
+    const parcel = lineFixture({
+      tracker: {
+        kind: "parcel",
+        state: "x",
+        state_label: "x",
+        outcome: "progress",
+        steps: [],
+        step: 0,
+      },
+    });
+    expect(canLetGoSource(parcel)).toBe(false);
+    expect(letGoRefusal(parcel).description).toContain("dismiss it in Deliveries");
+    expect(letGoRefusal(lineFixture({ message_ids: [] })).title).toBe("Nothing to let go of.");
+  });
+
   test("a parcel's track says where it is and what comes next", () => {
     const steps = ["ordered", "shipped", "out for delivery", "delivered"];
     const parcel = (step: number | null | undefined) =>

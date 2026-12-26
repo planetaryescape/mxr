@@ -157,7 +157,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       unreadLabel="Unseen"
       leaving={leaving}
       land={landIds}
-      tabIndex={-1}
+      tabIndex={lit ? 0 : -1}
       onClick={(event) => {
         const target = event.target;
         if (target instanceof Element && target.closest(NOT_ROW_BODY)) return;
@@ -419,6 +419,7 @@ function TrailingValue({
           data-testid="update-todo-suggestion"
           size="xs"
           variant="ghost"
+          tabIndex={-1}
           aria-label={`Add to Todos: ${todoTitle}`}
           onClick={(event) => {
             event.stopPropagation();

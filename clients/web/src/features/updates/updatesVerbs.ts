@@ -17,6 +17,7 @@ import { playSound } from "@/features/sound/player";
 import { makeTodo } from "@/features/todo/todoVerbs";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { foldsFor } from "@/lib/leaving";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 import {
@@ -28,7 +29,7 @@ import {
   type UpdateSetting,
   type UpdatesLetGo,
 } from "./api";
-import { displaySourceName, letGoTitle, tuneToast } from "./digestView";
+import { displaySourceName, letGoTitle, tuneToast, type Refusal } from "./digestView";
 
 interface UpdatesHiddenState {
   leaving: ReadonlySet<string>;
@@ -69,10 +70,15 @@ export async function refreshUpdates(): Promise<void> {
     qc?.invalidateQueries({ queryKey: ["mode-guide"] }).catch(() => undefined),
     refreshModes(),
   ]);
+  await listsLoaded({ queryKey: UPDATES_KEY });
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function refuse({ title, description }: Refusal): void {
+  toast.info(title, { id: "updates-refused", description });
 }
 
 export const LET_GO_ASKS_ABOVE = 20;

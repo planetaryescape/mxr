@@ -19,6 +19,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { browserTimeZone } from "@/features/time/api";
 import { formatLongDate, plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import { isPastDue } from "./todoFacts";
 
@@ -77,6 +78,7 @@ async function refreshTodos({ guide = false }: { guide?: boolean } = {}): Promis
     qc.invalidateQueries({ queryKey: ["rail"] }),
     guide ? qc.invalidateQueries({ queryKey: ["mode-guide"] }) : null,
   ]).catch(() => undefined);
+  await listsLoaded({ queryKey: TODO_KEY });
 }
 
 function errorText(error: unknown): string {

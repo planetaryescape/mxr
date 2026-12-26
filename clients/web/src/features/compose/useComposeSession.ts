@@ -188,7 +188,12 @@ export function useComposeSession(
       focusEditor: assist.focusEditor,
     });
   const discardSession = useMutation({
-    mutationFn: discardDraftOrItsTrace,
+    mutationFn: async (opened: ComposeDraftState) => {
+      await requestCoordinator.settleCompose(
+        composeQueueKey(opened.draftPath, opened.recoverySourcePath),
+      );
+      await discardDraftOrItsTrace(draftRef.current ?? opened);
+    },
   });
 
   useEffect(() => {
@@ -260,7 +265,6 @@ export function useComposeSession(
   const canServerSave =
     !draft?.recoverySourcePath && Boolean(selectedAccount?.capabilities?.supports_server_drafts);
   const busy =
-    autosave.saving ||
     changingAudience ||
     send.sendLocked ||
     send.sendPending ||

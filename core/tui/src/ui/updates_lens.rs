@@ -91,7 +91,7 @@ pub(crate) fn line_row(
         UpdateSectionData::Changed => ("\u{25c6} ", Style::default().fg(theme.accent)),
         UpdateSectionData::Routine => ("  ", Style::default()),
     };
-    let count = if line.section == UpdateSectionData::Routine && line.count > 1 {
+    let count = if line.count > 1 {
         format!(" {}", line.count)
     } else {
         String::new()

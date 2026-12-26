@@ -26,10 +26,11 @@ import {
   UPDATES_KEY,
   type LetGoInput,
   type UpdateLine,
+  type UpdatesDigest,
   type UpdateSetting,
   type UpdatesLetGo,
 } from "./api";
-import { displaySourceName, letGoTitle, tuneToast, type Refusal } from "./digestView";
+import { displaySourceName, letGoTitle, sharesSource, tuneToast, type Refusal } from "./digestView";
 
 interface UpdatesHiddenState {
   leaving: ReadonlySet<string>;
@@ -164,19 +165,20 @@ export async function letGo(
   }
 }
 
-export function letGoSource(line: UpdateLine, cut: string, selection: Selected) {
+export function letGoSource(line: UpdateLine, digest: UpdatesDigest, selection: Selected) {
+  const shared = sharesSource(line, digest);
   return letGo(
-    { account: line.account_id, cut, sourceKey: line.source_key, selection },
+    { account: line.account_id, cut: digest.cut.at, sourceKey: line.source_key, selection },
     [line.id],
-    (count) => letGoTitle(line, count),
+    (count) => letGoTitle(line, count, shared),
   );
 }
 
-export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
-  return letGoSource(line, cut, async () => {
+export function letGoSmallSource(line: UpdateLine, digest: UpdatesDigest, ask: () => void) {
+  return letGoSource(line, digest, async () => {
     const preview = await letGoRequest({
       account: line.account_id,
-      cut,
+      cut: digest.cut.at,
       sourceKey: line.source_key,
       dryRun: true,
     });

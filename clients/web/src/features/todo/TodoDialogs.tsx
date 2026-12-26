@@ -230,7 +230,12 @@ export function MakeTodoDialog({
         <form className="grid gap-3" onSubmit={submit}>
           <label className="grid gap-1 text-sm">
             <span className="font-medium">What to do</span>
-            <Input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} />
+            <Input
+              autoFocus
+              value={title}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => setTitle(event.target.value)}
+            />
           </label>
           <label className="grid gap-1 text-sm">
             <span className="font-medium">Due (optional)</span>

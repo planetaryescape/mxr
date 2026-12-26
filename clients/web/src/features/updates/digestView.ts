@@ -158,8 +158,17 @@ export function tuneToast(sourceName: string, setting: UpdateSetting): string {
   return `${sourceName}: ${effect[setting]}.`;
 }
 
-export function letGoTitle(line: UpdateLine, count: number): string {
-  const source = displaySourceName(line.source_name);
+export function sharesSource(line: UpdateLine, digest: UpdatesDigest): boolean {
+  return [...digest.needs_a_look, ...digest.changed, ...digest.routine].some(
+    (other) =>
+      other.source_key === line.source_key &&
+      other.account_id === line.account_id &&
+      other.source_name !== line.source_name,
+  );
+}
+
+export function letGoTitle(line: UpdateLine, count: number, shared = false): string {
+  const source = shared && count > 1 ? line.source_key : displaySourceName(line.source_name);
   return count === 1 && line.fact
     ? `Let go: ${line.fact}, ${source}`
     : `Let go of ${plural(count, "notice")} from ${source}`;

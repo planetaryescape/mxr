@@ -82,6 +82,10 @@ export function useKeyDispatcher(): void {
             toast.info("A different email opened, so no letter started", {
               description: `Press ${key} to write about this one.`,
             }),
+          onStopped: (key) =>
+            toast.info("No letter started", {
+              description: `Press ${key} again when you see the email.`,
+            }),
         },
       }),
     [],

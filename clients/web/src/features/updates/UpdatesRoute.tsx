@@ -315,11 +315,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         ask();
         return;
       }
-      void letGoSmallSource(line, digest.cut.at, ask).then((result) => {
+      void letGoSmallSource(line, digest, ask).then((result) => {
         if (result && result.message_count > 0) advancePast(line);
       });
     },
-    [advancePast, digest.cut.at, dismissSourceHint],
+    [advancePast, digest, dismissSourceHint],
   );
   const needs = useCallback(
     (line: UpdateLine) => {
@@ -346,7 +346,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const commitLetGoAll = (selection: LetGoSelection) => {
     if (letGoLineOf) {
-      void letGoSource(letGoLineOf, digest.cut.at, selection);
+      void letGoSource(letGoLineOf, digest, selection);
       advancePast(letGoLineOf);
       return;
     }

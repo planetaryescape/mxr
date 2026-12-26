@@ -252,6 +252,7 @@ describe("a reply asked for while the next email opens", () => {
   let arrival: "coming" | "here" | "another";
   let gaveUp: string[];
   let another: string[];
+  let stopped: string[];
   let reply: ReturnType<typeof runAction>;
   let archive: ReturnType<typeof runAction>;
 
@@ -260,6 +261,7 @@ describe("a reply asked for while the next email opens", () => {
     arrival = "coming";
     gaveUp = [];
     another = [];
+    stopped = [];
     reply = runAction("mail.reply", "r");
     archive = runAction("mail.archive", "e");
     registry.defineMany([reply.action, archive.action]);
@@ -267,13 +269,15 @@ describe("a reply asked for while the next email opens", () => {
       registry,
       context: () => ctxWith(scopes),
       isSuspended: () => suspended,
-      mac: false,
+      mac: true,
+      early: { ready: () => true, load: () => Promise.resolve(), isBound: () => true },
       opening: {
         holds: (token) => arrival === "coming" && token === "r",
         email: () => "next",
         arrival: () => arrival,
         onGiveUp: (key) => gaveUp.push(key),
         onAnother: (key) => another.push(key),
+        onStopped: (key) => stopped.push(key),
       },
     });
   });
@@ -281,20 +285,10 @@ describe("a reply asked for while the next email opens", () => {
   const type = (text: string) => [...text].forEach((key) => press({ key }));
 
   test("waits for the email, and the words after it go to the letter", () => {
-    const words: string[] = [];
-    const letter = (event: KeyboardEvent) => {
-      if (reply.run.mock.calls.length === 0) return;
-      event.stopImmediatePropagation();
-      words.push(event.key);
-    };
-    window.addEventListener("keydown", letter, true);
     type("reed");
     expect(reply.run).not.toHaveBeenCalled();
-    arrival = "here";
-    vi.advanceTimersByTime(20);
-    window.removeEventListener("keydown", letter, true);
+    expect(wordsInLetter()).toBe("eed");
     expect(reply.run).toHaveBeenCalledOnce();
-    expect(words.join("")).toBe("eed");
     expect(archive.run).not.toHaveBeenCalled();
   });
 
@@ -325,13 +319,55 @@ describe("a reply asked for while the next email opens", () => {
     expect(archive.run).not.toHaveBeenCalled();
   });
 
-  test.each([{ key: "Escape" }, { key: "k", ctrlKey: true }])("ends with %o", (init) => {
+  const wordsInLetter = () => {
+    const words: string[] = [];
+    const letter = (event: KeyboardEvent) => {
+      if (reply.run.mock.calls.length === 0) return;
+      event.stopImmediatePropagation();
+      words.push(event.key);
+    };
+    window.addEventListener("keydown", letter, true);
+    arrival = "here";
+    vi.advanceTimersByTime(20);
+    window.removeEventListener("keydown", letter, true);
+    return words.join("");
+  };
+
+  test.each([
+    ["a word", { key: "Backspace", altKey: true }, "one two", "one three"],
+    ["a word and the space after it", { key: "Backspace", altKey: true }, "one two ", "one three"],
+    ["the line", { key: "Backspace", metaKey: true }, "one two", "three"],
+  ])("deletes %s from the kept words", (_what, chord, before, after) => {
+    type(`r${before}`);
+    press(chord);
+    type("three");
+    expect(wordsInLetter()).toBe(after);
+    expect(stopped).toEqual([]);
+  });
+
+  test("Escape ends it, and the next key is a command again", () => {
     type("re");
-    press(init);
+    press({ key: "Escape" });
     arrival = "here";
     vi.advanceTimersByTime(100);
     expect(reply.run).not.toHaveBeenCalled();
+    expect(stopped).toEqual([]);
     type("e");
     expect(archive.run).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ["paste", () => press({ key: "v", metaKey: true })],
+    ["Tab", () => press({ key: "Tab" })],
+    ["a click", () => window.dispatchEvent(new Event("pointerdown"))],
+  ])("%s ends it with a message, and the words after it change no mail", (_what, act) => {
+    type("re");
+    act();
+    type("ere");
+    arrival = "here";
+    vi.advanceTimersByTime(100);
+    expect(stopped).toEqual(["r"]);
+    expect(reply.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
   });
 });

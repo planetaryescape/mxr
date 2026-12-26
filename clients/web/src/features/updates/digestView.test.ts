@@ -6,7 +6,9 @@ import {
   letGoDetail,
   letGoQuestion,
   letGoRefusal,
+  letGoTitle,
   openableLink,
+  sharesSource,
   trackLabel,
 } from "./digestView";
 import { digestFixture, lineFixture } from "./testing";
@@ -48,6 +50,18 @@ describe("what a line offers", () => {
     expect(openableLink(lineFixture({ link, signal: "needs_you" }))).toBeUndefined();
     expect(openableLink(lineFixture({ link, section: "needs_a_look" }))).toBeUndefined();
   });
+});
+
+test("a let go that takes several senders names what they share", () => {
+  const line = lineFixture({ source_key: "shop.example", source_name: "Harbor Hotels" });
+  const other = { ...line, id: "other", source_name: "Payroll" };
+  const digest = digestFixture({ changed: [line], routine: [] });
+  expect(letGoTitle(line, 14, sharesSource(line, digest))).toBe(
+    "Let go of 14 notices from Harbor Hotels",
+  );
+  expect(letGoTitle(line, 14, sharesSource(line, { ...digest, routine: [other] }))).toBe(
+    "Let go of 14 notices from shop.example",
+  );
 });
 
 describe("a row's facts", () => {

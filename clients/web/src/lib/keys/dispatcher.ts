@@ -9,7 +9,7 @@ import { isCharacterKey } from "@/state/keymapStore";
 import { isComposingKey } from "./composition";
 import { keepEarlyKeys, mayRunLate, type EarlyKeys } from "./earlyKeys";
 import { focusActivePane } from "./focusPane";
-import { holdReply, type OpeningEmail } from "./heldReply";
+import { holdReply, type Erase, type OpeningEmail } from "./heldReply";
 
 export const SEQUENCE_TIMEOUT_MS = 4000;
 
@@ -94,8 +94,17 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
           keeper?.lose();
           opening.onAnother(key);
         },
+        onStopped: (key) => {
+          keeper?.lose();
+          opening.onStopped(key);
+        },
       })
     : null;
+
+  const leaveHeldReply = () => {
+    if (heldReply?.isHolding()) heldReply.stop();
+    else heldReply?.drop();
+  };
 
   const setPending = (tokens: KeyToken[]) => {
     buffer = tokens;
@@ -134,7 +143,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (!token) return;
     if (ownsKeyboard(event.target) || options.isSuspended?.()) {
       clear();
-      heldReply?.drop();
+      leaveHeldReply();
       const closes = token !== "Escape" && definedKeys("overlay.close").includes(token);
       if (closes && closesOnQ(event.target)) {
         event.preventDefault();
@@ -177,8 +186,12 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       return;
     }
     if (heldReply?.isHolding()) {
-      if (token === "Escape") event.preventDefault();
-      if (token === "Escape" || token === "Tab" || isModifierChord(token)) heldReply.drop();
+      const erases = erasedBy(token, mac);
+      if (token === "Escape") {
+        event.preventDefault();
+        heldReply.drop();
+      } else if (erases && heldReply.erase(erases)) event.preventDefault();
+      else if (token === "Tab" || token === "Shift+Tab" || isModifierChord(token)) heldReply.stop();
       else heldReply.hold(event);
       if (event.defaultPrevented) return;
     } else if (buffer.length === 0 && opening?.holds(token)) {
@@ -245,7 +258,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   };
   const onPointerDown = () => {
     keeper?.drop();
-    heldReply?.drop();
+    leaveHeldReply();
     clear();
   };
   target.addEventListener("focusin", onFocusIn);
@@ -275,6 +288,11 @@ const BROWSER_RESERVED = new Set([
 
 function isModifierChord(token: KeyToken): boolean {
   return /^(Mod|Ctrl|Alt|Meta)\+/.test(token);
+}
+
+function erasedBy(token: KeyToken, mac: boolean): Erase | null {
+  if (token === (mac ? "Alt+Backspace" : "Mod+Backspace")) return "word";
+  return mac && token === "Mod+Backspace" ? "line" : null;
 }
 
 const EDITING_CHORDS = new Set([

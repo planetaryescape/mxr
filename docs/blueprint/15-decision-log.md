@@ -2535,13 +2535,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D279: The reader goes on at once after Archive
 
-**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, or a different email opens, mxr drops them and says so. If the archive fails, a message says so, and the email is back in its list.
+**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. A Reply, Reply all or Forward key that comes while the next email loads waits for that email, for up to five seconds. The words typed after it go into the letter. If the email does not open in that time, or a different email opens, mxr drops them and says so. Deleting a word or a line works on the kept words. Escape ends the wait. Tab, a click, a paste or another shortcut also ends it: mxr says that no letter started, and the words that follow change no mail. If the archive fails, a message says so, and the email is back in its list. The reader goes back to it only when the next email has not opened yet.
 
 **Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
 
 **Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing. A short wait of 150 ms was also wrong: `e` and then a fast `r` opened a reply to the archived email, and in Inbox to the next one.
 
-**Trade-offs accepted**: After a failure the person is on the next email and must go back.
+**Trade-offs accepted**: After a failure that comes late, the person is on the next email and must go back.
 
 ## D280: Text size is zoom, and the Mac app keeps it
 

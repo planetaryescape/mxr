@@ -1,6 +1,7 @@
 import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { markPagesChanged } from "@/features/mailbox/mailboxPages";
+import { listsLoaded } from "@/lib/listsLoaded";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 const MAIL_QUERY_ROOTS = new Set([
@@ -104,6 +105,7 @@ function planReload(qc: QueryClient, delay: number, ownChange: boolean): Promise
         refetchType: plan.ownChange || !pageHidden() ? "active" : "none",
       })
       .catch(() => undefined);
+    await listsLoaded({ predicate: isMailList });
     plan.finish();
   };
   const planned = state.planned;

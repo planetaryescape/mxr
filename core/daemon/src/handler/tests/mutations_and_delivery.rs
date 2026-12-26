@@ -117,6 +117,36 @@ async fn snooze_on_folder_provider_reanchors_to_reconciled_message_copy() {
 }
 
 #[tokio::test]
+async fn two_windows_that_snooze_one_email_at_once_snooze_it_once_and_it_comes_back_to_the_inbox() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let id = sync_and_get_first_id(&state).await;
+    let labels = state.store.get_message_label_ids(&id).await.unwrap();
+    let account_id = state
+        .store
+        .get_envelope(&id)
+        .await
+        .unwrap()
+        .unwrap()
+        .account_id;
+    let wake_at = chrono::Utc::now() + chrono::Duration::hours(4);
+
+    let busy = state.acquire_provider_operation(&account_id).await;
+    let windows = [(); 2].map(|()| {
+        let (state, id) = (state.clone(), id.clone());
+        tokio::spawn(async move { super::super::apply_snooze(&state, &id, &wake_at).await })
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    drop(busy);
+    for window in windows {
+        window.await.unwrap().unwrap();
+    }
+
+    let snoozed = state.store.list_snoozed().await.unwrap();
+    assert_eq!(snoozed.len(), 1);
+    assert_eq!(snoozed[0].original_labels, labels);
+}
+
+#[tokio::test]
 async fn snooze_waits_for_account_provider_lock() {
     let state = folder_copy_state().await;
     let original_id = sync_and_get_first_id(&state).await;

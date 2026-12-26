@@ -3005,25 +3005,8 @@ pub(crate) async fn apply_snooze(
     message_id: &mxr_core::MessageId,
     wake_at: &chrono::DateTime<chrono::Utc>,
 ) -> Result<(), String> {
-    if let Some(existing) = state
-        .store
-        .get_snooze(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        state
-            .store
-            .remove_snooze(message_id)
-            .await
-            .map_err(|e| e.to_string())?;
-        return state
-            .store
-            .insert_snooze(&Snoozed {
-                wake_at: *wake_at,
-                ..existing
-            })
-            .await
-            .map_err(|e| e.to_string());
+    if moved_existing_snooze(state, message_id, wake_at).await? {
+        return Ok(());
     }
     let account_id = envelope_now(state, message_id).await?.account_id;
     let original_labels = state
@@ -3033,6 +3016,9 @@ pub(crate) async fn apply_snooze(
         .map_err(|e| e.to_string())?;
     let provider = state.get_provider(Some(&account_id))?;
     let provider_guard = state.acquire_provider_operation(&account_id).await;
+    if moved_existing_snooze(state, message_id, wake_at).await? {
+        return Ok(());
+    }
     provider_push::settle(state, provider.as_ref(), &provider_guard, message_id).await?;
     let envelope = envelope_now(state, message_id).await?;
     let provider_id = envelope.provider_id.clone();
@@ -3082,6 +3068,30 @@ pub(crate) async fn apply_snooze(
         })
         .await
         .map_err(|e| e.to_string())
+}
+
+async fn moved_existing_snooze(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+    wake_at: &chrono::DateTime<chrono::Utc>,
+) -> Result<bool, String> {
+    let existing = state
+        .store
+        .get_snooze(message_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(existing) = existing else {
+        return Ok(false);
+    };
+    state
+        .store
+        .insert_snooze(&Snoozed {
+            wake_at: *wake_at,
+            ..existing
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 async fn envelope_now(

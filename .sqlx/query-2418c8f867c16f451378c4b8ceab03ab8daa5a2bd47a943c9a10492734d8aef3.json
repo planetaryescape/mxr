@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO snoozed (message_id, account_id, snoozed_at, wake_at, original_labels)\n             VALUES (?, ?, ?, ?, ?)\n             ON CONFLICT(message_id) DO UPDATE SET wake_at = excluded.wake_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "2418c8f867c16f451378c4b8ceab03ab8daa5a2bd47a943c9a10492734d8aef3"
+}

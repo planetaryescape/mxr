@@ -91,4 +91,13 @@ describe("a comma inside a quoted name", () => {
   test("a quote that is never closed does not hide the next address", () => {
     expect(splitAddresses('"Doe, sam@example.com')).toEqual(['"Doe', "sam@example.com"]);
   });
+
+  test("reads a quote mark inside brackets as text", () => {
+    const noted =
+      'Alice (12" laptop, grey) <alice@example.com>, Bob (12" laptop) <bob@example.com>';
+    expect(splitAddresses(noted)).toEqual([
+      'Alice (12" laptop, grey) <alice@example.com>',
+      'Bob (12" laptop) <bob@example.com>',
+    ]);
+  });
 });

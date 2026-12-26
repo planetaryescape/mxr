@@ -23,7 +23,7 @@ import {
   takeToast,
 } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
-import { afterUndosOf } from "./undosRunning";
+import { undosOf } from "./undosRunning";
 
 export type { MailAction, MailActionPayload };
 export { invalidateMailQueries } from "./mailQueryInvalidation";
@@ -59,20 +59,19 @@ export async function performMailAction(
   }
   const command = action === "archive" ? null : jobCommand(action, ids, options.payload);
   const large = ids.length >= JOB_THRESHOLD;
-  return carryOut(action, ids, options, (progress, remember) =>
-    command && large
-      ? afterUndosOf(ids, () =>
-          runAsJob(command, progress?.report, (id) => remember({ kind: "job", id })),
-        )
-      : requestCoordinator.enqueueMutation(() =>
-          afterUndosOf(ids, () => {
-            progress?.start();
-            return runAction(action, ids, options, progress?.report, (id) => {
-              if (large) remember({ kind: "archive", id });
-            });
-          }),
-        ),
-  );
+  return carryOut(action, ids, options, (progress, remember) => {
+    const undos = undosOf(ids);
+    if (command && large) {
+      const run = () => runAsJob(command, progress?.report, (id) => remember({ kind: "job", id }));
+      return undos ? undos.then(run) : run();
+    }
+    return requestCoordinator.enqueueMutation(() => {
+      progress?.start();
+      return runAction(action, ids, options, progress?.report, (id) => {
+        if (large) remember({ kind: "archive", id });
+      });
+    }, undos);
+  });
 }
 
 export function resumeBulkActions(): void {

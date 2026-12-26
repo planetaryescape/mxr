@@ -19,7 +19,7 @@ export function undoAnswered(toastId: string): void {
   running.delete(toastId);
 }
 
-export function afterUndosOf<T>(ids: readonly string[], work: () => Promise<T>): Promise<T> {
+export function undosOf(ids: readonly string[]): Promise<void[]> | undefined {
   const same = [...running.values()].filter((undo) => ids.some((id) => undo.ids.has(id)));
-  return same.length > 0 ? Promise.all(same.map(({ answered }) => answered)).then(work) : work();
+  return same.length > 0 ? Promise.all(same.map(({ answered }) => answered)) : undefined;
 }

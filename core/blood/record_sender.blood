@@ -1,0 +1,37 @@
+namespace mxr
+
+priv fn set_record_sender(e:Engine,req:std.json.Cursor,dry:bool,now:i64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process } {
+    let db=e.db
+    let verdict=arg(req,"verdict").trim().clone()
+    if verdict=="clear" { verdict="" }
+    if !verdict.is_empty() && verdict!="always" && verdict!="never" { return .Err("$verdict is not a choice; use always or never.") }
+    let kind=arg(req,"kind")
+    if !kind.is_empty() && !record_kinds().contains(kind) { return .Err("Unknown record kind $kind") }
+    let mail=db.message(arg(req,"message_id"))?
+    let sender=std.text.lower(mail.author.email)
+    let account=mail.account_id
+    let messages=db.envelopes("SELECT envelope FROM mail_facts WHERE account=? AND sender=? COLLATE NOCASE AND outbound=0 ORDER BY ts DESC,id DESC LIMIT 1000",[account.clone(),sender.clone()])?
+    let ids=sender_record_ids(db,account,sender)?
+    let selected=count_words(ids.len(),"record","records")
+    let email_count=count_words(messages.len(),"email","emails")
+    let message=match verdict {
+        "always"=>if dry { "Would file mail from $sender in Records from now on, starting with $email_count already here." } else { "Filing mail from $sender in Records from now on." }
+        "never"=>if dry { "Would stop filing mail from $sender and take $selected out of Records. The emails stay as they are." } else { "Mail from $sender is never filed. $selected out of Records; the emails are untouched." }
+        _=>if dry { "Would let the rules decide for $sender again." } else { "The rules decide for $sender again." }
+    }
+    if dry { return .Ok(record_change(true,"sender",[],message,"",[],[])) }
+    db.exec("INSERT INTO record_senders(account,sender,verdict,kind) VALUES(?,?,?,?) ON CONFLICT(account,sender) DO UPDATE SET verdict=excluded.verdict,kind=excluded.kind",[account.clone(),sender.clone(),verdict.clone(),kind.clone()])?
+    if verdict=="never" {
+        db.exec("UPDATE records SET dismissed=? WHERE id IN (SELECT value FROM json_each(?)) AND dismissed IS NULL",["$now",std.json.encode(ids)])?
+    } else if verdict=="always" {
+        for m in messages {
+            for doc in document_entries(e,m,false,"")? {
+                let _=save_record(db,m,doc,"detector","",now)?
+            }
+        }
+    }
+    regroup_records(db,account)?
+    let rows:Vec<str> = []
+    for id in sender_record_ids(db,account,sender)? { rows.push(record_data(db,load_card(db,id)?,false,now)?) }
+    .Ok(record_change(false,"sender",rows,message,"sender",[],[]))
+}

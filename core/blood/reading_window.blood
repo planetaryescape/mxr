@@ -1,0 +1,73 @@
+namespace mxr
+
+priv struct IssueWindow {
+    dates:Vec<i64> = []
+    read:u64=0
+    unread:Option<u64> = .None
+    last:i64=0
+}
+
+priv fn source_window(dates:Vec<i64>) -> (i64,i64) {
+    let sorted=dates.clone()
+    sorted.sort()
+    let gaps:Vec<i64> = []
+    for i in 1..sorted.len() {
+        let gap=sorted[i]-sorted[i-1]
+        if gap>=3600 { gaps.push(gap) }
+    }
+    if gaps.is_empty() { return (604800,0) }
+    gaps.sort()
+    let middle=gaps.len()/2
+    let median=if gaps.len()%2==0 { (gaps[middle-1]+gaps[middle])/2 } else { gaps[middle] }
+    (std.num.max(172800i64,std.num.min(1209600i64,median*2)),median)
+}
+
+priv fn reading_inbox(db:Store,account:str) -> Result<Vec<Envelope>,str> needs { Platform } {
+    db.envelopes("SELECT envelope FROM open_modes WHERE mode='reading' AND (?1='' OR account=?1) ORDER BY ts DESC,seq DESC",[account.clone()])
+}
+
+priv fn prefer_issue(a:IssueWindow,b:IssueWindow) -> bool {
+    let left=a.read*b.dates.len()
+    let right=b.read*a.dates.len()
+    if left!=right { return left>right }
+    if a.read!=b.read { return a.read>b.read }
+    a.last>b.last
+}
+
+priv fn now_reading(issues:Vec<Envelope>,mut visible:Set<str>,now:i64,evening:bool) -> Result<(str,u64),str> {
+    let sources:Vec<IssueWindow> = []
+    let by_email:Map<str,u64> = Map.new()
+    let recent=0u64
+    for i in 0..issues.len() {
+        let m=issues[i]
+        let _=visible.insert(m.thread_id.clone())
+        let at=datetime_seconds(m.date)?
+        if at>=now-604800 { recent+=1 }
+        if !evening { continue }
+        let key=lower(m.author.email)
+        let index=by_email.lookup(key) ?? sources.len()
+        if index==sources.len() {
+            sources.push(IssueWindow {})
+            by_email.insert(move key,index)
+        }
+        sources[index].dates.push(at)
+        if m.flags&1!=0 { sources[index].read+=1 }
+        else if sources[index].unread is .None { sources[index].unread=.Some(i); sources[index].last=at }
+    }
+    let best:Option<u64> = .None
+    for i in 0..sources.len() {
+        let s=sources[i]
+        if s.unread is .None || s.last<now-source_window(s.dates).0 { continue }
+        if best is .Some(j) && !prefer_issue(s,sources[j]) { continue }
+        best=.Some(i)
+    }
+    let top=best ?? return .Ok(("",recent))
+    let source=sources[top]
+    let m=issues[source.unread ?? return .Ok(("",recent))]
+    let name=m.author.name ?? ""
+    let label=first_text([name.clone(),m.author.email.clone()])
+    let why=if source.read==0 { "the newest from $label" } else { "you've read ${source.read} of the ${source.dates.len()} from $label in your inbox" }
+    let fields:Vec<str> = [field("account_id",m.account_id),field("message_id",m.id),field("thread_id",m.thread_id),field("sender_email",lower(m.author.email)),field("date",m.date),field("subject",m.subject),field("why",why)]
+    if !name.trim().is_empty() { fields.push(field("sender_name",name)) }
+    .Ok((object(fields),recent))
+}

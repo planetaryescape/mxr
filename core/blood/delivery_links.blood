@@ -1,0 +1,89 @@
+namespace mxr
+
+priv struct DeliveryLinks {
+    tracking:Vec<Tracking> = []
+    url:str=""
+    carrier:str=""
+    shipment:str=""
+}
+
+priv fn first_text(options:Vec<str>) -> str {
+    for value in options { if !value.is_empty() { return value.clone() } }
+    ""
+}
+
+priv fn belongs_to(domain:str,suffixes:Vec<str>) -> bool {
+    for suffix in suffixes { if domain==suffix || domain.ends_with(".$suffix") { return true } }
+    false
+}
+
+priv fn delivery_link_host(url:str) -> str {
+    let start=if url.starts_with("https://") { 8u64 } else { 7u64 }
+    if start>=url.len() { return "" }
+    let end=start
+    while end<url.len() {
+        let c=url.byte(end)
+        if c=='/' || c=='?' || c=='#' || c==':' { break }
+        end+=1
+    }
+    url[start..end].clone()
+}
+
+priv fn push_tracking(mut entries:Vec<Tracking>,t:Tracking,url:str) {
+    for entry in entries { if std.text.eq_ignore_ascii_case(entry.number,t.number) { return } }
+    let next=t.clone()
+    if next.url.is_empty() { next.url=url.clone() }
+    entries.push(move next)
+}
+
+priv fn delivery_links(html:str) -> Result<DeliveryLinks,str> needs { Platform } {
+    let result=DeliveryLinks {}
+    let anchor=r###"(?is)<a\b[^>]*\bhref\s*=\s*["'](https?://[^"'\s<>]{8,1024})["'][^>]*>(.*?)</a>"###
+    let tracking=r"(?i)(?:^|[?&])(?:tracknum|trknbr|tracking|trackingnumber|tracking_number|trackingno|parcel|parcelnumber|parcel_number|consignment|waybill|awb|barcode|shipment_number|pieceid|numbers)=([A-Za-z0-9\-]{8,35})"
+    let shipment=r"(?i)(?:(?:^|[?&])(?:shipmentid|shipment_id|packageid|package_id|packageindex|pkgid|deliveryid)=([A-Za-z0-9_\-]{3,40})|/shipments?/([A-Za-z0-9_\-]{4,40})(?:[/?#]|$))"
+    for (a,b) in match_ranges(anchor,html,120)? {
+        let hit=captures(anchor,html[a..b].clone(),0)?
+        if hit.is_empty() { continue }
+        let url=hit[1].replace("&amp;","&").trim()
+        let normalized=lower(url)
+        let host=delivery_link_host(normalized)
+        if belongs_to(host,["facebook.com","instagram.com","twitter.com","x.com","youtube.com","linkedin.com","play.google.com","apps.apple.com"]) { continue }
+        if contains_any(normalized,["unsubscribe","privacy","terms","help","support","apple.com/app","ourapp","yourdpd","download","feedback","survey","review"]) { continue }
+        let carrier=domain_carrier(host)
+        let aggregator=belongs_to(host,["aftership.com","narvar.com","17track.net","parcelsapp.com","shop.app","track.amazon","trackingmore.com","ship24.com","ordertracker.com","parcelmonitor.com","metapack.com","sorted.com"])
+        let named=contains_any(lower(html_to_text(hit[2])),["track","parcel","shipment","delivery","verfolg","suivi","seguimiento","rastre","traccia","volg","śledź"])
+        let addressed=contains_any(normalized,["track","parcel","shipment","/d/"])
+        if result.carrier.is_empty() { result.carrier=carrier.clone() }
+        if result.shipment.is_empty() {
+            let found=captures(shipment,url,0)?
+            if !found.is_empty() {
+                let value=first_text([found[1].clone(),found[2].clone()])
+                if value.len()>=3 && has_digit(value) { result.shipment=move value }
+            }
+        }
+        let matched=false
+        for (left,right) in match_ranges(tracking,url,128)? {
+            let group=captures(tracking,url[left..right].clone(),0)?
+            if group.is_empty() { continue }
+            if validate_tracking(group[1],carrier)? is .Some(v) {
+                push_tracking(mut result.tracking,v,url)
+                matched=true
+            }
+        }
+        if !carrier.is_empty() || aggregator {
+            for v in extract_tracking(url,carrier)? {
+                push_tracking(mut result.tracking,v,url)
+                matched=true
+            }
+        }
+        if result.url.is_empty() && (matched || (!carrier.is_empty() || aggregator) && (named || addressed) || named && addressed) { result.url=url.clone() }
+    }
+    .Ok(move result)
+}
+
+test "Tracking links ignore review links and identify split shipments" {
+    provide { Platform } {
+        let links=delivery_links(r###"<a href="https://ups.com/feedback/track">Review</a><a href="https://ups.com/track?tracknum=1Z5R89390357567127&amp;packageid=pk-32">Track</a>"###)
+        assert links is .Ok(v) && v.shipment=="pk-32" && v.carrier=="ups" && v.tracking.len()==1 && v.url.contains("&packageid=")
+    }
+}

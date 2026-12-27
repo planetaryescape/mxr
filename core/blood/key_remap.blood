@@ -1,0 +1,70 @@
+namespace mxr
+
+priv fn rebind(mut a:KeyAction,keys:Vec<str>) {
+    if a.clients.contains("web") {
+        a.keys=keys.clone()
+        a.mac_keys=[]
+    }
+    let chords:Vec<str> = []
+    for key in keys { chords.push(key.replace("Mod+","Ctrl+")) }
+    let bound:Vec<KeyBinding> = []
+    for b in a.tui {
+        if b.keys.is_empty() { bound.push(b.clone()); continue }
+        let changed:Vec<str> = []
+        let kept:Vec<str> = []
+        for ctx in b.contexts {
+            if remap_contexts().contains(ctx) { changed.push(ctx.clone()) } else { kept.push(ctx.clone()) }
+        }
+        if !changed.is_empty() && !chords.is_empty() { bound.push(KeyBinding {name:b.name.clone(),keys:chords.clone(),contexts:move changed}) }
+        if !kept.is_empty() { bound.push(KeyBinding {name:b.name.clone(),keys:b.keys.clone(),contexts:move kept}) }
+    }
+    a.tui=move bound
+}
+
+priv fn key_rows(map:Keymap,web:bool) -> Vec<str> {
+    let rows:Vec<str> = []
+    for a in map.actions {
+        if web {
+            for scope in a.scopes {
+                for k in a.keys { rows.push("$scope\u{0}$k\u{0}${a.id}") }
+                for k in a.mac_keys { rows.push("$scope\u{0}$k\u{0}${a.id}") }
+            }
+        } else {
+            for b in a.tui { for ctx in b.contexts { for k in b.keys { rows.push("$ctx\u{0}$k\u{0}${a.id}") } } }
+        }
+    }
+    rows.sort()
+    move rows
+}
+
+priv fn binding_clashes(map:Keymap) -> Vec<str> {
+    let errors:Vec<str> = []
+    for web in [true,false] {
+        let place=if web { "web scope" } else { "TUI context" }
+        let rows=key_rows(map,web)
+        let i:u64=0
+        while i<rows.len() {
+            let (scope,parts)=pair(rows[i],"\u{0}")
+            let (key,_)=pair(parts,"\u{0}")
+            let prefix="$scope\u{0}$key"
+            let ids:Vec<str> = []
+            while i<rows.len() && rows[i].starts_with("$prefix\u{0}") {
+                let id=rows[i][prefix.len()+1..rows[i].len()].clone()
+                if !ids.contains(id) { ids.push(id.clone()) }
+                i+=1
+            }
+            if ids.len()>1 { errors.push("$place `$scope`: `$key` is bound to ${std.text.join(ids,", ")}") }
+            let j=i
+            while j<rows.len() && rows[j].starts_with(prefix) {
+                if rows[j].starts_with("$prefix ") {
+                    let rest=rows[j][scope.len()+1..rows[j].len()].clone()
+                    let (longer,_)=pair(rest,"\u{0}")
+                    errors.push("$place `$scope`: `$key` is also the start of `$longer`")
+                    break
+                }
+                j+=1
+            }
+        }
+    }
+    move errors
+}

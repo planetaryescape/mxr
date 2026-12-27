@@ -1,0 +1,99 @@
+namespace mxr
+
+priv fn document_lines(raw:str) -> Result<str,str> needs { Platform } {
+    let output:Vec<str> = []
+    for line in raw.lines() {
+        let trimmed=line.trim().clone()
+        if trimmed.is_empty() {
+            if !output.is_empty() && !output[output.len()-1].is_empty() { output.push("") }
+            continue
+        }
+        if trimmed.starts_with("|") && trimmed.ends_with("|") && trimmed.len()>1 {
+            if matching(r"^[-:| \t]+$",trimmed)? { continue }
+            let cells:Vec<str> = []
+            for cell in trimmed.split("|") {
+                let item=cell.replace("**","").replace("__","").trim().clone()
+                if !item.is_empty() { cells.push(move item) }
+            }
+            if cells.len()==2 { output.push("${substitute(r":+$",cells[0],"")?}: ${cells[1]}") }
+            else if !cells.is_empty() { output.push(std.text.join(cells," | ")) }
+        } else { output.push(substitute("^#+",trimmed,"")?.replace("**","").replace("__","").trim().clone()) }
+    }
+    .Ok(std.text.join(output,"\n").trim().clone())
+}
+
+priv fn record_attachment_text(directory:str,mail:Mail) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let appended=""
+    let count=0u64
+    for p in mail.attachments {
+        if p.is_inline || p.data.is_empty() { continue }
+        count+=1
+        if count>4 { break }
+        let pdf=lower(p.mime_type).contains("pdf") || lower(p.filename).ends_with(".pdf")
+        if !pdf && !p.mime_type.starts_with("text/") && !lower(p.filename).ends_with(".txt") { continue }
+        let .Ok(pages)=payment_file(directory,p,pdf) else { continue }
+        let text=document_lines(std.text.join(pages,"\n"))?
+        if text.is_empty() { continue }
+        if appended.len()+text.len()>32768 { break }
+        if !appended.is_empty() { appended.push("\n\n") }
+        appended.push(text)
+    }
+    .Ok(move appended)
+}
+
+priv fn document_entries(e:Engine,m:Envelope,manual:bool,requested:str) -> Result<Vec<DocumentEntry>,str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    if !requested.is_empty() && !record_kinds().contains(requested) { return .Err("Unknown record kind") }
+    let settings=e.db.one("SELECT json_object('verdict',verdict,'kind',kind,'issuer',issuer) FROM record_senders WHERE account=? AND sender=?",[m.account_id.clone(),m.author.email.clone()])? ?? "{}"
+    let c=std.json.Cursor.new(settings)
+    if !manual && arg(c,"verdict")=="never" { return .Ok([]) }
+    let always=if arg(c,"verdict")=="always" { first_text([arg(c,"kind"),"receipt"]) } else { "" }
+    if !manual && always.is_empty() && !matching(RECORD_WORTH_READING,m.subject)? && !matching(RECORD_WORTH_READING,m.snippet)? { return .Ok([]) }
+    let mail=e.db.mail(m.id)?
+    let body=read_letter(ask_body(mail),[],true)?.text
+    let attached=record_attachment_text(e.data_dir,mail)?
+    if !attached.is_empty() { body.push("\n\n"); body.push(attached) }
+    let input=RecordInput {m:m.clone(),body:move body,html:mail.html.clone(),sent:datetime_seconds(m.date)?,list:!list_identifier(mail).is_empty(),issuer:arg(c,"issuer"),always:move always}
+    record_detections(input,manual,requested)
+}
+
+priv fn manual_document(e:Engine,m:Envelope,requested:str) -> Result<DocumentEntry,str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let docs=document_entries(e,m,true,requested)?
+    if docs.is_empty() { return .Err("Could not file this email") }
+    .Ok(docs[0].clone())
+}
+
+priv struct FilingWork {
+    envelope:Envelope
+    entries:Vec<DocumentEntry>
+}
+
+priv fn commit_records(db:Store,work:Vec<FilingWork>,ids:Vec<str>,deliveries:Vec<str>,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let changed:Vec<str> = []
+    for item in work {
+        if !changed.contains(item.envelope.account_id) { changed.push(item.envelope.account_id.clone()) }
+        for doc in item.entries { let _=save_record(db,item.envelope,doc,"detector","",now)? }
+    }
+    record_deliveries(db,deliveries,mut changed,now)?
+    for account in changed { regroup_records(db,account)? }
+    db.exec("UPDATE record_scan SET pending=0 WHERE message IN (SELECT value FROM json_each(?))",[std.json.encode(ids)])
+}
+
+priv fn scan_records(mut e:Engine,limit:u64) -> Result<bool,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    if !e.cfg.records { return .Ok(false) }
+    flush_task_records(e)?
+    let ids=e.db.query("SELECT s.message FROM record_scan s JOIN messages m ON m.id=s.message WHERE s.pending=1 ORDER BY m.date DESC,m.id DESC LIMIT $limit",[])?
+    let deliveries=if ids.len()<limit { pending_record_deliveries(e.db)? } else { [] }
+    if ids.is_empty() && deliveries.is_empty() { refresh_renewals(e,Platform.seconds())?; return .Ok(false) }
+    let work:Vec<FilingWork> = []
+    let now=Platform.seconds()
+    let messages=e.db.envelopes("SELECT f.envelope FROM mail_facts f WHERE f.id IN (SELECT value FROM json_each(?)) AND f.outbound=0 AND f.flags&48=0 ORDER BY f.ts DESC,f.id DESC",[std.json.encode(ids)])?
+    for m in messages {
+        let entries=document_entries(e,m,false,"")?
+        if !entries.is_empty() { work.push(FilingWork {envelope:m.clone(),entries:move entries}) }
+    }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(commit_records(e.db,work,ids,deliveries,now))?
+    if ids.len()<limit { refresh_renewals(e,now)? }
+    if !work.is_empty() || !deliveries.is_empty() { publish(mut e.journal,"ModesChanged","\"account_id\":null") }
+    .Ok(ids.len()==limit)
+}

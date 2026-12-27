@@ -1,0 +1,159 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Habits {
+    samples:u64=0
+    median_words:u64=0
+    greeting:str=""
+    greeting_n:u64=0
+    greeting_rate:f64=0.0
+    sign_off:str=""
+    sign_off_n:u64=0
+    sign_off_rate:f64=0.0
+    contraction_rate:f64=0.0
+    lowercase_start_rate:f64=0.0
+    exclamations_per_message:f64=0.0
+    uses_emoji:bool=false
+}
+
+priv fn usual_line(items:Vec<str>) -> (str,u64) {
+    let counts:Vec<(str,u64)> = []
+    for item in items {
+        let found=false
+        for i in 0..counts.len() {
+            if lower(counts[i].0)==lower(item) { counts[i].1+=1; found=true; break }
+        }
+        if !found { counts.push((item.clone(),1)) }
+    }
+    let best=""
+    let total=0u64
+    for (line,n) in counts { if n>=total { best=line.clone(); total=n } }
+    (move best,total)
+}
+
+priv fn habit_greeting(line:str) -> Result<bool,str> needs { Platform } {
+    let n=line.split_whitespace().len()
+    if n==0 || n>6 { return .Ok(false) }
+    let parts=captures(r"[\p{L}\p{N}]+",line,0)?
+    let first=lower(parts.get_cloned(0) ?? "")
+    let words:Vec<str> = ["hi","hey","hello","dear","morning","afternoon","evening","hiya","yo","howdy","greetings"]
+    .Ok(words.contains(first) || (n<=3 && (line.ends_with(",") || line.ends_with("!")) && first!="thanks"))
+}
+
+priv fn habit_closing(lines:Vec<str>) -> str {
+    if lines.len()<2 { return "" }
+    let last=lines[lines.len()-1]
+    let n=last.split_whitespace().len()
+    if n>4 || last.ends_with("?") || (last.ends_with(".") && last.len()>20) { return "" }
+    let before=lines[lines.len()-2]
+    if before.split_whitespace().len()<=4 && before.ends_with(",") { return "$before\n$last" }
+    if n<=3 { last.clone() } else { "" }
+}
+
+priv fn habit_normal(line:str,first:Vec<str>) -> Result<str,str> needs { Platform } {
+    let words:Vec<str> = []
+    for word in line.split(" ") {
+        let token=substitute(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$",word,"")?
+        if !token.is_empty() && first.contains(lower(token)) { words.push(word.replace(token,"{name}")) } else { words.push(word.clone()) }
+    }
+    .Ok(std.text.join(words," "))
+}
+
+priv fn analyse_habits(bodies:Vec<str>,names:Vec<str>) -> Result<Habits,str> needs { Platform } {
+    let h=Habits {}
+    let first:Vec<str> = []
+    for name in names {
+        let word=name.split_whitespace().get_cloned(0) ?? continue
+        let normalized=lower(substitute(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$",word,"")?)
+        if normalized.len()>1 { first.push(move normalized) }
+    }
+    let words:Vec<u64> = []
+    let greetings:Vec<str> = []
+    let closings:Vec<str> = []
+    let total=0u64
+    let contractions=0u64
+    let exclamations=0u64
+    let low=0u64
+    for body in bodies {
+        let lines:Vec<str> = []
+        for line in body.lines() { if !line.trim().is_empty() { lines.push(line.trim().clone()) } }
+        if lines.is_empty() { continue }
+        let n=body.split_whitespace().len()
+        words.push(n)
+        total+=n
+        h.samples+=1
+        exclamations+=body.split("!").len()-1
+        h.uses_emoji=h.uses_emoji || matching(r"[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]",body)?
+        contractions+=match_ranges(r"(?i)(?<!\S)\S*?(?:n't|'m|'re|'ll|'ve|'d|\b(?:it|that|what|there|here|let|he|she)'s)[^\p{L}\p{N}'\s]*(?=\s|$)",body.replace("’","'"),n)?.len()
+        let start=0u64
+        if habit_greeting(lines[0])? { greetings.push(habit_normal(lines[0],first)?); start=1 }
+        if lines.len()>start && matching(r"^[^\p{L}]*\p{Ll}",lines[start])? { low+=1 }
+        let closing=habit_closing(lines)
+        if !closing.is_empty() { closings.push(habit_normal(closing,first)?) }
+    }
+    if h.samples==0 { return .Ok(move h) }
+    words.sort()
+    h.median_words=words[h.samples/2]
+    let (greet,ng)=usual_line(greetings)
+    h.greeting=move greet
+    h.greeting_n=ng
+    let (sign,ns)=usual_line(closings)
+    h.sign_off=move sign
+    h.sign_off_n=ns
+    let n=h.samples.to_f64()
+    h.greeting_rate=greetings.len().to_f64()/n
+    h.sign_off_rate=closings.len().to_f64()/n
+    h.contraction_rate=contractions.to_f64()/total.to_f64()
+    h.lowercase_start_rate=low.to_f64()/n
+    h.exclamations_per_message=exclamations.to_f64()/n
+    .Ok(move h)
+}
+
+priv fn habit_lines(h:Habits) -> Vec<str> {
+    let lines:Vec<str> = []
+    if h.samples==0 { return move lines }
+    if h.greeting_rate>=0.3 { lines.push("Opens with \"${h.greeting}\" (${h.greeting_n} of ${h.samples}).") }
+    else if h.greeting_rate<0.2 { lines.push("Usually starts straight in, with no greeting.") }
+    if h.sign_off_rate>=0.3 { lines.push("Signs off with \"${h.sign_off.replace("\n"," / ")}\" (${h.sign_off_n} of ${h.samples}).") }
+    else if h.sign_off_rate<0.2 { lines.push("Usually has no sign-off.") }
+    lines.push("Typical length: about ${h.median_words} words.")
+    if h.contraction_rate>=0.02 { lines.push("Uses contractions (I'm, don't, we'll).") }
+    else if h.samples>=3 && h.contraction_rate==0.0 { lines.push("Avoids contractions.") }
+    if h.lowercase_start_rate>=0.5 { lines.push("Often starts sentences in lowercase.") }
+    if h.exclamations_per_message>=0.8 { lines.push("Uses exclamation marks freely.") }
+    else if h.samples>=3 && h.exclamations_per_message==0.0 { lines.push("Never uses exclamation marks.") }
+    if h.uses_emoji { lines.push("Sometimes uses emoji.") } else if h.samples>=3 { lines.push("Doesn't use emoji.") }
+    move lines
+}
+
+priv fn sent_samples(db:Store,account:str,email:str,exclude:str,before:i64,limit:u64,replies:bool) -> Result<Vec<str>,str> needs { Platform } {
+    let params:Vec<str> = [account.clone(),lower(email),exclude.clone(),"$before"]
+    let people="(?2='' OR EXISTS(SELECT 1 FROM json_each(f.envelope,'$.to') WHERE lower(json_extract(value,'$.email'))=?2) OR EXISTS(SELECT 1 FROM json_each(f.envelope,'$.cc') WHERE lower(json_extract(value,'$.email'))=?2))"
+    let source=if replies { "reply_pairs r JOIN mail_facts f ON r.id=f.id WHERE r.direction='i_replied' AND (?2='' OR r.email=?2)" } else { "mail_facts f WHERE f.outbound=1 AND $people" }
+    db.query("SELECT f.id FROM $source AND f.account=?1 AND f.thread!=?3 AND f.ts<CAST(?4 AS INTEGER) ORDER BY f.ts DESC,f.id LIMIT $limit",params)
+}
+
+priv fn habits_with(db:Store,account:str,email:str,name:str) -> Result<Habits,str> needs { Platform } {
+    let ids=sent_samples(db,account,email,"",253402300800,25,true)?
+    if ids.len()<25 {
+        for id in sent_samples(db,account,email,"",253402300800,25,false)? { if !ids.contains(id) { ids.push(id.clone()) } }
+    }
+    let bodies:Vec<str> = []
+    for id in ids {
+        let text=read_letter(ask_body(db.mail(id)?),[],true)?.text
+        if !bodies.contains(text) { bodies.push(text.clone()) }
+    }
+    bodies.sort()
+    analyse_habits(bodies,[name.clone()])
+}
+
+test "habit extraction counts samples and substitutes only the named correspondent" {
+    provide { Platform } {
+        let .Ok(h)=analyse_habits(["Hi Jamie,\n\nI've got it.\n\nRegards,\nAlex","Hi Jamie,\n\nsounds good!\n\nRegards,\nAlex",""],["Jamie Doe"]) else { assert false; return }
+        assert h.samples==2 && h.greeting_n==2 && h.sign_off_n==2
+        assert h.greeting=="Hi {name}," && h.sign_off=="Regards,\nAlex"
+        assert h.lowercase_start_rate==0.5 && h.contraction_rate>0.0
+        let (text,_)=ack_text("Jamie",h)
+        assert text=="Hi Jamie,\n\nGot it, thanks.\n\nRegards,\nAlex"
+    }
+}

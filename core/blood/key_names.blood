@@ -1,0 +1,51 @@
+namespace mxr
+
+priv fn overlays() -> Vec<str> { ["help","palette","label-picker","links","unsubscribe","move-picker","move-picker-sender","new-sender-picker","sender-kind-picker","not-now","correct-todo","delete-confirm","bulk-confirm","sweep-confirm","reply-later","sender-ask","categories","assistant-approval","assistant-question","assistant-history","not-now-custom","send-review","send-time","error","sheet","platform","welcome","snippets","sender-profile","reply-queue","drafts","compose-picker","model-picker","voice-source","attachments","save-attachment","export","export-destination","export-path","filter-bar","analytics-filter","saved-search-form","messages-filter","draft-options","records-prompt","pass-menu","todo-prompt","arrivals-list","resume-draft","account-mode-switch","identity-editor","auth-session","promise-prompt","send-confirm","let-go-preview","compose-discard","search-palette","popover"] }
+
+priv fn remap_contexts() -> Vec<str> { ["list","reader","now","messages","todo","catchup","expired","updates","reading","archive"] }
+
+priv fn named_keys() -> Vec<str> { ["Enter","Escape","Tab","Backspace","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown","Space","+"] }
+
+priv fn mode_sections() -> Vec<str> { ["now","messages","todo","catchup","expired","updates","reading","archive"] }
+
+priv fn browser_key(key:str) -> str {
+    match key {
+        "Mod+w"=>"close tab"
+        "Mod+Shift+w"=>"close window"
+        "Mod+t"=>"new tab"
+        "Mod+Shift+t"=>"reopen closed tab"
+        "Mod+n"=>"new window"
+        "Mod+Shift+n"=>"new private window"
+        "Mod+q"=>"quit the browser"
+        "Mod+l"=>"focus the address bar"
+        "Mod+Tab"=>"switch tabs"
+        "Mod+1"=>"jump to tab 1"
+        "Mod+2"=>"jump to tab 2"
+        "Mod+3"=>"jump to tab 3"
+        "Mod+4"=>"jump to tab 4"
+        "Mod+5"=>"jump to tab 5"
+        "Mod+6"=>"jump to tab 6"
+        "Mod+7"=>"jump to tab 7"
+        "Mod+8"=>"jump to tab 8"
+        "Mod+9"=>"jump to the last tab"
+        "Mod+r"=>"reload"
+        "Mod+Shift+r"=>"reload, bypassing the cache"
+        "Mod+f"=>"find in page"
+        "Mod+p"=>"print"
+        "Mod+s"=>"save page"
+        "Mod+o"=>"open file"
+        "F5"=>"reload"
+        "F12"=>"developer tools"
+        _=>""
+    }
+}
+
+priv fn terminal_alias(key:str) -> str {
+    match key {
+        "Ctrl+i"=>"Tab"
+        "Ctrl+m"=>"Enter"
+        "Ctrl+h"=>"Backspace"
+        "Ctrl+["=>"Escape"
+        _=>""
+    }
+}

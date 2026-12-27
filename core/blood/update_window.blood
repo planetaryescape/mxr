@@ -1,0 +1,91 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct UpdateWindow {
+    kind:str=""
+    until:i64=0
+    source:str=""
+    evidence:str=""
+}
+
+priv fn declared_lifetime(text:str,arrived:i64) -> Result<UpdateWindow,str> needs { Platform } {
+    let fields=captures(WINDOW_LIFETIME,text,0)?
+    if fields.is_empty() { return .Ok(UpdateWindow {}) }
+    let length=first_text([fields[1].clone(),fields[3].clone(),fields[4].clone()])
+    let count=std.num.parse_i64(length) ?? 0
+    if count<=0 { return .Ok(UpdateWindow {}) }
+    let seconds=60i64
+    if !fields[1].is_empty() {
+        let unit=lower(fields[2])
+        if starts_any(unit,["h","s","u"]) { seconds=3600 }
+        else if !unit.starts_with("m") { seconds=86400 }
+    } else if !fields[3].is_empty() && contains_any(lower(fields[0]),["hour","hr"]) { seconds=3600 }
+    .Ok(UpdateWindow {until:arrived+count*seconds,source:"rule",evidence:fields[0].clone()})
+}
+
+priv fn default_window(kind:str,arrived:i64) -> UpdateWindow {
+    let (seconds,label)=match kind {
+        "code"=>(600i64,"one-time code")
+        "verify_link"=>(259200i64,"verify link")
+        "sign_in"=>(172800i64,"sign-in alert")
+        "offer"=>(604800i64,"offer")
+        _=>return UpdateWindow {}
+    }
+    UpdateWindow {kind:kind.clone(),until:arrived+seconds,source:"default",evidence:"$label default"}
+}
+
+priv fn offer_deadline(text:str,arrived:i64) -> Result<UpdateWindow,str> needs { Platform } {
+    let values=captures(WINDOW_ENDS,text,0)?
+    if values.is_empty() { return .Ok(UpdateWindow {}) }
+    let word=lower(values[1])
+    let until=0i64
+    if word.starts_with("in ") {
+        let count=std.num.parse_i64(values[2]) ?? return .Ok(UpdateWindow {})
+        until=arrived+count*if lower(values[3]).starts_with("h") { 3600i64 } else { 86400i64 }
+    } else {
+        let day=date_days(arrived+zone_offset("",arrived)?)
+        if word=="tomorrow" { day+=1 }
+        else if arrival_weekday(word)>=0 { day+=(arrival_weekday(word)-day_of_week(day)+7)%7 }
+        let result=local_candidate("",day*86400+86399)?
+        until=result.at
+    }
+    .Ok(UpdateWindow {kind:"offer",until,source:"rule",evidence:values[0].clone()})
+}
+
+priv fn update_window(subject:str,body:str,arrived:i64) -> Result<UpdateWindow,str> needs { Platform } {
+    let text="$subject\n$body"
+    if matching(WINDOW_SIGN_IN,text)? { return .Ok(default_window("sign_in",arrived)) }
+    let kind=if matching(WINDOW_CODE,subject)? { "code" } else if matching(WINDOW_VERIFY,text)? { "verify_link" } else if matching(WINDOW_OFFER,text)? { "offer" } else { "" }
+    if kind.is_empty() { return .Ok(UpdateWindow {}) }
+    if kind=="offer" {
+        let ends=offer_deadline(text,arrived)?
+        if ends.until!=0 { return .Ok(move ends) }
+    }
+    let stated=declared_lifetime(text,arrived)?
+    if stated.until==0 { return .Ok(default_window(kind,arrived)) }
+    stated.kind=move kind
+    .Ok(move stated)
+}
+
+priv fn code_window(found:FoundCode,subject:str,texts:Vec<str>,arrived:i64) -> Result<UpdateWindow,str> needs { Platform } {
+    let life=UpdateWindow {}
+    if found.source>=0 && found.source.to_u64()<texts.len() { life=declared_lifetime(texts[found.source.to_u64()],arrived)? }
+    if life.until==0 {
+        let rest=subject.clone()
+        for i in 0..texts.len() { if i.to_i64()!=found.source { rest.push("\n"); rest.push(texts[i]) } }
+        life=declared_lifetime(rest,arrived)?
+    }
+    if life.until==0 { return .Ok(default_window("code",arrived)) }
+    life.kind="code"
+    .Ok(move life)
+}
+
+test "Code lifetimes prefer the view that contained the code, then the subject and other body" {
+    provide { Platform } {
+        let code=FoundCode {source:1}
+        assert code_window(code,"Expires in 3 minutes",["","Valid for 2 hours"],100) is .Ok(a) && a.until==7300
+        assert code_window(code,"Expires in 3 minutes",["",""],100) is .Ok(b) && b.until==280
+        assert code_window(code,"Access code",["",""],100) is .Ok(c) && c.until==700
+        assert code_window(code,"Access code",["10 分間有効",""],100) is .Ok(d) && d.source=="rule" && d.until==700
+    }
+}

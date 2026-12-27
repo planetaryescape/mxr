@@ -1,0 +1,146 @@
+namespace mxr
+
+priv fn update_linked_task(db:Store,before:Todo,edited:Todo,mut link:TaskLink,desired:SharedTask) -> Result<bool,str> needs { Platform } {
+    let current=load_todo(db,before.id)?
+    if resolution_version(current)?!=resolution_version(before)? { return .Ok(false) }
+    if std.json.encode(before)!=std.json.encode(edited) { save_todo(db,edited)? }
+    let done=link.clone()
+    done.baseline=.Some(desired.clone())
+    done.uncertain=.None
+    done.error=""
+    save_link(db,done)?
+    link=move done
+    .Ok(true)
+}
+
+priv fn microsoft_commit(db:Store,before:Todo,edited:Todo,mut link:TaskLink,desired:SharedTask) -> Result<bool,str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    let result=update_linked_task(db,before,edited,mut link,desired)
+    match result {
+        .Ok(true)=>{ db.finish(.Ok(()))?; .Ok(true) }
+        _=>{ db.exec("ROLLBACK",[])?; move result }
+    }
+}
+
+priv fn sync_link(db:Store,program:str,mut link:TaskLink,morning:i64,dry:bool) -> Result<SyncResult,str> needs { Platform,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    let result=SyncResult {todo_id:link.todo_id.clone()}
+    let base=link.baseline ?? return .Ok(move result)
+    let id=link.task_id.clone()
+    if id.is_empty() { return .Ok(move result) }
+    let remote=match microsoft_show(program,id) {
+        .Ok(raw)=>raw.clone()
+        .Err(error)=>{
+            result.summary="$error. The Mixer task is unchanged; no replacement task will be created."
+            return .Ok(move result)
+        }
+    }
+    if !syncable_microsoft(remote) {
+        result.summary=if field_json(std.json.Cursor.new(remote),"recurrence")!="null" {
+            "This Microsoft task repeats, which Mixer cannot represent. Sync is paused rather than advancing the wrong occurrence."
+        } else {
+            "Microsoft To Do has an unresolved write. Check `ms-todo outbox list --format json`; neither task was changed."
+        }
+        return .Ok(move result)
+    }
+    let peer=microsoft_fields(remote)?
+    if link.uncertain is .Some(target) && target!=peer {
+        result.summary="A previous sync write is unconfirmed. Check ms-todo's outbox and resolve the shared fields there before resuming; it will not be sent again."
+        return .Ok(move result)
+    }
+    let t=load_todo(db,link.todo_id)?
+    let local=shared_task(t)?
+    result.mixer=.Some(local.clone())
+    result.microsoft=.Some(peer.clone())
+    let desired=match merge_tasks(base,local,peer) {
+        .Ok(fields)=>fields.clone()
+        .Err(conflicts)=>{
+            result.state="conflict"
+            result.summary="Changed in both apps: $conflicts. Choose the same value in either app to resume; neither version was overwritten."
+            return .Ok(move result)
+        }
+    }
+    let edited=t.clone()
+    if local!=desired { edit_linked(mut edited,local,desired,morning)? }
+    result.merged=.Some(desired.clone())
+    if dry {
+        let same=local==desired && peer==desired
+        result.state=if same { "synced" } else { "changes" }
+        result.summary=if same { "Both tasks agree." } else { "Shared-field changes would synchronize both ways; Microsoft-only fields stay untouched." }
+        return .Ok(move result)
+    }
+    if peer!=desired {
+        link.uncertain=.Some(desired.clone())
+        save_link(db,link)?
+        if microsoft_apply(program,id,peer,desired) is .Err(error) {
+            if microsoft_safe_retry(error) { link.uncertain=.None }
+            result.summary="Sync is paused: $error"
+            return .Ok(move result)
+        }
+        let final=microsoft_show(program,id)?
+        if !syncable_microsoft(final) || microsoft_fields(final)?!=desired {
+            result.state="conflict"
+            result.summary="Microsoft task changed while syncing. The Mixer task was left unchanged."
+            return .Ok(move result)
+        }
+    }
+    if !microsoft_commit(db,t,edited,mut link,desired)? {
+        result.state="conflict"
+        result.summary="The Mixer task changed while syncing. Its newer edit was preserved; review both tasks."
+        return .Ok(move result)
+    }
+    result.state="synced"
+    result.summary="Shared fields synchronized. Microsoft-only fields were preserved."
+    .Ok(move result)
+}
+
+priv fn sync_links(db:Store,program:str,links:Vec<str>,morning:i64,dry:bool,background:bool) -> Result<Vec<SyncResult>,str> needs { Platform,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    let results:Vec<SyncResult> = []
+    if links.is_empty() { return .Ok(move results) }
+    if program.is_empty() { return .Err(MICROSOFT_INSTALL) }
+    if !dry && microsoft_run(program,["sync","--wait"],"") is .Err(reason) {
+        if background {
+            for raw in links {
+                let link=task_link(raw)?
+                link.error=reason.clone()
+                save_link(db,link)?
+            }
+        }
+        return .Err(reason.clone())
+    }
+    for raw in links {
+        if background && Platform.stopped()!=0 { break }
+        let link=task_link(raw)?
+        let item=match sync_link(db,program,mut link,morning,dry) {
+            .Ok(result)=>result.clone()
+            .Err(reason)=>SyncResult {todo_id:link.todo_id.clone(),summary:reason.clone()}
+        }
+        if !dry && item.state!="synced" {
+            link.error=item.summary.clone()
+            save_link(db,link)?
+        }
+        results.push(move item)
+    }
+    .Ok(move results)
+}
+
+priv fn select_links(db:Store,raw_id:str,account:str,due:bool) -> Result<Vec<str>,str> needs { Platform } {
+    if !raw_id.is_empty() {
+        let t=resolve_todo(db,raw_id)?
+        if !account.is_empty() && t.account_id!=account { return .Err("This to-do does not belong to the selected accounts.") }
+        let raw=db.one("SELECT link FROM task_links WHERE todo=?",[t.id.clone()])? ?? return .Err("This to-do is not linked to Microsoft To Do.")
+        return .Ok([move raw])
+    }
+    let tail=if due { "AND checked<=unixepoch()-30 ORDER BY checked,todo LIMIT 8" } else { "ORDER BY checked,todo" }
+    db.query("SELECT link FROM task_links l JOIN todos t ON t.id=l.todo WHERE (?1='' OR t.account=?1) AND json_type(link,'$.baseline')='object' $tail",[account.clone()])
+}
+
+priv fn microsoft_request(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Process,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs } {
+    let lock=Platform.lock(std.path.join(e.data_dir,"ms-todo.lock"))
+    if lock<0 { return .Err("Microsoft task sync is already running. Try again after it finishes.") }
+    defer Platform.close(lock,0)
+    if arg(req,"cmd")=="SendTodoToMicrosoft" { return link_microsoft(e,req,account) }
+    let links=select_links(e.db,arg(req,"todo_id"),account,false)?
+    let dry=opt(req,"dry_run")
+    let results=sync_links(e.db,microsoft_program(),links,e.cfg.hours.morning,dry,false)?
+    .Ok(payload("MicrosoftTodoSync","sync",object(["\"dry_run\":$dry","\"results\":${std.json.encode(results)}"])))
+}

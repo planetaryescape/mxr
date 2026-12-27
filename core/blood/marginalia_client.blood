@@ -1,0 +1,93 @@
+namespace mxr
+
+priv const MARGINALIA_AUTH:str="Marginalia didn't accept the token: create a new one under Account, Connected apps"
+priv const MARGINALIA_GONE:str="Marginalia has no such article; it may have been deleted there"
+priv const MARGINALIA_RATE:str="Marginalia is busy: too many requests in the last minute; try again shortly"
+priv const MARGINALIA_OVERSIZE:str="this item is too large to send to Marginalia"
+priv const MARGINALIA_OFF:str="Marginalia isn't connected: connect it with its address and a token from its Account page, Connected apps (mxr newsletters marginalia connect)"
+priv const MARGINALIA_BAD:str="Marginalia's answer wasn't understood"
+
+priv struct Marginalia {
+    base:str
+    host:str
+    token:str
+}
+
+priv fn marginalia_client(input:str,token:str) -> Result<Marginalia,str> {
+    let address=input.trim()
+    if !header_safe(address) || address.contains("\\") { return .Err("Invalid Marginalia address") }
+    let parsed=std.url.parse(address) ?? return .Err("\"$input\" isn't a web address")
+    if !parsed.userinfo.is_empty() || parsed.host.is_empty() { return .Err("Invalid Marginalia host") }
+    if parsed.scheme!="https" && !(parsed.scheme=="http" && localhost(parsed.host)) {
+        return .Err("Marginalia's address must start with https://")
+    }
+    if !header_safe(token.trim()) { return .Err(MARGINALIA_AUTH) }
+    .Ok(Marginalia {base:"${parsed.origin()}/",host:lower(parsed.host),token:token.trim()})
+}
+
+priv fn current_marginalia(cfg:Config) -> Result<Marginalia,str> needs { std.sys.Fs } {
+    if cfg.marginalia_url.is_empty() { return .Err(MARGINALIA_OFF) }
+    let token=read_credential(cfg,"mxr/marginalia","api-token")?
+    if token.trim().is_empty() { return .Err(MARGINALIA_OFF) }
+    marginalia_client(cfg.marginalia_url,token)
+}
+
+priv fn marginalia_status(e:Engine) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let connected=current_marginalia(e.cfg) is .Ok
+    let count=e.db.scalar("SELECT count(*) FROM marginalia",[])?
+    let fields:Vec<str> = ["\"connected\":$connected","\"sent\":$count"]
+    let url=e.cfg.marginalia_url
+    add_text(mut fields,"url",url)
+    if marginalia_client(url,"") is .Ok(conn) { fields.push(field("host",conn.host)) }
+    .Ok(payload("MarginaliaStatus","status",object(fields)))
+}
+
+priv fn marginalia_call(c:Marginalia,path:str,body:str) -> Result<str,str> needs { Platform } {
+    if c.token.is_empty() { return .Err(MARGINALIA_AUTH) }
+    if body.len()>2000000 { return .Err(MARGINALIA_OVERSIZE) }
+    let post=!body.is_empty()
+    let request=Http {url:"${c.base}api/v1/articles$path",method:if post { "POST" } else { "GET" },
+        media_type:if post { "application/json" } else { "" },authorization:"Bearer ${c.token}",headers:["User-Agent: mxr/0.6"],timeout_ms:30000}
+    let r=match request.exchange(body) {
+        .Ok(result)=>result.clone()
+        .Err(reason)=>return .Err("couldn't reach ${c.host}: $reason")
+    }
+    if r.status==401 || r.status==403 { return .Err(MARGINALIA_AUTH) }
+    if r.status==404 { return .Err(MARGINALIA_GONE) }
+    if r.status==413 { return .Err(MARGINALIA_OVERSIZE) }
+    if r.status==429 { return .Err(MARGINALIA_RATE) }
+    let text=std.text.from_utf8_slice(r.bytes.view_of()) ?? return .Err(MARGINALIA_BAD)
+    if r.status<200 || r.status>=300 {
+        let message=first_text([arg(std.json.Cursor.new(text),"error"),"no explanation"])
+        return .Err("Marginalia answered ${r.status}: ${terminal_text(message).replace(c.token,"[redacted]")}")
+    }
+    .Ok(move text)
+}
+
+priv fn marginalia_marks(c:Marginalia,id:str) -> Result<Vec<str>,str> needs { Platform } {
+    if id.is_empty() || id=="." || id==".." { return .Err(MARGINALIA_BAD) }
+    let response=marginalia_call(c,"/${url_component(id)}/highlights","")?
+    let rows=json_items(field_json(std.json.Cursor.new(response),"highlights"))?
+    for raw in rows {
+        let row=std.json.Cursor.new(raw)
+        if arg(row,"id").is_empty() || arg(row,"kind").is_empty() || field_json(row,"text")=="null" || field_json(row,"createdAt")=="null" { return .Err(MARGINALIA_BAD) }
+        let _=row.i64_or("createdAt",0) ?? return .Err(MARGINALIA_BAD)
+        if field_json(row,"paragraphIndex")!="null" && numeric(row,"paragraphIndex",4294967296)>4294967295 { return .Err(MARGINALIA_BAD) }
+    }
+    .Ok(move rows)
+}
+
+priv fn marginalia_connect(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let change=planned(e.cfg)?
+    let token=""
+    if field_json(req,"connection")!="null" {
+        let values=child_json(req,"connection")
+        let client=marginalia_client(arg(values,"url"),arg(values,"token"))?
+        if marginalia_marks(client,"mxr-connection-check") is .Err(reason) && reason!=MARGINALIA_GONE { return .Err(reason.clone()) }
+        token=client.token.clone()
+        change.edits.push(config_text("reading.marginalia_url",client.base))
+    } else if !e.cfg.marginalia_url.is_empty() { change.edits.push(drop_setting("reading.marginalia_url")) }
+    change.credentials=changed_credential(e.cfg,change.credentials,"mxr/marginalia","api-token",token)?
+    apply_profile(mut e,change,false)?
+    marginalia_status(e)
+}

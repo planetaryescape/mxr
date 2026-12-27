@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn account_palette() -> Vec<str> {
+    ["sky","amber","green","yellow","blue","vermilion","purple","slate"]
+}
+
+priv fn parse_tag(value: str) -> Result<str,str> {
+    if value.is_empty() || value.len()>3 { return .Err("Use one to three letters or digits for the account tag") }
+    for i in 0..value.len() { if !std.text.is_ascii_alnum(value.byte(i)) { return .Err("Only ASCII letters and digits are allowed in the account tag") } }
+    .Ok(std.text.ascii_upper_str(value))
+}
+
+priv fn account_tag(name: str,id: str,taken: Set<str>) -> Result<str,str> {
+    let letters=""
+    let initials=""
+    for word in std.text.ascii_upper_str(name).split_whitespace() {
+        let first=true
+        for i in 0..word.len() {
+            let b=word.byte(i)
+            if !std.text.is_ascii_alnum(b) { continue }
+            if letters.len()<3 { std.text.push_byte(mut letters,b) }
+            if first && initials.len()<2 { std.text.push_byte(mut initials,b) }
+            first=false
+        }
+    }
+    if !letters.is_empty() {
+        for tag in [initials.clone(),first_chars(letters,2),letters.clone()] {
+            if !taken.contains(tag) { return .Ok(tag.clone()) }
+        }
+        for n in 2..100 {
+            let prefix=first_chars(initials,if n<10 { 2 } else { 1 })
+            if !taken.contains("$prefix$n") { return .Ok("$prefix$n") }
+        }
+    }
+    let hex=""
+    for b in std.text.ascii_upper_str(id).chars() {
+        if b<128 && std.enc.hex_nibble(b.to_u8()) is .Some { std.text.push_char(mut hex,b) }
+        if hex.len()==3 { break }
+    }
+    if !hex.is_empty() && !taken.contains(hex) { return .Ok(move hex) }
+    let alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let count:u64=1
+    for length in 1..4 {
+        count*=36
+        for index in 0..count {
+            let tag=""
+            let n=index
+            for _ in 0..length {
+                let b=n%36
+                tag="${alphabet[b..b+1]}$tag"
+                n/=36
+            }
+            if !taken.contains(tag) { return .Ok(move tag) }
+        }
+    }
+    .Err("No free account tag")
+}
+
+priv fn account_identities(mut cfg: Config) -> Result<(),str> {
+    let palette=account_palette()
+    let used: Set<str> = Set.new()
+    let tags: Set<str> = Set.new()
+    for a in cfg.configured {
+        if !a.tag.is_empty() && !tags.insert(parse_tag(a.tag)?) { return .Err("Duplicate account tag") }
+        if palette.contains(a.color) { let _=used.insert(a.color.clone()) }
+    }
+    for i in 0..cfg.configured.len() {
+        let a=cfg.configured[i].clone()
+        if a.tag.is_empty() {
+            a.tag=account_tag(a.name,a.id,tags)?
+            let _=tags.insert(a.tag.clone())
+        } else { a.tag=parse_tag(a.tag)? }
+        if !palette.contains(a.color) {
+            a.color=palette[i%palette.len()].clone()
+            for color in palette { if !used.contains(color) { a.color=color.clone(); break } }
+            let _=used.insert(a.color.clone())
+        }
+        cfg.configured[i]=a.clone()
+        if a.enabled { cfg.accounts.push(move a) }
+    }
+    .Ok(())
+}
+
+priv fn configured(cfg: Config,key: str) -> Option<Account> {
+    for a in cfg.configured { if a.key==key { return .Some(a.clone()) } }
+    .None
+}
+
+priv fn account_data(cfg: Config,a: Account) -> str {
+    let def=cfg.default_account==a.key || cfg.default_account.is_empty() && a.enabled && cfg.accounts.len()==1
+    object([field("key",a.key),field("name",a.name),field("email",a.email),"\"enabled\":${a.enabled}",
+        "\"sync\":${endpoint_summary(a.sync)}","\"send\":${endpoint_summary(a.send)}","\"is_default\":$def",
+        "\"color\":${optional_string(a.color)}","\"tag\":${optional_string(a.tag)}"])
+}
+
+test "account tags are short, unique, and based on initials before prefixes" {
+    let used:Set<str> = Set.new()
+    assert account_tag("Personal Mail","",used) is .Ok(tag) && tag=="PM"
+    let _=used.insert("PM")
+    assert account_tag("Personal Mail","",used) is .Ok(tag) && tag=="PE"
+    assert parse_tag("a8") is .Ok(tag) && tag=="A8"
+    assert parse_tag("TEST") is .Err
+}

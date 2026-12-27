@@ -1,0 +1,163 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct SendIdentity {
+    operation_id: str
+    expected_revision: u64
+}
+
+@derive(std.Json)
+priv struct Submission {
+    identity: SendIdentity
+    account_id: str
+    draft_id: str
+    state: str
+    command: str
+    header: str
+    local_id: str = ""
+    provider_id: Option<str> = .None
+    started: i64
+}
+
+priv fn send_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS submissions(id TEXT PRIMARY KEY,draft TEXT NOT NULL,account TEXT NOT NULL,entry TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_draft ON submissions(draft)",[])
+}
+
+priv fn validate_identity(id: SendIdentity) -> Result<(),str> {
+    let key=id.operation_id
+    if key.is_empty() || key.len()>200 || key.starts_with("draft:") || key.starts_with("legacy:") { return .Err("Invalid send identity") }
+    for i in 0..key.len() {
+        let c=key.byte(i)
+        if !std.text.is_ascii_alnum(c) && c!=':' && c!='/' && c!='.' && c!='_' && c!='-' { return .Err("Invalid send operation ID") }
+    }
+    .Ok(())
+}
+
+priv fn send_command(d: Outgoing) -> Result<str,str> needs { Platform } {
+    let normalized=d.clone()
+    normalized.created_at=""
+    normalized.updated_at=""
+    normalized.original=""
+    sha256(std.json.encode(normalized))
+}
+
+priv fn submission_data(s: Submission) -> str {
+    let phase=match s.state {
+        "accepted" => "accepted"
+        "not_accepted" => "provider_response"
+        _ => "dispatch"
+    }
+    let recovery=object([field("phase",phase),"\"attempts\":1","\"retry_at\":null","\"reason\":null"])
+    object(["\"identity\":${std.json.encode(s.identity)}",field("account_id",s.account_id),field("draft_id",s.draft_id),field("state",s.state),
+        "\"local_message_id\":${optional_string(s.local_id)}","\"provider_message_id\":${std.json.encode(s.provider_id)}",field("rfc2822_message_id",s.header),"\"recovery\":$recovery"])
+}
+
+priv fn submission_reply(s: Submission) -> Result<str,str> {
+    if s.state=="not_accepted" { return .Err("The provider rejected this submission. Review it before starting a new operation.") }
+    if s.state!="accepted" { return .Err("The send outcome is unknown. Check Sent before sending again.") }
+    if s.local_id.is_empty() { return .Ok(payload("SendOutcome","outcome",submission_data(s))) }
+    .Ok(data("SendReceipt","${field("local_message_id",s.local_id)},\"provider_message_id\":${std.json.encode(s.provider_id)},${field("rfc2822_message_id",s.header)}"))
+}
+
+priv fn submission(db: Store,key: str) -> Result<Option<Submission>,str> needs { Platform } {
+    let found=if key.starts_with("draft:") {
+        db.one("SELECT entry FROM submissions WHERE draft=? ORDER BY rowid DESC LIMIT 1",[key[6..key.len()].clone()])?
+    } else { db.one("SELECT entry FROM submissions WHERE id=?",[key.clone()])? }
+    let .Some(raw)=move found else { return .Ok(.None) }
+    let s=std.json.decode<Submission>(raw) ?? return .Err("Invalid send outcome in store")
+    .Ok(.Some(move s))
+}
+
+priv fn replay_send(db: Store,id: SendIdentity,draft: str,account: str,command: str) -> Result<Option<str>,str> needs { Platform } {
+    validate_identity(id)?
+    let prior=submission(db,id.operation_id)? ?? return .Ok(.None)
+    if prior.identity!=id || draft!=prior.draft_id || account!="" && account!=prior.account_id || command!="" && prior.command!=command {
+        return .Err("Send identity conflicts with the reviewed command")
+    }
+    .Ok(.Some(submission_reply(prior)?))
+}
+
+priv fn get_submission(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform } {
+    let key=arg(req,"operation_id")
+    let recover=arg(req,"cmd")=="RecoverSendOutcome"
+    let found=submission(e.db,key)?
+    let .Some(s)=move found else {
+        if recover { return .Err("Unknown send operation") }
+        return .Ok(payload("SendOutcome","outcome","null"))
+    }
+    if s.account_id!=account { return .Err("Send outcome not found for this account") }
+    if recover {
+        if !opt(req,"dry_run") { return .Err("No positive evidence that this send stopped before dispatch") }
+        return .Ok(data("SendRecoveryPreview","\"outcome\":${submission_data(s)},\"recoverable\":false,\"reason\":\"No evidence of a stop before dispatch\",\"evidence_sha256\":null"))
+    }
+    .Ok(payload("SendOutcome","outcome",submission_data(s)))
+}
+
+priv fn update_submission(db: Store,s: Submission) -> Result<(),str> needs { Platform } {
+    let status=match s.state { "accepted" => "sent", "not_accepted" => "failed", _ => "pending" }
+    db.exec("INSERT INTO submissions(id,draft,account,entry) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET entry=excluded.entry",
+        [s.identity.operation_id.clone(),s.draft_id.clone(),s.account_id.clone(),std.json.encode(s)])?
+    db.set("sent:${s.account_id}:${s.draft_id}",status)
+}
+
+priv fn retain_submission(db: Store,s: Submission) -> Result<(),str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(update_submission(db,s))
+}
+
+priv fn record_sent(db: Store,a: Account,d: Outgoing,raw: str,delivery:Delivery) -> Result<str,str> needs { Platform } {
+    let external=if delivery.id.is_empty() { "local-sent-${d.id}" } else { delivery.id.clone() }
+    let folder=role_of(db.folders(a.id)?,"Sent")
+    let msg=Incoming { folder:folder.clone(),key:external.clone(),uid:external.clone(),external_id:external.clone(),
+        labels:[folder.clone()],flags:9,raw:std.bytes.of_str(raw) }
+    if !d.original.is_empty() {
+        if db.message(d.original) is .Ok(parent) { msg.native_thread=parent.native_thread.clone() }
+    }
+    if !delivery.thread.is_empty() { msg.native_thread=delivery.thread.clone() }
+    let id=stable_id("${a.id}:${a.sync.kind}",external)?
+    let cursor=db.get("cursor:${a.id}")?
+    db.apply(a,Snapshot { items:[move msg],partial:true,cursor:move cursor })?
+    if !d.bcc.is_empty() || !d.thread.is_empty() {
+        let sent=db.message(id)?
+        sent.bcc=address_list(std.text.join(d.bcc,","))
+        if !d.thread.is_empty() { sent.thread_id=d.thread.clone() }
+        db.save_envelope(sent)?
+    }
+    .Ok(move id)
+}
+
+priv fn dispatch_send(db: Store,a: Account,d: Outgoing,recipients: Vec<str>,mime: str,stored: bool,identity: SendIdentity,command: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    if recipients.is_empty() { return .Err("Specify at least one recipient") }
+    if replay_send(db,identity,d.id,a.id,command)? is .Some(receipt) { return .Ok(move receipt) }
+    let prior=db.get("sent:${a.id}:${d.id}")?
+    if prior=="pending" || prior=="sent" { return .Err("A retained send already owns this draft. Check its outcome.") }
+    if stored {
+        if draft_status(db,d)?.state=="conflicted" { return .Err("Resolve the draft conflict first") }
+        verify_server_draft(db,a,d)?
+    }
+    let (headers,_)=parse_headers(mime)
+    let s=Submission { identity:identity.clone(),account_id:a.id.clone(),draft_id:d.id.clone(),state:"unknown",
+        command:command.clone(),header:header(headers,"message-id"),started:Platform.seconds() }
+    retain_submission(db,s)?
+    let result=provider_send(db,a,d,recipients,mime)
+    if result is .Err(reason) {
+        if reason.contains("rejection before submission") || reason.starts_with("SMTP permanently rejected") || reason.starts_with("SMTP temporarily deferred") || reason.starts_with("SMTP credentials") {
+            s.state="not_accepted"
+            retain_submission(db,s)?
+        }
+        return .Err(reason.clone())
+    }
+    let delivery=result?
+    if !delivery.id.is_empty() { s.provider_id=.Some(delivery.id.clone()) }
+    s.state="accepted"
+    retain_submission(db,s)?
+    s.local_id=record_sent(db,a,d,mime,delivery)?
+    retain_submission(db,s)?
+    promote_candidates(db,d.id,a.id,s.local_id)?
+    if stored {
+        if server_draft(db,a,d,"",true) is .Err { return .Err("Message sent. Could not remove the server draft.") }
+        db.exec("DELETE FROM drafts WHERE id=?",[d.id.clone()])?
+    }
+    submission_reply(s)
+}

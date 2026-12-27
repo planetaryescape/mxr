@@ -1,0 +1,182 @@
+namespace mxr
+
+priv struct BodyRegions {
+    lead:str=""
+    text:str=""
+    gap:str=""
+    rest:str=""
+}
+
+priv fn body_regions(body:str) -> BodyRegions {
+    let cut=0u64
+    for line in body.split("\n") {
+        let bare=line.trim_end()
+        if bare=="--" || bare.starts_with("---------- Forwarded message ----------") { break }
+        cut=std.num.min(body.len(),cut+line.len()+1)
+    }
+    let before=body[..cut]
+    let text=before.trim()
+    let offset=if text.is_empty() { 0u64 } else { before.len()-before.trim_start().len() }
+    BodyRegions { lead:before[..offset].clone(),text:text.clone(),gap:before[offset+text.len()..].clone(),rest:body[cut..].clone() }
+}
+
+priv fn proposal_hash(text:str) -> Result<str,str> needs { Platform } {
+    sha256(text.trim().replace("\r\n","\n"))
+}
+
+priv struct DraftSpan {
+    start:u64
+    end:u64
+    label:str
+}
+
+priv fn draft_gaps(text:str) -> Vec<DraftSpan> {
+    let gaps:Vec<DraftSpan> = []
+    let at=0u64
+    while at<text.len() {
+        let start=text.find_from("[[?:",at) ?? break
+        let body=start+4
+        let close=text.find_from("]]",body) ?? text.len()
+        let nested=text.find_from("[[?:",body) ?? text.len()
+        let closed=close<nested
+        let stop=if closed { close } else { std.num.min(nested,text.find_from("\n",body) ?? text.len()) }
+        at=if closed { stop+2 } else { stop }
+        gaps.push(DraftSpan { start,end:at,label:text[body..stop].trim().clone() })
+    }
+    gaps
+}
+
+priv fn draft_gap_json(text:str) -> str {
+    let rows:Vec<str> = []
+    for gap in draft_gaps(text) { rows.push(object([field("label",gap.label),"\"start\":${gap.start}","\"end\":${gap.end}"])) }
+    array(rows)
+}
+
+priv fn draft_figures(text:str) -> Result<Vec<DraftSpan>,str> needs { Platform } {
+    let pieces=match_ranges(r"[\p{L}\p{N}](?:[^\s;()!?/-]*[\p{L}\p{N}])?",text,text.len())?
+    let rows:Vec<DraftSpan> = []
+    let i=0u64
+    while i<pieces.len() {
+        let (start,end)=pieces[i]
+        let token=text[start..end].clone()
+        i+=1
+        let has_digit=false
+        for j in 0..token.len() { if std.text.is_ascii_digit(token.byte(j)) { has_digit=true; break } }
+        if !has_digit { continue }
+        if i<pieces.len() {
+            let (left,right)=pieces[i]
+            let unit=lower(text[left..right].clone())
+            if unit=="am" || unit=="pm" { token.push(text[left..right]); end=right; i+=1 }
+        }
+        rows.push(DraftSpan { start,end,label:move token })
+    }
+    .Ok(move rows)
+}
+
+priv fn figure_key(token:str) -> str {
+    let key=lower(token.replace(",",""))
+    let (whole,part)=pair(key,".")
+    if !part.is_empty() && part.replace("0","").is_empty() { return whole }
+    if key.len()>2 && (key.ends_with("st") || key.ends_with("nd") || key.ends_with("rd") || key.ends_with("th")) && decimal_digits(key[..key.len()-2]) { return key[..key.len()-2].clone() }
+    key
+}
+
+priv fn supported_figures(source:str) -> Result<Set<str>,str> needs { Platform } {
+    let keys:Set<str> = Set.new()
+    for span in draft_figures(source)? {
+        let key=figure_key(span.label)
+        if key.len()>2 && (key.ends_with("am") || key.ends_with("pm")) && decimal_digits(key[..key.len()-2]) { keys.insert(key[..key.len()-2].clone()) }
+        keys.insert(move key)
+    }
+    .Ok(move keys)
+}
+
+priv fn gap_figure_kind(shown:str,token:str) -> str {
+    let key=lower(token)
+    if starts_any(shown,["£","\u{24}","€","¥"]) { return "amount" }
+    if shown.ends_with("%") { return "percentage" }
+    if key.ends_with("am") || key.ends_with("pm") || key.contains(":") { return "time" }
+    if key.ends_with("st") || key.ends_with("nd") || key.ends_with("rd") || key.ends_with("th") { return "date" }
+    "number"
+}
+
+priv fn check_figures(text:str,known:str,from:u64,to:u64,mut grounded:Vec<str>) -> Result<str,str> needs { Platform } {
+    let existing=draft_gaps(text)
+    let keys=supported_figures(known)?
+    let next_gap=0u64
+    let out=""
+    let cursor=0u64
+    for span in draft_figures(text)? {
+        if keys.contains(figure_key(span.label)) { grounded.push(span.label.clone()); continue }
+        let left=span.start
+        let right=span.end
+        for symbol in ["£","\u{24}","€","¥"] {
+            if text[..left].ends_with(symbol) { left-=symbol.len(); break }
+        }
+        if text[right..].starts_with("%") { right+=1 }
+        while next_gap<existing.len() && existing[next_gap].end<=left { next_gap+=1 }
+        if (next_gap<existing.len() && existing[next_gap].start<right) || left<from || right>to || left<cursor { continue }
+        let shown=text[left..right]
+        let kind=gap_figure_kind(shown,span.label)
+        out.push(text[cursor..left])
+        out.push("[[?: $kind, the draft said $shown]]")
+        cursor=right
+    }
+    out.push(text[cursor..])
+    .Ok(move out)
+}
+
+priv fn writing_sentences(text:str) -> Vec<str> {
+    let lines:Vec<str> = []
+    for part in lower(text.replace("‘","'").replace("’","'")).replace(".","\n").replace("!","\n").replace("?","\n").split("\n") {
+        let line=read_collapse(part)
+        if !line.is_empty() { lines.push(move line) }
+    }
+    lines
+}
+
+priv fn changed_sentences(typed:str,text:str) -> Vec<u64> {
+    let now:Set<str> = Set.new()
+    for line in writing_sentences(text) { now.insert(line.clone()) }
+    let changed:Vec<u64> = []
+    let lines=writing_sentences(typed)
+    for i in 0..lines.len() { if !now.contains(lines[i]) { changed.push(i) } }
+    changed
+}
+
+priv fn proposal_marks(text:str,report:WritingReport) -> str {
+    let rows:Vec<str> = []
+    for hit in report.hits {
+        let (pattern,name)=writing_pattern(hit.category)
+        if pattern==0 { continue }
+        let start=hit.start
+        let end=start+hit.matched.len()
+        let left=start
+        while left>0 && text.byte(left-1)!=10 { left-=1 }
+        let right=text.find_from("\n",end) ?? text.len()
+        rows.push(object(["\"pattern\":$pattern",field("name",name),"\"start\":$start","\"end\":$end",field("context",text[left..right].trim())]))
+    }
+    array(rows)
+}
+
+priv fn writing_pattern(category:str) -> (u64,str) {
+    match category {
+        "negativeparallelism"=>(1,"Not X but Y")
+        "genericpositiveconclusion"=>(2,"One-line closers and dramatic fragments")
+        "figurativelandscape" | "figurativekey"=>(3,"Sayings that sound deep")
+        "ruleofthree"=>(6,"Forced triads")
+        "emdashoveruse"=>(8,"Dashes as the universal connector")
+        "hedgingstack"=>(9,"Stacked qualifiers")
+        "aivocabulary"=>(12,"Overused AI words")
+        "highlightverb" | "challengesprospects"=>(13,"Inflated significance")
+        "ingtailclause"=>(15,"Shallow -ing riders")
+        "promotionallanguage"=>(16,"Sales language")
+        "copulaavoidance"=>(18,"Avoiding is, are, and has")
+        "excessiveboldface" | "inlineheadercolonlist"=>(19,"Bold as decoration")
+        "emojiheading" | "titlecaseheading"=>(20,"Decorative headings")
+        "curlyquotes"=>(21,"Curly quotation marks")
+        "sycophanticopener" | "collaborativeartifact"=>(22,"Chatbot residue")
+        "knowledgecutoffdisclaimer"=>(23,"Knowledge-limit disclaimers and guesses")
+        _=>(0,"")
+    }
+}

@@ -1,0 +1,63 @@
+namespace mxr
+
+priv fn place_mode(place:str) -> Result<str,str> {
+    match place {
+        "reading"=>.Ok("reading")
+        "paper_trail"=>.Ok("updates")
+        _=>.Err("Choose reading or paper_trail")
+    }
+}
+
+priv fn place_filter() -> str { "mode=?1 AND (?2='' OR account=?2) AND (?3='' OR email=?3)" }
+
+priv fn place_kind(entry:str,home:str,mode:str) -> Result<str,str> {
+    let c=std.json.Cursor.new(entry)
+    if home==mode { return assessed_kind(c) }
+    let alt=c.field("also") ?? return .Err("Missing second mode")
+    .Ok(object([field("kind",home_kind(mode)),field("rule",arg(alt,"rule")),field("reason",arg(alt,"reason")),"\"corrected\":false"]))
+}
+
+priv fn place_page(offset:u64,limit:u64) -> str {
+    let ranking="SELECT *,row_number() OVER newest AS recency,row_number() OVER (PARTITION BY account,email ORDER BY pinned DESC,ts DESC,seq DESC) AS pos FROM open_modes WHERE ${place_filter()} WINDOW newest AS (PARTITION BY account,email ORDER BY ts DESC,seq DESC)"
+    let message="json_object('message_id',id,'thread_id',thread,'subject',subject,'snippet',json_extract(envelope,'$.snippet'),'date',date,'unread',json(CASE WHEN flags&1=0 THEN 'true' ELSE 'false' END),'pinned',json(CASE WHEN pinned THEN 'true' ELSE 'false' END),'starred',json(CASE WHEN flags&2 THEN 'true' ELSE 'false' END))"
+    let first="json_group_array(display ORDER BY recency) FILTER(WHERE trim(display)!='')"
+    let props="'account_id',account,'sender_email',email,'sender_name',json_extract($first,'\u{24}[0]'),'message_count',count(*),'unread_count',sum(flags&1=0),'pinned_count',sum(pinned)"
+    let top="'newest_at',max(date),'newest_subject',max(CASE WHEN recency=1 THEN subject END),'home',max(CASE WHEN recency=1 THEN home END),'entry',max(CASE WHEN recency=1 THEN entry END)"
+    "WITH ranked AS ($ranking) SELECT json_object($props,$top,'messages',json_group_array($message ORDER BY pos) FILTER(WHERE pos>$offset AND pos<=${offset+limit})) FROM ranked GROUP BY account,email ORDER BY max(ts) DESC,email,account LIMIT ?4 OFFSET ?5"
+}
+
+priv fn place_list(db:Store,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let place=arg(req,"place")
+    let mode=place_mode(place)?
+    let sender=lower(arg(req,"sender_email").trim())
+    let params:Vec<str> = [mode.clone(),account.clone(),sender.clone()]
+    let sums=db.one("SELECT json_object('bundles',count(*),'messages',coalesce(sum(n),0)) FROM (SELECT count(*) AS n FROM open_modes WHERE ${place_filter()} GROUP BY account,email)",params)? ?? return .Err("Cannot count messages")
+    let totals=std.json.Cursor.new(sums)
+    let limit=std.num.min(500u64,numeric(req,"limit",50))
+    let offset=std.num.min(4294967295u64,numeric(req,"offset",0))
+    params.push("$limit")
+    params.push("$offset")
+    let per=std.num.min(200u64,numeric(req,"messages_per_bundle",3))
+    let start=std.num.min(4294967295u64,numeric(req,"message_offset",0))
+    let bundles:Vec<str> = []
+    for raw in db.query(place_page(start,per),params)? {
+        let c=std.json.Cursor.new(raw)
+        let props:Vec<str> = ["\"kind\":${place_kind(arg(c,"entry"),arg(c,"home"),mode)?}"]
+        for key in ["account_id","sender_email","sender_name","newest_at","newest_subject","messages","message_count","unread_count","pinned_count"] {
+            let value=field_json(c,key)
+            if value!="null" { props.push("${quote(key)}:$value") }
+        }
+        bundles.push(object(props))
+    }
+    let fields:Vec<str> = [field("place",place),"\"bundles\":${array(bundles)}","\"total_bundles\":${numeric(totals,"bundles",0)}","\"total_messages\":${numeric(totals,"messages",0)}",field("generated_at",format_date(Platform.seconds(),0))]
+    add_text(mut fields,"account_id",account)
+    .Ok(data("Place",std.text.join(fields,",")))
+}
+
+priv fn pin_messages(db:Store,ids:Vec<str>,pin:bool) -> Result<str,str> needs { Platform } {
+    let sql=if pin { "INSERT OR IGNORE INTO message_pins SELECT id,unixepoch() FROM messages WHERE id IN (SELECT value FROM json_each(?))" }
+        else { "DELETE FROM message_pins WHERE message IN (SELECT value FROM json_each(?))" }
+    db.exec(sql,[std.json.encode(ids)])?
+    let changed=db.scalar("SELECT changes()",[])?
+    .Ok(data("MessagesPinned","\"changed\":$changed,\"pinned\":$pin"))
+}

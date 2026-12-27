@@ -1,0 +1,78 @@
+namespace mxr
+
+priv fn work_clock(t:i64) -> i64 {
+    let day=date_days(t)
+    let index=((day+3)%7+7)%7
+    let weeks=(day+3-index)/7
+    let elapsed=t-day*86400
+    let today=if index<5 { std.num.max(0i64,std.num.min(elapsed-32400,28800i64)) } else { 0i64 }
+    (weeks*5+std.num.min(index,5i64))*28800+today
+}
+
+priv fn working_seconds(start:i64,end:i64) -> u64 {
+    if start>=end { return 0 }
+    (work_clock(end)-work_clock(start)).to_u64()
+}
+
+priv fn quantile(sorted:Vec<u64>,percent:u64) -> u64 {
+    if sorted.is_empty() { return 0 }
+    sorted[((sorted.len()-1)*percent+50)/100]
+}
+
+priv fn histogram(sorted:Vec<u64>) -> str {
+    let buckets:Vec<str> = []
+    let position=0u64
+    for edge in [60u64,300u64,1800u64,3600u64,21600u64,86400u64,259200u64,4294967295u64] {
+        let start=position
+        while position<sorted.len() && sorted[position]<edge { position+=1 }
+        buckets.push("{\"upper_bound_seconds\":$edge,\"count\":${position-start}}")
+    }
+    array(buckets)
+}
+
+priv fn reply_extreme(row:str) -> str needs { Platform } {
+    let c=std.json.Cursor.new(row)
+    let at=c.i64_or("replied",0) ?? 0
+    object([field("counterparty_email",arg(c,"email")),"\"latency_seconds\":${numeric(c,"latency",0)}",field("replied_at",format_date(at,0))])
+}
+
+priv fn reply_statistics(db:Store,account:str,direction:str,email:str,from:i64,to:i64,wrapped:bool) -> Result<str,str> needs { Platform } {
+    if direction!="i_replied" && direction!="they_replied" { return .Err("Expected i_replied or they_replied") }
+    let where="(?1='' OR account=?1) AND direction=?2 AND (?3='' OR email=lower(?3)) AND replied BETWEEN ?4 AND ?5 AND email NOT IN owner_email"
+    let rows=db.query("SELECT json_object('received',received,'replied',replied,'latency',latency,'email',email) FROM reply_pairs WHERE $where ORDER BY latency,replied,id",[account.clone(),direction.clone(),email.clone(),"$from","$to"])?
+    if rows.is_empty() && wrapped { return .Ok("null") }
+    let wall:Vec<u64> = []
+    let work:Vec<u64> = []
+    for row in rows {
+        let c=std.json.Cursor.new(row)
+        let start=c.i64_or("received",0) ?? 0
+        let end=c.i64_or("replied",0) ?? 0
+        wall.push(numeric(c,"latency",0))
+        work.push(working_seconds(start,end))
+    }
+    work.sort()
+    let fields:Vec<str> = ["\"sample_count\":${wall.len()}"]
+    for p in [50u64,90u64] {
+        fields.push("\"clock_p${p}_seconds\":${quantile(wall,p)}")
+        let seconds=if work.is_empty() { "null" } else { "${quantile(work,p)}" }
+        fields.push("\"business_hours_p${p}_seconds\":$seconds")
+    }
+    if wrapped {
+        fields.push("\"fastest\":${reply_extreme(rows[0])}")
+        fields.push("\"slowest\":${reply_extreme(rows[rows.len()-1])}")
+    } else {
+        fields.push(field("direction",direction))
+        fields.push("\"histogram\":${histogram(wall)}")
+    }
+    .Ok(object(fields))
+}
+
+test "Business time clips each working day, including across the weekend" {
+    assert working_seconds(0,86400)==28800
+    assert working_seconds(86400+16*3600,4*86400+10*3600)==7200
+    assert working_seconds(0,14*86400)==288000
+    assert working_seconds(-7200,0)==0
+    assert working_seconds(86400,0)==0
+    assert quantile([1,2,3,4],50)==3
+    assert quantile([1,2,3,4],90)==4
+}

@@ -1,0 +1,232 @@
+namespace mxr
+
+@derive(std.Json, Eq)
+priv struct Part {
+    filename: str
+    mime_type: str
+    data: str
+    size_bytes: u64
+    content_id: str = ""
+    location: str = ""
+    is_inline: bool = false
+    id: str = ""
+    provider_id: str = ""
+    reported_size: u64 = 0
+}
+
+@derive(std.Json, Eq)
+pub struct Mail {
+    headers: Vec<Header> = []
+    plain: str = ""
+    plain_from_html: bool = false
+    html_text: str = ""
+    html: str = ""
+    calendar: Option<Calendar> = .None
+    attachments: Vec<Part> = []
+    parts: u64 = 0
+}
+
+priv fn unflow(text: str, delsp: bool) -> str {
+    let out = ""
+    let soft = false
+    let depth: u64 = 0
+    let first = true
+    for line in text.replace("\r\n", "\n").split("\n") {
+        let n: u64 = 0
+        while n < line.len() && line.byte(n) == '>' { n += 1 }
+        let start = if n < line.len() && line.byte(n) == ' ' { n + 1 } else { n }
+        let body = line[start..line.len()]
+        let signature = body == "-- "
+        if !first && (!soft || depth != n || signature) { out.push("\n") }
+        if !soft || n != depth || signature { out.push(line[0..n]) }
+        first = false
+        depth = n
+        soft = !signature && body.ends_with(" ")
+        if soft && delsp { out.push(body[0..body.len() - 1]) } else { out.push(body) }
+    }
+    out
+}
+
+priv fn html_to_text(text: str) -> str {
+    let sources: Vec<str> = []
+    scan_html(text,mut sources,false)
+}
+
+priv fn scan_html(text: str,mut sources: Vec<str>,collect: bool) -> str {
+    let seen: Set<str> = Set.new()
+    let out = ""
+    let i: u64 = 0
+    let skip = ""
+    while i < text.len() {
+        let tag = text.find_from("<", i) ?? text.len()
+        if skip.is_empty() { out.push(text[i..tag]) }
+        if tag == text.len() { break }
+        if text[tag..text.len()].starts_with("<!--") {
+            let end = text.find_from("-->", tag + 4) ?? break
+            i = end + 3
+            continue
+        }
+        let end = tag + 1
+        let quoted: u8 = 0
+        while end < text.len() {
+            let b = text.byte(end)
+            if quoted == 0 {
+                if b == '>' { break }
+                if b == '"' || b == '\'' { quoted = b }
+            } else if b == quoted { quoted = 0 }
+            end += 1
+        }
+        if end == text.len() { break }
+        i = end + 1
+        let fields = text[tag + 1..end].split_whitespace()
+        if fields.is_empty() { continue }
+        let name = lower(fields[0])
+        if !skip.is_empty() {
+            if name == "/$skip" { skip = "" }
+            continue
+        }
+        if collect && name=="img" && sources.len()<1024 {
+            let source=image_src(text[tag+1..end].clone())
+            if !source.is_empty() && seen.insert(source.clone()) { sources.push(move source) }
+        }
+        match name {
+            "script" | "style" | "head" | "iframe" | "svg" | "template" | "object" => skip = move name
+            "br" | "br/" | "p" | "/p" | "/li" | "/div" | "/tr" | "/h1" | "/h2" => {
+                if !out.ends_with("\n") { out.push("\n") }
+            }
+            "/td" | "/th" => out.push(" ")
+            _ => ()
+        }
+    }
+    html_entities(out).trim()
+}
+
+priv fn boundary_ranges(bytes: [u8], boundary: str) -> Vec<(u64, u64)> {
+    let ranges: Vec<(u64, u64)> = []
+    if boundary.is_empty() || boundary.len() > 256 { return ranges }
+    let mark = "--$boundary"
+    let close = "$mark--"
+    let i: u64 = 0
+    let start = bytes.len()
+    while i < bytes.len() && ranges.len() < 2048 {
+        let lf = std.bytes.find_byte(bytes, i, bytes.len(), '\n')
+        let next = if lf == bytes.len() { lf } else { lf + 1 }
+        if lf - i >= mark.len() && bytes[i] == '-' && bytes[i + 1] == '-' {
+            let line = std.text.from_utf8_lossy(bytes[i..lf]).trim()
+            if line == mark || line == close {
+                if start < i {
+                    let end = i
+                    if end > start && bytes[end - 1] == '\n' { end -= 1 }
+                    if end > start && bytes[end - 1] == '\r' { end -= 1 }
+                    ranges.push((start, end))
+                }
+                if line == close { return ranges }
+                start = next
+            }
+        }
+        i = next
+    }
+    if start < bytes.len() { ranges.push((start, bytes.len())) }
+    ranges
+}
+
+priv fn decode_transfer(src: [u8], encoding: str) -> Vec<u8> {
+    if encoding == "quoted-printable" { return decode_hex_escapes(src, '=') }
+    if encoding == "base64" {
+        let compact = std.bytes.Bytes.with_capacity(src.len())
+        for b in src {
+            if b > 32 { compact.push_byte(b) }
+        }
+        if (try std.enc.base64_decode_vec_with(compact.view_of(), .Standard, .Lenient)) is .Ok(data) { return move data }
+    }
+    let raw = std.bytes.Bytes.with_capacity(src.len())
+    raw.push_bytes(src)
+    std.bytes.Bytes.into_vec(move raw)
+}
+
+priv fn read_part(mut mail: Mail, bytes: [u8], depth: u64) needs { Platform } {
+    if depth > 40 || mail.parts >= 2048 { return }
+    mail.parts += 1
+    let (headers, start) = parse_headers(bytes)
+    if depth == 0 { mail.headers = headers.clone() }
+    let ct = header(headers, "content-type")
+    let cd = header(headers, "content-disposition")
+    let (mime, _) = pair(ct, ";")
+    let mime_type = if mime.is_empty() { "text/plain" } else { lower(mime.trim()) }
+    let body = bytes[start..bytes.len()]
+    if mime_type.starts_with("multipart/") {
+        let boundary = parameter(ct, "boundary")
+        for range in boundary_ranges(body, boundary) {
+            let (a, b) = range
+            read_part(mut mail, body[a..b], depth + 1)
+        }
+        return
+    }
+    let encoding = lower(header(headers, "content-transfer-encoding"))
+    let data = decode_transfer(body, encoding)
+    let filename = parameter(cd, "filename")
+    if filename.is_empty() { filename = parameter(ct, "name") }
+    let (disp, _) = pair(cd, ";")
+    let content_id = std.text.trim_matches(header(headers, "content-id"), "<>")
+    let attached = lower(disp) == "attachment" || !filename.is_empty()
+    if mime_type == "text/calendar" || mime_type == "application/ics" || lower(filename).ends_with(".ics") {
+        let text = decode_charset(data.view_of(), parameter(ct, "charset"))
+        mail.calendar = .Some(calendar_data(text))
+    }
+    if !attached && (mime_type == "text/plain" || mime_type == "text/html") {
+        let text = decode_charset(data.view_of(), parameter(ct, "charset"))
+        if mime_type == "text/html" {
+            if mail.html_text.is_empty() { mail.html_text = html_to_text(text); mail.html = text.clone() }
+        } else {
+            if !mail.plain.trim().is_empty() { mail.plain.push("\n") }
+            if lower(parameter(ct, "format")) == "flowed" {
+                mail.plain.push(unflow(text, lower(parameter(ct, "delsp")) == "yes"))
+            } else {
+                mail.plain.push(text)
+            }
+        }
+        return
+    }
+    let is_inline = lower(disp) == "inline" || (!content_id.is_empty() && lower(disp) != "attachment")
+    if filename.is_empty() {
+        filename = match mime_type {
+            "message/rfc822" => "message.eml"
+            "text/calendar" => "invite.ics"
+            _ => "attachment-${mail.attachments.len() + 1}.bin"
+        }
+    }
+    mail.attachments.push(Part {
+        filename: basename(filename).replace("..", "_")
+        mime_type: move mime_type
+        data: std.enc.base64_str(data.view_of(), .Standard)
+        size_bytes: data.len()
+        content_id: move content_id
+        location:header(headers,"content-location")
+        is_inline
+    })
+}
+
+priv fn parse_mail(bytes: [u8]) -> Mail needs { Platform } {
+    let mail = Mail {}
+    read_part(mut mail, bytes, 0)
+    if mail.plain.trim().is_empty() { mail.plain = mail.html_text.clone(); mail.plain_from_html = !mail.html.is_empty() }
+    mail
+}
+
+test "empty plain text uses a readable HTML alternative without links or scripts" {
+    provide { Platform } {
+        let raw = "Content-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<div>Visible</div><script>no()</script><img src='http://example.org'>\r\n--b--\r\n"
+        let mail = parse_mail(raw)
+        assert mail.plain == "Visible"
+    }
+}
+
+test "decode a binary part without interpreting it as UTF-8" {
+    provide { Platform } {
+        let mail = parse_mail("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"../bytes.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\nAP8=\r\n")
+        assert mail.attachments.len() == 1
+        assert mail.attachments[0].filename == "bytes.bin"
+        assert mail.attachments[0].size_bytes == 2
+        assert mail.attachments[0].data == "AP8="
+    }
+}

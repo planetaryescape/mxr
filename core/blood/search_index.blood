@@ -1,0 +1,95 @@
+namespace mxr
+
+priv const FIELD_SCORE:str="field_bm25(mail_index,0,3,2,1,0.5,0.75,2,1,1,1,1,1,1)"
+priv const UNWEIGHTED_SCORE:str="field_bm25(mail_index,0,1,1,1,1,1,1,1,1,1,1,1,1)"
+priv const TEXT_COLUMNS:str="{subject author snippet body filenames}:"
+
+priv fn index_address(value:str) -> str {
+    "x${std.enc.hex_str(lower(value))}"
+}
+
+priv fn index_recipients(people:Vec<Address>) -> str {
+    let addresses:Vec<str> = []
+    for person in people { addresses.push(index_address(person.email)) }
+    std.text.join(addresses," ")
+}
+
+priv fn index_delivered(mail:Mail) -> str {
+    let addresses:Vec<str> = []
+    for h in mail.headers {
+        let key=lower(h.name.trim())
+        if key=="delivered-to" || key=="x-original-to" {
+            let value=h.value.trim()
+            if value.starts_with("<") { value=value[1..value.len()].clone() }
+            if value.ends_with(">") { value=value[0..value.len()-1].clone() }
+            if !value.is_empty() { addresses.push(index_address(value)) }
+        }
+    }
+    std.text.join(addresses," ")
+}
+
+priv fn index_hint_text(text:str) -> str {
+    let end=std.num.min(text.len(),262144u64)
+    while end>0 && end<text.len() && (text.byte(end)&192)==128 { end-=1 }
+    lower(text[0..end].clone())
+}
+
+priv fn index_hints(mail:Mail,list:str) -> str {
+    let hints:Vec<str> = []
+    let parts:Vec<str> = [index_hint_text(mail.plain),index_hint_text(mail.html),index_hint_text(list)]
+    for file in mail.attachments {
+        parts.push(index_hint_text(file.location))
+        let media=lower(file.mime_type)
+        if media.contains("application/vnd.google-apps") {
+            hints.push("drive.google.com")
+            if media.contains("document") { hints.push("docs.google.com/document") }
+            if media.contains("spreadsheet") { hints.push("docs.google.com/spreadsheets") }
+            if media.contains("presentation") { hints.push("docs.google.com/presentation") }
+        }
+        if media.contains("application/vnd.openxmlformats-officedocument.") { hints.push(media.clone()) }
+        if media.contains("image") || lower(file.filename).contains("image") { hints.push("image") }
+        if !file.content_id.is_empty() { hints.push("content-id") }
+    }
+    for part in parts {
+        for key in ["drive.google.com","docs.google.com","youtube.com","youtu.be","content-id","image"] {
+            if part.contains(key) && !hints.contains(key) { hints.push(key.clone()) }
+        }
+        for path in ["document","spreadsheets","presentation"] {
+            let key="docs.google.com/$path"
+            let pos=part.find(key) ?? continue
+            let end=pos+key.len()
+            if end<part.len() && part.byte(end)!='/' && part.byte(end)!='?' && part.byte(end)!='#' && part.byte(end)>32 { continue }
+            if !hints.contains(key) { hints.push(move key) }
+        }
+    }
+    std.text.join(hints," ")
+}
+
+priv fn indexed_body(mail:Mail) -> str {
+    let parts:Vec<str> = []
+    if !mail.plain_from_html && !mail.plain.is_empty() {
+        let sample=lower(first_chars(mail.plain.trim(),128))
+        if starts_any(sample,["<!doctype html","<html","<head","<body"]) { parts.push(html_to_text(mail.plain)) }
+        else { parts.push(mail.plain.clone()) }
+    }
+    if !mail.html.is_empty() {
+        if !mail.html_text.is_empty() { parts.push(mail.html_text.clone()) }
+        else { parts.push(html_to_text(mail.html)) }
+    }
+    std.text.join(parts,"\n")
+}
+
+pub fn Store.index(db:Store,e:Envelope,mail:Mail) -> Result<(),str> needs { Platform } {
+    let files:Vec<str> = []
+    for part in mail.attachments {
+        files.push(part.filename.clone())
+        files.push(part.mime_type.clone())
+    }
+    let list=header(mail.headers,"list-id")
+    db.exec("DELETE FROM mail_index WHERE rowid=(SELECT rowid FROM messages WHERE id=?)",[e.id.clone()])?
+    db.exec("INSERT INTO mail_index(rowid,id,subject,sender,recipients,body,filenames,author,snippet,carbon,blind,delivered,mailing,hints) SELECT rowid,id,?,?,?,?,?,?,?,?,?,?,?,? FROM messages WHERE id=?",[
+        e.subject.clone(),index_address(e.author.email),index_recipients(e.to),indexed_body(mail),std.text.join(files," "),
+        e.author.name.clone() ?? "",e.snippet.clone(),index_recipients(e.cc),index_recipients(e.bcc),index_delivered(mail),
+        list.clone(),index_hints(mail,list),e.id.clone()
+    ])
+}

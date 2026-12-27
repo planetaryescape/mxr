@@ -1,0 +1,122 @@
+namespace mxr
+
+priv fn archive_ask_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fields:Vec<str> = [field("mode",first_text([o.get("--mode"),"hybrid"]))]
+    add_text(mut fields,"account_id",o.get("--account"))
+    add_text(mut fields,"from",o.get("--from"))
+    add_text(mut fields,"to",o.get("--to"))
+    for key in ["before","after"] {
+        let raw=o.get("--$key")
+        if raw.is_empty() { continue }
+        let stamp=if raw.len()==10 { "${raw}T00:00:00Z" } else { raw.clone() }
+        let _=datetime_seconds(stamp)?
+        fields.push(field(key,stamp))
+    }
+    let question=std.text.join(more_words(o,1)," ")
+    let limit=option_number(o,"--limit",8,4294967295)?
+    let raw=invoke(mut s,"ArchiveAsk",[field("question",question),"\"filters\":${object(fields)},\"limit\":$limit"])?
+    let answer=field_json(std.json.Cursor.new(raw),"answer")
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(answer) }
+    let c=std.json.Cursor.new(answer)
+    output(terminal_text(arg(c,"text")))?
+    let citations=optional_items(c,"citations")?
+    if !citations.is_empty() { output("\nCitations:")? }
+    for row in citations {
+        let r=std.json.Cursor.new(row)
+        output(terminal_text("  - msg=${arg(r,"message_id")} thread=${arg(r,"thread_id")} ${arg(r,"subject")} \"${brief_cell(arg(r,"quote"),80)}\""))?
+    }
+    let f=child_json(c,"retrieval")
+    output("\n(retrieval: requested=${capitalise(arg(f,"requested_mode"))}, executed=${capitalise(arg(f,"executed_mode"))}, candidates=${numeric(f,"candidate_count",0)})")
+}
+
+priv fn records_command(mut s:Stream,o:Options) -> Result<(str,str),str> needs { Platform,std.sys.Fs } {
+    let op=o.word(1)
+    let limit=option_number(o,"--limit",200,4294967295)?
+    let offset=option_number(o,"--offset",0,4294967295)?
+    let fields:Vec<str> = []
+    add_text(mut fields,"account_id",o.get("--account"))
+    let (cmd,key)=match op {
+        "" | "list"=>{
+            fields.push("\"filter\":${record_cli_filter(o)?},\"limit\":$limit,\"offset\":$offset")
+            ("ListRecords","ledger")
+        }
+        "ask" | "find"=>{
+            fields.push(field("query",std.text.join(more_words(o,2)," ")))
+            fields.push("\"limit\":4,\"list_limit\":$limit,\"offset\":$offset,\"list\":${o.flags.contains("--all")},\"fallback\":${!o.flags.contains("--no-fallback")}")
+            ("AnswerFromRecords","answer")
+        }
+        "show"=>{
+            fields.push(field("record_id",o.word(2)))
+            ("GetRecord","record")
+        }
+        "subscriptions"=>("ListRecordSubscriptions","subscriptions")
+        "export"=>{
+            fields.push("\"filter\":${record_cli_filter(o)?},\"dry_run\":${o.flags.contains("--dry-run")}")
+            if o.values.contains("--pdfs") {
+                let dir=o.get("--pdfs")
+                let path=if dir.starts_with("/") { dir.clone() } else {
+                    let current=std.sys.Fs.resolve(".") ?? return .Err("Cannot resolve working directory")
+                    "$current/$dir"
+                }
+                fields.push(field("attachments_dir",path))
+            }
+            ("ExportRecords","export")
+        }
+        _=>return .Ok(("change",records_change_cli(mut s,o)?))
+    }
+    .Ok((key.clone(),invoke(mut s,cmd,fields)?))
+}
+
+priv fn print_record_export(o:Options,r:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Stdio } {
+    let summary=arg(r,"summary")
+    if opt(r,"dry_run") {
+        output("Would export $summary")?
+        for row in optional_items(r,"by_kind")? {
+            let f=std.json.Cursor.new(row)
+            output("  ${pad_column(arg(f,"label"),10)} ${numeric(f,"count",0)}")?
+        }
+        return .Ok(())
+    }
+    let csv=arg(r,"csv")
+    let path=o.get("--out")
+    if path.is_empty() { std.sys.Stdio.write_out(csv) ?? return .Err("Cannot write the CSV") }
+    else {
+        write_new(path,csv)?
+        std.sys.Stdio.eprintln("Exported $summary to $path")
+    }
+    let dir=arg(r,"attachments_dir")
+    if !dir.is_empty() {
+        std.sys.Stdio.eprintln("Copied ${numeric(r,"pdfs_copied",0)} PDFs to $dir.")
+        for reason in strings(r,"pdf_errors") { std.sys.Stdio.eprintln("  not copied: ${terminal_text(reason)}") }
+    }
+    .Ok(())
+}
+
+priv fn records_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let (name,response)=records_command(mut s,o)?
+    let raw=field_json(std.json.Cursor.new(response),name)
+    if raw=="null" { return .Err("Missing $name in the daemon response") }
+    let r=std.json.Cursor.new(raw)
+    if name=="export" && !opt(r,"dry_run") { return print_record_export(o,r) }
+    if fmt=="json" { return output(raw) }
+    if fmt=="ids" || fmt=="jsonl" {
+        if name=="ledger" || name=="subscriptions" {
+            return print_rows(field_json(r,if name=="ledger" { "records" } else { "subscriptions" }),fmt)
+        }
+        if fmt=="jsonl" { return output(raw) }
+        if name=="change" { return print_rows(field_json(r,"records"),fmt) }
+        if name=="answer" {
+            if field_json(r,"list")!="null" { return print_rows(field_json(child_json(r,"list"),"records"),fmt) }
+            if field_json(r,"answer")!="null" { return output(arg(child_json(r,"answer"),"copy")) }
+            return .Ok(())
+        }
+    }
+    match name {
+        "export"=>print_record_export(o,r)
+        "record"=>print_record_card(r)
+        "subscriptions"=>print_subscriptions(r)
+        "answer"=>print_record_answer(r)
+        _=>print_record_rows(r,name)
+    }
+}

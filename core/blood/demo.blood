@@ -1,0 +1,182 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DemoFile {
+    name: str
+    mime: str
+    key: str = ""
+    size: u64
+    cid: str = ""
+}
+
+@derive(std.Json)
+priv struct DemoLetter {
+    thread: str
+    author: Address
+    to: Vec<Address>
+    cc: Vec<Address> = []
+    subject: str
+    text: str
+    offset: i64
+    calendar_months: i64 = 0
+    labels: Vec<str>
+    flags: u32
+    size: u64 = 0
+    header: str = ""
+    snippet: str = ""
+    html: str = ""
+    style: u64 = 100
+    reply: str = ""
+    refs: Vec<str> = []
+    files: Vec<DemoFile> = []
+    unsubscribe: Unsubscribe = Unsubscribe {}
+}
+
+@derive(std.Json)
+priv struct Phrasing {
+    subjects: Vec<str>
+    bodies: Vec<str>
+}
+
+@derive(std.Json)
+priv struct Family {
+    mode: str
+    pool: Vec<Address>
+    subjects: str
+    copy: bool
+    headers: bool
+    asks: bool
+    due: i64
+    prefix: str
+    style: u64
+    attachments: str
+    brief: bool
+    unsubscribe: str
+    label: str
+    waiting: bool
+    spam: bool
+    archived: u64
+    sent: Vec<bool>
+    replies: Vec<str>
+    variants: Vec<Phrasing>
+}
+
+priv struct Demo {
+    people: Vec<Address>
+    topics: Vec<str>
+    families: Vec<Family>
+    seed: Vec<DemoLetter>
+    me: Address
+    count: u64
+    now: i64
+    canonical: bool
+}
+
+priv fn demo_profile(email: str, total: u64, now: i64) -> Result<Demo,str> {
+    let standard = total == 0
+    let work = email == "alex@work.demo.mxr.local"
+    let home = email == "alex@demo.mxr.local"
+    let work_size = (total * 45 + 50) / 100
+    let count = if work { std.num.max(work_size,1) } else if home { std.num.max(total-work_size,1) } else { total }
+    let source = if standard { BASIC_LETTERS } else if total == 50 {
+        if work { WORK_LETTERS } else { CUSTOM_LETTERS }
+    } else if !work && count >= 16 { DEMO_LETTERS } else { "[]" }
+    let seed = std.json.decode<Vec<DemoLetter>>(source) ?? return .Err("Invalid demo mailbox")
+    if now>=0 && now<=LAST_SECOND {
+        let day=date_days(now)
+        if day>=std.time.CIVIL_MIN_DAY && day<=std.time.CIVIL_MAX_DAY {
+            let when=std.time.civil_from_days(day)
+            for i in 0..seed.len() {
+                if seed[i].calendar_months==0 { continue }
+                let target=std.time.add_months_checked(when,seed[i].calendar_months) ?? return .Err("Invalid demo billing date")
+                seed[i].offset+=(std.time.days_from_civil(target)-day)*DAY_SECONDS
+            }
+        }
+    }
+    let owner = if work { Address { email: email.clone(), name: .Some("Alex Work") } } else {
+        Address { email: "alex@demo.mxr.local", name: .Some("Alex Demo") }
+    }
+    .Ok(Demo {
+        people: std.json.decode<Vec<Address>>(DEMO_PEOPLE) ?? return .Err("Invalid demo senders")
+        topics: std.json.decode<Vec<str>>(DEMO_TOPICS) ?? return .Err("Invalid demo topics")
+        families: std.json.decode<Vec<Family>>(DEMO_FAMILIES) ?? return .Err("Invalid demo templates")
+        count: if standard { seed.len() } else { count }
+        canonical: standard, me: move owner, seed: move seed, now
+    })
+}
+
+priv fn demo_files(n: u64, style: u64, sent: bool) -> Vec<DemoFile> {
+    match style {
+        2 => [DemoFile { name: "newsletter-chart-$n.png", mime: "image/png", size: 84000+n%40000, cid:"hero-$n@demo.mxr" }]
+        5 => [DemoFile { name: "receipt-$n.pdf", mime: "application/pdf", size: 140000+n%90000 },DemoFile { name: "line-items-$n.csv", mime:"text/csv", size: 18000+n%5000 }]
+        6 => [DemoFile { name: "itinerary-$n.pdf", mime: "application/pdf", size: 220000+n%110000 }, DemoFile { name: "demo-day-$n.ics", mime: "text/calendar", size: 7200 }]
+        8 => [DemoFile { name: "candidate-scorecard-$n.pdf", mime:"application/pdf", size: 96000+n%30000 }]
+        11 => [DemoFile { name:"promo-banner-$n.png", mime:"image/png", size: 92000+n%35000, cid:"promo-$n@demo.mxr" }]
+        _ => if sent { [DemoFile { name: "follow-up-notes-$n.md", mime:"text/markdown", size: 12000+n%8000 }] } else {
+            [DemoFile { name:"demo-brief-$n.pdf", mime:"application/pdf", size: 52000+n%250000 }]
+        }
+    }
+}
+
+priv fn demo_html(letter: DemoLetter, n: u64) -> str {
+    if !letter.html.is_empty() || letter.style == 100 { return letter.html.clone() }
+    let image = if letter.style == 2 && !letter.files.is_empty() {
+        "<img alt=\"Newsletter chart\" src=\"cid:hero-$n@demo.mxr\" />"
+    } else if letter.style == 11 && !letter.files.is_empty() {
+        "<img alt=\"Promotional banner\" src=\"cid:promo-$n@demo.mxr\" />"
+    } else if letter.style == 4 {
+        "<img alt=\"Onboarding screenshot\" src=\"https://demo.mxr.local/assets/onboarding-shot.png\" />"
+    } else { "" }
+    let (url,label) = match letter.style {
+        0 => ("demo.mxr.local/runbooks/aurora-rollout","Aurora rollout runbook")
+        2 => ("demo.mxr.local/newsletters/manage-preferences","Manage newsletter preferences")
+        5 => ("billing.demo.mxr.local/invoices","Billing portal")
+        6 => ("travel.demo.mxr.local/trips/portland","Trip details")
+        7 => ("status.demo.mxr.local/incidents/sync-jobs","Incident timeline")
+        10 => ("claim-now.demo.mxr.local/prize","Claim prize now")
+        11 => ("promo.demo.mxr.local/offers/workspace","View promotion")
+        12 => ("security-mail.demo.mxr.local/reset","Urgent password reset")
+        _ => ("demo.mxr.local/docs","Project notes")
+    }
+    let body = letter.text.replace("\n","<br />")
+    "<!doctype html><html><body><h1>${letter.subject}</h1>$image<p>$body</p><p><a href=\"https://$url\">$label</a></p></body></html>"
+}
+
+priv fn first_chars(s: str, count: u64) -> str {
+    if s.len() <= count { return s.clone() }
+    let out = ""
+    let n: u64 = 0
+    for c in s.chars() {
+        if n == count { break }
+        std.text.push_char(mut out,c)
+        n += 1
+    }
+    out
+}
+
+priv fn demo_dates(s: str, now: i64) -> str needs { Platform } {
+    let out = s.clone()
+    loop {
+        let i=out.find("{hour") ?? break
+        let end=out.find_from("}",i) ?? break
+        let hours=std.num.parse_i64(out[i+5..end].clone().replace("+","")) ?? break
+        out=out.replace(out[i..end+1].clone(),format_date(now+hours*3600,0).replace("Z","+00:00"))
+    }
+    loop {
+        let i = out.find("{iso") ?? break
+        let end = out.find_from("}",i) ?? break
+        let value = out[i+4..end].clone().replace("+","")
+        let days = std.num.parse_i64(value) ?? break
+        let formatted = format_date(now+days*86400,0)
+        if formatted.len() < 10 { break }
+        out = out.replace(out[i..end+1].clone(),formatted[0..10])
+    }
+    loop {
+        let i = out.find("{date") ?? break
+        let end = out.find_from("}",i) ?? break
+        let raw = out[i+5..end].clone().replace("+","")
+        let days = std.num.parse_i64(raw) ?? break
+        out = out.replace(out[i..end+1].clone(),format_date(now+days*86400,8).trim())
+    }
+    out
+}

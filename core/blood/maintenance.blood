@@ -1,0 +1,117 @@
+namespace mxr
+
+priv fn median(values:Vec<u64>) -> u64 {
+    if values.is_empty() { return 0 }
+    let sorted=values.clone()
+    sorted.sort()
+    let lo=sorted[(sorted.len()-1)/2]
+    lo+(sorted[sorted.len()/2]-lo)/2
+}
+
+priv fn duration_trend(values:Vec<u64>) -> str {
+    if values.len()<15 { return "null" }
+    let recent=median(values.slice(0,10))
+    let older=median(values.slice(10,values.len()))
+    if recent>=older+5 && recent*2>=older*3 { return quote("slower") }
+    if older>=recent+5 && recent*2<=older { return quote("faster") }
+    quote("steady")
+}
+
+priv fn sync_summary(db:Store,a:Account) -> Result<str,str> needs { Platform } {
+    let recent="(SELECT * FROM sync_log WHERE account=? ORDER BY started DESC,id DESC LIMIT 50)"
+    let history=db.query("SELECT json_object('seconds',max(finished-started,0),'error',error) FROM $recent ORDER BY started DESC,id DESC",[a.id.clone()])?
+    let groups=db.query("SELECT json_object('message',error,'count',count(*),'last_seen_at',strftime('%Y-%m-%dT%H:%M:%SZ',max(started),'unixepoch')) FROM $recent WHERE error IS NOT NULL GROUP BY error HAVING count(*)>=2 ORDER BY count(*) DESC,max(started) DESC LIMIT 5",[a.id.clone()])?
+    let durations:Vec<u64> = []
+    let failures=0u64
+    let longest=0u64
+    for row in history {
+        let c=std.json.Cursor.new(row)
+        if !arg(c,"error").is_empty() { failures+=1 }
+        if field_json(c,"seconds")!="null" {
+            let seconds=numeric(c,"seconds",0)
+            longest=std.num.max(longest,seconds)
+            durations.push(seconds)
+        }
+    }
+    let fields:Vec<str> = [field("account_id",a.id),field("account_name",a.name),
+        "\"recent_syncs\":${history.len()}","\"failed_syncs\":$failures","\"unfinished_syncs\":${history.len()-durations.len()}",
+        "\"finished_syncs\":${durations.len()}","\"trend\":${duration_trend(durations)}","\"recurring_errors\":${array(groups)}"]
+    for (key,n) in [("median",median(durations)),("slowest",longest),("latest",durations.get_cloned(0) ?? 0)] {
+        let value=if durations.is_empty() { "null" } else { "$n" }
+        fields.push("\"${key}_duration_secs\":$value")
+    }
+    .Ok(object(fields))
+}
+
+priv fn rebuild_contents(db:Store,reindex:bool) -> Result<(),str> needs { Platform } {
+    if reindex { db.exec("DELETE FROM mail_index",[])? }
+    let after=""
+    loop {
+        let batch=db.envelopes("SELECT envelope FROM messages WHERE id>? ORDER BY id LIMIT 200",[after.clone()])?
+        if batch.is_empty() { break }
+        for message in batch {
+            let mail=db.mail(message.id)?
+            if reindex { db.index(message,mail)? }
+            else {
+                let body=mail.plain
+                let m=message.clone()
+                m.link_count=external_links(body)
+                m.body_word_count=body.split_whitespace().len().to_u32()
+                db.save_envelope(m)?
+            }
+            after=message.id.clone()
+        }
+    }
+    if reindex {
+        db.exec("INSERT INTO mail_index(mail_index) VALUES('integrity-check')",[])?
+        db.set("last_reindex","${Platform.seconds()}")?
+    }
+    .Ok(())
+}
+
+priv fn rebuild_mail(db:Store,reindex:bool,dry:bool) -> Result<str,str> needs { Platform } {
+    if dry { return .Ok(payload("Count","count","${db.scalar("SELECT count(*) FROM messages",[])?}")) }
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(rebuild_contents(db,reindex))?
+    .Ok(data("Ack",""))
+}
+
+priv fn index_current(db:Store) -> Result<bool,str> needs { Platform } {
+    let exact=db.scalar("SELECT (SELECT count(*) FROM messages)=(SELECT count(*) FROM mail_index) AND NOT EXISTS(SELECT 1 FROM mail_index i LEFT JOIN messages m ON m.rowid=i.rowid WHERE m.id IS NOT i.id)",[])?
+    .Ok(exact==1)
+}
+
+priv fn compact(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock } {
+    let dry=req.bool_or("dry_run",true) ?? return .Err("Invalid preview flag")
+    let free=Platform.disk_free(e.data_dir)
+    if free<0 { return .Err("Cannot read available disk space") }
+    let size=e.db.scalar("PRAGMA page_size",[])?
+    let bytes=size*e.db.scalar("PRAGMA page_count",[])?
+    let reclaim=size*e.db.scalar("PRAGMA freelist_count",[])?
+    let needed=2*(bytes-reclaim)
+    let enabled=e.db.scalar("PRAGMA auto_vacuum",[])?==2
+    let rewrite=!dry && (!enabled || reclaim>0)
+    let after="null"
+    let elapsed="null"
+    if rewrite {
+        if free.to_u64()<needed { return .Err("Need $needed bytes to compact this store. $free bytes available.") }
+        let start=std.sys.Clock.now()
+        e.db.exec("PRAGMA wal_checkpoint(TRUNCATE)",[])?
+        e.db.exec("PRAGMA auto_vacuum=INCREMENTAL",[])?
+        e.db.exec("VACUUM",[])?
+        if !index_current(e.db)? { let _=rebuild_mail(e.db,true,false)? }
+        enabled=e.db.scalar("PRAGMA auto_vacuum",[])?==2
+        after="${size*e.db.scalar("PRAGMA page_count",[])?}"
+        elapsed="${(std.sys.Clock.now()-start)/1000000}"
+    }
+    let result=object(["\"database_bytes\":$bytes","\"reclaimable_bytes\":$reclaim","\"required_disk_bytes\":$needed","\"available_disk_bytes\":$free",
+        "\"incremental_vacuum\":$enabled","\"compacted\":$rewrite","\"database_bytes_after\":$after","\"elapsed_ms\":$elapsed"])
+    .Ok(payload("StoreCompaction","report",result))
+}
+
+test "Sync trends require enough recent and earlier samples" {
+    assert duration_trend([1,1,1])=="null"
+    assert duration_trend([20,20,20,20,20,20,20,20,20,20,10,10,10,10,10])=="\"slower\""
+    assert duration_trend([1,1,1,1,1,1,1,1,1,1,2,2,2,2,2])=="\"steady\""
+    assert median([5,7,2,1])==3
+}

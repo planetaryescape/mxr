@@ -1,0 +1,62 @@
+namespace mxr
+
+priv struct RecordMoment {
+    kind:str
+    id:str
+    group:str=""
+    at:i64
+    label:str
+}
+
+priv fn record_moment_order(a:RecordMoment,b:RecordMoment) -> std.Ordering {
+    if a.at!=b.at { return if a.at<b.at { .Less } else { .Greater } }
+    std.text.cmp(a.id,b.id)
+}
+
+priv fn record_relative(at:i64,now:i64,day:bool) -> Result<str,str> needs { Platform } {
+    let local=local_time(at)?
+    let days=date_days(local)-date_days(local_time(now)?)
+    if days<=0 { return .Ok("today") }
+    if days==1 { return .Ok("tomorrow") }
+    if day { return .Ok(format_date(local,13).replace("  "," ")) }
+    .Ok("in $days days")
+}
+
+priv fn record_moments(all:Ledger,now:i64) -> Result<Vec<str>,str> needs { Platform } {
+    let trips:Set<str> = Set.new()
+    let rows:Vec<RecordMoment> = []
+    for c in all.cards {
+        let name=first_text([c.title.clone(),c.issuer.clone(),c.kind.clone()])
+        let raw=all.groups.lookup(c.id) ?? "{}"
+        let group=std.json.Cursor.new(raw)
+        if arg(group,"kind")=="trip" {
+            let id=arg(group,"id")
+            let at=numeric(group,"start",0).to_i64()
+            let ongoing=at<=now && numeric(group,"finish",0).to_i64()>=now
+            if !trips.contains(id) && (ongoing || (at>=now && at<=now+259200)) {
+                trips.insert(id.clone())
+                let relative=if ongoing { "now" } else { record_relative(at,now,false)? }
+                rows.push(RecordMoment {kind:"trip",id:c.id.clone(),group:id.clone(),at,label:"${arg(group,"title")} · $relative"})
+            }
+        } else if c.dates.lookup("span_start") is .Some(at) {
+            let window:i64=if c.kind=="ticket" { 86400 } else if c.kind=="booking" { 259200 } else { 0 }
+            if window>0 && at>=now && at<=now+window {
+                rows.push(RecordMoment {kind:c.kind.clone(),id:c.id.clone(),at,label:"$name · ${record_relative(at,now,false)?}"})
+            }
+        }
+        if c.dates.lookup("return_by") is .Some(at) {
+            if at>=now && at<=now+259200 { rows.push(RecordMoment {kind:"return_window",id:c.id.clone(),at,label:"Return $name by ${record_relative(at,now,true)?}"}) }
+        }
+        if c.dates.lookup("warranty_until") is .Some(at) {
+            if at>=now && at<=now+2592000 { rows.push(RecordMoment {kind:"warranty",id:c.id.clone(),at,label:"$name warranty ends ${record_relative(at,now,true)?}"}) }
+        }
+    }
+    rows.sort_by(record_moment_order)
+    let out:Vec<str> = []
+    for r in rows {
+        let fields:Vec<str> = [field("kind",r.kind),field("record_id",r.id),field("at",format_date(r.at,0)),field("label",r.label)]
+        add_text(mut fields,"group_id",r.group)
+        out.push(object(fields))
+    }
+    .Ok(move out)
+}

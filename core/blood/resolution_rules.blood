@@ -1,0 +1,138 @@
+namespace mxr
+
+priv fn outcome_word(word:str) -> str {
+    let left=word.len()
+    let right=0u64
+    for (i,c) in word.char_indices() {
+        if !std.text.is_alphanumeric(c) { continue }
+        left=std.num.min(i,left)
+        right=ceil_byte(word,i+1)
+    }
+    if left>=right { return "" }
+    lower(word[left..right].clone())
+}
+
+priv fn outcome_object(t:Todo) -> Vec<str> {
+    let title=t.title.clone()
+    let due=lower(t.due_words.trim())
+    if !due.is_empty() {
+        let pos=lower(title).rfind(due) ?? title.len()
+        if pos<title.len() { title="${title[0..pos]} ${title[pos+due.len()..title.len()]}" }
+    }
+    let merchant:Vec<str> = []
+    for word in t.counterparty.split_whitespace() { merchant.push(outcome_word(word)) }
+    let object:Vec<str> = []
+    let words=title.split_whitespace()
+    let ignore:Vec<str> = ["the","all","customer","customers","your","you","this","that","with","from","payment","account","service","subscription","renewal","plan","membership"]
+    for i in 1..words.len() {
+        let word=outcome_word(words[i])
+        if word.char_count()>=3 && !merchant.contains(word) && !ignore.contains(word) { object.push(move word) }
+    }
+    move object
+}
+
+priv fn outcome_matches(words:Vec<str>,text:str) -> bool {
+    if words.is_empty() { return false }
+    let evidence=word_parts(lower(text),true)
+    for word in words {
+        if !evidence.contains(word) && !evidence.contains("${word}s") { return false }
+    }
+    true
+}
+
+priv fn outcome_boundary(text:str,i:u64) -> bool {
+    let b=text.byte(i)
+    if b=='.' { return i==0 || i+1==text.len() || !std.text.is_ascii_digit(text.byte(i-1)) || !std.text.is_ascii_digit(text.byte(i+1)) }
+    b=='!' || b=='?' || b=='\n'
+}
+
+priv fn outcome_quote(patterns:Vec<str>,text:str) -> Result<str,str> needs { Platform } {
+    for pattern in patterns {
+        for (start,end) in match_ranges(pattern,text,512)? {
+            let left=start
+            let right=end
+            while left>0 && !outcome_boundary(text,left-1) { left-=1 }
+            while right<text.len() {
+                right+=1
+                if outcome_boundary(text,right-1) { break }
+            }
+            let quote=text[left..right].clone().trim()
+            if quote.char_count()>500 || contains_any(lower(text[left..start].clone()),outcome_uncertain()) { continue }
+            if contains_any(lower(text[end..right].clone()),[" failed"," unsuccessful"," not received"," not paid"]) { continue }
+            return .Ok(quote.clone())
+        }
+    }
+    .Ok("")
+}
+
+priv fn outcome_negative(kind:str,words:Vec<str>,text:str) -> Result<bool,str> needs { Platform } {
+    let patterns=match kind {
+        "bill" | "payment_failed"=>outcome_unpaid()
+        "renewal"=>outcome_unrenewed()
+        "verify" | "sign" | "document"=>outcome_unverified()
+        "promise" | "other" | "return" | "lease"=>outcome_unfinished()
+        _=>return .Ok(false)
+    }
+    for sentence in text.replace(".","\n").replace("!","\n").replace("?","\n").split("\n") {
+        if !outcome_matches(words,sentence) { continue }
+        for pattern in patterns { if matching(pattern,sentence)? { return .Ok(true) } }
+    }
+    .Ok(false)
+}
+
+priv fn outcome_evidence(t:Todo,subject:str,body:str,at:i64,sent:bool) -> Result<(str,str),str> needs { Platform } {
+    let words=outcome_object(t)
+    let heading=if sent { "" } else { subject.clone() }
+    let all="$heading\n$body"
+    if !outcome_matches(words,all) { return .Ok(("","")) }
+    if outcome_negative(t.kind,words,all)? { return .Ok(("contradiction","")) }
+    if t.amount_minor is .Some(expected) {
+        let amounts=money_matches(all)?
+        let found=false
+        for amount in amounts {
+            if amount.minor==expected && (t.currency.is_empty() || t.currency==amount.currency) { found=true }
+        }
+        if !found && !amounts.is_empty() { return .Ok(("","")) }
+    }
+    if sent {
+        if t.kind=="rsvp" || t.kind=="verify" { return .Ok(("","")) }
+        let quote=outcome_quote(outcome_outbound(),body)?
+        if outcome_matches(words,quote) { return .Ok(("body",move quote)) }
+        return .Ok(("",""))
+    }
+    let patterns=match t.kind {
+        "bill" | "payment_failed"=>outcome_bill()
+        "renewal" | "document"=>outcome_renewal()
+        "verify"=>{
+            if !t.source_date.is_empty() && at>datetime_seconds(t.source_date)?+86400 { return .Ok(("","")) }
+            outcome_verify()
+        }
+        "sign"=>outcome_sign()
+        "promise"=>outcome_promise()
+        "other"=>outcome_other()
+        _=>return .Ok(("",""))
+    }
+    for set in [patterns,outcome_cancel()] {
+        for (location,text) in [("subject",heading.clone()),("body",body.clone())] {
+            let quote=outcome_quote(set,text)?
+            if outcome_matches(words,quote) { return .Ok((location.clone(),move quote)) }
+        }
+        if t.kind=="bill" || t.kind=="payment_failed" { break }
+    }
+    .Ok(("",""))
+}
+
+test "a receipt must match the object and amount and contain a present completed action" {
+    provide { Platform } {
+        let task=Todo {title:"Pay storage charges",counterparty:"Supplier Ltd",kind:"bill",currency:"GBP",amount_minor:.Some(2500)}
+        let quote="Thank you for your payment of the storage charges."
+        assert outcome_matches(outcome_object(task),quote)
+        assert outcome_evidence(task,"Your latest receipt","Hello,\n$quote\nKind regards",0,false) is .Ok(("body",q)) && q==quote
+        assert outcome_evidence(task,"Payment received for storage charges","Received.",0,false) is .Ok(("subject",_))
+        assert outcome_evidence(task,"Payment failed for storage charges","",0,false) is .Ok(("contradiction",""))
+        assert outcome_evidence(task,"Payment received for storage charges","£35.00",0,false) is .Ok(("",""))
+        assert outcome_evidence(task,"","If payment received for storage charges, wait.",0,false) is .Ok(("",""))
+        assert outcome_evidence(task,"","I have paid the storage charges.",0,true) is .Ok(("body",_))
+        assert outcome_evidence(task,"Storage charges","I have paid the refund.",0,true) is .Ok(("",""))
+    }
+}

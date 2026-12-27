@@ -1,0 +1,96 @@
+namespace mxr
+
+priv fn model_observe(mut state:ModelRuntime,feature:str,failure:str) {
+    let rows:Vec<str> = []
+    for row in state.observations {
+        if arg(std.json.Cursor.new(row),"feature")!=feature { rows.push(row.clone()) }
+    }
+    if failure.is_empty() { rows.push(object([field("feature",feature),field("status","succeeded")])) }
+    else { rows.push(object([field("feature",feature),field("status","failed"),field("failure",failure)])) }
+    rows.sort()
+    state.observations=move rows
+}
+
+priv fn route_outcome(mut state:ModelRuntime,route:ModelDestination,result:ModelAnswer,now:i64) {
+    let key=route_key(route)
+    if result.reason.is_empty() {
+        state.health.remove(key)
+        if !route.provider.is_empty() { state.providers.remove(route.provider) }
+        return
+    }
+    let shared=!route.provider.is_empty() && (result.reason=="401 invalid key" || result.reason=="402 billing problem")
+    let health=if shared { state.providers.lookup(route.provider) ?? ModelHealth {} } else { state.health.lookup(key) ?? ModelHealth {} }
+    health.reason=result.reason.clone()
+    health.state=if result.broken { "broken" } else { "cooling" }
+    health.failures=std.num.min(health.failures+1,6u64)
+    let wait=60u64
+    for i in 1..health.failures { wait*=2 }
+    if result.retry_secs>0 { wait=result.retry_secs } else { wait=std.num.min(wait,1800u64) }
+    health.retry=now+if result.broken { 3600 } else { wait.to_i64() }
+    if shared { state.providers.insert(route.provider.clone(),move health) }
+    else { state.health.insert(move key,move health) }
+}
+
+priv fn no_model_keys(providers:Vec<str>) -> str {
+    let env:Vec<str> = []
+    for provider in providers { env.push(model_env(provider)) }
+    "LLM error: no API key for ${std.text.join(providers," or ")}; store one with `mxr llm key set <provider>` or set ${std.text.join(env," or ")}"
+}
+
+priv fn complete(mut e:Engine,plan:ModelPlan,input:ModelInput) -> Result<ModelAnswer,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let keys=plan_keys(e.cfg,plan)?
+    perform_model(plan,input,keys,e.cfg.language.background_secs,mut e.language)
+}
+
+priv fn perform_model(plan:ModelPlan,input:ModelInput,keys:ModelKeys,timeout_secs:u64,mut runtime:ModelRuntime) -> Result<ModelAnswer,str> needs { Platform } {
+    if !plan.primary.enabled { return .Err(MODEL_DISABLED) }
+    if !plan.blocked.is_empty() { return .Err("LLM feature blocked by privacy policy: ${plan.blocked}") }
+    if plan.demo { return .Ok(ModelAnswer { text:demo_completion(input),model:"mxr-demo-canned",finish:"stop" }) }
+    let routed=plan.routed || plan.chain
+    let now=Platform.seconds()
+    if !routed && input.background && runtime.pause_until>now { return .Err("background LLM calls paused for ${runtime.pause_until-now}s after repeated failures") }
+    let missing:Vec<str> = []
+    let failed:Vec<str> = []
+    let last=ModelAnswer { failure:"other" }
+    let timeout=if input.background { std.num.min(timeout_secs,plan.primary.request_timeout_secs) } else { plan.primary.request_timeout_secs }
+    for route in plan.routes {
+        if routed {
+            let health=route_health(runtime,route,keys,now)
+            if health.state=="no_key" { missing.push(route.provider.clone()); continue }
+            if health.retry>now { failed.push("${route.model}: ${health.reason}"); continue }
+        }
+        let used=std.num.max(Platform.seconds()-now,0i64).to_u64()
+        if used>=timeout {
+            last=service_failure(-5,"","",timeout)
+            break
+        }
+        let answer=call_route(route,keys,input,timeout-used)
+        answer.local=route.provider.is_empty() && model_local(route.base_url)
+        if routed { route_outcome(mut runtime,route,answer,Platform.seconds()) }
+        if answer.error.is_empty() {
+            model_observe(mut runtime,plan.feature,"")
+            if !routed { runtime.pause_until=0; runtime.background_failures=0 }
+            return .Ok(move answer)
+        }
+        last=answer.clone()
+        if !routed || answer.reason.is_empty() { break }
+        failed.push("${route.model}: ${answer.reason}")
+    }
+    if !routed && !last.reason.is_empty() {
+        runtime.background_failures+=1
+        if runtime.background_failures>=5 { runtime.pause_until=Platform.seconds()+if runtime.background_failures==5 { 300 } else { 600 } }
+    }
+    model_observe(mut runtime,plan.feature,last.failure)
+    if routed && !failed.is_empty() && !last.reason.is_empty() { return .Err("LLM error: no LLM route is working (${std.text.join(failed,"; ")})") }
+    if !last.error.is_empty() { return .Err(last.error.clone()) }
+    if !missing.is_empty() && failed.is_empty() { return .Err(no_model_keys(missing)) }
+    .Err("LLM error: no LLM route is working (${std.text.join(failed,"; ")})")
+}
+
+priv fn ask_model(mut e:Engine,plan:ModelPlan,input:ModelInput) -> Result<ModelAnswer,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    if !plan.primary.enabled { return .Err(MODEL_DISABLED) }
+    match complete(mut e,plan,input) {
+        .Ok(value)=>.Ok(value.clone())
+        .Err(reason)=>.Err("LLM error: $reason")
+    }
+}

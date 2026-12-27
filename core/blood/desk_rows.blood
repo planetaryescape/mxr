@@ -1,0 +1,143 @@
+namespace mxr
+
+priv struct DeskRow {
+    lane:str
+    account:str
+    thread:str
+    id:str
+    ids:Vec<str>
+    email:str
+    name:str
+    subject:str
+    reason:str
+    since:i64
+    age:i64
+    person:str
+    usual:i64=0
+    samples:u64=0
+    overdue:bool=false
+    unread:bool=false
+    starred:bool=false
+    commitment:str=""
+    back:i64=0
+}
+
+priv fn desk_data(r:DeskRow) -> str needs { Platform } {
+    let fields:Vec<str> = [field("lane",r.lane),field("account_id",r.account),field("thread_id",r.thread),field("message_id",r.id),"\"message_ids\":${std.json.encode(r.ids)}",field("counterparty_email",r.email),field("subject",r.subject),field("reason",r.reason),field("since",format_date(r.since,0)),"\"age_seconds\":${r.age}","\"usual_samples\":${r.samples}","\"overdue\":${r.overdue}","\"unread\":${r.unread}","\"starred\":${r.starred}"]
+    if !r.name.trim().is_empty() { fields.push(field("counterparty_name",r.name)) }
+    if r.samples>=2 { fields.push("\"usual_seconds\":${r.usual}") }
+    if r.back!=0 { fields.push(field("back_at",format_date(r.back,0))) }
+    add_text(mut fields,"commitment_id",r.commitment)
+    object(fields)
+}
+
+priv fn desk_pace(r:DeskRow) -> i64 {
+    if r.samples>=2 { std.num.max(60i64,r.usual) } else { 86400 }
+}
+
+priv fn desk_order(a:DeskRow,b:DeskRow) -> std.Ordering {
+    if a.lane=="owed" || a.lane=="waiting" {
+        let left=a.age.to_f64()/desk_pace(a).to_f64()
+        let right=b.age.to_f64()/desk_pace(b).to_f64()
+        if left!=right { return if left>right { .Less } else { .Greater } }
+    }
+    if a.since!=b.since { return if (a.since<b.since)!=(a.lane=="people_new") { .Less } else { .Greater } }
+    std.text.cmp(a.thread,b.thread)
+}
+
+priv fn desk_base(t:DeskThread,l:DeskLetter,who:Address,lane:str,reason:str,now:i64,back:i64) -> DeskRow {
+    let person=if t.people.len()>1 { "group:${t.id}" } else { t.people.get_cloned(0) ?? lower(who.email) }
+    let name=who.name.clone() ?? (if who.email==l.m.author.email { l.known.clone() } else { "" })
+    DeskRow {lane:lane.clone(),account:l.m.account_id.clone(),thread:t.id.clone(),id:l.m.id.clone(),ids:t.ids.clone(),email:who.email.clone(),name:move name,subject:clean_subject(l.m.subject),reason:reason.clone(),since:l.ts,age:now-l.ts,person:move person,overdue:back!=0,unread:lane!="waiting" && l.m.flags&1==0,starred:t.starred,back}
+}
+
+priv fn first_outsider(a:Account,m:Envelope) -> Option<Address> {
+    for r in m.to { if !owned_address(a,r.email) { return .Some(r.clone()) } }
+    for r in m.cc { if !owned_address(a,r.email) { return .Some(r.clone()) } }
+    .None
+}
+
+priv fn waiting_turn(db:Store,a:Account,t:DeskThread,l:DeskLetter,now:i64) -> Result<Option<DeskRow>,str> needs { Platform } {
+    if t.reminder>now || t.letters[t.letters.len()-1].m.flags&48!=0 { return .Ok(.None) }
+    let who=if l.out==0 { l.m.author.clone() } else { first_outsider(a,l.m) ?? return .Ok(.None) }
+    if t.reminder!=0 { return .Ok(.Some(desk_base(t,l,who,"waiting","no reply by the time you set",now,t.reminder))) }
+    if !l.answers.contains("you_asked_them") && !l.answers.contains("they_promised_you") { return .Ok(.None) }
+    if automatic_email(who.email) || l.ts>now-43200 || l.ts<now-2592000 || t.received is .Some && !t.inbox { return .Ok(.None) }
+    if db.scalar("SELECT EXISTS(SELECT 1 FROM sender_choices WHERE account=?1 AND sender=?2 AND choice='screened_out') OR EXISTS(SELECT 1 FROM known_contacts WHERE account=?1 AND email=?2 AND list_id!='')",[a.id.clone(),who.email.clone()])?>0 { return .Ok(.None) }
+    let followed=false
+    let before:i64=0
+    for prior in t.letters { if prior.seq<l.seq && before<prior.seq { before=prior.seq; followed=prior.out==1 } }
+    let why=if followed { "you followed up, no reply yet" } else if t.received is .Some { "no reply to your last message" } else { "no reply yet" }
+    if who.name is .None { who.name=db.one("SELECT display FROM known_contacts WHERE account=? AND email=? AND display IS NOT NULL",[a.id.clone(),who.email.clone()])? }
+    .Ok(.Some(desk_base(t,l,who,"waiting",why,now,0)))
+}
+
+priv fn desk_turn(db:Store,a:Account,t:DeskThread,now:i64) -> Result<Option<DeskRow>,str> needs { Platform } {
+    if t.dismissed || t.snoozed || t.reply>now { return .Ok(.None) }
+    let i=t.latest ?? return .Ok(.None)
+    let l=t.letters[i]
+    if l.out!=0 { return waiting_turn(db,a,t,l,now) }
+    if t.sent is .Some(sent) && t.reminder!=0 && !answers_letter(l) { return waiting_turn(db,a,t,t.letters[sent],now) }
+    if t.reply!=0 {
+        let anchor=i
+        for j in 0..t.letters.len() { if t.letters[j].seq==t.answered && t.letters[j].ts<=now+86400 { anchor=j } }
+        let letter=t.letters[anchor]
+        if letter.m.flags&48==0 { return .Ok(.Some(desk_base(t,letter,letter.m.author,"owed","back from reply later",now,t.reply))) }
+    }
+    let asks=l.answers.contains("asks_you_to_reply")
+    if !asks && l.answers.contains("they_promised_you") { return waiting_turn(db,a,t,l,now) }
+    if l.m.flags&48!=0 || !t.inbox || !personal_letter(l) || t.copied && !t.personal { return .Ok(.None) }
+    let unanswered=0u64
+    if t.sent is .Some(sent) {
+        for item in t.letters { if item.out==0 && item.seq>t.letters[sent].seq && item.ts<=now+86400 { unanswered+=1 } }
+    }
+    if !asks && !followup_attention(db,t,l,unanswered)? { return .Ok(.None) }
+    let reason=if l.recipient=="cc" { "copied you" } else { "wrote to you" }
+    if t.sent is .Some || l.written!=0 {
+        let age=std.num.min(2592000i64,std.num.max(604800i64,l.cadence*3))
+        if l.ts<now-age { return .Ok(.None) }
+        if unanswered>1 { reason="$unanswered messages since you last wrote" }
+        else if t.sent is .Some { reason="replied to your message" }
+        return .Ok(.Some(desk_base(t,l,l.m.author,"owed",reason,now,0)))
+    }
+    if l.ts<now-(if l.choice=="messages" { 2592000i64 } else { 604800i64 }) { return .Ok(.None) }
+    if l.inbound<=1 {
+        let count=db.scalar("SELECT count(*) FROM mail_facts WHERE account=?1 AND lower(sender)=lower(?2) AND outbound=0 AND ts>=CAST(?3 AS INTEGER)",[a.id.clone(),l.m.author.email.clone(),"${now-2592000}"])?
+        if count<=1 { reason="first message from them" }
+    }
+    .Ok(.Some(desk_base(t,l,l.m.author,"people_new",reason,now,0)))
+}
+
+priv fn turn_summary(r:DeskRow) -> str {
+    let who=first_text([r.name.clone(),r.email.clone()])
+    match r.lane {
+        "people_new"=>"new from $who"
+        "waiting"=>"waiting on $who"
+        _=>"your turn with $who"
+    }
+}
+
+
+priv fn unclaimed_rows(rows:Vec<DeskRow>,mut selected:Set<str>) -> Vec<DeskRow> {
+    let distinct:Vec<DeskRow> = []
+    for row in rows { if selected.insert("${row.account}:${row.thread}") { distinct.push(row.clone()) } }
+    move distinct
+}
+
+priv fn promise_rows(db:Store,account:str,mut d:Desk,now:i64) -> Result<(),str> needs { Platform } {
+    let clause="account=? AND status='open' AND direction='yours' AND source IN ('user','words') AND by_when BETWEEN ? AND ? ORDER BY by_when,id"
+    for p in commitments(db,clause,[account.clone(),"${now-2592000}","${now+604800}"])? {
+        let due=datetime_seconds(p.by_when ?? continue)?
+        let ids:Vec<str> = []
+        let starred=false
+        let subject=""
+        for m in db.envelopes("SELECT envelope FROM messages WHERE account=? AND thread=? ORDER BY date,id",[account.clone(),p.thread_id.clone()])? {
+            ids.push(m.id.clone())
+            starred=starred || m.flags&2!=0
+            subject=clean_subject(m.subject)
+        }
+        if ids.is_empty() { ids.push(p.evidence_msg_id.clone()) }
+        d.due.push(DeskRow {lane:"due",account:account.clone(),thread:p.thread_id.clone(),id:p.evidence_msg_id.clone(),ids:move ids,email:p.email.clone(),name:"",subject:move subject,reason:"“${p.what.trim()}”",since:due,age:now-due,person:p.email.clone(),starred,overdue:now>due,commitment:p.id.clone()})
+    }
+    .Ok(())
+}

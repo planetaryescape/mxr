@@ -1,0 +1,189 @@
+namespace mxr
+
+priv fn mode_key(mode:str) -> str {
+    match mode {
+        "messages"=>"g m"
+        "todo"=>"g x"
+        "updates"=>"g u"
+        "reading"=>"g r"
+        "archive"=>"g e"
+        _=>""
+    }
+}
+
+priv fn rule_tag(rule:str) -> str {
+    match rule {
+        "fallback"=>"not sure"
+        "decision"=>"chosen"
+        "automated_address" | "automated_domain"=>"automated"
+        "newsletter_address" | "newsletter_domain"=>"newsletter"
+        "list_id" | "list_unsubscribe" | "list_sender"=>"list"
+        "no_reply_address"=>"no-reply"
+        "transaction_alert"=>"bank alert"
+        "bulk_sender"=>"message purpose"
+        "templated_sender"=>"templated"
+        "person"=>"possible personal"
+        _=>rule.replace("_"," ")
+    }
+}
+
+priv fn membership_row(mode:str,reason:str,also:str,tag:str,todos:Vec<str>) -> str {
+    let fields:Vec<str> = [field("mode",mode),field("name",mode_name(mode)),field("key",mode_key(mode)),field("reason",reason),field("also_in",also),"\"early\":false",field("tag",tag)]
+    if !todos.is_empty() { fields.push("\"todo_ids\":${std.json.encode(todos)}") }
+    object(fields)
+}
+
+priv fn screen_question(account:str,email:str,home:str) -> str {
+    let choices:Vec<str> = []
+    for mode in [home.clone(),"messages","updates","reading","screened_out"] {
+        if mode==home && !choices.is_empty() { continue }
+        let name=if mode=="screened_out" { "Block" } else { mode_name(mode) }
+        choices.push(object([field("kind",home_kind(mode)),field("label",name)]))
+    }
+    object([field("account_id",account),field("sender_email",lower(email)),field("question","New sender. Keep in ${mode_name(home)}?"),"\"choices\":${array(choices)}"])
+}
+
+priv fn new_sender(db:Store,account:str,thread:str,now:i64) -> Result<str,str> needs { Platform } {
+    let since=now-1209600
+    let row=db.one("SELECT json_object('email',email,'person',json_extract(entry,'$.who')='person') FROM visible_mail WHERE thread=? AND outbound=0 AND ts>=CAST(? AS INTEGER) ORDER BY ts DESC,seq DESC LIMIT 1",[thread.clone(),"$since"])? ?? return .Ok("")
+    let c=std.json.Cursor.new(row)
+    let email=arg(c,"email")
+    if numeric(c,"person",0)==0 || email.is_empty() { return .Ok("") }
+    if db.scalar("SELECT EXISTS(SELECT 1 FROM sender_choices WHERE account=?1 AND sender=?2) OR EXISTS(SELECT 1 FROM mail_facts WHERE thread=?3 AND outbound=1) OR EXISTS(SELECT 1 FROM contact_mail WHERE account=?1 AND email=?2 AND (outbound=1 OR ts<CAST(?4 AS INTEGER)))",[account.clone(),email.clone(),thread.clone(),"$since"])?>0 { return .Ok("") }
+    .Ok(screen_question(account,email,"messages"))
+}
+
+priv fn mode_cause(db:Store,thread:str,mode:str,fallback:str) -> Result<str,str> needs { Platform } {
+    let sql="SELECT entry FROM mode_mail WHERE thread=?1 AND outbound=0 AND (home=?2 OR also=?2) ORDER BY (home=?2) DESC,ts DESC LIMIT 1"
+    let entry=db.one(sql,[thread.clone(),mode.clone()])? ?? return .Ok(fallback.clone())
+    let row=std.json.Cursor.new(entry)
+    if arg(row,"home")!=mode {
+        let also=row.field("also") ?? return .Ok(fallback.clone())
+        return .Ok("Here too because: ${arg(also,"reason")} (rule).")
+    }
+    let why=row.field("deciding") ?? return .Ok(fallback.clone())
+    let source=if !arg(row,"not_sure").is_empty() { "Not sure" } else if arg(why,"source")=="you" { "you" } else { "rule" }
+    .Ok("Here because: ${arg(why,"reason")} ($source).")
+}
+
+priv fn held_thread(db:Store,thread:str,mode:str,turn:str) -> Result<(str,bool),str> needs { Platform } {
+    let sql="SELECT json_object('who',coalesce(nullif(trim(display),''),sender),'tag',CASE WHEN mode=home THEN rule ELSE json_extract(entry,'$.also.rule') END,'why',why) FROM mode_candidates WHERE thread=? AND mode=? ORDER BY ts DESC,seq DESC LIMIT 1"
+    let found=db.one(sql,[thread.clone(),mode.clone()])?
+    let mark=db.scalar("SELECT EXISTS(SELECT 1 FROM mode_done WHERE thread=? AND mode=?)",[thread.clone(),mode.clone()])?>0
+    if mark {
+        let table=if mode=="messages" { "visible_mail" } else { "mode_candidates" }
+        let guard=if mode=="messages" { "" } else { " AND m.mode=?2" }
+        let count=db.scalar("SELECT count(*) FROM $table m JOIN mode_done d ON d.thread=m.thread AND d.account=m.account AND d.mode=?2 WHERE m.thread=?1 $guard AND (m.ts>d.through OR m.ts=d.through AND m.id NOT IN (SELECT value FROM json_each(d.ids)))",[thread.clone(),mode.clone()])?
+        if count==0 { return .Ok(("",mode=="messages" || found is .Some)) }
+    }
+    if mode=="messages" {
+        if db.scalar("SELECT EXISTS(SELECT 1 FROM desk_dismissals d WHERE d.thread=? AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.thread=d.thread AND m.account=d.account AND m.id NOT IN (SELECT value FROM json_each(d.ids))))",[thread.clone()])?>0 { return .Ok(("",false)) }
+        if !turn.is_empty() {
+            let reason=mode_cause(db,thread,mode,"Here because: $turn (rule).")?
+            return .Ok((membership_row(mode,reason,"Also in Messages: $turn","person",[]),false))
+        }
+    }
+    let entry=found ?? return .Ok(("",false))
+    let row=std.json.Cursor.new(entry)
+    let reason=mode_cause(db,thread,mode,"Here because: ${arg(row,"why")} (rule).")?
+    let tag=if mode=="messages" { "person" } else { rule_tag(arg(row,"tag")) }
+    let intro=if mode=="messages" { "quiet, from" } else { "from" }
+    let also="Also in ${mode_name(mode)}: $intro ${arg(row,"who")}"
+    .Ok((membership_row(mode,reason,also,tag,[]),false))
+}
+
+priv fn clean_subject(raw:str) -> str {
+    let subject=raw.trim().clone()
+    while true {
+        let key=lower(subject)
+        if key.starts_with("fw:") || key.starts_with("re:") { subject=subject[3..subject.len()].trim_start().clone() }
+        else if key.starts_with("fwd:") { subject=subject[4..subject.len()].trim_start().clone() }
+        else { break }
+    }
+    move subject
+}
+
+priv fn thread_evidence(db:Store,thread:str,limit:u64) -> Result<Vec<str>,str> needs { Platform } {
+    let rows=db.query("SELECT json_object('id',m.id,'out',m.outbound,'ask',json(a.summary),'entry',json(m.entry)) FROM mode_mail m LEFT JOIN ask_entries a ON a.message=m.id JOIN messages s ON s.id=m.id WHERE m.thread=? ORDER BY m.ts,s.rowid",[thread.clone()])?
+    let asks:Vec<str> = []
+    let assessments:Vec<str> = []
+    let pending:Vec<str> = []
+    let count=0u64
+    for i in 0..rows.len() {
+        let row=std.json.Cursor.new(rows[i])
+        let summary=field_json(row,"ask")
+        if summary!="null" { count+=1 }
+        if rows.len()-i>limit { continue }
+        if summary=="null" { pending.push(arg(row,"id")) }
+        else if asks.len()<32 { asks.push(move summary) }
+        if numeric(row,"out",0)==0 { assessments.push(field_json(row,"entry")) }
+    }
+    let fields:Vec<str> = ["\"asks_more\":${asks.len()<count}","\"asks\":${array(asks)}","\"assessments\":${array(assessments)}"]
+    if !pending.is_empty() { fields.push("\"asks_pending\":${std.json.encode(pending)}") }
+    .Ok(move fields)
+}
+
+priv fn thread_membership(db:Store,thread:str,limit:u64,now:i64,turn:str,judge:bool) -> Result<str,str> needs { Platform } {
+    let latest=db.one("SELECT json_object('account',account,'subject',json_extract(envelope,'$.subject')) FROM messages WHERE thread=? ORDER BY date DESC,rowid DESC LIMIT 1",[thread.clone()])? ?? return .Ok("")
+    let info=std.json.Cursor.new(latest)
+    let account=arg(info,"account")
+    let fields=thread_evidence(db,thread,limit)?
+    let modes:Vec<str> = []
+    let done:Vec<str> = []
+    let holds:Vec<str> = []
+    for mode in ["messages","todo","updates","reading"] {
+        if mode=="todo" {
+            let task=todo_membership(db,thread,now)?
+            if !task.is_empty() { modes.push(move task); holds.push("todo") }
+            continue
+        }
+        let (member,completed)=held_thread(db,thread,mode,turn)?
+        if completed { done.push(mode.clone()) }
+        if !member.is_empty() { modes.push(move member); holds.push(mode.clone()) }
+    }
+    fields.push(field("account_id",account))
+    fields.push(field("thread_id",thread))
+    fields.push(field("subject",clean_subject(arg(info,"subject"))))
+    fields.push("\"modes\":${array(modes)}")
+    if !done.is_empty() { fields.push("\"done_in\":${std.json.encode(done)}") }
+    if !holds.is_empty() { fields.push("\"held_by\":${std.json.encode(holds)}") }
+    let inbox=db.scalar("SELECT EXISTS(SELECT 1 FROM visible_mail WHERE thread=? AND inbox=1 AND id NOT IN released_messages)",[thread.clone()])?>0
+    fields.push("\"in_inbox\":$inbox")
+    let screen=new_sender(db,account,thread,now)?
+    if !screen.is_empty() { fields.push("\"new_sender\":$screen") }
+    let detail=thread_importance(db,thread,now,judge)?
+    if !detail.is_empty() { fields.push("\"importance\":$detail") }
+    .Ok(object(fields))
+}
+
+priv fn get_membership(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let wanted=strings(req,"thread_ids")
+    let thread=arg(req,"thread_id")
+    if !thread.is_empty() { wanted.push(move thread) }
+    let id=arg(req,"message_id")
+    if !id.is_empty() { wanted.push(e.db.message(id)?.thread_id.clone()) }
+    if wanted.is_empty() { return .Err("name a thread_id, a message_id or thread_ids") }
+    let seen:Set<str> = Set.new()
+    let ids:Vec<str> = []
+    for item in wanted {
+        if seen.insert(item.clone()) { ids.push(item.clone()) }
+        if ids.len()>100 { return .Err("at most 100 threads at once") }
+    }
+    let threads:Vec<str> = []
+    let now=Platform.seconds()
+    let limit=numeric(req,"limit",4294967295)
+    let turns:Map<str,str> = Map.new()
+    for account in e.db.query("SELECT DISTINCT account FROM messages WHERE thread IN (SELECT value FROM json_each(?))",[std.json.encode(ids)])? {
+        ensure_todos(mut e,account)?
+        refresh_released(e,account)?
+        let a=e.cfg.accounts[e.cfg.index(account)?]
+        for t in desk_threads(e.db,a,std.json.encode(ids),now)? {
+            if desk_turn(e.db,a,t,now)? is .Some(row) && (row.lane!="waiting" || row.back!=0) { turns.insert(t.id.clone(),turn_summary(row)) }
+        }
+    }
+    for item in ids {
+        let result=thread_membership(e.db,item,limit,now,turns.lookup(item) ?? "",judge_ready(e))?
+        if !result.is_empty() { threads.push(move result) }
+    }
+    .Ok(payload("ModeMembership","threads",array(threads)))
+}

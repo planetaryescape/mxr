@@ -1,0 +1,140 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct AskInput {
+    id:str=""
+    account:str=""
+    subject:str=""
+    body:str=""
+    pending:bool=false
+    sender:str=""
+    sent:i64=0
+    role:str="unknown"
+    owner:bool=false
+    names:Vec<str> = []
+    addresses:Vec<str> = []
+    other_names:Vec<str> = []
+    other_to:Vec<str> = []
+    prior:PriorLetter=PriorLetter {}
+    replied:bool=false
+    bulk:bool=false
+    human:bool=false
+}
+
+priv fn recipient_role(a:Account,m:Envelope,list:bool) -> str {
+    if list { return "list" }
+    let mine=0u64
+    for r in m.to { if owned_address(a,r.email) { mine+=1 } }
+    if mine>0 { return if m.to.len()==mine { "alone_to" } else { "shared_to" } }
+    for r in m.cc { if owned_address(a,r.email) { return "cc" } }
+    for r in m.bcc { if owned_address(a,r.email) { return "bcc" } }
+    "unknown"
+}
+
+priv fn attributed_sender(text:str) -> Option<str> {
+    let value=""
+    let open=text.find("<") ?? text.len()
+    if open<text.len() {
+        let end=text.find_from(">",open+1) ?? return .None
+        value=text[open+1..end].clone()
+    } else if lower(text).starts_with("from:") { value=text[5..text.len()].trim().clone() }
+    if !value.contains("@") { return .None }
+    for c in value.chars() { if std.text.is_whitespace(c) { return .None } }
+    .Some(move value)
+}
+
+priv struct AskContext {
+    kind:str=""
+    author:Option<str> = .None
+}
+
+priv fn add_ask_line(mut zones:Vec<AskZone>,mut context:AskContext,line:str,sender:str,authored:str,inline_quote:bool) {
+    let trimmed=line.trim()
+    let value=lower(trimmed)
+    if inline_quote {
+        context.kind="quoted"
+        context.author=attributed_sender(trimmed)
+    } else if value.starts_with("--") && value.contains("forwarded message") || value=="begin forwarded message:" {
+        context.kind="forwarded"
+        context.author=attributed_sender(trimmed)
+    } else if value.starts_with("on ") && value.ends_with("wrote:") || value.starts_with("--") && value.contains("original message") || value.starts_with("from:") && !authored.contains(trimmed) && context.kind!="forwarded" {
+        context.kind="quoted"
+        context.author=attributed_sender(trimmed)
+    } else if context.kind.is_empty() && (value=="--" || value=="best regards," || value=="kind regards,") { context.kind="signature" }
+    if (context.kind=="forwarded" || context.kind=="quoted") && value.starts_with("from:") { context.author=attributed_sender(trimmed) }
+    let kind=context.kind.clone()
+    if kind.is_empty() {
+        if trimmed.starts_with(">") { kind="quoted" }
+        else if contains_any(value,["unsubscribe","confidentiality notice"]) { kind="footer" }
+        else if !trimmed.is_empty() && !authored.contains(trimmed) { kind="unattributed" }
+        else if contains_any(value,["special offer","discount code","limited-time"]) { kind="advertising" }
+        else { kind="authored" }
+    }
+    let author:Option<str> = if kind=="quoted" || kind=="forwarded" { context.author.clone() } else { .Some(sender.clone()) }
+    let i=zones.len()-1
+    if zones[i].kind==kind && zones[i].author==author { zones[i].text.push(line) }
+    else { zones.push(AskZone {kind:move kind,author:move author,text:line.clone()}) }
+}
+
+priv fn ask_zones(input:AskInput) -> Result<Vec<AskZone>,str> needs { Platform } {
+    let raw=substitute(r"[\x{200B}-\x{200D}\x{FEFF}\x{34F}\x{AD}]",input.body,"")?
+    let prior:Vec<PriorLetter> = []
+    if !input.prior.id.is_empty() { prior.push(input.prior.clone()) }
+    let authored=read_letter(raw,prior,true)?.text
+    let zones:Vec<AskZone> = [AskZone {kind:"subject",author:.Some(input.sender.clone()),text:input.subject.clone()}]
+    let context=AskContext {}
+    let at=0u64
+    while at<raw.len() {
+        let line_end=raw.find_from("\n",at) ?? raw.len()
+        let end=std.num.min(line_end+1,raw.len())
+        let line=raw[at..end].clone()
+        at=end
+        if context.kind.is_empty() && find_range(ASK_INLINE_QUOTED_HEADER,line,0)? is .Some(range) {
+            let (pos,_)=range
+            if !line[0..pos].trim().is_empty() { add_ask_line(mut zones,mut context,line[0..pos].clone(),input.sender,authored,false) }
+            add_ask_line(mut zones,mut context,line[pos..line.len()].clone(),input.sender,authored,true)
+        } else { add_ask_line(mut zones,mut context,line,input.sender,authored,false) }
+    }
+    .Ok(move zones)
+}
+
+priv fn ask_facts(input:AskInput) -> Result<AskFacts,str> needs { Platform } {
+    let zones=ask_zones(input)?
+    let shape:Vec<str> = []
+    for zone in zones {
+        if zone.kind=="authored" || zone.kind=="subject" { shape.push(substitute(r"\p{N}",lower(zone.text),"#")?) }
+    }
+    let facts=AskFacts {zones:move zones,recipient_role:input.role.clone(),owner_authored:input.owner,owner_names:input.names.clone(),owner_addresses:input.addresses.clone(),owner_replied_afterwards:input.replied,template_key:sha256(std.text.join(shape,"\n"))?}
+    if !input.prior.id.is_empty() { facts.predecessor=.Some(input.prior.id.clone()) }
+    .Ok(move facts)
+}
+
+priv fn extract_zone(mut facts:AskFacts,zone:u64,sent:i64,host:str) -> Result<Vec<AskSpan>,str> needs { Platform } {
+    let text=facts.zones[zone].text.clone()
+    let units=ask_spans(text)?
+    let amounts=money_matches(text)?
+    let currency=if amounts.is_empty() { "" } else { amounts[0].currency.clone() }
+    for d in ask_due_dates(text,units,sent,host,currency)? {
+        facts.dates.push(AskDeadline {zone,span:d.span.clone(),at:format_date(d.at,0),checked:d.checked})
+    }
+    for r in ask_references(text,mut amounts)? {
+        facts.references.push(AskIdentity {zone,span:r.span.clone(),kind:r.kind.clone(),value:r.value.clone()})
+    }
+    for m in amounts {
+        facts.amounts.push(AskAmount {zone,span:AskSpan {start:m.start,end:m.start+m.text.len()},minor:m.minor,currency:m.currency.clone()})
+    }
+    .Ok(move units)
+}
+
+test "task evidence keeps byte offsets and separates quoted authors" {
+    provide { Platform } {
+        let input=AskInput {subject:"Re: invoice 412",sender:"alice@example.com",body:"Hi Sam,\nPay £144 by tomorrow.\nOn Tue, Bob <bob@example.org> wrote:\n> Pay £210."}
+        assert ask_facts(input) is .Ok(f) && f.zones.len()==3 && f.zones[2].kind=="quoted" && f.zones[2].author==.Some("bob@example.org")
+        if ask_facts(input) is .Ok(found) {
+            let facts=found.clone()
+            assert extract_zone(mut facts,1,1768890000,"example.com") is .Ok
+            assert facts.amounts.len()==1 && facts.amounts[0].span.start==12 && facts.amounts[0].minor==14400
+            assert facts.dates.len()==1 && facts.dates[0].checked
+        }
+    }
+}

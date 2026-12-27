@@ -1,0 +1,146 @@
+namespace mxr
+
+priv struct EditionEntry {
+    position:u64
+    source:u64
+    time:i64
+    affinity:f64
+    fresh:bool
+}
+
+priv fn edition_order(a:EditionEntry,b:EditionEntry) -> std.Ordering {
+    if a.affinity>b.affinity { return .Less }
+    if a.affinity<b.affinity { return .Greater }
+    if a.time>b.time { return .Less }
+    if a.time<b.time { return .Greater }
+    .Equal
+}
+
+priv fn edition_rank(mut entries:Vec<EditionEntry>,lead:bool) -> u64 {
+    entries.sort_by(edition_order)
+    if !lead { return 0 }
+    let n=std.num.min(3u64,entries.len())
+    for i in 0..entries.len() {
+        if !entries[i].fresh { continue }
+        let j=i
+        while j>=n { entries.swap(j,j-1); j-=1 }
+        break
+    }
+    n
+}
+
+priv fn clear_edition(never:bool,last:i64,later:u64,now:i64) -> Result<str,str> needs { Platform } {
+    let line=if never { "Newsletters and posts you subscribed to land here, with the ones you read most first. Nothing here is owed: there's no unread count, and items fade unless you keep them." }
+        else if last==0 { "Nothing new." } else { "Nothing new since ${reading_day(last,now,false)?}." }
+    if later==1 { line.push(" Later has 1 thing saved.") }
+    if later>1 { line.push(" Later has $later things saved.") }
+    .Ok(object(["\"never_had_any\":$never",field("line",line)]))
+}
+
+priv fn expire_issues(db:Store,expired:Set<str>,active:Set<str>,now:i64) -> Result<u64,str> needs { Platform } {
+    let stale:Vec<str> = []
+    for thread in expired.items_view() { if !active.contains(thread) { stale.push(thread.clone()) } }
+    if stale.is_empty() { return .Ok(0) }
+    let rows="SELECT account,thread,ts,id,max(ts) OVER(PARTITION BY account,thread) AS through FROM visible_mail WHERE thread IN (SELECT value FROM json_each(?1))"
+    db.exec("INSERT OR REPLACE INTO mode_done(account,thread,mode,through,ids,changed) SELECT account,thread,'reading',through,json_group_array(id ORDER BY id),?2 FROM ($rows) WHERE ts=through GROUP BY account,thread",[std.json.encode(stale),"$now"])?
+    db.scalar("SELECT changes()",[])
+}
+
+priv fn periodical_id(m:Envelope) -> str { "${m.account_id}:${lower(m.author.email)}" }
+
+priv fn edition_sources(e:Engine,issues:Vec<Envelope>,shelf:Vec<Envelope>,mut index:Map<str,u64>,now:i64) -> Result<Vec<Periodical>,str> needs { Platform } {
+    let sources:Vec<Periodical> = []
+    let newest:Vec<i64> = []
+    for i in 0..(issues.len()+shelf.len()) {
+        let m=if i<issues.len() { issues[i].clone() } else { shelf[i-issues.len()].clone() }
+        let id=periodical_id(m)
+        let at=datetime_seconds(m.date)?
+        if index.lookup(id) is .Some(pos) {
+            if newest[pos]<at { sources[pos]=periodical(e,m,now)?; newest[pos]=at }
+        } else {
+            index.insert(move id,sources.len())
+            sources.push(periodical(e,m,now)?)
+            newest.push(at)
+        }
+    }
+    .Ok(move sources)
+}
+
+priv fn edition_bands(e:Engine,issues:Vec<Envelope>,sources:Vec<Periodical>,index:Map<str,u64>,t:ReadingTime) -> Result<(str,u64,bool,bool),str> needs { Platform } {
+    let bands:Vec<Vec<EditionEntry>> = [[],[],[]]
+    let active:Set<str> = Set.new()
+    let expired:Set<str> = Set.new()
+    for i in 0..issues.len() {
+        let m=issues[i]
+        let pos=index.lookup(periodical_id(m)) ?? return .Err("Missing newsletter source")
+        let src=sources[pos]
+        let at=datetime_seconds(m.date)?
+        let end=at+src.window
+        if end<=t.now { expired.insert(m.thread_id.clone()); continue }
+        active.insert(m.thread_id.clone())
+        let band=if end<=t.now+86400 { 2u64 } else if src.boundary==0 || at>src.boundary { 0u64 } else { 1u64 }
+        bands[band].push(EditionEntry {position:i,source:pos,time:at,affinity:src.affinity,fresh:src.fresh})
+    }
+    let names=["since_last_visit","earlier","fading"]
+    let labels=["Since you were last here","Earlier this week","Fading"]
+    let groups:Vec<str> = []
+    for i in 0..bands.len() {
+        if bands[i].is_empty() { continue }
+        let leads=edition_rank(mut bands[i],i==0)
+        let items:Vec<str> = []
+        for entry in bands[i] {
+            let n=newsletter_row(e.db,issues[entry.position],0)?
+            let clock=ReadingTime {now:t.now,wpm:t.wpm,lead:items.len()<leads}
+            items.push(reading_item(e.db,n,sources[entry.source],clock)?)
+        }
+        let fields:Vec<str> = [field("band",names[i]),field("label",labels[i]),"\"items\":${array(items)}"]
+        if i==2 { fields.push(field("note","Goes within a day, unless you keep it with b.")) }
+        groups.push(object(fields))
+    }
+    let changed=expire_issues(e.db,expired,active,t.now)?
+    .Ok((array(groups),changed,!bands[0].is_empty(),!bands[1].is_empty() || !bands[2].is_empty()))
+}
+
+priv fn edition_plan(e:Engine,account:str,mark:bool) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Clock } {
+    let db=e.db
+    let now=Platform.seconds()
+    let last=reading_visits(e,account,mark,now)?
+    let issues=reading_inbox(db,account)?
+    let keys=db.query("SELECT item FROM reading_state WHERE later IS NOT NULL AND (?1='' OR account=?1) ORDER BY later DESC,message,CAST(substr(item,length(message)+2) AS INTEGER)",[account.clone()])?
+    let shelf:Vec<Envelope> = []
+    for key in keys { shelf.push(db.message(newsletter_key(key)?.0)?) }
+    let index:Map<str,u64> = Map.new()
+    let sources=edition_sources(e,issues,shelf,mut index,now)?
+    let (wpm,measured)=reading_pace(db)?
+    let (bands,expired,newer,older)=edition_bands(e,issues,sources,index,ReadingTime {now:now,wpm:wpm})?
+    let later:Vec<str> = []
+    for i in 0..keys.len() {
+        let pos=index.lookup(periodical_id(shelf[i])) ?? return .Err("Missing saved newsletter source")
+        let suffix=newsletter_key(keys[i])?.1
+        let story=load_story(db,shelf[i])?
+        if suffix!=0 {
+            let found=false
+            for l in story.links { if l.index==suffix { found=true; break } }
+            if !found { continue }
+        }
+        let n=newsletter_row(db,shelf[i],suffix)?
+        later.push(reading_item(db,n,sources[pos],ReadingTime {now:now,wpm:wpm,on_shelf:true})?)
+    }
+    sources.sort_by(periodical_order)
+    let ranked:Vec<str> = []
+    for source in sources { ranked.push(source.data.clone()) }
+    let left=last!=0 && newer && older
+    let fields:Vec<str> = [field("generated_at",format_date(now,0)),field("header","The ones you chose, as an edition. Read when you like."),
+        "\"bands\":$bands","\"left_off_here\":$left","\"later\":${array(later)}","\"later_count\":${later.len()}","\"sources\":${array(ranked)}",
+        "\"pace_wpm\":$wpm","\"pace_measured\":$measured","\"expired_now\":$expired"]
+    if last!=0 { fields.push(field("last_visit_at",format_date(last,0))) }
+    if !newer { fields.push("\"empty\":${clear_edition(!older && later.is_empty() && issues.is_empty(),last,later.len(),now)?}") }
+    .Ok(payload("ReadingEdition","edition",object(fields)))
+}
+
+priv fn reading_edition(mut e:Engine,account:str,mark:bool) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process } {
+    ensure_todos(mut e,account)?
+    refresh_released(e,account)?
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    finish_text(e.db,edition_plan(e,account,mark))
+}

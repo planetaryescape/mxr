@@ -1,0 +1,71 @@
+namespace mxr
+
+priv fn external_links(text: str) -> u32 {
+    let s = lower(text)
+    let count: u32 = 0
+    let offset: u64 = 0
+    while offset < s.len() {
+        let i = s.find_from("http",offset) ?? break
+        let rest = s[i..s.len()]
+        let size: u64 = if rest.starts_with("https://") { 8 } else if rest.starts_with("http://") { 7 } else { 0 }
+        if size == 0 { offset = i+4; continue }
+        let start = i+size
+        offset = start
+        while offset < s.len() {
+            let c = s.byte(offset)
+            if c <= 32 || c == '/' || c == '?' || c == '#' || c == '>' || c == '<' || c == '"' || c == '\'' || c == ')' || c == ']' || c == '}' { break }
+            offset += 1
+        }
+        if start == offset { continue }
+        let host = s[start..offset]
+        let track = false
+        for marker in ["unsubscribe.","list-manage.","list-unsubscribe.","mailtrack.","click.","links.","tracking.","track.","open.","pixel.","beacon.","sendgrid.","mailgun.","mailchimp.","constantcontact.","campaign-archive.","amazonses.","hubspotemail.","hubspotlinks.","hs-mail."] {
+            if host.contains(marker) { track=true; break }
+        }
+        if !track { count += 1 }
+    }
+    count
+}
+
+priv fn relation_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS correspondence (id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, account TEXT NOT NULL, header TEXT NOT NULL, outbound INTEGER NOT NULL, draft INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS corresponding_header ON correspondence(account,header)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reply_refs (id TEXT NOT NULL REFERENCES correspondence(id) ON DELETE CASCADE, header TEXT NOT NULL, priority INTEGER NOT NULL, PRIMARY KEY(id,header))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_ref ON reply_refs(header,id)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS replies (id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, parent TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_parent ON replies(parent)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS synced(id TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS affected_replies(id TEXT PRIMARY KEY)",[])
+}
+
+priv fn link_headers(db: Store, account: Account, m: Envelope) -> Result<(),str> needs { Platform } {
+    let outbound = if m.flags & 8 != 0 || owned_address(account,m.author.email) { "1" } else { "0" }
+    let draft = if m.flags & 4 != 0 { "1" } else { "0" }
+    db.exec("INSERT OR REPLACE INTO correspondence(id,account,header,outbound,draft) VALUES(?,?,?,?,?)",
+        [m.id.clone(),account.id.clone(),thread_key(m.message_id_header),move outbound,move draft])?
+    db.exec("INSERT OR IGNORE INTO synced(id) VALUES(?)",[m.id.clone()])?
+    let refs = if m.in_reply_to.trim().is_empty() { m.references.clone() } else { message_ids(m.in_reply_to) }
+    for i in 0..refs.len() {
+        let target = thread_key(refs[i])
+        if target.is_empty() { continue }
+        db.exec("INSERT OR REPLACE INTO reply_refs(id,header,priority) VALUES(?,?,?)",[m.id.clone(),move target,"$i"])?
+    }
+    .Ok(())
+}
+
+priv fn connect_replies(db: Store, account: Account) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM affected_replies",[])?
+    db.exec("INSERT INTO affected_replies(id) SELECT id FROM synced",[])?
+    db.exec("INSERT OR IGNORE INTO affected_replies(id) SELECT r.id FROM synced s JOIN correspondence p ON s.id=p.id JOIN reply_refs r ON r.header=p.header JOIN correspondence c ON c.id=r.id WHERE p.header!='' AND c.account=p.account",[])?
+    db.exec("DELETE FROM replies WHERE id IN (SELECT id FROM affected_replies)",[])?
+    db.exec("INSERT INTO replies(id,parent) SELECT id,parent FROM (SELECT r.id,p.id AS parent,row_number() OVER(PARTITION BY r.id ORDER BY rt.priority DESC,(m.thread=r.thread) DESC,m.date,m.id) AS choice FROM affected_replies b JOIN messages r ON b.id=r.id JOIN reply_refs rt ON rt.id=r.id JOIN correspondence p ON p.account=r.account AND p.header=rt.header AND p.id!=r.id JOIN messages m ON m.id=p.id) WHERE choice=1",[])?
+    if account.sync.kind == "fake" || account.sync.kind == "jmap" || account.sync.kind == "gmail" || account.sync.kind == "outlook" {
+        db.exec("INSERT OR IGNORE INTO replies(id,parent) SELECT id,parent FROM (SELECT r.id,m.id AS parent,row_number() OVER(PARTITION BY r.id ORDER BY m.date DESC,m.id DESC) AS choice FROM synced b JOIN correspondence o ON o.id=b.id JOIN messages r ON o.id=r.id JOIN messages m ON m.thread=r.thread AND m.account=r.account AND m.id!=r.id AND m.date<=r.date JOIN correspondence p ON p.id=m.id WHERE o.outbound=1 AND o.draft=0 AND p.outbound=0 AND p.draft=0 AND NOT EXISTS(SELECT 1 FROM reply_refs rr WHERE rr.id=r.id)) WHERE choice=1",[])?
+    }
+    db.exec("UPDATE messages SET envelope=json_set(envelope,'$.flags',json_extract(envelope,'$.flags')|128) WHERE id IN (SELECT p.parent FROM affected_replies b JOIN replies p ON b.id=p.id JOIN correspondence r ON p.id=r.id WHERE r.outbound=1 AND r.draft=0 UNION SELECT s.id FROM synced s JOIN replies link ON link.parent=s.id JOIN correspondence c ON c.id=link.id WHERE c.outbound=1 AND c.draft=0) AND (json_extract(envelope,'$.flags')&128)=0",[])
+}
+
+test "body links omit pixels, trackers and unsubscribe hosts" {
+    assert external_links("hello https://news.example.org/w http://click.example.org/p<https://example.org> https://unsubscribe.example.org/t") == 2
+    assert external_links("http:// HTTP.S HTTP://MAY.EXAMPLE/?t=2") == 1
+}

@@ -1,0 +1,92 @@
+namespace mxr
+
+priv fn short_statement(value:str,max:u64) -> Result<str,str> needs { Platform } {
+    let words=value.replace(" — ",", ").replace("—",", ").replace("*","").replace("#","").replace("\u{60}","")
+    let line=std.text.join(substitute(r#"\p{Cc}"#,words," ")?.split_whitespace()," ")
+    let clean=substitute(r#"^[- >]+|^["']+|["']+$"#,line,"")?.trim()
+    if clean.char_count()<=max { return .Ok(move clean) }
+    let cut=first_chars(clean,max-1)
+    let end=cut.rfind(" ") ?? cut.len()
+    .Ok("${pay_trim_end(cut[0..end],",;: ")}…")
+}
+
+priv fn promise_text(db:Store,id:str,raw:str) -> Result<str,str> needs { Platform } {
+    let supplied=raw.trim()
+    if supplied.is_empty() { return .Err("Say what you promised, such as \"send the deck\".") }
+    let quotes:Vec<str> = []
+    if db.one("SELECT assessment FROM ask_entries WHERE message=?",[id.clone()])? is .Some(entry) {
+        let asks=std.json.decode<Asks>(entry) ?? return .Err("Invalid promise assessment")
+        if !asks.pending {
+            for unit in asks.units { if unit.answer=="you_promised" { quotes.push(ask_quote(asks,unit)) } }
+        }
+    }
+    let safe=supplied.char_count()<=120 && !matching(r#"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]"#,supplied)?
+    let found=false
+    for quote in quotes { if quote.contains(supplied) { found=true } }
+    let what=if safe && (found || db.mail(id)?.plain.contains(supplied)) { supplied.clone() } else { short_statement(supplied,120)? }
+    if what.is_empty() { return .Err("Say what you promised, such as \"send the deck\".") }
+    if quotes.contains(what) { return .Ok(move what) }
+    let canonical=""
+    for quote in quotes {
+        if !quote.contains(what) { continue }
+        if !canonical.is_empty() && canonical!=quote { return .Err("Those words match more than one promise. Use the exact promise from the sent email.") }
+        canonical=quote.clone()
+    }
+    .Ok(first_text([move canonical,move what]))
+}
+
+priv fn project_promise(e:Engine,p:Commitment,m:Envelope,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let sql="SELECT data FROM todos t LEFT JOIN promise_tasks pt ON t.id=pt.todo WHERE pt.promise=?1 OR (source=?2 AND pt.promise IS NULL AND json_extract(t.data,'$.kind')='promise' AND json_extract(t.data,'$.reason')=?3) ORDER BY pt.promise IS NULL LIMIT 1"
+    let previous=e.db.one(sql,[p.id.clone(),m.id.clone(),p.what.clone()])?
+    let stamp=format_date(now,0)
+    let who=e.db.one("SELECT display FROM known_contacts WHERE account=? AND email=? AND display!=''",[p.account_id.clone(),p.email.clone()])? ?? p.email.clone()
+    let what=strip_urls(p.what)?
+    let verb=lower(pair(what," ").0)
+    let t=Todo {account_id:m.account_id.clone(),thread_id:m.thread_id.clone(),source_message_id:m.id.clone(),source_date:m.date.clone(),created_at:stamp.clone(),updated_at:stamp.clone(),kind:"promise",verb:first_text([move verb,"do"]),title:capitalise(fact_clip(what,100)),reason:p.what.clone(),counterparty:who.clone(),dedup:"promise|${p.id}"}
+    let due=p.by_when ?? ""
+    if previous is .Some(raw) {
+        let prior=decode_todo(raw)?
+        e.db.exec("INSERT OR IGNORE INTO promise_tasks VALUES(?,?)",[p.id.clone(),prior.id.clone()])?
+        if prior.due_at==due || prior.state=="done" || prior.state=="dismissed" { return .Ok(()) }
+        t=move prior
+        t.updated_at=stamp.clone()
+    } else {
+        t.id=new_todo_id()?
+        set_todo_field(mut t,"kind","user","accepted promise",true)
+        set_todo_field(mut t,"title","user",p.what,true)
+        set_todo_field(mut t,"requester","user","you promised $who",true)
+        set_todo_field(mut t,"accepted_commitment","user",p.id,true)
+    }
+    t.due_at=due.clone()
+    t.due_words=""
+    if !due.is_empty() { set_todo_field(mut t,"due_at","user","accepted promise date provenance",true) }
+    retime_todo(mut t,e.cfg.hours.morning)?
+    place_todo(mut t,now,e.cfg.catchup_days,false)?
+    save_todo(e.db,t)?
+    e.db.exec("INSERT OR IGNORE INTO promise_tasks VALUES(?,?)",[p.id.clone(),t.id.clone()])
+}
+
+priv fn store_promise(e:Engine,mut p:Commitment,m:Envelope,due:i64,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let query="INSERT INTO promises(id,account,email,thread,evidence,direction,status,who,what,by_when,source,extracted) VALUES(?,?,?,?,?,'yours','open',?,?,?,'user',?) ON CONFLICT(account,email,thread,direction,what,evidence) DO UPDATE SET by_when=excluded.by_when,source='user',status='open',resolved=NULL,revision=promises.revision+1 RETURNING id"
+    p.id=e.db.one(query,["${m.id}::promise::${new_id()?}",p.account_id.clone(),p.email.clone(),p.thread_id.clone(),m.id.clone(),p.who_owes.clone(),p.what.clone(),"$due","$now"])? ?? return .Err("Cannot store promise")
+    if e.cfg.todos { project_promise(e,p,m,now)? }
+    .Ok(())
+}
+
+priv fn record_promise(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let m=e.db.message(arg(req,"message_id"))?
+    let a=e.cfg.accounts[e.cfg.index(m.account_id)?].clone()
+    if m.flags&8==0 || !owned_address(a,m.author.email) { return .Err("Message ${m.id} was not sent from this account, so it holds no promises of yours") }
+    let dry=opt(req,"dry_run")
+    if !dry && e.cfg.todos { ensure_todos(mut e,m.account_id)? } else { ensure_asks(mut e,m.account_id)? }
+    let what=promise_text(e.db,m.id,arg(req,"what"))?
+    let recipient=first_outsider(a,m) ?? return .Err("Message ${m.id} has no recipient to keep a promise to")
+    let due=datetime_seconds(arg(req,"due_at"))?
+    let now=Platform.seconds()
+    let p=Commitment {id:"",account_id:m.account_id.clone(),email:lower(recipient.email),thread_id:m.thread_id.clone(),who_owes:m.author.email.clone(),what:move what,by_when:.Some(format_date(due,0)),evidence_msg_id:m.id.clone(),extracted_at:format_date(now,0)}
+    if !dry {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(store_promise(e,mut p,m,due,now))?
+    }
+    .Ok(data("RecordedPromise","\"commitment\":${commitment_data(p)},\"dry_run\":$dry"))
+}

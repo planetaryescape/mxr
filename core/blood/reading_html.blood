@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn reading_href(value:str,base:str) -> str {
+    if reading_http(value) is .Some { return value.clone() }
+    if base.is_empty() { return "" }
+    let url=std.url.resolve(base,value) ?? return ""
+    if reading_http(url.href()) is .None { return "" }
+    url.href()
+}
+
+priv fn reader_entity(text:str) -> str {
+    text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+}
+
+priv fn reading_fragment(html:str,base:str,words:u64) -> Result<str,str> needs { Platform } {
+    if html.trim().is_empty() || html.len()>5242880 { return .Ok("") }
+    let ascii=lower(html)
+    let tags:Vec<str> = ["a","article","b","blockquote","br","caption","cite","code","del","div","em","figure","figcaption","h2","h3","h4","h5","h6","hr","i","img","li","ol","p","pre","q","s","section","small","span","strong","sub","sup","table","tbody","td","th","thead","tr","u","ul"]
+    let skip:Vec<str> = ["script","style","head","title","noscript","template","svg","button","form","select","textarea","iframe","object","nav","aside","footer","h1"]
+    let out=""
+    let i=0u64
+    let end=html.len()
+    let section=""
+    if !base.is_empty() {
+        if find_range(r"(?i)<(?:main|article)\b[^>]*>",html,0)? is .Some(article) {
+            let subend=element_end(ascii,if ascii[article.0..article.1].starts_with("<main") { "main" } else { "article" },article.1)
+            if subend>article.1+250 {
+                section=if ascii[article.0..article.1].starts_with("<main") { "div" } else { "article" }
+                i=article.1
+                end=ascii[article.1..subend].rfind("</") ?? subend-article.1
+                end+=article.1
+            }
+        }
+    }
+    let outer=false
+    let inner=0u64
+    let in_post=false
+    while i<end {
+        if html.byte(i)!='<' {
+            let next=std.num.min(html.find_from("<",i) ?? end,end)
+            let text=read_html_text(html[i..next].clone())
+            out.push(reader_entity(text))
+            i=next
+            continue
+        }
+        if i+4<=end && html.byte(i+1)=='!' && html.byte(i+2)=='-' && html.byte(i+3)=='-' { i=(html.find_from("-->",i+4) ?? break)+3; continue }
+        let close=page_tag_end(ascii,i+1)
+        if close>=end { break }
+        let closing=ascii.byte(i+1)=='/'
+        let start=if closing { i+2 } else { i+1 }
+        let stop=start
+        while stop<close && std.text.is_ascii_alnum(ascii.byte(stop)) { stop+=1 }
+        let tag=ascii[start..stop].clone()
+        let raw=html[start..close].clone()
+        i=close+1
+        if tag.is_empty() || tag=="input" || tag=="link" || tag=="meta" { continue }
+        let attrs=html_attributes(raw)
+        let class=lower(header(attrs,"class"))
+        let low_priority=class.contains("footer") || class.contains("sidebar") || class.contains("advert") || class.contains("social-share")
+        if !closing && (skip.contains(tag) || read_hidden(attrs)? || (low_priority && (in_post || out.len()>=500))) {
+            if !raw.ends_with("/") && tag!="img" && tag!="br" && tag!="hr" { i=element_end(ascii,tag,i) }
+            continue
+        }
+        if !tags.contains(tag) { continue }
+        if tag=="table" && (outer || out.trim().is_empty()) {
+            if closing {
+                if inner>0 { inner-=1; out.push("</div>") }
+                else { out.push("</tbody></div>"); outer=false }
+            } else if !outer {
+                let width=header(attrs,"width")
+                let prop=if width.is_empty() { "" } else { " width=\"${html_escape(width)}\"" }
+                out.push("<div$prop><tbody>")
+                outer=true
+            } else { inner+=1; out.push("<div>") }
+            continue
+        }
+        if (outer && tag=="tbody") || (inner>0 && (tag=="tr" || tag=="td")) { continue }
+        if closing { out.push("</$tag>"); continue }
+        if tag=="div" && class.contains("post") { in_post=true }
+        let attr=""
+        if tag=="a" {
+            let href=reading_href(header(attrs,"href"),base)
+            if !href.is_empty() { attr=" href=\"${html_escape(href)}\"" }
+        }
+        if tag=="img" {
+            let src=reading_href(header(attrs,"src"),base)
+            if src.is_empty() { continue }
+            let alt=header(attrs,"alt")
+            attr=" src=\"${html_escape(src)}\""
+            if !alt.is_empty() { attr.push(" alt=\"${html_escape(alt)}\"") }
+        }
+        out.push("<$tag$attr>")
+    }
+    let piece=if section.is_empty() { out.trim() } else { "<$section>$out</$section>" }
+    if piece.contains("<br>") { piece=substitute(r"(?:<br>\s*){2,}",piece,"</p><p>")? }
+    if piece.starts_with("<p>") {
+        piece=substitute(r#"<p><a href="[^"]+">[^<]{1,90}</a></p>\s*$"#,piece,"")?
+    }
+    let n=read_words(visible_page(piece,5242880).text)
+    if n==0 || n*2<words { return .Ok("") }
+    if !piece.starts_with("<div") && !piece.starts_with("<article") { piece="<div>$piece</div>" }
+    .Ok("<div id=\"readability-page-1\" class=\"page\">$piece</div>")
+}

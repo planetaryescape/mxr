@@ -1,0 +1,59 @@
+namespace mxr
+
+priv fn pin_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let ids=more_words(o,1)
+    if ids.is_empty() { return .Err("Give at least one message ID") }
+    let pin=o.word(0)=="pin"
+    let raw=invoke(mut s,"PinMessages",["\"message_ids\":${std.json.encode(ids)}","\"pinned\":$pin"])?
+    let n=numeric(std.json.Cursor.new(raw),"changed",0)
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(object(["\"changed\":$n","\"pinned\":$pin"])) }
+    let verb=if pin { "Pinned" } else { "Unpinned" }
+    output("$verb ${count_words(n,"message","messages")}.")
+}
+
+priv fn place_cli(mut s:Stream,o:Options,place:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let fields:Vec<str> = [field("place",place),"\"limit\":${option_number(o,"--limit",50,4294967295)?}","\"offset\":${option_number(o,"--offset",0,4294967295)?}",
+        "\"messages_per_bundle\":${option_number(o,"--messages",3,4294967295)?}","\"message_offset\":0"]
+    add_text(mut fields,"account_id",o.get("--account"))
+    add_text(mut fields,"sender_email",o.get("--sender"))
+    let raw=invoke(mut s,"ListPlace",fields)?
+    if fmt=="json" { return output(raw) }
+    let c=std.json.Cursor.new(raw)
+    let bundles=field_json(c,"bundles")
+    if fmt=="jsonl" { return print_rows(bundles,fmt) }
+    let rows=json_items(bundles)?
+    let title=mode_name(place_mode(place)?)
+    if fmt=="csv" { output("account_id,sender_email,sender_name,kind,rule,reason,message_count,unread_count,pinned_count,newest_at,newest_subject")? }
+    else if fmt!="ids" {
+        if rows.is_empty() { return output("$title is clear.") }
+        output("$title · ${count_words(numeric(c,"total_messages",0),"message","messages")} from ${count_words(numeric(c,"total_bundles",0),"sender","senders")}")?
+    }
+    for bundle in rows {
+        let b=std.json.Cursor.new(bundle)
+        let kind=std.json.Cursor.new(field_json(b,"kind"))
+        let sender=arg(b,"sender_email")
+        let name=arg(b,"sender_name")
+        let n=numeric(b,"message_count",0)
+        let date=arg(b,"newest_at")
+        let messages=json_items(field_json(b,"messages"))?
+        if fmt=="csv" {
+            output("${arg(b,"account_id")},${csv_cell(sender)},${csv_cell(name)},${arg(kind,"kind").replace("_","-")},${arg(kind,"rule")},${csv_cell(arg(kind,"reason"))},$n,${numeric(b,"unread_count",0)},${numeric(b,"pinned_count",0)},${date.replace("Z","+00:00")},${csv_cell(arg(b,"newest_subject"))}")?
+            continue
+        }
+        if fmt!="ids" {
+            let who=first_text([name.clone(),sender.clone()])
+            let count="$n"
+            while count.len()<4 { count=" $count" }
+            output("\n${pad_column(brief_cell(who,30),30)}  $count  ${first_chars(date,10)}\n  here because: ${arg(kind,"reason")}")?
+        }
+        for raw_item in messages {
+            let item=std.json.Cursor.new(raw_item)
+            let id=arg(item,"message_id")
+            let dot=if opt(item,"pinned") { "•" } else { " " }
+            output(if fmt=="ids" { id.clone() } else { "  $dot ${pad_column(brief_cell(arg(item,"subject"),64),64)}  $id" })?
+        }
+        if fmt!="ids" && n>messages.len() { output("    and ${n-messages.len()} more")? }
+    }
+    .Ok(())
+}

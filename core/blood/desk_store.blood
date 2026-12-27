@@ -1,0 +1,153 @@
+namespace mxr
+
+priv fn desk_schema(db:Store) -> Result<(),str> needs { Platform } {
+    ack_schema(db)?
+    cadence_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS desk_priors(mutation TEXT NOT NULL REFERENCES undo(id) ON DELETE CASCADE,account TEXT NOT NULL,thread TEXT NOT NULL,prior TEXT NOT NULL,expected TEXT NOT NULL,PRIMARY KEY(mutation,account,thread))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS desk_dismissals(account TEXT NOT NULL,thread TEXT NOT NULL,ids TEXT NOT NULL,changed INTEGER NOT NULL,PRIMARY KEY(account,thread))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS returned_threads(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,due INTEGER NOT NULL,waiting INTEGER NOT NULL)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS clear_returned AFTER DELETE ON reply_later BEGIN DELETE FROM returned_threads WHERE message=old.id; END",[])
+}
+
+priv fn mark_desk(db:Store,ids:Vec<str>,restore:bool,dry:bool) -> Result<str,str> needs { Platform } {
+    let wanted=std.json.encode(ids)
+    let clause="thread IN (SELECT value FROM json_each(?1))"
+    if restore {
+        let n=db.scalar("SELECT count(*) FROM desk_dismissals WHERE $clause",[wanted.clone()])?
+        if !dry { db.exec("DELETE FROM desk_dismissals WHERE $clause",[wanted.clone()])? }
+        return .Ok(payload("DeskThreadsRestored","restored","$n"))
+    }
+    let selection="SELECT account,thread,json_group_array(id) AS ids,unixepoch() AS stamp FROM messages WHERE $clause GROUP BY account,thread"
+    let rows=db.query("SELECT json_object('account_id',account,'thread_id',thread) FROM ($selection) ORDER BY account,thread",[wanted.clone()])?
+    if !dry {
+        db.exec("INSERT INTO desk_dismissals $selection ON CONFLICT(account,thread) DO UPDATE SET ids=excluded.ids,changed=excluded.changed",[wanted.clone()])?
+    }
+    .Ok(data("DeskThreadsDismissed","\"threads\":${array(rows)},\"dry_run\":$dry"))
+}
+
+@derive(std.Json)
+priv struct DeskLetter {
+    m:Envelope
+    seq:i64
+    ts:i64
+    inbound:u64
+    out:u64
+    inbox:u64
+    snoozed:u64
+    parcel:u64
+    invite:u64
+    released:u64
+    dismissed:u64
+    home:str
+    also:str
+    rule:str
+    who:str
+    recipient:str
+    choice:str
+    known:str
+    cadence:i64
+    written:u64
+    later:i64
+    reminder:i64
+    answers:Vec<str>
+    verdict:str
+}
+
+priv struct DeskThread {
+    id:str
+    letters:Vec<DeskLetter> = []
+    ids:Vec<str> = []
+    people:Vec<str> = []
+    latest:Option<u64> = .None
+    sent:Option<u64> = .None
+    received:Option<u64> = .None
+    reply:i64=0
+    reminder:i64=0
+    reminder_seq:i64=0
+    answered:i64=0
+    inbox:bool=false
+    snoozed:bool=false
+    starred:bool=false
+    dismissed:bool=true
+    personal:bool=false
+    copied:bool=false
+}
+
+priv fn desk_query(threads:str) -> str {
+    let identity="'m',json(f.envelope),'seq',m.rowid,'ts',f.ts,'inbound',coalesce(k.inbound,0),'out',f.outbound,'inbox',EXISTS(SELECT 1 FROM message_labels l WHERE l.message=f.id AND l.label='INBOX')"
+    let state="'snoozed',EXISTS(SELECT 1 FROM timers t WHERE t.target=f.id AND t.kind='snooze'),'parcel',EXISTS(SELECT 1 FROM delivery_messages z JOIN deliveries d ON d.id=z.delivery WHERE z.message=f.id AND d.dismissed=0),'invite',EXISTS(SELECT 1 FROM invites i WHERE i.message=f.id),'released',f.id IN released_messages"
+    let marks="'dismissed',EXISTS(SELECT 1 FROM desk_dismissals d WHERE d.account=f.account AND d.thread=f.thread AND f.id IN (SELECT value FROM json_each(d.ids))) OR EXISTS(SELECT 1 FROM mode_done d WHERE d.account=f.account AND d.thread=f.thread AND d.mode='messages' AND (f.ts<d.through OR f.ts=d.through AND f.id IN (SELECT value FROM json_each(d.ids))))"
+    let chosen="'home',f.home,'also',coalesce(f.also,''),'rule',f.rule,'who',json_extract(f.entry,'$.who'),'recipient',coalesce(json_extract(a.assessment,'$.facts.recipient_role'),''),'choice',coalesce(s.choice,''),'known',coalesce(k.display,''),'cadence',coalesce(k.cadence,0),'written',coalesce(json_extract(f.entry,'$.facts.written_to'),0)"
+    let timers="'later',coalesce(r.due,CASE WHEN b.waiting=0 THEN b.due END,0),'reminder',coalesce(t.due,CASE WHEN b.waiting=1 THEN b.due END,0)"
+    let asks="'answers',json((SELECT json_group_array(json_extract(value,'$.answer')) FROM json_each(a.assessment,'$.units'))),'verdict',coalesce(json_extract(a.assessment,'$.verdict'),'')"
+    let join="FROM mode_mail f JOIN messages m ON m.id=f.id LEFT JOIN ask_entries a ON a.message=f.id LEFT JOIN known_contacts k ON k.account=f.account AND k.email=f.email LEFT JOIN sender_choices s ON s.account=f.account AND s.sender=f.email LEFT JOIN reply_later r ON r.id=f.id LEFT JOIN returned_threads b ON b.message=f.id LEFT JOIN timers t ON t.target=f.id AND t.kind='reminder' AND t.state='ready'"
+    "SELECT json_object($identity,$state,$marks,$chosen,$timers,$asks) $join WHERE f.account=?1 AND f.thread IN ($threads) ORDER BY f.thread,f.ts,f.id"
+}
+
+priv fn personal_letter(letter:DeskLetter) -> bool {
+    letter.home=="messages" || letter.also=="messages"
+}
+
+priv fn automatic_email(address:str) -> bool {
+    let (local,domain)=pair(lower(address),"@")
+    contains_any(local,judge_no_reply_local_parts()) || address_hint(local,domain)!=0
+}
+
+priv fn answers_letter(letter:DeskLetter) -> bool {
+    if letter.out!=0 || letter.m.flags&48!=0 || automatic_email(letter.m.author.email) { return false }
+    if letter.who=="person" && (letter.rule!="decision" || !letter.m.in_reply_to.is_empty() || letter.m.unsubscribe.kind=="None") { return true }
+    !letter.m.in_reply_to.is_empty() && letter.m.unsubscribe.kind=="None" && !letter.m.snippet.trim().is_empty()
+}
+
+priv fn add_person(mut t:DeskThread,links:Map<str,str>,address:str) {
+    let email=lower(address)
+    let person=links.lookup(email) ?? email.clone()
+    if !person.is_empty() && !t.people.contains(person) { t.people.push(move person) }
+}
+
+priv fn newer_letter(t:DeskThread,prior:Option<u64>,seq:i64) -> bool {
+    if prior is .Some(i) { return t.letters[i].seq<seq }
+    true
+}
+
+priv fn desk_letter(mut t:DeskThread,a:Account,links:Map<str,str>,l:DeskLetter,now:i64) {
+    let i=t.letters.len()
+    let visible=l.m.flags&48==0
+    if l.inbox!=0 && visible { t.inbox=true }
+    if l.snoozed!=0 { t.snoozed=true }
+    if l.m.flags&2!=0 { t.starred=true }
+    if l.dismissed==0 { t.dismissed=false }
+    if l.rule=="copied" { t.copied=true }
+    if l.later>t.reply { t.reply=l.later }
+    if l.reminder!=0 && l.seq>t.reminder_seq { t.reminder_seq=l.seq; t.reminder=l.reminder }
+    if l.ts<=now+86400 {
+        if newer_letter(t,t.latest,l.seq) { t.latest=.Some(i) }
+        if l.out!=0 {
+            if newer_letter(t,t.sent,l.seq) { t.sent=.Some(i) }
+        } else if newer_letter(t,t.received,l.seq) { t.received=.Some(i) }
+    }
+    if l.out!=0 && visible {
+        for addr in ask_participants(l.m) {
+            if !owned_address(a,addr.email) && !automatic_email(addr.email) { add_person(mut t,links,addr.email) }
+        }
+    } else if l.out==0 && visible {
+        if personal_letter(l) { t.personal=true; add_person(mut t,links,l.m.author.email) }
+        if answers_letter(l) { t.answered=std.num.max(l.seq,t.answered) }
+    }
+    t.ids.push(l.m.id.clone())
+    t.letters.push(l.clone())
+}
+
+priv fn desk_threads(db:Store,a:Account,which:str,now:i64) -> Result<Vec<DeskThread>,str> needs { Platform } {
+    let selection=if which.is_empty() { "SELECT thread FROM mail_facts WHERE account=?1 AND ts BETWEEN CAST(?2 AS INTEGER)-2592000 AND CAST(?2 AS INTEGER)+86400 UNION SELECT thread FROM messages m JOIN reply_later r ON r.id=m.id WHERE m.account=?1 UNION SELECT thread FROM messages m JOIN timers t ON t.target=m.id AND t.kind='reminder' WHERE m.account=?1" } else { "SELECT value FROM json_each(?2)" }
+    let links=person_links(db,a.id)?
+    let list:Vec<DeskThread> = []
+    for item in db.query(desk_query(selection),[a.id.clone(),if which.is_empty() { "$now" } else { which.clone() }])? {
+        let l=std.json.decode<DeskLetter>(item) ?? return .Err("Invalid conversation data")
+        if list.is_empty() || list[list.len()-1].id!=l.m.thread_id { list.push(DeskThread {id:l.m.thread_id.clone()}) }
+        let i=list.len()-1
+        desk_letter(mut list[i],a,links,l,now)
+    }
+    for i in 0..list.len() { if list[i].answered>list[i].reminder_seq { list[i].reminder=0 } }
+    .Ok(move list)
+}

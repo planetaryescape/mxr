@@ -1,0 +1,113 @@
+namespace mxr
+
+priv struct EntityMatch {
+    email:str
+    display:str=""
+    mentions:u64=1
+}
+
+priv struct EntityEvidence {
+    name:str
+    kind:str="unknown"
+    summary:str="No local evidence found."
+    first:str=""
+    last:str=""
+    candidates:Vec<EntityMatch> = []
+    citations:Vec<str> = []
+}
+
+priv fn entity_mentions(m:EntityMatch) -> u64 { 31-m.mentions }
+
+priv fn entity_person(db:Store,account:str,mut entry:EntityEvidence) -> Result<(),str> needs { Platform } {
+    let email=entry.name.clone()
+    entry.kind="person"
+    entry.summary="No prior interaction with $email on this account."
+    let sql="SELECT json_object('display',display,'inbound',inbound,'outbound',outbound,'first',strftime('%Y-%m-%dT%H:%M:%SZ',first,'unixepoch'),'last',strftime('%Y-%m-%dT%H:%M:%SZ',last,'unixepoch')) FROM contacts WHERE account=? AND email=?"
+    let row=db.one(sql,[account.clone(),lower(email)])? ?? return .Ok(())
+    let c=std.json.Cursor.new(row)
+    entry.first=arg(c,"first")
+    entry.last=arg(c,"last")
+    let person=first_text([arg(c,"display"),email.clone()])
+    entry.summary="$person -- ${numeric(c,"inbound",0)} inbound, ${numeric(c,"outbound",0)} outbound."
+    .Ok(())
+}
+
+priv fn entity_term(db:Store,account:str,limit:u64,mut entry:EntityEvidence) -> Result<(),str> needs { Platform } {
+    let query=prose_query(entry.name,false)
+    if query.is_empty() { return .Ok(()) }
+    let hits="WITH hits AS MATERIALIZED (SELECT id,-$FIELD_SCORE AS score,rowid AS position FROM mail_index WHERE mail_index MATCH ? ORDER BY score,rowid LIMIT 30)"
+    let rows=db.envelopes("$hits SELECT envelope FROM hits JOIN messages USING(id) ORDER BY score,position",[query])?
+    if rows.is_empty() { return .Ok(()) }
+    let people:Map<str,u64> = Map.new()
+    for i in 0..std.num.min(limit,rows.len()) {
+        let m=rows[i]
+        if m.account_id!=account { continue }
+        if entry.first.is_empty() || m.date<entry.first { entry.first=m.date.clone() }
+        if entry.last.is_empty() || m.date>entry.last { entry.last=m.date.clone() }
+        entry.citations.push(object([field("msg_id",m.id),field("quote",m.subject)]))
+        let email=std.text.lower(m.author.email)
+        if people.lookup(email) is .Some(index) {
+            entry.candidates[index].mentions+=1
+            if entry.candidates[index].display.is_empty() { entry.candidates[index].display=m.author.name.clone() ?? "" }
+        } else {
+            people.insert(email.clone(),entry.candidates.len())
+            entry.candidates.push(EntityMatch { email:move email,display:m.author.name.clone() ?? "" })
+        }
+    }
+    entry.kind="term"
+    let topic=entry.name.clone()
+    if entry.candidates.len()>1 {
+        entry.kind="ambiguous"
+        entry.candidates.sort_by_key(entity_mentions)
+        let names:Vec<str> = []
+        for i in 0..std.num.min(5u64,entry.candidates.len()) { names.push(entry.candidates[i].email.clone()) }
+        entry.summary="Multiple senders match \"$topic\". Top candidates: ${std.text.join(names,", ")}."
+    } else if !entry.candidates.is_empty() {
+        entry.summary="Most likely match: ${entry.candidates[0].email} (${entry.candidates[0].mentions} mention(s) of \"$topic\")."
+    } else { entry.summary="\"$topic\" appears in ${entry.citations.len()} message(s)." }
+    .Ok(())
+}
+
+priv fn whois_request(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let query=arg(req,"query").trim().clone()
+    if query.is_empty() { return .Err("query cannot be empty") }
+    let (name,host)=pair(query,"@")
+    let entry=EntityEvidence { name:query.clone() }
+    if !name.is_empty() && host.contains(".") && !query.contains(" ") { entity_person(e.db,account,mut entry)? }
+    else { entity_term(e.db,account,numeric(req,"limit",10),mut entry)? }
+    let rows:Vec<str> = []
+    if entry.candidates.len()>1 {
+        for m in entry.candidates {
+            if rows.len()==5 { break }
+            let fields:Vec<str> = [field("kind","person"),field("value",m.email),"\"mention_count\":${m.mentions}"]
+            if !m.display.is_empty() { fields.push(field("display_name",m.display)) }
+            rows.push(object(fields))
+        }
+    }
+    let fields:Vec<str> = [field("canonical_name",entry.name),field("kind",entry.kind),field("summary",entry.summary),"\"topics\":[]","\"citations\":${array(entry.citations)}","\"candidates\":${array(rows)}"]
+    if !entry.first.is_empty() { fields.push(field("first_seen_at",entry.first)) }
+    if !entry.last.is_empty() { fields.push(field("last_seen_at",entry.last)) }
+    .Ok(payload("EntityExplanation","entity",object(fields)))
+}
+
+priv fn whois_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if o.words.len()!=2 { return .Err("Specify a name, address or term") }
+    let raw=invoke(mut s,"ExplainEntity",[field("account_id",cli_owner(mut s,o)?),field("query",o.word(1)),"\"limit\":${option_number(o,"--limit",10,4294967295)?}"])?
+    let entity=field_json(std.json.Cursor.new(raw),"entity")
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    if fmt=="json" || fmt=="jsonl" { return output(entity) }
+    let c=std.json.Cursor.new(entity)
+    output(terminal_text("${arg(c,"canonical_name")} (${arg(c,"kind")})"))?
+    output(terminal_text(arg(c,"summary")))?
+    for name in ["candidates","citations"] {
+        let items=optional_items(c,name)?
+        if items.is_empty() { continue }
+        output(if name=="candidates" { "\nCandidates:" } else { "\nCitations:" })?
+        for item in items {
+            let row=std.json.Cursor.new(item)
+            let line=if name=="candidates" { "  - ${arg(row,"value")} (${arg(row,"kind")}, ${numeric(row,"mention_count",0)} mentions)" } else { "  - msg=${arg(row,"msg_id")} \"${arg(row,"quote")}\"" }
+            output(terminal_text(line))?
+        }
+    }
+    .Ok(())
+}

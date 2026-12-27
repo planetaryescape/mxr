@@ -1,0 +1,213 @@
+namespace mxr
+
+@derive(std.Json, Eq)
+priv struct Header {
+    name: str
+    value: str
+}
+
+priv fn decode_charset(data: [u8], label: str) -> str needs { Platform } {
+    let cs = lower(label.trim())
+    if cs == "utf-8" || cs == "utf8" || cs.is_empty() || cs == "us-ascii" {
+        return std.text.from_utf8_lossy(data)
+    }
+    if cs == "iso-8859-1" || cs == "latin1" || cs == "windows-1252" || cs == "cp1252" {
+        let out = ""
+        for byte in data { std.text.push_char(mut out, std.text.windows_1252_char(byte)) }
+        return out
+    }
+    if cs.len() <= 40 && !cs.contains("/") {
+        let cap = data.len() * 4 + 4
+        let dst = std.bytes.Bytes.zeroed(cap)
+        let n = Platform.convert(cs, data, mut dst.slice_mut(0, cap))
+        if n >= 0 { return std.text.from_utf8_lossy(dst.view_of()[0..n.to_u64()]) }
+    }
+    std.text.from_utf8_lossy(data)
+}
+
+priv fn decode_hex_escapes(src: [u8], marker: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(src.len())
+    let i: u64 = 0
+    while i < src.len() {
+        if src[i] == marker {
+            if marker == '=' && i + 1 < src.len() {
+                let next = i + 1
+                while next < src.len() && (src[next] == ' ' || src[next] == '\t') { next += 1 }
+                if next < src.len() && src[next] == '\r' { next += 1 }
+                if next < src.len() && src[next] == '\n' { i = next + 1; continue }
+            }
+            if i + 2 < src.len() && std.enc.hex_nibble(src[i + 1]) is .Some(a) && std.enc.hex_nibble(src[i + 2]) is .Some(b) {
+                out.push_byte((a << 4) | b)
+                i += 3
+                continue
+            }
+        }
+        out.push_byte(src[i])
+        i += 1
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn decode_words(s: str) -> str needs { Platform } {
+    if !s.contains("=?") { return clean(s) }
+    let result = ""
+    let bytes = std.bytes.Bytes.new()
+    let charset = ""
+    let prev: u64 = 0
+    let start: u64 = 0
+    while start < s.len() {
+        let at = s.find_from("=?", start) ?? break
+        start = at + 2
+        let first = s.find_from("?", start) ?? break
+        if first <= start || first - start > 40 || first + 2 >= s.len() || s.byte(first + 2) != '?' { continue }
+        let enc = std.text.ascii_lower(s.byte(first + 1))
+        if enc != 'b' && enc != 'q' { continue }
+        let end = s.find_from("?=", first + 3) ?? break
+        let raw = s[first + 3..end].clone()
+        let data = if enc == 'b' {
+            let .Ok(decoded) = unbase64(raw) else { continue }
+            move decoded
+        } else {
+            decode_hex_escapes(raw.replace("_", " "), '=')
+        }
+        let next_cs = lower(s[start..first].clone())
+        let gap = s[prev..at]
+        let separated = !gap.trim().is_empty() || charset.is_empty()
+        if separated || next_cs != charset {
+            if !bytes.is_empty() { result.push(decode_charset(bytes.view_of(), charset)); bytes.clear() }
+            if separated { result.push(gap) }
+        }
+        charset = move next_cs
+        bytes.push_bytes(data.view_of())
+        prev = end + 2
+        start = prev
+    }
+    if !bytes.is_empty() { result.push(decode_charset(bytes.view_of(), charset)) }
+    result.push(s[prev..s.len()])
+    clean(result)
+}
+
+priv fn parse_headers(bytes: [u8]) -> (Vec<Header>, u64) {
+    let headers: Vec<Header> = []
+    let pos: u64 = 0
+    while pos < bytes.len() {
+        let lf = std.bytes.find_byte(bytes, pos, bytes.len(), '\n')
+        let end = if lf > pos && bytes[lf - 1] == '\r' { lf - 1 } else { lf }
+        let start = pos
+        pos = if lf < bytes.len() { lf + 1 } else { lf }
+        if end == start { return (move headers, pos) }
+        if pos > 1_048_576 || headers.len() >= 4096 { return (move headers, bytes.len()) }
+        let line = std.text.from_utf8_lossy(bytes[start..end])
+        if (line.starts_with(" ") || line.starts_with("\t")) && !headers.is_empty() {
+            let i = headers.len() - 1
+            headers[i].value.push(" ")
+            headers[i].value.push(line.trim())
+            continue
+        }
+        if (try std.text.split_once(line, ":")) is .Ok(field) {
+            let name = field.before.trim()
+            if !name.is_empty() && header_safe(name) {
+                headers.push(Header { name: move name, value: field.after.trim() })
+            }
+        }
+    }
+    (move headers, pos)
+}
+
+priv fn header(headers: Vec<Header>, key: str) -> str {
+    for h in headers {
+        if lower(h.name) == key { return h.value.clone() }
+    }
+    ""
+}
+
+priv fn split_fields(s: str, sep: u8) -> Vec<str> {
+    let fields: Vec<str> = []
+    let start: u64 = 0
+    let quoted = false
+    let escaped = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if escaped { escaped = false; continue }
+        if quoted && b == '\\' { escaped = true; continue }
+        if b == '"' { quoted = !quoted; continue }
+        if b == sep && !quoted {
+            fields.push(s[start..i].trim())
+            start = i + 1
+        }
+    }
+    fields.push(s[start..s.len()].trim())
+    fields
+}
+
+priv fn unquote(s: str) -> str {
+    if s.len() >= 2 && s.starts_with("\"") && s.ends_with("\"") {
+        return s[1..s.len() - 1].clone().replace("\\\"", "\"").replace("\\\\", "\\")
+    }
+    s.clone()
+}
+
+priv fn parameter(s: str, name: str) -> str needs { Platform } {
+    let params: Map<str, str> = Map.new()
+    for field in split_fields(s, ';') {
+        let (key, value) = pair(field, "=")
+        if !value.is_empty() { params.insert(lower(key.trim()), unquote(value.trim())) }
+    }
+    let continued = params.lookup("$name*") ?? ""
+    for i in 0..params.len() {
+        if params.get_view("$name*$i*") is .Some(v) {
+            continued.push(v)
+        } else if params.get_view("$name*$i") is .Some(v) {
+            continued.push(v)
+        } else { break }
+    }
+    if !continued.is_empty() {
+        let parts = std.text.splitn(continued, "'", 3)
+        if parts.len() == 3 {
+            let decoded = decode_hex_escapes(parts[2], '%')
+            return decode_charset(decoded.view_of(), parts[0])
+        }
+        let decoded = decode_hex_escapes(continued, '%')
+        return std.text.from_utf8_lossy(decoded.view_of())
+    }
+    decode_words(params.lookup(name) ?? "")
+}
+
+priv fn addresses(field: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for segment in split_fields(field, ',') {
+        let addr = segment.clone()
+        if (try std.text.rsplit_once(addr, "<")) is .Ok(part) {
+            let (inside, _) = pair(part.after, ">")
+            addr = inside.trim()
+        } else {
+            let (email, _) = pair(addr, "(")
+            addr = email.trim()
+            if (try std.text.rsplit_once(addr, ":")) is .Ok(part) { addr = part.after.trim() }
+            addr = std.text.trim_matches(addr, ";").trim()
+        }
+        if addr.contains("@") && header_safe(addr) { out.push(move addr) }
+    }
+    out
+}
+
+test "quoted printable tolerates transport padding only on soft breaks" {
+    let decoded = decode_hex_escapes("a= \t\r\nb=\nc=  Z=ZZ=3D", '=')
+    assert std.text.from_utf8_lossy(decoded.view_of()) == "abc=  Z=ZZ="
+}
+
+test "decode adjacent words before converting split multibyte characters" {
+    provide { Platform } {
+        assert decode_words("=?utf-8?Q?a_b?=   =?utf-8?Q?c?= end") == "a bc end"
+        assert decode_words("=?UTF-8?B?8J8=?= =?UTF-8?B?moA=?=") == "\u{1f680}"
+        assert decode_words("=?UTF-8?Q?x=00=0D=0A?= <j@example.org>") == "x <j@example.org>"
+        assert parameter("attachment; filename*1*=A9.pdf; filename*0*=UTF-8''caf%C3%", "filename") == "café.pdf"
+    }
+}
+
+test "unfold headers and retain duplicate fields" {
+    let (headers, offset) = parse_headers("From: a\r\nFrom: b\r\nSubject : a\r\n b\r\n\r\nbody")
+    assert headers.len() == 3
+    assert header(headers, "subject") == "a b"
+    assert offset == 37
+}

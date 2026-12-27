@@ -1,0 +1,140 @@
+namespace mxr
+
+priv fn cli_summary_threads(mut s:Stream,o:Options) -> Result<Vec<str>,str> needs { Platform,std.sys.Stdio } {
+    if o.words.len()>2 { return .Err("Use a thread id or --search") }
+    let id=o.word(1)
+    let query=o.get("--search")
+    if !id.is_empty() {
+        if !query.is_empty() { return .Err("Provide thread ID(s) or --search, not both") }
+        return .Ok([id.clone()])
+    }
+    if query.is_empty() {
+        if std.sys.Stdio.is_tty(0) { return .Err("Provide thread ID(s), pipe IDs on stdin, or pass --search") }
+        let ids=input_utf8(FRAME_LIMIT)?.split_whitespace()
+        if ids.is_empty() { return .Err("No thread IDs provided on stdin") }
+        return .Ok(move ids)
+    }
+    let cap=if o.flags.contains("--first") { 1u64 } else { std.num.min(1000u64,option_number(o,"--limit",1000,4294967295)?) }
+    let take=std.num.min(1000u64,cap*4)
+    let raw=invoke(mut s,"Search",[field("query",query),field("mode","lexical"),field("sort","DateDesc"),field("account_id",o.get("--account")),"\"limit\":$take","\"offset\":0"])?
+    let page=std.json.Cursor.new(raw)
+    let ids:Vec<str> = []
+    for row in optional_items(page,"results")? {
+        let thread=arg(std.json.Cursor.new(row),"thread_id")
+        if !thread.is_empty() && !ids.contains(thread) { ids.push(move thread) }
+        if ids.len()>=cap { break }
+    }
+    if opt(page,"has_more") && ids.len()<cap { std.sys.Stdio.eprintln("More messages matched. Showing ${ids.len()} distinct threads in the first $take messages.") }
+    .Ok(move ids)
+}
+
+priv fn summarize_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let ids=cli_summary_threads(mut s,o)?
+    if ids.is_empty() { return .Err("No threads matched") }
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    let rows:Vec<str> = []
+    if fmt=="csv" { output("thread_id,model,summary")? }
+    for id in ids {
+        let raw=match invoke(mut s,"SummarizeThread",[field("thread_id",id)]) {
+            .Ok(value)=>value.clone()
+            .Err(error)=>{
+                if fmt!="json" && fmt!="jsonl" { return .Err(error.clone()) }
+                rows.push(object([field("thread_id",id),field("error",error)]))
+                continue
+            }
+        }
+        let c=std.json.Cursor.new(raw)
+        let model=arg(c,"model")
+        let text=arg(c,"text")
+        match fmt {
+            "csv"=>output("$id,${csv_cell(model)},${csv_cell(text)}")?
+            "ids"=>output(id)?
+            "json" | "jsonl"=>rows.push(object([field("thread_id",id),field("model",model),field("summary",text)]))
+            _=>{
+                if ids.len()>1 { output("--- $id ---")? }
+                output(terminal_text(text))?
+                std.sys.Stdio.eprintln("\n[via ${terminal_text(model)}]")
+            }
+        }
+    }
+    if fmt=="json" && rows.len()==1 { return output(rows[0]) }
+    if fmt=="json" || fmt=="jsonl" { return print_rows(array(rows),fmt) }
+    .Ok(())
+}
+
+priv fn triage_cli_row(item:std.json.Cursor,m:std.json.Cursor) -> str {
+    let from=child_json(m,"from")
+    let email=arg(from,"email")
+    let name=arg(from,"name")
+    let sender=if name.trim().is_empty() { email.clone() } else { "$name <$email>" }
+    let fields:Vec<str> = [field("from",sender),field("subject",arg(m,"subject")),field("date",arg(m,"date").replace("Z","+00:00")),"\"score\":${field_json(item,"score")}","\"cached\":${opt(item,"cached")}"]
+    for key in ["message_id","thread_id","verdict","verdict_line","reason","model"] { fields.push(field(key,arg(item,key))) }
+    object(fields)
+}
+
+priv fn triage_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let query=o.word(1)
+    let verdict=std.text.ascii_upper_str(o.get("--verdict"))
+    let sort=o.get("--sort")
+    if query.trim().is_empty() { return .Err("Triage query required") }
+    if sort!="" && sort!="date" && sort!="verdict" { return .Err("Choose date or verdict") }
+    if !verdict.is_empty() && verdict!="ACTION" && verdict!="FYI" && verdict!="ROUTINE" { return .Err("Choose action, fyi or routine") }
+    let fields:Vec<str> = [field("query",query),field("sort","DateDesc"),field("account_id",o.get("--account")),"\"offset\":0","\"limit\":${options_limit(o)?}"]
+    if !o.get("--mode").is_empty() { fields.push(field("mode",o.get("--mode"))) }
+    let raw=invoke(mut s,"TriageSearch",fields)?
+    let page=std.json.Cursor.new(raw)
+    let calls=numeric(page,"llm_calls",0)
+    let all=optional_items(page,"messages")?
+    let cached=0u64
+    let ids:Vec<str> = []
+    let values:Map<str,str> = Map.new()
+    for entry in all {
+        let item=std.json.Cursor.new(entry)
+        if opt(item,"cached") { cached+=1 }
+        if !verdict.is_empty() && arg(item,"verdict")!=verdict { continue }
+        let id=arg(item,"message_id")
+        ids.push(id.clone())
+        values.insert(move id,entry.clone())
+    }
+    let plural=if calls==1 { "" } else { "s" }
+    std.sys.Stdio.eprintln("triage: $calls LLM call$plural ($cached cached, limit ${all.len()})")
+    let rows:Vec<str> = []
+    let start=0u64
+    while start<ids.len() {
+        let end=std.num.min(start+500,ids.len())
+        let batch=ids.slice(start,end)
+        let fetched=invoke(mut s,"ListEnvelopesByIds",["\"message_ids\":${std.json.encode(batch)}"])?
+        for row in optional_items(std.json.Cursor.new(fetched),"envelopes")? {
+            let m=std.json.Cursor.new(row)
+            let id=arg(m,"id")
+            let entry=values.lookup(id) ?? continue
+            values.insert(id.clone(),triage_cli_row(std.json.Cursor.new(entry),m))
+        }
+        start=end
+    }
+    let groups:Vec<str> = if sort=="verdict" { ["ACTION","FYI","ROUTINE"] } else { [""] }
+    for group in groups {
+        for id in ids {
+            let row=values.lookup(id) ?? continue
+            if group.is_empty() || arg(std.json.Cursor.new(row),"verdict")==group { rows.push(move row) }
+        }
+    }
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    if fmt=="json" {
+        let output_fields:Vec<str> = ["\"messages\":${array(rows)}"]
+        for key in ["total","has_more","next_offset","llm_calls","prompt_version"] { output_fields.push("\"$key\":${field_json(page,key)}") }
+        return output(object(output_fields))
+    }
+    if fmt=="jsonl" { return print_rows(array(rows),fmt) }
+    if fmt=="csv" { output("message_id,verdict,reason,from,subject,date,cached")? }
+    if fmt=="table" && rows.is_empty() { return output("No triage results found.") }
+    for row in rows {
+        let m=std.json.Cursor.new(row)
+        match fmt {
+            "ids"=>output(arg(m,"message_id"))?
+            "csv"=>output("${arg(m,"message_id")},${arg(m,"verdict")},${csv_cell(arg(m,"reason"))},${csv_cell(arg(m,"from"))},${csv_cell(arg(m,"subject"))},${arg(m,"date")},${opt(m,"cached")}")?
+            _=>output(terminal_text("${pad_column(arg(m,"verdict"),8)}  ${search_column(arg(m,"from"),20)}  ${search_column(arg(m,"subject"),40)}  ${arg(m,"reason")}"))?
+        }
+    }
+    .Ok(())
+}

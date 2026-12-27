@@ -1,0 +1,148 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct RemoteDraft {
+    folder: str = ""
+    validity: u64 = 0
+    remote_revision: Option<str> = .None
+    uid: str = ""
+    revision: u64 = 0
+    obsolete: str = ""
+    pending: str = ""
+    pending_revision: u64 = 0
+}
+
+priv fn remote_draft(db: Store, id: str) -> Result<RemoteDraft,str> needs { Platform } {
+    let item = db.one("SELECT remote FROM drafts WHERE id=?",[id.clone()])? ?? return .Err("Draft not found")
+    if item.is_empty() { return .Ok(RemoteDraft {}) }
+    let state = std.json.decode<RemoteDraft>(item) ?? return .Err("Invalid remote draft state")
+    .Ok(move state)
+}
+
+priv fn save_remote(db: Store, id: str, state: RemoteDraft) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE drafts SET remote=? WHERE id=?",[std.json.encode(state),id.clone()])
+}
+
+priv fn imap_append(mut s: Imap, folder: str, flags: str, mime: str, validity: u64) -> Result<str,str> needs { Platform } {
+    let tag = s.tag()
+    let name = s.name(folder)
+    s.socket.write_line("$tag APPEND $name ($flags) {${mime.len()}}")?
+    let ack = s.socket.line()?
+    if !ack.starts_with("+") { return .Err("IMAP server refused the message literal") }
+    s.socket.send(mime)?
+    s.socket.send("\r\n")?
+    loop {
+        let response = s.socket.line()?
+        if response.starts_with("* BYE") { return .Err("IMAP append outcome unknown") }
+        if response.starts_with("* ") { continue }
+        let line = std.text.ascii_upper_str(response)
+        if !line.starts_with("$tag OK ") {
+            if line.contains("OVERQUOTA") { return .Err("IMAP quota exceeded") }
+            return .Err("IMAP append failed")
+        }
+        let info = enclosed(line,"[APPENDUID ","]").split_whitespace()
+        if info.is_empty() { return .Ok("") }
+        if info.len() != 2 || number(info[0]) != validity || number(info[1]) == 0 {
+            return .Err("Unexpected APPENDUID. Check the remote draft before retrying.")
+        }
+        return .Ok(info[1].clone())
+    }
+}
+
+priv fn find_append(mut s: Imap, token: str) -> Result<str,str> needs { Platform } {
+    let rows = s.command("UID SEARCH HEADER X-Mxr-Draft-Token ${imap_quote(token)}")?
+    let found = ""
+    for row in rows {
+        if !row.line.starts_with("* SEARCH ") { continue }
+        for uid in row.line[9..row.line.len()].clone().split_whitespace() {
+            if number(uid) == 0 { return .Err("Invalid IMAP draft search response") }
+            let matches = s.command("UID FETCH $uid (UID BODY.PEEK[HEADER.FIELDS (X-Mxr-Draft-Token)])")?
+            for item in matches {
+                let (headers,_) = parse_headers(item.literal.view_of())
+                if header(headers,"x-mxr-draft-token") != token { continue }
+                if !found.is_empty() { return .Err("Several drafts matched the last upload") }
+                found = uid.clone()
+            }
+        }
+    }
+    .Ok(move found)
+}
+
+priv fn acknowledge_upload(db: Store, id: str, mut state: RemoteDraft, uid: str) -> Result<(),str> needs { Platform } {
+    if !uid.is_empty() {
+        if state.uid == uid { return .Err("IMAP server reused a draft UID") }
+        state.obsolete = state.uid.clone()
+        state.uid = uid.clone()
+        state.revision = state.pending_revision
+    }
+    state.pending = ""
+    state.pending_revision = 0
+    save_remote(db,id,state)
+}
+
+priv fn discard_obsolete(db: Store, id: str, mut state: RemoteDraft, mut s: Imap) -> Result<(),str> needs { Platform } {
+    if !state.obsolete.is_empty() {
+        imap_remove(mut s,state.obsolete)?
+        state.obsolete = ""
+        save_remote(db,id,state)?
+    }
+    .Ok(())
+}
+
+priv fn push_imap_draft(db: Store, account: Account, id: str, revision: u64, mime: str, remove: bool) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let state = remote_draft(db,id)?
+    if remove && state.uid.is_empty() && state.pending.is_empty() { return .Ok(()) }
+    let s = Imap.open(account.sync)?
+    defer s.close()
+    if state.folder.is_empty() { state.folder = role_of(s.folders()?,"Drafts") }
+    let (validity,_,_) = s.select(state.folder)?
+    if state.validity != 0 && validity != state.validity { return .Err("Draft mailbox UIDVALIDITY changed. Sync before retrying.") }
+    state.validity = validity
+    discard_obsolete(db,id,mut state,mut s)?
+    if !state.pending.is_empty() {
+        let uid = find_append(mut s,state.pending)?
+        acknowledge_upload(db,id,mut state,uid)?
+        discard_obsolete(db,id,mut state,mut s)?
+    }
+    ensure_imap_link(mut s,state)?
+    if remove {
+        if !state.uid.is_empty() { imap_remove(mut s,state.uid)? }
+        return .Ok(())
+    }
+    if state.revision == revision && !state.uid.is_empty() { return .Ok(()) }
+    state.pending = new_id()?
+    state.pending_revision = revision
+    save_remote(db,id,state)?
+    let raw = "X-Mxr-Draft-Token: ${state.pending}\r\n$mime"
+    let uid = imap_append(mut s,state.folder,"\\Draft",raw,validity)?
+    if uid.is_empty() {
+        uid = find_append(mut s,state.pending)?
+        if uid.is_empty() { return .Err("Cannot confirm the server draft UID") }
+    }
+    acknowledge_upload(db,id,mut state,uid)?
+    discard_obsolete(db,id,mut state,mut s)
+}
+
+priv fn ensure_imap_link(mut s: Imap, state: RemoteDraft) -> Result<(),str> needs { Platform } {
+    if state.uid.is_empty() { return .Ok(()) }
+    if number(state.uid)==0 { return .Err("Invalid provider draft UID") }
+    let probe=s.command("UID FETCH ${state.uid} (UID FLAGS)")?
+    for row in probe {
+        if !row.line.contains(" FETCH (") { continue }
+        let uid=enclosed(row.line.replace(")"," "),"UID "," ")
+        if uid!=state.uid { continue }
+        let flags=lower(enclosed(row.line,"FLAGS (",")")).split_whitespace()
+        if !flags.contains("\\deleted") { return .Ok(()) }
+    }
+    .Err("The linked draft disappeared. Check Sent and resolve the conflict.")
+}
+
+priv fn check_imap_submission(account: Account, state: RemoteDraft) -> Result<(),str> needs { Platform } {
+    if !state.pending.is_empty() { return .Err("The draft upload is unconfirmed. Sync this draft before sending.") }
+    if state.uid.is_empty() { return .Ok(()) }
+    let s=Imap.open(account.sync)?
+    defer s.close()
+    let (validity,_,_)=s.select(state.folder)?
+    if state.validity!=validity { return .Err("Draft mailbox UIDVALIDITY changed. Sync before retrying.") }
+    ensure_imap_link(mut s,state)
+}

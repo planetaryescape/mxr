@@ -1,0 +1,99 @@
+namespace mxr
+
+priv fn named_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS named(collection TEXT NOT NULL,name TEXT NOT NULL,entry TEXT NOT NULL CHECK(json_valid(entry)),PRIMARY KEY(collection,name))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS signature_defaults(context TEXT NOT NULL, account TEXT NOT NULL, sender TEXT NOT NULL, name TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(context,account,sender))",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS retire_signature AFTER DELETE ON named WHEN old.collection='signatures' BEGIN DELETE FROM signature_defaults WHERE name=old.name; END",[])
+}
+
+pub fn Store.named(db: Store, collection: str, name: str) -> Result<Option<str>,str> needs { Platform } {
+    db.one("SELECT entry FROM named WHERE collection=? AND name=?",[collection.clone(),name.clone()])
+}
+
+pub fn Store.list_named(db: Store, collection: str) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT entry FROM named WHERE collection=? ORDER BY json_extract(entry,'$.position'),name COLLATE NOCASE,name",[collection.clone()])
+}
+
+pub fn Store.define(db: Store, collection: str, name: str, entry: str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO named(collection,name,entry) VALUES(?,?,?) ON CONFLICT(collection,name) DO UPDATE SET entry=excluded.entry",[collection.clone(),name.clone(),entry.clone()])
+}
+
+pub fn Store.undefine(db: Store, collection: str, name: str) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM named WHERE collection=? AND name=?",[collection.clone(),name.clone()])
+}
+
+@derive(std.Json)
+priv struct Saved {
+    id: str
+    account_id: Option<str> = .None
+    name: str
+    query: str
+    search_mode: str = "lexical"
+    sort: str = "DateDesc"
+    icon: Option<str> = .None
+    position: i32 = 0
+    created_at: str
+}
+
+priv fn saved_data(raw: str) -> Result<Saved,str> {
+    let saved = std.json.decode<Saved>(raw) ?? return .Err("Invalid saved search")
+    .Ok(move saved)
+}
+
+priv fn optional_text(req: std.json.Cursor,key: str,prior: str) -> Result<str,str> {
+    if field_json(req,key) == "null" { return .Ok(prior.clone()) }
+    let value = req.str_or(key,"") ?? return .Err("Invalid $key")
+    .Ok(move value)
+}
+
+priv fn saved_search(e: Engine, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let cmd = arg(req,"cmd")
+    if cmd == "ListSavedSearches" {
+        return .Ok(payload("SavedSearches","searches",array(e.db.list_named("saved")?)))
+    }
+    if cmd == "ListSavedSearchUnreadCounts" {
+        let counts: Vec<str> = []
+        for row in e.db.list_named("saved")? {
+            let s = saved_data(row)?
+            let filter = parse_filter(s.query,s.account_id ?? "")?
+            let n = e.db.one("SELECT count(*) FROM messages WHERE (${filter.expression}) AND (${flag_filter("unread")})",filter.args)? ?? "0"
+            counts.push("${quote(s.id)}:$n")
+        }
+        return .Ok(payload("SavedSearchUnreadCounts","counts",object(counts)))
+    }
+    let key = arg(req,"name")
+    let existing = e.db.named("saved",key)?
+    let s = if cmd == "CreateSavedSearch" {
+        if existing is .Some { return .Err("A saved search named '$key' already exists") }
+        let item = Saved { id:new_id()?,name:key.clone(),query:arg(req,"query"),created_at:format_date(Platform.seconds(),0) }
+        if !account.is_empty() { item.account_id=.Some(account.clone()) }
+        move item
+    } else { saved_data(existing ?? return .Err("Saved search '$key' not found"))? }
+    if cmd == "RunSavedSearch" {
+        let scope = if account.is_empty() { s.account_id ?? "" } else { account.clone() }
+        return search_data(e,s.query,scope,numeric(req,"limit",50),numeric(req,"offset",0))
+    }
+    if cmd == "DeleteSavedSearch" {
+        if !opt(req,"dry_run") { e.db.undefine("saved",key)? }
+        return .Ok(data("Ack",""))
+    }
+    s.name=optional_text(req,"new_name",s.name)?
+    s.query=optional_text(req,"query",s.query)?
+    s.search_mode=lower(optional_text(req,"search_mode",s.search_mode)?)
+    s.sort=optional_text(req,"sort",s.sort)?
+    if field_json(req,"position") != "null" {
+        s.position=std.json.decode<i32>(field_json(req,"position")) ?? return .Err("Invalid position")
+    }
+    if field_json(req,"icon") != "null" { s.icon=.Some(optional_text(req,"icon","")?) }
+    if s.name.trim().is_empty() || !header_safe(s.name) || s.query.trim().is_empty() { return .Err("A saved search needs a name and query") }
+    if s.sort != "DateAsc" && s.sort != "DateDesc" && s.sort != "Relevance" { return .Err("Unknown sort order") }
+    if s.search_mode != "lexical" && s.search_mode != "hybrid" && s.search_mode != "semantic" { return .Err("Unknown search mode") }
+    let _ = parse_filter(s.query,account)?
+    if s.name != key && e.db.named("saved",s.name)? is .Some { return .Err("A saved search named '${s.name}' already exists") }
+    let row = std.json.encode(s)
+    if !opt(req,"dry_run") {
+        if cmd == "CreateSavedSearch" { e.db.define("saved",key,row)? }
+        else { e.db.exec("UPDATE named SET name=?,entry=? WHERE collection='saved' AND name=?",[s.name.clone(),row.clone(),key.clone()])? }
+    }
+    .Ok(payload("SavedSearchData","search",row))
+}

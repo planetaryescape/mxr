@@ -1,0 +1,172 @@
+namespace mxr
+
+priv fn todo_source_name(source:str) -> str {
+    match source {
+        "schema"=>"schema.org markup in the email"
+        "ics"=>"the calendar invite"
+        "attachment"=>"an attachment in the email"
+        "table"=>"the lead-time table"
+        "model"=>"a model"
+        "user"=>"you"
+        _=>"a pattern in the email"
+    }
+}
+
+priv fn todo_field_data(t:Todo) -> str {
+    let items=t.fields.clone()
+    items.sort_by_key(todo_field_key)
+    let rows:Vec<str> = []
+    for f in items {
+        let fields:Vec<str> = ["\"checked\":${f.checked}"]
+        if !f.evidence.is_empty() { fields.push(field("evidence",f.evidence)) }
+        fields.push(field("field",f.field))
+        fields.push(field("source",f.source))
+        fields.push(field("source_label",todo_source_name(f.source)))
+        rows.push(object(fields))
+    }
+    array(rows)
+}
+
+priv fn local_time(at:i64) -> Result<i64,str> needs { Platform } {
+    .Ok(at+zone_offset("",at)?)
+}
+
+priv fn todo_day(text:str) -> Result<str,str> needs { Platform } {
+    .Ok(format_date(local_time(datetime_seconds(text)?)?,13).replace("  "," "))
+}
+
+priv fn effective_surface(t:Todo) -> str {
+    first_text([t.scheduled_for.clone(),t.surface_at.clone()])
+}
+
+priv fn todo_when(t:Todo,now:i64) -> Result<str,str> needs { Platform } {
+    if t.state=="done" && !t.done_at.is_empty() { return .Ok("done ${todo_day(t.done_at)?}") }
+    if t.dedup.starts_with("record-renewal|") && !t.due_at.is_empty() {
+        for f in t.fields { if f.field=="due_at" && !f.checked { return .Ok("estimated renewal ${todo_day(t.due_at)?}") } }
+    }
+    let surface=effective_surface(t)
+    if !surface.is_empty() && datetime_seconds(surface)?>now {
+        let label="shows up ${todo_day(surface)?}"
+        let target=first_text([t.act_by_at.clone(),t.due_at.clone()])
+        if target.is_empty() { return .Ok(move label) }
+        return .Ok("$label · act by ${todo_day(target)?}")
+    }
+    if t.due_at.is_empty() { return .Ok(if t.act_by_at.is_empty() { "no date" } else { "act now" }) }
+    let due=datetime_seconds(t.due_at)?
+    let day=todo_day(t.due_at)?
+    if t.kind=="verify" { return .Ok("link expires $day ${format_date(local_time(due)?,10)}") }
+    if due<now { return .Ok("was due $day") }
+    if !t.act_by_at.is_empty() && date_days(local_time(datetime_seconds(t.act_by_at)?)?)!=date_days(local_time(due)?) {
+        return .Ok("act by ${todo_day(t.act_by_at)?} · due $day")
+    }
+    .Ok("act by $day")
+}
+
+priv fn todo_why(t:Todo) -> str {
+    if !todo_evidence(t,"asks_provenance").is_empty() { return t.reason.clone() }
+    let reason=t.reason.trim()
+    let end=reason.len()
+    while end>0 && reason.byte(end-1)=='.' { end-=1 }
+    "Here because: ${reason[0..end]}."
+}
+
+priv fn todo_next(t:Todo) -> str {
+    if t.state!="open" { return "" }
+    if t.dedup.starts_with("record-renewal|") { return "Review the plan, price and renewal date with the provider." }
+    match t.kind {
+        "bill" | "payment_failed"=>"When the receipt arrives, mxr quotes it here for you to confirm."
+        "verify"=>"Lets go by itself once the link expires."
+        "rsvp"=>if t.origin=="ics" { "Ticks itself off when mxr sees your answer to the invite." } else { "" }
+        "renewal" | "sign"=>"When the confirmation arrives, mxr quotes it here for you to confirm."
+        _=>""
+    }
+}
+
+priv fn todo_action(t:Todo) -> str {
+    if t.action_url.is_empty() { return "null" }
+    let verb=match t.kind {
+        "bill"=>"pay"
+        "payment_failed"=>"update payment"
+        "renewal" | "document"=>"renew"
+        "verify"=>"verify"
+        "sign"=>"sign"
+        "rsvp"=>"reply"
+        _=>"do it"
+    }
+    let fields:Vec<str> = []
+    if !t.action_domain.is_empty() { fields.push(field("domain",t.action_domain)) }
+    fields.push(field("kind","open_email"))
+    fields.push(field("label","Open email to $verb"))
+    if !t.source_message_id.is_empty() { fields.push(field("message_id",t.source_message_id)) }
+    fields.push("\"trusted\":false")
+    fields.push(field("url",t.action_url))
+    object(fields)
+}
+
+priv fn todo_amount(t:Todo) -> str {
+    let minor=t.amount_minor ?? return "null"
+    let display=format_money(minor,t.currency)
+    if t.dedup.starts_with("record-renewal|") {
+        for f in t.fields { if f.field=="amount" && !f.checked { display="Estimated $display" } }
+    }
+    object([field("currency",t.currency),field("display",display),"\"minor\":$minor"])
+}
+
+priv fn todo_touched(t:Todo) -> bool {
+    t.user_touched || t.origin=="manual" || t.origin=="handoff" || !t.scheduled_for.is_empty()
+}
+
+priv fn todo_revision(t:Todo,looks:str,fields:str,action:str,amount:str) -> Result<str,str> needs { Platform } {
+    let evidence="null"
+    if !t.resolution.is_empty() {
+        let c=std.json.Cursor.new(t.resolution)
+        evidence=array([field_json(c,"message_id"),field_json(c,"quote"),field_json(c,"action"),field_json(c,"proposed_due_at")])
+    }
+    sha256(array([optional_string(t.source_message_id),quote(t.title),quote(t.kind),quote(t.verb),optional_string(t.counterparty),amount.clone(),
+        optional_string(t.due_at),optional_string(t.act_by_at),optional_string(t.scheduled_for),looks.clone(),move evidence,fields.clone(),action.clone()]))
+}
+
+priv fn todo_data(db:Store,task:Todo,now:i64,decorate:bool) -> Result<str,str> needs { Platform } {
+    let t=task.clone()
+    if t.resolution.is_empty() { t.resolution=current_resolution(db,t.id)? }
+    let label=todo_evidence(t,"requester")
+    if label.is_empty() && t.kind=="promise" && !t.counterparty.is_empty() { label="you promised ${t.counterparty}" }
+    let fields=todo_field_data(t)
+    let amount=todo_amount(t)
+    let action=todo_action(t)
+    let looks="null"
+    if !t.looks_done_reason.is_empty() {
+        let details:Vec<str> = []
+        if !t.looks_done_id.is_empty() { details.push(field("message_id",t.looks_done_id)) }
+        details.push(field("reason",t.looks_done_reason))
+        looks=object(details)
+    }
+    let overdue= !t.due_at.is_empty() && datetime_seconds(t.due_at)?<now
+    let values:Vec<str> = [field("id",t.id),field("account_id",t.account_id),field("kind",t.kind),field("verb",t.verb),field("title",t.title),field("state",t.state),field("origin",t.origin),
+        field("why",todo_why(t)),field("when_label",todo_when(t,now)?),"\"overdue\":$overdue","\"fields\":$fields","\"user_touched\":${todo_touched(t)}",field("created_at",t.created_at),field("updated_at",t.updated_at)]
+    let raw=std.json.Cursor.new(std.json.encode(t))
+    for key in ["counterparty","due_at","due_words","act_by_at","surface_at","scheduled_for","relevant_until","catchup","thread_id","source_message_id","source_date","source_filed_at","surfaced_at","expired_at","done_at","dismissed_at"] {
+        let value=arg(raw,key)
+        if !value.is_empty() { values.push(field(key,value)) }
+    }
+    if !label.is_empty() { values.push(field("person_label",label)) }
+    let next=todo_next(t)
+    if !next.is_empty() { values.push(field("next",next)) }
+    if action!="null" { values.push("\"action\":$action") }
+    if looks!="null" { values.push("\"looks_done\":$looks") }
+    if amount!="null" { values.push("\"amount\":$amount") }
+    if !t.resolution.is_empty() { values.push("\"resolution\":${t.resolution}") }
+    let surface=effective_surface(t)
+    if !surface.is_empty() && !t.due_at.is_empty() {
+        let start=datetime_seconds(surface)?
+        let end=datetime_seconds(t.due_at)?
+        let fill=if end<=start { 1.0 } else { std.f64.clamp((now-start).to_f64()/(end-start).to_f64(),0.0,1.0) }
+        values.push("\"runway\":${std.json.encode(fill)}")
+    }
+    if decorate {
+        let revision=todo_revision(t,looks,fields,action,amount)?
+        values.push(field("seen_revision",revision))
+        values.push("\"unread\":${row_unread(db,t.account_id,"todo",t.id,revision)?}")
+    }
+    .Ok(object(values))
+}

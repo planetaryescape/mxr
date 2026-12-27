@@ -1,0 +1,84 @@
+namespace mxr
+
+priv struct DigestCut {
+    at:i64
+    previous:i64
+    next:i64
+    label:str
+    future:str
+    title:str
+    times:Vec<str>
+}
+
+priv fn parse_cuts(options:toml.Value) -> Option<Vec<i64>> {
+    let entries=options.get_array("cuts") ?? return .None
+    if entries.is_empty() || entries.len()>4 { return .None }
+    let times:Vec<i64> = []
+    for item in entries {
+        let label=if item is .Str(value) { value.trim() } else { return .None }
+        let (hours,minutes)=pair(label,":")
+        if hours.len()>2 || minutes.len()>2 || !decimal_digits(hours) || !decimal_digits(minutes) { return .None }
+        let h=std.num.parse_i64(hours) ?? return .None
+        let m=std.num.parse_i64(minutes) ?? return .None
+        if h>23 || m>59 { return .None }
+        let seconds=h*3600+m*60
+        if times.contains(seconds) { return .None }
+        times.push(seconds)
+    }
+    times.sort()
+    .Some(move times)
+}
+
+priv fn local_label(time:i64) -> Result<str,str> needs { Platform } {
+    .Ok(format_date(time+zone_offset("",time)?,10))
+}
+
+priv fn day_period(time:i64) -> str {
+    let hour=(time-date_days(time)*86400)/3600
+    if hour<12 { "morning" } else if hour<17 { "afternoon" } else { "evening" }
+}
+
+priv fn digest_cut(cuts:Vec<i64>,now:i64,requested:i64) -> Result<DigestCut,str> needs { Platform } {
+    let reference=std.num.min(now,requested)
+    let day=date_days(reference+zone_offset("",reference)?)
+    let times:Vec<str> = []
+    let instants:Vec<i64> = []
+    for time in cuts {
+        times.push(format_date(time,10))
+        for i in 0..4 {
+            let at=local_candidate("",(day+i.to_i64()-2)*86400+time)?
+            if !instants.contains(at.at) { instants.push(at.at) }
+        }
+    }
+    instants.sort()
+    let at=reference
+    let previous=at-86400
+    let next=at+86400
+    for i in 0..instants.len() {
+        if instants[i]>reference { next=instants[i]; break }
+        at=instants[i]
+        previous=if i==0 { at-86400 } else { instants[i-1] }
+    }
+    let local=at+zone_offset("",at)?
+    let today=date_days(now+zone_offset("",now)?)
+    let weekday=pair(format_date(local,7)," ")
+    let (name,_)=weekday
+    let prefix=if today==date_days(local) { "This" } else if today==date_days(local)+1 { "Yesterday" } else { name.clone() }
+    let title="$prefix ${day_period(local)}'s digest"
+    .Ok(DigestCut {at,previous,next,label:format_date(local,10),future:local_label(next)?,title:move title,times:move times})
+}
+
+priv fn cut_data(c:DigestCut) -> str needs { Platform } {
+    object([field("at",format_date(c.at,0)),field("label",c.label),field("title",c.title),field("previous_at",format_date(c.previous,0)),
+        field("next_at",format_date(c.next,0)),field("next_label",c.future),"\"cuts\":${std.json.encode(c.times)}"])
+}
+
+priv fn digest_token(ids:Vec<str>,at:i64) -> Result<str,str> needs { Platform } {
+    let sorted=ids.clone()
+    sorted.sort()
+    let bytes=std.bytes.Bytes.new()
+    bytes.push_u64_be(if at>=0 { at.to_u64() } else { 0xffffffffffffffffu64-(-1-at).to_u64() })
+    for id in sorted { bytes.push_str(id); bytes.push_byte(0) }
+    let hash=sha256(bytes.view_of())?
+    .Ok(hash[0..16].clone())
+}

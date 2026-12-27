@@ -1,0 +1,33 @@
+namespace mxr
+
+priv fn reading_detail(mut e:Engine,key:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let n=newsletter(e.db,key)?
+    ensure_assessed(mut e,n.mail.account_id)?
+    let db=e.db
+    let now=Platform.seconds()
+    let (wpm,measured)=reading_pace(db)?
+    let src=periodical(e,n.mail,now)?
+    let item=reading_item(db,n,src,ReadingTime {now:now,wpm:wpm})?
+    let progress=std.json.Cursor.new(item).f64_or("progress",0.0) ?? 0.0
+    let id="${n.mail.id}:${n.index}"
+    let marks=db.query("SELECT contents FROM highlights WHERE item=? ORDER BY created,id",[id.clone()])?
+    let fields:Vec<str> = ["\"item\":$item","\"source_data\":${src.data}","\"paragraphs\":${std.json.encode(n.story.paragraphs)}","\"highlights\":${array(marks)}","\"pace_wpm\":$wpm"]
+    let html=reading_fragment(db.mail(n.mail.id)?.html,"",n.story.words)?
+    add_text(mut fields,"html",html)
+    let words=n.words
+    if db.one("SELECT json_object('article',article,'error',error,'words',words) FROM reading_articles WHERE item=?",[id.clone()])? is .Some(raw) {
+        let a=std.json.Cursor.new(raw)
+        let article=arg(a,"article")
+        if !article.is_empty() {
+            words=numeric(a,"words",words)
+            let saved=db.one("SELECT json_set(?,'$.minutes',CAST(? AS INTEGER))",[article.clone(),"${reading_minutes(words,wpm)}"])? ?? return .Err("Unreadable saved article")
+            fields.push("\"article\":$saved")
+        }
+        add_text(mut fields,"article_error",arg(a,"error"))
+    }
+    if db.one("SELECT details FROM marginalia WHERE item=?",[id.clone()])? is .Some(details) { fields.push("\"marginalia\":$details") }
+    let left=std.f64.round(words.to_f64()*(1.0-progress)).to_u64()
+    let minutes=if left==0 { 0u64 } else { reading_minutes(left,wpm) }
+    fields.push("\"minutes_left\":$minutes")
+    .Ok(payload("ReadingItem","item",object(fields)))
+}

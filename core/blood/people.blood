@@ -1,0 +1,77 @@
+namespace mxr
+
+priv fn person_email(value:str) -> Result<str,str> needs { Platform } {
+    let email=lower(value.trim())
+    while email.starts_with("person:") { email=pair(email,":").1.clone() }
+    if !email.contains("@") || (matching(r"\s",email)?) { return .Err("\"$email\" is not an email address") }
+    .Ok(move email)
+}
+
+priv fn person_primary(db:Store,account:str,address:str) -> Result<str,str> needs { Platform } {
+    .Ok(db.one("SELECT person FROM people_links WHERE account=? AND email=?",[account.clone(),address.clone()])? ?? lower(address))
+}
+
+priv fn person_addresses(db:Store,account:str,address:str) -> Result<Vec<str>,str> needs { Platform } {
+    let primary=person_primary(db,account,person_email(address)?)?
+    let addresses:Vec<str> = [primary.clone()]
+    for email in db.query("SELECT email FROM people_links WHERE account=? AND person=? ORDER BY email",[account.clone(),primary.clone()])? { addresses.push(email.clone()) }
+    .Ok(move addresses)
+}
+
+priv fn person_ref(addresses:Vec<str>,name:str) -> str {
+    let fields:Vec<str> = [field("id",addresses[0]),"\"addresses\":${std.json.encode(addresses)}"]
+    add_text(mut fields,"name",name)
+    object(fields)
+}
+
+priv fn person_thread_ids(db:Store,account:str,addresses:Vec<str>,since:i64,limit:u64) -> Result<Vec<str>,str> needs { Platform } {
+    let from="lower(sender) IN (SELECT value FROM json_each(?2))"
+    let sent="outbound=1 AND EXISTS(SELECT 1 FROM json_each(recipients) WHERE lower(json_extract(value,'$.email')) IN (SELECT value FROM json_each(?2)))"
+    db.query("SELECT thread FROM mail_facts WHERE account=?1 AND ts>=CAST(?3 AS INTEGER) AND flags&48=0 AND ($from OR $sent) GROUP BY thread ORDER BY max(ts) DESC,thread LIMIT $limit",[account.clone(),std.json.encode(addresses),"$since"])
+}
+
+priv fn store_person(db:Store,account:str,addresses:Vec<str>,changed:Vec<str>) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM people_links WHERE account=?1 AND (email IN (SELECT value FROM json_each(?2) UNION SELECT value FROM json_each(?3)) OR person IN (SELECT value FROM json_each(?2) UNION SELECT value FROM json_each(?3)))",[account.clone(),std.json.encode(addresses),std.json.encode(changed)])?
+    db.exec("INSERT INTO people_links SELECT ?1,value,?2 FROM json_each(?3) WHERE key>0",[account.clone(),addresses[0].clone(),std.json.encode(addresses)])
+}
+
+priv fn change_person(e:Engine,req:std.json.Cursor,account:str,merge:bool) -> Result<str,str> needs { Platform } {
+    let _=e.cfg.index(account)?
+    let dry=opt(req,"dry_run")
+    let changed:Vec<str> = []
+    let addresses:Vec<str> = []
+    if merge {
+        addresses=person_addresses(e.db,account,arg(req,"into"))?
+        for address in strings(req,"addresses") {
+            for email in person_addresses(e.db,account,address)? {
+                if !addresses.contains(email) { addresses.push(email.clone()); changed.push(email.clone()) }
+            }
+        }
+        if changed.is_empty() { return .Err("Nothing to merge: those addresses are already ${addresses[0]}.") }
+    } else {
+        let address=person_email(arg(req,"address"))?
+        for email in person_addresses(e.db,account,address)? {
+            if email!=address { addresses.push(email.clone()) }
+        }
+        if addresses.is_empty() { return .Err("$address is not merged with anyone.") }
+        changed.push(move address)
+    }
+    let name=e.db.one("SELECT display FROM known_contacts WHERE account=?1 AND email IN (SELECT value FROM json_each(?2)) AND trim(display)!='' ORDER BY email=?3 DESC,email LIMIT 1",[account.clone(),std.json.encode(addresses),addresses[0].clone()])? ?? ""
+    let label=first_text([name.clone(),addresses[0].clone()])
+    let ids=person_thread_ids(e.db,account,addresses,Platform.seconds()-63072000,4294967295)?
+    let n=addresses.len()
+    let summary=if dry && n==1 { "Would leave $label with one address." }
+        else if dry { "Would make $label one person with $n addresses: ${std.text.join(addresses,", ")}." }
+        else if n==1 { "$label has one address now." }
+        else { "$label is now one person with $n addresses." }
+    if !dry {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(store_person(e.db,account,addresses,changed))?
+    }
+    .Ok(payload("PersonMerge","merge",object([field("account_id",account),"\"person\":${person_ref(addresses,name)}","\"changed\":${std.json.encode(changed)}","\"thread_count\":${ids.len()}","\"dry_run\":$dry",field("summary",summary)])))
+}
+
+priv fn merge_suggestions(db:Store,account:str) -> Result<Vec<str>,str> needs { Platform } {
+    let source="SELECT k.account,k.email,trim(k.display) AS name,k.outbound,coalesce(p.person,k.email) AS person FROM known_contacts k LEFT JOIN people_links p ON p.account=k.account AND p.email=k.email WHERE (?1='' OR k.account=?1) AND k.outbound>0 AND coalesce(k.list_id,'')='' AND trim(k.display)!='' AND instr(k.display,'@')=0"
+    db.query("SELECT json_object('account_id',account,'name',min(name),'addresses',json_group_array(email ORDER BY outbound DESC,email),'reason','Same name, and you''ve written to both.') FROM ($source) GROUP BY account,lower(name) HAVING count(DISTINCT person)>1 ORDER BY account,lower(name)",[account.clone()])
+}

@@ -1,0 +1,66 @@
+namespace mxr
+
+priv fn set_json(raw: str,key: str,value: str) -> Result<str,str> {
+    let c=std.json.Cursor.new(raw)
+    let fields: Vec<str> = []
+    while (c.next_field() ?? return .Err("Expected a JSON object")) is .Some(item) {
+        let name=item.key_str() ?? return .Err("Invalid JSON key")
+        if name==key { continue }
+        let bytes=item.value.raw() ?? return .Err("Invalid JSON object field")
+        fields.push("${quote(name)}:${std.text.from_utf8_lossy(bytes)}")
+    }
+    fields.push("${quote(key)}:$value")
+    .Ok(object(fields))
+}
+
+priv fn upload_resource(mut s: Stream,file: Resource,bytes: [u8]) -> Result<(),str> needs { Platform } {
+    if file.length_bytes!=bytes.len || file.sha256!=sha256(bytes)? { return .Err("Attachment changed after review") }
+    let owner="${field("draft_id",file.draft_id)},${field("account_id",file.account_id)},${field("resource_id",file.id)}"
+    let _=rpc(mut s,13,object([field("type","Request"),field("cmd","BeginDraftAttachment"),"\"metadata\":${std.json.encode(file)}"]))?
+    let at:u64=0
+    while at<bytes.len {
+        let end=std.num.min(at+CHUNK_LIMIT,bytes.len)
+        let encoded=std.enc.base64_str(bytes[at..end],.Standard)
+        let _=rpc(mut s,14,object([field("type","Request"),field("cmd","WriteDraftAttachmentChunk"),owner.clone(),"\"offset\":$at",field("data_base64",encoded)]))?
+        at=end
+    }
+    let receipt=rpc(mut s,15,object([field("type","Request"),field("cmd","FinalizeDraftAttachment"),move owner]))?
+    let saved=std.json.decode<Resource>(field_json(std.json.Cursor.new(receipt),"metadata")) ?? return .Err("Missing attachment receipt")
+    if saved!=file { return .Err("Attachment receipt does not match the upload") }
+    .Ok(())
+}
+
+priv fn attach_files(mut s: Stream,o: Options) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let id=o.word(2)
+    if o.words.len()<4 { return .Err("Use drafts attach DRAFT FILE...") }
+    let dry=o.flags.contains("--dry-run")
+    let response=rpc(mut s,10,object([field("type","Request"),field("cmd","GetDraft"),field("draft_id",id),field("account_id",o.get("--account"))]))?
+    let raw=field_json(std.json.Cursor.new(response),"draft")
+    let d=std.json.Cursor.new(raw)
+    let revision=numeric(d,"revision",0)
+    if revision==0 || (!dry || o.values.contains("--expected-revision")) && number(o.get("--expected-revision"))!=revision {
+        return .Err("Draft revision changed. Preview the current draft and pass --expected-revision.")
+    }
+    let account=arg(d,"account_id")
+    let files: Vec<Resource> = []
+    let declarations: Vec<str> = []
+    let attached=std.json.decode<Vec<Resource>>(field_json(d,"managed_attachments")) ?? return .Err("Missing managed attachment list")
+    for i in 3..o.words.len() {
+        let path=o.word(i)
+        let name=basename(path)
+        let bytes=std.sys.Fs.read_regular_bounded(path,DRAFT_LIMIT) ?? return .Err("Attachment must be a regular file of at most 25 MiB")
+        let file=Resource { id:new_id()?,draft_id:id.clone(),account_id:account.clone(),filename:name.clone(),mime_type:mime_type_for(name),length_bytes:bytes.len(),sha256:sha256(bytes.view_of())? }
+        valid_resource(file)?
+        declarations.push(object([field("filename",name),"\"length_bytes\":${file.length_bytes}"]))
+        files.push(move file)
+    }
+    if dry { return .Ok(object(["\"dry_run\":true",field("draft_id",id),"\"expected_revision\":$revision","\"attachments\":${array(declarations)}"])) }
+    for i in 0..files.len() {
+        let bytes=std.sys.Fs.read_regular_bounded(o.word(i+3),DRAFT_LIMIT) ?? return .Err("Cannot read attachment")
+        upload_resource(mut s,files[i],bytes.view_of())?
+        attached.push(files[i].clone())
+    }
+    let updated=set_json(raw,"managed_attachments",std.json.encode(attached))?
+    let saved=rpc(mut s,16,object([field("type","Request"),field("cmd","UpdateDraft"),"\"draft\":$updated"]))?
+    .Ok(object(["\"dry_run\":false","\"draft\":${field_json(std.json.Cursor.new(saved),"draft")}"]))
+}

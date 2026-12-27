@@ -1,0 +1,121 @@
+namespace mxr
+
+priv fn shipment_data(row:Shipment,ids:Vec<str>) -> str needs { Platform } {
+    let items:Vec<str> = []
+    for v in row.items {
+        let fields:Vec<str> = [field("name",v.name)]
+        if v.quantity is .Some(q) { fields.push("\"quantity\":$q") }
+        items.push(object(fields))
+    }
+    let fields:Vec<str> = [field("id",row.id),field("account_id",row.account),field("status",row.status),
+        "\"items\":${array(items)}","\"confidence\":${std.json.encode(row.confidence)}",field("source",row.source),
+        field("last_event_at",format_date(row.last,0)),field("created_at",format_date(row.created,0)),field("updated_at",format_date(row.updated,0)),
+        "\"message_ids\":${std.json.encode(ids)}"]
+    for (name,value) in [("merchant",row.merchant.clone()),("carrier",row.carrier.clone()),("tracking_number",row.tracking.clone()),("tracking_url",row.url.clone()),("order_number",row.order.clone()),
+        ("eta_from",row.eta_from.clone()),("eta_until",row.eta_until.clone()),("thread_id",row.thread.clone())] {
+        if !value.is_empty() { fields.push(field(name,value)) }
+    }
+    for (name,time) in [("delivered_at",row.delivered),("resolved_at",row.resolved),("dismissed_at",row.dismissed)] {
+        if time>0 { fields.push(field(name,format_date(time,0))) }
+    }
+    object(fields)
+}
+
+priv fn shipment_list(db:Store,account:str,filter:str) -> Result<str,str> needs { Platform } {
+    let predicate=match filter {
+        "delivered"=>"dismissed=0 AND delivered!=0 ORDER BY delivered DESC"
+        "dismissed"=>"dismissed!=0 ORDER BY dismissed DESC"
+        "all"=>"dismissed=0 ORDER BY last DESC"
+        _=>"dismissed=0 AND delivered=0 ORDER BY last DESC"
+    }
+    let rows=db.query("SELECT data FROM deliveries WHERE (?1='' OR account=?1) AND $predicate",[account.clone()])?
+    let out:Vec<str> = []
+    let now=Platform.seconds()
+    for raw in rows {
+        let row=decode_shipment(raw)?
+        if filter!="delivered" && filter!="dismissed" && filter!="all" && quiet_at(row)<=now { continue }
+        out.push(shipment_data(row,shipment_ids(db,row.id)?))
+    }
+    .Ok(payload("Deliveries","deliveries",array(out)))
+}
+
+priv fn remember_dismissal(e:Engine,row:Shipment,ids:Vec<str>) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    for i in 0..std.num.min(4u64,ids.len()) {
+        let m=e.db.message(ids[i])?
+        let input=shipment_input(m,e.db.mail(m.id)?,e.data_dir)?
+        input.received=Platform.date(m.date)
+        let signal=detect_delivery(e.parcels,input)?
+        let shape=delivery_shape(input,signal)
+        e.db.exec("INSERT INTO delivery_dismissals VALUES(?,?,?,?,?) ON CONFLICT(delivery,email,subject) DO UPDATE SET shape=excluded.shape",
+            [row.id.clone(),row.account.clone(),lower(m.author.email),delivery_template(m.subject),"$shape"])?
+    }
+    .Ok(())
+}
+
+priv fn change_shipment(e:Engine,mut row:Shipment,ids:Vec<str>,command:str,dry:bool) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let now=Platform.seconds()
+    match command {
+        "ResolveDelivery"=>{
+            if row.delivered==0 { row.closed=row.status.clone(); row.delivered=now }
+            if row.resolved==0 { row.resolved=now }
+            row.status="delivered"
+        }
+        "DismissDelivery"=>{
+            row.dismissed=now
+            if !dry { remember_dismissal(e,row,ids)? }
+        }
+        "ReopenDelivery"=>{
+            if row.dismissed>0 {
+                row.dismissed=0
+                if !dry { e.db.exec("DELETE FROM delivery_dismissals WHERE delivery=?",[row.id.clone()])? }
+            } else {
+                if row.closed.is_empty() || e.db.scalar("SELECT count(*) FROM delivery_messages WHERE delivery=? AND stage='delivered'",[row.id.clone()])?>0 {
+                    return .Err("nothing to reopen: this delivery was not dismissed or marked by hand")
+                }
+                row.status=row.closed.clone()
+                row.closed=""
+                row.delivered=0
+                row.resolved=0
+            }
+        }
+        _=>return .Err("Invalid delivery action")
+    }
+    row.updated=now
+    if dry { return .Ok(()) }
+    store_delivery(e.db,row)?
+    invalidate_assessments(e.db,row.account)
+}
+
+priv fn delivery_request(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let command=arg(req,"cmd")
+    let dry=opt(req,"dry_run")
+    if command=="ScanDeliveries" {
+        let days=numeric(req,"since_days",90)
+        if days>4294967295 { return .Err("Delivery scan window is too large") }
+        let since=Platform.seconds()-days.to_i64()*86400
+        let ids=e.db.query("SELECT id FROM messages WHERE (?1='' OR account=?1) AND unixepoch(date)>=CAST(?2 AS INTEGER) ORDER BY date,rowid",[account.clone(),"$since"])?
+        let summary=scan_shipments(mut e,account,ids,dry,true)?
+        return .Ok(payload("DeliveryScan","summary",std.json.encode(summary)))
+    }
+    if command=="ListDeliveries" {
+        drain_deliveries(mut e,account)?
+        return shipment_list(e.db,account,arg(req,"filter"))
+    }
+    let id=arg(req,"delivery_id")
+    if command=="DismissDelivery" && !dry && e.db.scalar("SELECT count(*) FROM deliveries WHERE id=?",[id.clone()])?==0 { return .Ok(data("Ack","")) }
+    let row=load_delivery(e.db,id)?
+    if !account.is_empty() && row.account!=account { return .Err("Delivery is outside the selected account") }
+    let ids=shipment_ids(e.db,id)?
+    if command!="GetDelivery" {
+        if command=="DismissDelivery" && !dry && e.parcels.stages.names.is_empty() { e.parcels=parcel_books() }
+        if dry { change_shipment(e,mut row,ids,command,true)? }
+        else {
+            e.db.exec("BEGIN IMMEDIATE",[])?
+            e.db.finish(change_shipment(e,mut row,ids,command,false))?
+            publish(mut e.journal,"ModesChanged",field("account_id",row.account))
+            if command=="DismissDelivery" { return .Ok(data("Ack","")) }
+            if command=="ResolveDelivery" { ids=[] }
+        }
+    }
+    .Ok(payload("Delivery","delivery",shipment_data(row,ids)))
+}

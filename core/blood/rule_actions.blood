@@ -1,0 +1,132 @@
+namespace mxr
+
+priv fn treatment_name(value:str) -> Result<str,str> {
+    match lower(value) {
+        "messages" => .Ok("messages")
+        "notices" | "updates" => .Ok("updates")
+        "newsletters" | "reading" => .Ok("reading")
+        _ => .Err("Expected messages, updates or reading")
+    }
+}
+
+priv fn parse_action(db:Store,text:str) -> Result<str,str> needs { Platform } {
+    let split=text.find(":") ?? text.len()
+    let key=lower(text[0..split].clone())
+    if split==text.len() {
+        let kind=match key {
+            "archive" | "trash" | "spam" | "star" => key.clone()
+            "mark-read" | "read" => "mark_read"
+            "mark-unread" | "unread" => "mark_unread"
+            _ => return .Err("Unsupported rule action: $text")
+        }
+        return .Ok(object([field("type",kind)]))
+    }
+    let value=text[split+1..text.len()].clone().trim()
+    if value.is_empty() { return .Err("Missing value for $key") }
+    let kind=match key {
+        "move" => "move"
+        "label" | "add-label" => "add_label"
+        "unlabel" | "remove-label" => "remove_label"
+        "add-category" | "remove-category" => {
+            let id=db.one("SELECT id FROM categories WHERE id=?1 OR sort_key=?2 ORDER BY id=?1 DESC LIMIT 1",[value.clone(),normalized(value,true)?])? ?? return .Err("Unknown category '$value'")
+            return .Ok(object([field("type",key.replace("-","_")),field("category_id",id)]))
+        }
+        "treatment" => return .Ok(object([field("type","set_treatment"),field("treatment",treatment_name(value)?)]))
+        "shell" => return .Ok(object([field("type","shell_hook"),field("command",value)]))
+        _ => return .Err("Unsupported action: $text")
+    }
+    .Ok(object([field("type",kind),field("label",value)]))
+}
+
+priv fn parse_actions(db:Store,text:str) -> Result<str,str> needs { Platform } {
+    let parts=if text.trim().starts_with("[") {
+        std.json.decode<Vec<str>>(text) ?? return .Err("Expected a JSON list of rule actions")
+    } else { text.replace(";",",").split(",") }
+    let actions:Vec<str> = []
+    for part in parts {
+        if !part.trim().is_empty() { actions.push(parse_action(db,part.trim())?) }
+    }
+    if actions.is_empty() { return .Err("A rule needs at least one action") }
+    .Ok(array(actions))
+}
+
+priv fn actions_text(raw:str) -> Result<str,str> {
+    let parts:Vec<str> = []
+    let json=false
+    for text in json_items(raw)? {
+        let a=std.json.Cursor.new(text)
+        let kind=arg(a,"type")
+        let key=kind.replace("_","-")
+        let part=match kind {
+            "archive" | "trash" | "spam" | "star" | "mark_read" | "mark_unread" => key.clone()
+            "add_label" | "remove_label" | "move" => "$key:${arg(a,"label")}"
+            "add_category" | "remove_category" => "$key:${arg(a,"category_id")}"
+            "set_treatment" => "treatment:${arg(a,"treatment")}"
+            "shell_hook" => "shell:${arg(a,"command")}"
+            _ => return .Err("This rule has actions that cannot be edited as a form")
+        }
+        if part.contains(",") || part.contains(";") { json=true }
+        parts.push(move part)
+    }
+    .Ok(if json { std.json.encode(parts) } else { std.text.join(parts,",") })
+}
+
+priv fn action_class(kind:str) -> str {
+    match kind {
+        "add_category" | "remove_category" => "category"
+        "set_treatment" => "treatment"
+        _ => "mail"
+    }
+}
+
+priv fn has_rule_class(rule:std.json.Cursor,class:str) -> Result<bool,str> {
+    let actions=rule.field("actions") ?? return .Ok(false)
+    while (actions.next_elem() ?? return .Err("Invalid rule actions")) is .Some(a) {
+        if action_class(arg(a,"type"))==class { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn rule_wait(a:std.json.Cursor) -> Result<i64,str> needs { Platform } {
+    let d=a.field("duration") ?? return .Err("Missing snooze duration")
+    let kind=arg(d,"type")
+    if kind=="until" { return datetime_seconds(arg(d,"date")) }
+    if kind!="hours" && kind!="days" { return .Err("Invalid snooze duration") }
+    let count=numeric(d,"count",0)
+    if count==0 || count>4294967295 { return .Err("Invalid snooze duration") }
+    .Ok(Platform.seconds()+count.to_i64()*if kind=="hours" { 3600 } else { 86400 })
+}
+
+priv fn validate_rule(db:Store,r:std.json.Cursor) -> Result<(),str> needs { Platform } {
+    if arg(r,"name").trim().is_empty() || arg(r,"id").is_empty() { return .Err("Missing rule name or ID") }
+    let _=std.json.decode<i32>(field_json(r,"priority")) ?? return .Err("Expected a signed 32-bit rule priority")
+    let _=std.json.decode<bool>(field_json(r,"enabled")) ?? return .Err("Expected rule enabled state")
+    let _=datetime_seconds(arg(r,"created_at"))?
+    let _=datetime_seconds(arg(r,"updated_at"))?
+    let actions=json_items(field_json(r,"actions"))?
+    if actions.is_empty() { return .Err("Rule has no actions") }
+    let sorting=false
+    let categories:Map<str,str> = Map.new()
+    for text in actions {
+        let a=std.json.Cursor.new(text)
+        match arg(a,"type") {
+            "archive" | "trash" | "spam" | "star" | "mark_read" | "mark_unread" => {}
+            "move" | "add_label" | "remove_label" => if arg(a,"label").trim().is_empty() { return .Err("Missing label") }
+            "shell_hook" => if arg(a,"command").trim().is_empty() { return .Err("Missing command") }
+            "snooze" => { let _=rule_wait(a)? }
+            "set_treatment" => {
+                if sorting || arg(r,"account_id").is_empty() { return .Err("Sorting rules need an account and a single treatment") }
+                let _=treatment_name(arg(a,"treatment"))?
+                sorting=true
+            }
+            "add_category" | "remove_category" => {
+                let category=arg(a,"category_id")
+                if (categories.lookup(category) ?? arg(a,"type"))!=arg(a,"type") { return .Err("A rule cannot add and remove the same category") }
+                if db.scalar("SELECT count(*) FROM categories WHERE id=?",[category.clone()])?!=1 { return .Err("Unknown category") }
+                categories.insert(move category,arg(a,"type"))
+            }
+            _ => return .Err("Unsupported rule action")
+        }
+    }
+    check_condition(r.field("conditions") ?? return .Err("Missing rule conditions"),sorting,0)
+}

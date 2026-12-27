@@ -1,0 +1,120 @@
+namespace mxr
+
+priv fn reading_note(req:std.json.Cursor) -> Result<str,str> {
+    let note=arg(req,"note").trim()
+    if note.char_count()>2000 { return .Err("a note keeps at most 2000 characters") }
+    .Ok(move note)
+}
+
+priv fn highlight_content(n:Newsletter,id:str,origin:str,view:str,text:str,note:str,paragraph:str,now:i64) -> str needs { Platform } {
+    let m=n.mail
+    let fields:Vec<str> = [field("id",id),field("item_key","${m.id}:${n.index}"),field("message_id",m.id),field("account_id",m.account_id),
+        field("view",view),field("quote",text),field("origin",origin),field("title",n.title),field("source",source_label(m)),field("created_at",format_date(now,0))]
+    add_text(mut fields,"note",note)
+    add_text(mut fields,"url",n.url)
+    if paragraph!="null" { fields.push("\"paragraph\":$paragraph") }
+    object(fields)
+}
+
+priv fn insert_highlight(db:Store,contents:str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO highlights(id,item,message,account,contents,created) SELECT json_extract(?1,'$.id'),json_extract(?1,'$.item_key'),json_extract(?1,'$.message_id'),json_extract(?1,'$.account_id'),?1,unixepoch(json_extract(?1,'$.created_at'))",[contents.clone()])
+}
+
+priv fn save_highlight(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let text=arg(req,"quote").trim()
+    if text.is_empty() { return .Err("select the text to highlight first") }
+    if text.char_count()>4000 { return .Err("a highlight keeps at most 4000 characters") }
+    let note=reading_note(req)?
+    let view=if field_json(req,"view")=="null" { "issue" } else { arg(req,"view") }
+    if view!="issue" && view!="article" { return .Err("view is issue or article, not \"$view\"") }
+    let paragraph=field_json(req,"paragraph")
+    if paragraph!="null" && numeric(req,"paragraph",4294967296)>4294967295 { return .Err("Invalid paragraph number") }
+    let n=newsletter(db,arg(req,"item_key"))?
+    let row=highlight_content(n,new_id()?,"mxr",view,text,note,paragraph,Platform.seconds())
+    insert_highlight(db,row)?
+    .Ok(payload("ReadingHighlight","highlight",row))
+}
+
+priv fn change_highlight(db:Store,req:std.json.Cursor,remove:bool) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let id=arg(req,"highlight_id")
+    let dry=opt(req,"dry_run")
+    let note=if remove { "" } else { reading_note(req)? }
+    let before=db.one("SELECT contents FROM highlights WHERE id=?",[id.clone()])? ?? return .Err("No highlight $id; it may already be removed")
+    let old=std.json.Cursor.new(before)
+    let origin=arg(old,"origin")
+    if origin!="mxr" {
+        let place=if origin=="marginalia" { "Marginalia" } else { origin.clone() }
+        return .Err("made in $place; change it there")
+    }
+    let action=if remove { "remove" } else { "note" }
+    let updated=if remove { before.clone() } else {
+        db.one("SELECT json_patch(?1,json_object('note',nullif(?2,'')))",[before.clone(),note.clone()])? ?? return .Err("Cannot change this note")
+    }
+    let fields:Vec<str> = [field("action",action),"\"highlight\":$updated","\"dry_run\":$dry","\"undo_unavailable\":false"]
+    if !dry {
+        let mutation=new_id()?
+        if remove {
+            db.exec("DELETE FROM highlights WHERE id=?",[id.clone()])?
+        } else {
+            db.exec("UPDATE highlights SET contents=? WHERE id=?",[updated.clone(),id.clone()])?
+            add_text(mut fields,"previous_note",arg(old,"note"))
+        }
+        let expected=if remove { "" } else { updated.clone() }
+        let changes=object([field("before",before),field("after",expected)])
+        db.exec("INSERT INTO undo(id,kind,items,expires) VALUES(?,'highlight',?,unixepoch()+60)",[mutation.clone(),move changes])?
+        fields.push(field("mutation_id",mutation))
+    }
+    .Ok(payload("ReadingHighlightChanged","change",object(fields)))
+}
+
+priv fn edit_highlight(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    finish_text(db,change_highlight(db,req,arg(req,"cmd")=="RemoveHighlight"))
+}
+
+priv fn restore_highlight(db:Store,id:str,entry:std.json.Cursor,dry:bool) -> Result<str,str> needs { Platform } {
+    let before=arg(entry,"before")
+    let expected=arg(entry,"after")
+    let key=arg(std.json.Cursor.new(before),"id")
+    let current=db.one("SELECT contents FROM highlights WHERE id=?",[key.clone()])? ?? ""
+    if current!=expected { return .Err("The highlight changed after this action") }
+    if dry {
+        let preview=object([field("mutation_id",id),field("kind","highlight"),"\"targets\":[]","\"restores_desk_state\":true"])
+        return .Ok(payload("UndoPreview","preview",preview))
+    }
+    if expected.is_empty() { insert_highlight(db,before)? }
+    else { db.exec("UPDATE highlights SET contents=? WHERE id=?",[move before,move key])? }
+    db.exec("DELETE FROM undo WHERE id=?",[id.clone()])?
+    .Ok(data("Ack",""))
+}
+
+priv fn highlight_markdown(rows:Vec<str>) -> str {
+    let groups:Vec<str> = []
+    let index:Map<str,u64> = Map.new()
+    for raw in rows {
+        let h=std.json.Cursor.new(raw)
+        let title=arg(h,"title")
+        let source=arg(h,"source")
+        let key="${quote(title)}${quote(source)}"
+        let pos=index.lookup(key) ?? groups.len()
+        if pos==groups.len() {
+            index.insert(move key,pos)
+            let url=arg(h,"url")
+            let day=pair(arg(h,"created_at"),"T").0
+            let tail=if url.is_empty() { "" } else { " · <$url>" }
+            groups.push("\n## ${read_collapse(title)}\n\n${read_collapse(source)} · $day$tail\n")
+        }
+        groups[pos].push("\n")
+        for line in arg(h,"quote").split("\n") {
+            if !line.trim().is_empty() { groups[pos].push("> ${line.trim()}\n") }
+        }
+        let note=read_collapse(arg(h,"note"))
+        if !note.is_empty() { groups[pos].push("\nNote: $note\n") }
+    }
+    "# Newsletter highlights\n${std.text.join(groups,"")}"
+}
+
+priv fn export_highlights(db:Store,account:str) -> Result<str,str> needs { Platform } {
+    let rows=db.query("SELECT contents FROM highlights WHERE ?1='' OR account=?1 ORDER BY created,id",[account.clone()])?
+    .Ok(data("ReadingHighlights","\"highlights\":${array(rows)},${field("markdown",highlight_markdown(rows))}"))
+}

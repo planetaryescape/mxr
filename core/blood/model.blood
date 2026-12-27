@@ -1,0 +1,264 @@
+namespace mxr
+
+@derive(std.Json, Eq)
+pub struct Folder {
+    name: str
+    title: str = ""
+    color: str = ""
+    role: str
+}
+
+priv struct PreparedMessage {
+    envelope: Envelope
+    mail: Mail
+}
+
+priv struct Incoming {
+    folder: str
+    key: str
+    uid: str
+    flags: u32 = 0
+    external_id: str = ""
+    native_thread: str = ""
+    labels: Vec<str> = []
+    internal_date: str = ""
+    keywords: Vec<str> = []
+    raw: Vec<u8>
+    provided: Option<PreparedMessage> = .None
+}
+
+pub struct Snapshot {
+    folders: Vec<Folder> = []
+    items: Vec<Incoming> = []
+    cursor: str = ""
+    partial: bool = false
+    discard_after_commit: Vec<str> = []
+    removed: Vec<str> = []
+}
+
+priv fn folder_flags(role: str) -> u32 {
+    match lower(role) {
+        "drafts" => 4
+        "sent" => 8
+        "trash" => 16
+        "spam" | "junk" => 32
+        "archive" => 64
+        _ => 0
+    }
+}
+
+@derive(std.Json, Eq)
+priv struct Address {
+    email: str
+    name: Option<str> = .None
+}
+
+@derive(std.Json, Eq)
+pub struct Envelope {
+    id: str
+    account_id: str
+    provider_id: str
+    source_kind: str = ""
+    thread_id: str = ""
+    native_thread: str = ""
+    message_id_header: str
+    in_reply_to: str
+    references: Vec<str>
+    @std.Json(rename: "from")
+    author: Address
+    to: Vec<Address>
+    cc: Vec<Address>
+    bcc: Vec<Address> = []
+    subject: str
+    date: str
+    flags: u32
+    snippet: str
+    has_attachments: bool
+    size_bytes: u64
+    unsubscribe: Unsubscribe = Unsubscribe {}
+    link_count: u32 = 0
+    body_word_count: u32 = 0
+    label_provider_ids: Vec<str>
+    keywords: Vec<str> = []
+    folder: str
+    uid: str
+    filenames: Vec<str> = []
+}
+
+priv fn address_list(raw: str) -> Vec<Address> {
+    let result: Vec<Address> = []
+    for email in addresses(raw) { result.push(Address { email: email.clone() }) }
+    result
+}
+
+priv fn sender_address(headers: Vec<Header>) -> Address needs { Platform } {
+    let raw = header(headers, "from")
+    let addrs = addresses(raw)
+    let email = addrs.get_cloned(0) ?? clean(raw)
+    let (display, rest) = pair(raw, "<")
+    let name = decode_words(unquote(display.trim()))
+    if rest.is_empty() || name.is_empty() { return Address { email: move email } }
+    Address { email: move email, name: .Some(move name) }
+}
+
+priv fn message_ids(text: str) -> Vec<str> {
+    let ids: Vec<str> = []
+    let pos: u64 = 0
+    while pos < text.len() {
+        let start = text.find_from("<", pos) ?? break
+        let end = text.find_from(">", start + 1) ?? break
+        if end > start + 1 { ids.push(text[start..end + 1].clone()) }
+        pos = end + 1
+    }
+    if ids.is_empty() && text.contains("@") { ids = text.split_whitespace() }
+    ids
+}
+
+priv fn provider_key(incoming: Incoming) -> str {
+    if !incoming.external_id.is_empty() { return incoming.external_id.clone() }
+    "${incoming.folder}:${incoming.key}"
+}
+
+priv fn incoming_labels(incoming: Incoming) -> Vec<str> {
+    if !incoming.labels.is_empty() { return incoming.labels.clone() }
+    [incoming.folder.clone()]
+}
+
+priv fn envelope(account: Account, incoming: Incoming, mail: Mail) -> Result<Envelope, str> needs { Platform } {
+    let provider_id = provider_key(incoming)
+    let id = stable_id("${account.id}:${account.sync.kind}", provider_id)?
+    let received = Platform.date(incoming.internal_date)
+    let stamp = Platform.date(header(mail.headers, "date"))
+    let date = if stamp != -1 { stamp } else if received != -1 { received } else { Platform.seconds() }
+    let text = std.text.join(mail.plain.split_whitespace(), " ")
+    let end = text.floor_char_boundary(std.num.min(text.len(), 200))
+    let filenames: Vec<str> = []
+    for part in mail.attachments { if !part.is_inline { filenames.push(part.filename.clone()) } }
+    .Ok(Envelope {
+        id: move id
+        account_id: account.id.clone()
+        provider_id: move provider_id
+        source_kind: account.sync.kind.clone()
+        native_thread: incoming.native_thread.clone()
+        message_id_header: clean(header(mail.headers, "message-id"))
+        in_reply_to: clean(header(mail.headers, "in-reply-to"))
+        references: message_ids(header(mail.headers, "references"))
+        author: sender_address(mail.headers)
+        to: address_list(header(mail.headers, "to"))
+        cc: address_list(header(mail.headers, "cc"))
+        subject: decode_words(header(mail.headers, "subject"))
+        date: format_date(date, 0)
+        flags: incoming.flags
+        snippet: text[0..end].clone()
+        has_attachments: !filenames.is_empty()
+        size_bytes: incoming.raw.len()
+        unsubscribe: unsubscribe_method(mail.headers,false)
+        body_word_count: text.split_whitespace().len().to_u32()
+        link_count: external_links(text)
+        label_provider_ids: incoming_labels(incoming)
+        keywords: incoming.keywords.clone()
+        folder: incoming.folder.clone()
+        uid: incoming.uid.clone()
+        filenames: move filenames
+    })
+}
+
+priv fn role_of(folders: Vec<Folder>, role: str) -> str {
+    for f in folders { if f.role == lower(role) { return f.name.clone() } }
+    for f in folders {
+        let name = lower(f.name)
+        let suffix = lower(role)
+        if name == suffix || name.ends_with(".$suffix") || name.ends_with("/$suffix") { return f.name.clone() }
+    }
+    role.clone()
+}
+
+priv fn snippet_subject(subject: str) -> str {
+    let value = std.text.lower(subject.trim())
+    loop {
+        let (prefix, rest) = pair(value, ":")
+        if rest.is_empty() { break }
+        let (token, bracket) = pair(prefix.trim(), "[")
+        if !bracket.is_empty() && (!bracket.ends_with("]") || number(bracket[0..bracket.len() - 1]) == 0) { break }
+        match token {
+            "re" | "fwd" | "fw" | "aw" | "sv" | "wg" | "rv" | "res" | "答复" | "回复" => value = rest.trim()
+            _ => break
+        }
+    }
+    value
+}
+
+priv fn thread_key(id: str) -> str {
+    lower(id.trim()).replace("<", "").replace(">", "")
+}
+
+priv fn root_parent(mut parents: Vec<u64>, i: u64) -> u64 {
+    let root = i
+    while parents[root] != root { root = parents[root] }
+    let j = i
+    while j != root {
+        let next = parents[j]
+        parents[j] = root
+        j = next
+    }
+    root
+}
+
+priv fn merge_nodes(mut parents: Vec<u64>, left: u64, right: u64) {
+    let a = root_parent(mut parents, left)
+    let b = root_parent(mut parents, right)
+    if a < b { parents[b] = a } else { parents[a] = b }
+}
+
+priv fn group_threads(mut items: Vec<Envelope>, provider: str) -> Result<(), str> needs { Platform } {
+    let owners: Map<str, u64> = Map.new()
+    let parents: Vec<u64> = []
+    let linked: Set<u64> = Set.new()
+    for i in 0..items.len() {
+        parents.push(i)
+        if !items[i].native_thread.is_empty() { let _ = linked.insert(i); continue }
+        let refs = if items[i].references.is_empty() { message_ids(items[i].in_reply_to) } else { items[i].references.clone() }
+        let own = thread_key(items[i].message_id_header)
+        if !own.is_empty() {
+            if owners.lookup(own) is .Some(prev) {
+                merge_nodes(mut parents, prev, i)
+                let _ = linked.insert(prev)
+                let _ = linked.insert(i)
+            } else { owners.insert(own.clone(), i) }
+        }
+        for parent in refs {
+            let key = thread_key(parent)
+            if key.is_empty() || key == own { continue }
+            let _ = linked.insert(i)
+            if owners.lookup(key) is .Some(j) {
+                let _ = linked.insert(j)
+                merge_nodes(mut parents, i, j)
+            } else { owners.insert(move key, i) }
+        }
+    }
+    let topics: Map<str, u64> = Map.new()
+    for i in 0..items.len() {
+        if linked.contains(i) { continue }
+        let topic = snippet_subject(items[i].subject)
+        if topic.is_empty() { continue }
+        if topics.lookup(topic) is .Some(j) && (std.text.lower(items[i].subject.trim()) != topic || std.text.lower(items[j].subject.trim()) != topic) {
+            merge_nodes(mut parents, i, j)
+        } else { topics.insert(move topic, i) }
+    }
+    for i in 0..items.len() {
+        if !items[i].native_thread.is_empty() {
+            let namespace_key = "${items[i].account_id}:$provider"
+            items[i].thread_id = stable_id(namespace_key,items[i].native_thread)?
+            continue
+        }
+        let root = root_parent(mut parents, i)
+        let id = stable_id("thread", items[root].id)?
+        items[i].thread_id = move id
+    }
+    .Ok(())
+}
+
+test "reply prefixes include foreign and numbered forms" {
+    assert snippet_subject("Re[2]: AW: Sv: Quarterly plan") == "quarterly plan"
+    assert snippet_subject("REVIEW: budget") == "review: budget"
+}

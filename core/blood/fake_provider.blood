@@ -1,0 +1,163 @@
+namespace mxr
+
+priv fn fake_folders(canonical: bool) -> Vec<Folder> {
+    let folders: Vec<Folder> = []
+    for name in ["INBOX","SENT","TRASH","SPAM","STARRED","Archive","Drafts"] {
+        folders.push(Folder { name: name.clone(),role: lower(name) })
+    }
+    let user: Vec<str> = if canonical { ["work","personal","newsletters"] } else {
+        ["work","product","newsletters","receipts","travel","alerts","hiring","waiting","promotions","potential_spam"]
+    }
+    for name in user { folders.push(Folder { name: name.clone(),role:"custom" }) }
+    folders
+}
+
+priv fn demo_address(a: Address) -> str {
+    if a.name is .Some(name) { return "${imap_quote(name)} <${a.email}>" }
+    a.email.clone()
+}
+
+priv fn demo_raw(item: DemoLetter, stamp: i64, message_id: str, html: str, files: Vec<Part>) -> Result<str,str> needs { Platform } {
+    let text = "From: ${demo_address(item.author)}\r\nDate: ${format_date(stamp,1)}\r\nSubject: ${item.subject}\r\nMessage-ID: $message_id\r\n"
+    for a in item.to { text.push("To: ${demo_address(a)}\r\n") }
+    for a in item.cc { text.push("Cc: ${demo_address(a)}\r\n") }
+    if !item.reply.is_empty() { text.push("In-Reply-To: ${item.reply}\r\n") }
+    if !item.refs.is_empty() { text.push("References: ${std.text.join(item.refs," ")}\r\n") }
+    let u = item.unsubscribe
+    if u.kind == "OneClick" { text.push("List-Unsubscribe: <${u.url}>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n") }
+    if u.kind == "Mailto" { text.push("List-Unsubscribe: <mailto:${u.address}?subject=${u.subject}>\r\n") }
+    text.push("MIME-Version: 1.0\r\n")
+    if !files.is_empty() { text.push("Content-Type: multipart/mixed; boundary=mxr-mix\r\n\r\n--mxr-mix\r\n") }
+    if !html.is_empty() { text.push("Content-Type: multipart/alternative; boundary=mxr-alt\r\n\r\n--mxr-alt\r\n") }
+    text.push(encode_content("text/plain",item.text))
+    if !html.is_empty() {
+        text.push("\r\n--mxr-alt\r\n${encode_content("text/html",html)}\r\n--mxr-alt--\r\n")
+    }
+    for file in files {
+        let raw = attachment_mime(file)?
+        if file.is_inline {
+            text.push("\r\n--mxr-mix\r\nContent-ID: <${file.content_id}>\r\n${raw.replace("Disposition: attachment","Disposition: inline")}")
+        } else { text.push("\r\n--mxr-mix\r\n$raw") }
+    }
+    if !files.is_empty() { text.push("\r\n--mxr-mix--\r\n") }
+    .Ok(move text)
+}
+
+priv fn demo_incoming(a: Account, d: Demo, item: DemoLetter, n: u64) -> Result<Incoming,str> needs { Platform } {
+    let key = if d.canonical { "fake-msg-$n" } else { "demo-msg-$n" }
+    let scope = "${a.id}:fake"
+    let id = stable_id(scope,key)?
+    let header_id = if item.header.is_empty() { "<demo-$n@mxr.local>" } else { item.header.clone() }
+    let folder = label_folder(item.labels)
+    let files: Vec<Part> = []
+    let names: Vec<str> = []
+    let size = item.text.len()+700
+    for i in 0..item.files.len() {
+        let f = item.files[i]
+        let provider = if f.key.is_empty() { "demo-att-$n-${i+1}" } else { f.key.clone() }
+        let bytes = "fake attachment content"
+        names.push(f.name.clone())
+        files.push(Part {
+            id: stable_id(scope,provider)?, provider_id: move provider, filename: f.name.clone()
+            content_id: f.cid.clone(), is_inline: !f.cid.is_empty(), mime_type: f.mime.clone()
+            size_bytes: bytes.len(), reported_size: f.size, data: std.enc.base64_str(bytes,.Standard)
+        })
+        size += f.size
+    }
+    let date = d.now + item.offset
+    let html = demo_html(item,n)
+    let raw = demo_raw(item,date,header_id,html,files)?
+    let (headers,_) = parse_headers(raw)
+    let mail = Mail { headers: move headers, plain: item.text.clone(), html_text: html_to_text(html), html: move html, attachments: move files }
+    let snippet = if item.snippet.is_empty() { first_chars(std.text.join(item.text.split_whitespace()," "),120) } else { item.snippet.clone() }
+    let keywords: Vec<str> = if d.canonical { [] } else { ["\u{24}Forwarded"] }
+    let message = Envelope {
+        id: move id, account_id: a.id.clone(), provider_id: key.clone(), source_kind: "fake"
+        thread_id: stable_id(scope,item.thread)?, native_thread: item.thread.clone(), message_id_header: move header_id
+        in_reply_to: item.reply.clone(), references: item.refs.clone()
+        author: item.author.clone(), to: item.to.clone(), cc: item.cc.clone(), subject: item.subject.clone()
+        date: format_date(date,0), flags: item.flags, snippet: move snippet
+        has_attachments: !names.is_empty(), size_bytes: if item.size > 0 { item.size } else { size }
+        body_word_count: item.text.split_whitespace().len().to_u32(), link_count: external_links(item.text)
+        unsubscribe: item.unsubscribe.clone(), label_provider_ids: item.labels.clone(), keywords: keywords.clone()
+        folder: folder.clone(), uid: key.clone(), filenames: move names
+    }
+    .Ok(Incoming {
+        key: key.clone(), uid: key.clone(), external_id: move key, folder: move folder
+        labels: item.labels.clone(), flags: item.flags, keywords: move keywords, native_thread: item.thread.clone()
+        raw: std.bytes.of_str(raw), provided: .Some(PreparedMessage { envelope: move message, mail: move mail })
+    })
+}
+
+priv fn demo_page(a: Account,d: Demo,start: u64,limit: u64) -> Result<Snapshot,str> needs { Platform } {
+    let end = std.num.min(start+limit,d.count)
+    let page = Snapshot { partial: start > 0, cursor: if end == d.count { "ready" } else { "${d.now}:$end" } }
+    if start == 0 { page.folders = fake_folders(d.canonical) }
+    for i in std.num.min(start,d.seed.len())..std.num.min(d.seed.len(),end) {
+        let row = d.seed[i].clone()
+        let dated = row.text.contains("{date") || row.text.contains("{iso")
+        row.subject = demo_dates(row.subject,d.now)
+        row.text = demo_dates(row.text,d.now)
+        if dated { row.size = row.text.len()+700 }
+        row.html = demo_dates(row.html,d.now)
+        row.snippet = if dated { first_chars(row.text,120) } else { demo_dates(row.snippet,d.now) }
+        page.items.push(demo_incoming(a,d,row,i+1)?)
+    }
+    let t: u64 = 0
+    let current = d.seed.len()
+    while current < end {
+        let length = thread_length(t)
+        if start < current+length {
+            for pos in std.num.max(start,current)..std.num.min(end,current+length) {
+                let letter = bulk_message(d,t,pos-current,pos+1)
+                page.items.push(demo_incoming(a,d,letter,pos+1)?)
+            }
+        }
+        t += 1
+        current += length
+    }
+    .Ok(move page)
+}
+
+priv fn fake_sync(db: Store, a: Account) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let dir = spool_dir()
+    spool_ready(dir)?
+    let state = db.get("cursor:${a.id}")?
+    if state == "ready" {
+        let arrivals = spool_arrivals(db,a,dir)?
+        if !arrivals.items.is_empty() { db.apply(a,arrivals)? }
+        return .Ok(())
+    }
+    let mode = std.sys.Env.var("MXR_FAKE_DATASET") ?? ""
+    let requested = std.num.parse_u64((std.sys.Env.var("MXR_FAKE_MESSAGE_COUNT") ?? "").trim()) ?? 50000
+    let total = if mode.trim() == "demo" { std.num.min(std.num.max(requested,1),200000) } else { 0u64 }
+    let (stamp,offset) = pair(state,":")
+    let now = std.num.parse_i64(stamp) ?? Platform.seconds()
+    if state.is_empty() && std.sys.Env.var_non_empty("MXR_FAKE_NOW") is .Some(fixed) {
+        now = Platform.date(fixed)
+        if now < 0 || now > 253370764800 { return .Err("Invalid demo clock") }
+    }
+    let d = demo_profile(a.email,total,now)?
+    let pos = number(offset)
+    if pos >= d.count { return .Err("Saved demo cursor exceeds the configured mailbox") }
+    while pos < d.count {
+        if Platform.stopped() != 0 { return .Err("Demo sync interrupted") }
+        let page = demo_page(a,d,pos,512)?
+        db.apply(a,page)?
+        pos += page.items.len()
+    }
+    .Ok(())
+}
+
+priv fn fake_move_labels(mut next:Envelope,previous:Envelope,change:Change) {
+    if change.action=="route" || change.action=="labels" {
+        next.folder=label_folder(next.label_provider_ids)
+        next.flags=(next.flags & 0xffffffbf) | (previous.flags & 64)
+        return
+    }
+    if change.action!="spam" && change.action!="trash" { return }
+    next.flags=previous.flags
+    let labels:Vec<str> = []
+    for label in next.label_provider_ids { if label!="UNREAD" { labels.push(label.clone()) } }
+    next.label_provider_ids=move labels
+}

@@ -1,0 +1,30 @@
+namespace mxr
+
+priv fn demo_article(url:str) -> Option<str> {
+    let path=pair(pair(url,"?").0,"#").0
+    match path {
+        "https://platform.demo.mxr.local/2026/10/shipping-a-sync-engine"=>.Some(r###"<!doctype html><html><head><title>Shipping a sync engine in 2026 | Platform Weekly</title><meta property="og:site_name" content="Platform Weekly"><meta name="author" content="Sam Okafor"></head><body><nav><a href="/">Home</a> <a href="/archive">Archive</a></nav><article><h1>Shipping a sync engine in 2026</h1>
+<p>We rebuilt replication on top of one SQLite file per device and stopped losing writes. This is the long version of what changed, what broke on the way, and the one test that caught it before our users did.</p>
+<p>The first decision was the easiest to make and the hardest to live with: every device keeps its own file and its own clock, and nothing is ever merged in place. A change log records every write with the device that made it and the clock reading at the time, and a merge is just reading two logs in order.</p>
+<h2>Deletes</h2>
+<p>A delete is the absence of a row, and an absence does not travel on its own. We keep tombstones for three weeks, which is longer than our slowest device stays offline, and a device that has been away longer than that resyncs from scratch instead of guessing.</p>
+<p>The cost is real. Every query filters out the dead rows and every index carries them, so we compact once a day and only past the window, which keeps the resurrection bug from coming back.</p>
+<h2>The test that caught it</h2>
+<p>The bug that would have shipped was a write made offline on a tablet, deleted on a phone, and then edited again on the tablet before it came back online. Our merge kept the edit and dropped the delete. A property test that shuffles three devices' logs found it in under a minute, and it has found two more since.</p>
+<p>If you are about to build something like this, start with the slowest device you own and the shuffle test. Everything else follows from those two.</p>
+</article><footer>© 2026 Platform Weekly · <a href="/privacy">Privacy</a></footer></body></html>"###)
+        "https://links.demo.mxr.local/articles/local-first-mail"=>.Some(r###"<!doctype html><html><head><title>Local-first mail is having a moment</title><meta property="og:site_name" content="Local-first Links"></head><body><header><a href="/">Local-first Links</a></header><main><article><h1>Local-first mail is having a moment</h1>
+<p>Three new mail clients shipped this year with the same idea at their core: your whole mailbox lives in a database on your own disk, and the server is a place mail arrives, not the place it lives.</p>
+<p>The benefits are the ones local-first software always promised. Search is instant because it never leaves the machine. Nothing breaks on a plane. And the client can remember things about you, like which newsletters you actually finish, without sending that memory anywhere.</p>
+<p>The costs are real too. A first sync of a large mailbox takes a while, every device holds its own copy, and deleting mail now means deleting it in two places. The clients that handle this well are honest about it: they show progress, they sort the newest mail first, and they say plainly what stays on the machine.</p>
+<p>What changed is not the technology, which has been ready for years, but the expectations. People who grew up on cloud mail now want a client that works offline and keeps their history private, and a database file turns out to be a good way to give them both.</p>
+</article></main><footer><a href="/about">About</a></footer></body></html>"###)
+        "https://links.demo.mxr.local/articles/wal-checkpoints"=>.Some(r###"<!doctype html><html><head><title>WAL checkpoints, explained with pictures</title></head><body><article><h1>WAL checkpoints, explained with pictures</h1>
+<p>SQLite in write-ahead logging mode appends every change to a separate file and copies it back into the database later. That copy is a checkpoint, and there are four kinds, each with a different idea of how patient it should be with your readers and writers.</p>
+<p>A passive checkpoint copies whatever it can without waiting for anyone, and stops when it reaches a page a reader still needs. It never blocks, which makes it the right default, but on a busy database it may never finish.</p>
+<p>A full checkpoint waits for writers to finish and then copies everything, while readers carry on. A restart checkpoint does the same and then waits for readers too, so the next writer can start the log from the beginning. A truncate checkpoint goes one step further and shrinks the log file to nothing.</p>
+<p>Most applications never need more than the automatic passive checkpoint. If your log keeps growing, the cause is almost always a reader that never finishes, and no checkpoint mode will fix that for you.</p>
+</article></body></html>"###)
+        _=>.None
+    }
+}

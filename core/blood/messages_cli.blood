@@ -1,0 +1,215 @@
+namespace mxr
+
+priv fn message_age(at:str) -> Result<str,str> needs { Platform } {
+    let age=Platform.seconds()-datetime_seconds(at)?
+    if age<60 { return .Ok("just now") }
+    .Ok(if age<3600 { "${age/60}m" } else if age<86400 { "${age/3600}h" } else { "${age/86400}d" })
+}
+
+priv fn print_person_row(row:std.json.Cursor,band:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let when=if band=="quiet" { arg(row,"last_at") } else { first_text([arg(row,"turn_since"),arg(row,"last_at")]) }
+    let age=message_age(when)?
+    let name=pad_column(brief_cell(terminal_text(arg(row,"title")),24),24)
+    if band=="quiet" { return output("  $name  $age") }
+    let facts=arg(row,"closeness")
+    if !arg(row,"pace_label").is_empty() { facts.push(" · ${arg(row,"pace_label")}") }
+    let left=if age.len()>=6 { "" } else { "      "[age.len()..6].clone() }
+    output("  $name $left$age  $facts")?
+    let draft=arg(std.json.Cursor.new(field_json(row,"draft")),"text")
+    let preview=std.json.Cursor.new(field_json(row,"preview"))
+    if !draft.is_empty() { output("    Draft: ${terminal_text(draft)}")? }
+    else if !arg(preview,"text").is_empty() {
+        let text=terminal_text(arg(preview,"text"))
+        output(if arg(preview,"kind")=="ask" { "    \"$text\"" } else { "    $text" })?
+    }
+    let topics:Vec<str> = []
+    for raw in json_items(field_json(row,"topics"))? {
+        let t=std.json.Cursor.new(raw)
+        topics.push("${terminal_text(arg(t,"subject"))} (${arg(t,"state").replace("_"," ")})")
+        if topics.len()==3 { break }
+    }
+    if !topics.is_empty() { output("    ${std.text.join(topics," · ")}")? }
+    output("    ${terminal_text(arg(row,"id"))}")
+}
+
+priv fn display_messages(raw:str,fmt:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if fmt=="json" { return output(raw) }
+    let data=std.json.Cursor.new(raw)
+    let table=fmt.is_empty() || fmt=="table"
+    if fmt=="csv" { output("band,id,title,your_turn,last_at,preview,draft")? }
+    if table {
+        output(arg(data,"header"))?
+        let f=std.json.Cursor.new(field_json(data,"filter"))
+        let names:Vec<str> = []
+        let view=arg(f,"turn")
+        if !view.is_empty() { names.push(if view=="all" { "All conversations" } else if view=="mine" { "Your turn" } else { "Waiting on them" }) }
+        if opt(f,"unread") { names.push("Unread") }
+        if opt(f,"past_pace") { names.push("Past pace") }
+        if !names.is_empty() { output("View: ${std.text.join(names," · ")} · ${numeric(data,"matched",0)} shown · ${numeric(data,"row_count",0)} need attention")? }
+        if !arg(data,"empty_state").is_empty() { output("\n${arg(data,"empty_state")}")? }
+    }
+    for (band,title) in [("your_turn","YOUR TURN"),("pinned","PINNED"),("recent","RECENT"),("quiet","QUIET")] {
+        let list=json_items(field_json(data,band))?
+        let total=numeric(data,"${band}_total",list.len())
+        if table && band=="quiet" && total>0 { output("\nQUIET ($total)")? }
+        else if table && band!="pinned" && !list.is_empty() { output("\n$title")? }
+        let pins:Vec<str> = []
+        for i in 0..list.len() {
+            let c=std.json.Cursor.new(list[i])
+            if fmt=="jsonl" { output(list[i])? }
+            else if fmt=="ids" { output(arg(c,"id"))? }
+            else if fmt=="csv" {
+                let preview=arg(std.json.Cursor.new(field_json(c,"preview")),"text")
+                let draft=arg(std.json.Cursor.new(field_json(c,"draft")),"text")
+                output("$band,${arg(c,"id")},${csv_cell(arg(c,"title"))},${opt(c,"your_turn")},${arg(c,"last_at").replace("Z","+00:00")},${csv_cell(preview)},${csv_cell(draft)}")?
+            } else if band=="pinned" {
+                let star=if opt(c,"your_turn") { " *" } else { "" }
+                pins.push("${terminal_text(arg(c,"title"))}$star")
+            } else if band!="quiet" || i<5 { print_person_row(c,band)? }
+        }
+        if !pins.is_empty() { output("\nPINNED  ${std.text.join(pins," · ")}")? }
+        if table && band=="recent" && total>list.len() { output("  and ${total-list.len()} more (--limit)")? }
+    }
+    .Ok(())
+}
+
+priv fn show_person(raw:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let page=std.json.Cursor.new(raw)
+    let row=std.json.Cursor.new(field_json(page,"row"))
+    let talk=std.json.Cursor.new(field_json(page,"conversation"))
+    output("${terminal_text(arg(row,"title"))} · ${arg(page,"header_line")}\n${terminal_text(arg(page,"relationship_line"))}")?
+    for suggestion in optional_items(page,"merge_suggestions")? {
+        let c=std.json.Cursor.new(suggestion)
+        let addresses=strings(c,"addresses")
+        output(terminal_text("Same person? ${arg(c,"name")} (${std.text.join(addresses,", ")}). \u{60}mxr messages merge ${std.text.join(addresses," ")} --dry-run\u{60}"))?
+    }
+    output("\nTOPICS")?
+    for topic in json_items(field_json(page,"topics"))? {
+        let t=std.json.Cursor.new(topic)
+        let mark=if arg(t,"thread_id")==arg(talk,"thread_id") { "*" } else { " " }
+        let label=arg(t,"subject")
+        let names=strings(t,"with")
+        if !names.is_empty() { label="with ${std.text.join(names,", ")}: $label" }
+        output("  $mark ${pad_column(brief_cell(terminal_text(label),36),36)} ${arg(t,"state").replace("_"," ")} · ${message_age(arg(t,"last_at"))?}  ${arg(t,"thread_id")}")?
+    }
+    if arg(talk,"thread_id").is_empty() { return .Ok(()) }
+    output("\n${terminal_text(arg(talk,"subject"))}")?
+    let earlier=numeric(talk,"earlier_count",0)
+    if earlier>0 { output("  ($earlier earlier messages)")? }
+    for item in json_items(field_json(talk,"messages"))? {
+        let m=std.json.Cursor.new(item)
+        let from=std.json.Cursor.new(field_json(m,"from"))
+        let who=if opt(m,"from_me") { "You" } else { first_text([arg(from,"name"),arg(from,"email")]) }
+        let at=local_time(datetime_seconds(arg(m,"date"))?)?
+        let indent=if opt(m,"from_me") && arg(m,"layout")=="compact" { "                " } else { "  " }
+        output("\n$indent${terminal_text(who)} · ${format_date(at,13).replace("  "," ")} ${format_date(at,10)}")?
+        for line in arg(m,"text").lines() { output("$indent  ${terminal_text(line)}")? }
+        for entry in optional_items(m,"attachments")? {
+            let p=std.json.Cursor.new(entry)
+            output("$indent  [${terminal_text(arg(p,"filename"))} · ${(numeric(p,"size_bytes",0)+1023)/1024} KB]")?
+        }
+        if !arg(m,"trimmed_label").is_empty() { output("$indent  (${arg(m,"trimmed_label")}; \u{60}mxr cat ${arg(m,"message_id")}\u{60} shows it as sent)")? }
+    }
+    let composer=std.json.Cursor.new(field_json(talk,"composer"))
+    output("\n${terminal_text(arg(composer,"label"))}   \u{60}mxr messages ack ${arg(talk,"thread_id")}\u{60} to say got it")
+}
+
+priv fn optional_items(c:std.json.Cursor,key:str) -> Result<Vec<str>,str> {
+    let raw=field_json(c,key)
+    if raw=="null" { return .Ok([]) }
+    json_items(raw)
+}
+
+priv fn ack_caption(c:std.json.Cursor,names:bool) -> Result<str,str> {
+    let recipients:Vec<str> = []
+    for raw in json_items(field_json(c,"to"))? {
+        let to=std.json.Cursor.new(raw)
+        let address=arg(to,"email")
+        recipients.push(if names && !arg(to,"name").is_empty() { "${arg(to,"name")} <$address>" } else { address.clone() })
+    }
+    let lines:Vec<str> = []
+    for line in arg(c,"text").lines() { lines.push(terminal_text(line)) }
+    .Ok("Got it to ${terminal_text(std.text.join(recipients,", "))} · ${terminal_text(arg(c,"subject"))}\n---\n${std.text.join(lines,"\n")}\n---")
+}
+
+priv fn ack_cli(mut s:Stream,o:Options,table:bool) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Clock } {
+    let id=o.word(2)
+    let preview=invoke(mut s,"AckMessage",[field("thread_id",id),"\"dry_run\":true"])?
+    let plan=field_json(std.json.Cursor.new(preview),"ack")
+    if !o.flags.contains("--dry-run") {
+        let c=std.json.Cursor.new(plan)
+        std.sys.Stdio.eprintln(ack_caption(c,false)?)
+        let left=numeric(c,"countdown_seconds",5)
+        while left>0 && Platform.stopped()==0 {
+            std.sys.Stdio.eprintln("Sending in ${left}s. Ctrl-C to cancel.")
+            std.time.sleep(std.time.millis(1000))
+            left-=1
+        }
+        if Platform.stopped()!=0 { return .Err("Cancelled. Nothing sent.") }
+        let raw=invoke(mut s,"AckMessage",[field("thread_id",id),"\"dry_run\":false",field("expect_text",arg(c,"text")),field("preview_token",arg(c,"preview_token"))])?
+        plan=field_json(std.json.Cursor.new(raw),"ack")
+    }
+    if !table { return output(plan) }
+    let c=std.json.Cursor.new(plan)
+    output(ack_caption(c,true)?)?
+    output(terminal_text(arg(c,"built_from")))?
+    if opt(c,"dry_run") { return output("Dry run: nothing sent. Run without --dry-run to send it.") }
+    output("Sent (${arg(c,"sent_message_id")}).")
+}
+
+priv fn messages_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Clock } {
+    let op=o.word(1)
+    let fmt=o.get("--format")
+    let table=fmt.is_empty() || fmt=="table"
+    let fields:Vec<str> = []
+    add_text(mut fields,"account_id",o.get("--account"))
+    if op.is_empty() || op=="list" {
+        let filter:Vec<str> = ["\"unread\":${o.flags.contains("--unread")}","\"past_pace\":${o.flags.contains("--past-pace")}"]
+        add_text(mut filter,"turn",o.get("--turn"))
+        fields.push("\"filter\":${object(filter)}")
+        fields.push("\"limit\":${option_number(o,"--limit",50,4294967295)?}")
+        let raw=invoke(mut s,"ListMessages",fields)?
+        return display_messages(field_json(std.json.Cursor.new(raw),"messages"),fmt)
+    }
+    if op=="person" || op=="show" {
+        fields.push(field("person",o.word(2)))
+        add_text(mut fields,"topic",o.get("--topic"))
+        fields.push("\"conversation\":true")
+        let result=invoke(mut s,"GetPerson",fields)?
+        let raw=field_json(std.json.Cursor.new(result),"page")
+        return if table { show_person(raw) } else { output(raw) }
+    }
+    if op=="ack" { return ack_cli(mut s,o,table) }
+    let dry=o.flags.contains("--dry-run")
+    if op=="merge" && o.flags.contains("--suggestions") {
+        if dry { return .Err("--suggestions conflicts with --dry-run") }
+        let response=invoke(mut s,"ListMergeSuggestions",fields)?
+        let raw=field_json(std.json.Cursor.new(response),"suggestions")
+        if !table { return output(raw) }
+        let rows=json_items(raw)?
+        if rows.is_empty() { return output("No merges to suggest. mxr suggests one when two addresses you've written to share a name.") }
+        for item in rows {
+            let row=std.json.Cursor.new(item)
+            let emails=strings(row,"addresses")
+            output(terminal_text("${arg(row,"name")}: ${std.text.join(emails,", ")}"))?
+            output("  ${arg(row,"reason")}\n  mxr messages merge ${terminal_text(std.text.join(emails," "))} --dry-run")?
+        }
+        return .Ok(())
+    }
+    if op!="merge" && op!="split" { return .Err("Choose list, person, ack, merge or split") }
+    let args:Vec<str> = [field("account_id",cli_owner(mut s,o)?),"\"dry_run\":$dry"]
+    if op=="merge" {
+        let emails=more_words(o,3)
+        if emails.is_empty() { return .Err("Name at least one address to merge into ${o.word(2)}.") }
+        args.push(field("into",o.word(2)))
+        args.push("\"addresses\":${std.json.encode(emails)}")
+    } else { args.push(field("address",o.word(2))) }
+    let result=invoke(mut s,if op=="merge" { "MergePeople" } else { "SplitPerson" },args)?
+    let raw=field_json(std.json.Cursor.new(result),"merge")
+    if !table { return output(raw) }
+    let c=std.json.Cursor.new(raw)
+    output(terminal_text(arg(c,"summary")))?
+    output("${numeric(c,"thread_count",0)} conversations show under this person.")?
+    if dry { output("Dry run: nothing changed.")? }
+    .Ok(())
+}

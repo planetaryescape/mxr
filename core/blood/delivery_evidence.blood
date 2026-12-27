@@ -1,0 +1,141 @@
+namespace mxr
+
+priv struct DeliveryInput {
+    domain:str=""
+    name:str=""
+    subject:str=""
+    body:str=""
+    html:str=""
+    texts:Vec<str> = []
+    links:u32=0
+    words:u32=0
+    unsubscribe:bool=false
+    received:i64=0
+}
+
+priv struct DeliveryEvidence {
+    score:f32=0.0
+    reasons:Vec<str> = []
+    carrier:str=""
+    carrier_sender:bool=false
+    shop:bool=false
+    subject:str=""
+    body:str=""
+    order:str=""
+    promo:bool=false
+    subscription:bool=false
+    review:bool=false
+    noise:bool=false
+    merchant:str=""
+    eta:str=""
+}
+
+priv fn delivery_order(text:str) -> Result<str,str> needs { Platform } {
+    let pattern=r"(?i)\border\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9.\-]{4,})"
+    for (a,b) in match_ranges(pattern,text,256)? {
+        let candidate=captures(pattern,text[a..b].clone(),0)?
+        if candidate.is_empty() || !has_digit(candidate[1]) { continue }
+        let value=candidate[1]
+        let end=value.len()
+        while end>0 && (value.byte(end-1)=='.' || value.byte(end-1)==',') { end-=1 }
+        return .Ok(value[0..end].clone())
+    }
+    .Ok("")
+}
+
+priv fn delivery_eta(text:str) -> Result<str,str> needs { Platform } {
+    let found=captures(r"(?i)(?:arriv[\p{L}_]*|expected|estimated delivery|deliver(?:y|ed)?\s+by)[^\p{N}]{0,30}([0-9]{4}-[0-9]{2}-[0-9]{2})",text,0)?
+    if found.is_empty() { return .Ok("") }
+    .Ok(found[1].clone())
+}
+
+priv fn delivery_vendor(name:str,domain:str) -> str {
+    let titles:Vec<str> = ["no-reply","noreply","no_reply","notification","shipment","shipping","delivery","orders","order","support","team","info","mailer","auto","do-not-reply"]
+    if !name.trim().is_empty() && !contains_any(std.text.lower(name),titles) {
+        let value=pair(name.replace("(",",").replace("|",","),",").0.trim()
+        if !value.is_empty() { return move value }
+    }
+    let parts=domain.split(".")
+    if parts.is_empty() { return "" }
+    let index=parts.len()-1
+    if index>=1 {
+        let country=parts[index].len()==2
+        index-=1
+        let shared:Vec<str> = ["ac","co","com","edu","gen","gob","gov","ind","ltd","me","ne","net","nom","or","org","plc","web"]
+        if index>=1 && country && shared.contains(parts[index]) { index-=1 }
+    }
+    let label=parts[index]
+    let first=first_chars(label,1)
+    "${std.text.upper(first)}${label[first.len()..label.len()]}"
+}
+
+priv fn evidence(mut result:DeliveryEvidence,weight:f32,reason:str) {
+    result.score+=weight
+    result.reasons.push(reason.clone())
+}
+
+priv fn delivery_stage(text:str) -> str {
+    for (stage,keywords) in parcel_stage_words() { if contains_any(text,keywords) { return stage.clone() } }
+    ""
+}
+
+priv fn delivery_evidence(input:DeliveryInput,subject:str,body:str) -> Result<DeliveryEvidence,str> needs { Platform } {
+    let result=DeliveryEvidence {}
+    result.carrier_sender=belongs_to(input.domain,parcel_carrier_domains())
+    result.shop=!result.carrier_sender && belongs_to(input.domain,parcel_ecommerce_domains())
+    if result.carrier_sender || result.shop { result.carrier=domain_carrier(input.domain) }
+    if result.carrier_sender { evidence(mut result,0.5,"carrier_sender") }
+    else if result.shop { evidence(mut result,0.3,"ecommerce_sender") }
+    result.subject=delivery_stage(subject)
+    result.body=delivery_stage(body)
+    if result.subject=="ordered" { evidence(mut result,0.2,"order_confirmation_subject") }
+    else if result.subject=="info_received" { evidence(mut result,0.15,"info_received_subject") }
+    else if !result.subject.is_empty() { evidence(mut result,0.3,"shipping_stage_subject") }
+    else if !result.body.is_empty() { evidence(mut result,0.15,"body_stage") }
+    result.order=delivery_order(input.subject)?
+    if result.order.is_empty() { result.order=delivery_order(input.body)? }
+    if !result.order.is_empty() { evidence(mut result,0.1,"order_number") }
+    let all="$subject\n$body"
+    result.promo=contains_any(all,parcel_promo_keywords())
+    result.subscription=contains_any(all,parcel_subscription_keywords())
+    result.review=contains_any(subject,parcel_review_keywords())
+    result.noise=result.review || contains_any(body,parcel_review_keywords())
+    if result.promo { evidence(mut result,-0.4,"promo") }
+    if result.subscription { evidence(mut result,-0.4,"subscription") }
+    if result.noise { evidence(mut result,-0.5,"review_survey") }
+    if input.unsubscribe { evidence(mut result,-0.1,"list_unsubscribe") }
+    if input.links>=15 && input.words<120 { evidence(mut result,-0.15,"newsletter_shape") }
+    if !result.carrier_sender { result.merchant=delivery_vendor(input.name,input.domain) }
+    let eta=delivery_eta(input.body)?
+    if eta.is_empty() { eta=delivery_eta(input.subject)? }
+    result.eta=end_of_date(eta)
+    .Ok(move result)
+}
+
+priv fn order_not_shipped(subject:str,body:str) -> bool {
+    let order=contains_any(subject,["order confirm","order's in safe hands","thank you for your order","thanks for your order"]) || subject.contains("order") && subject.contains("confirmed")
+    if !order || contains_any(body,["has been shipped","has shipped","has been dispatched","has been despatched","on its way","out for delivery","has been delivered"]) { return false }
+    contains_any(body,["getting your order ready to be shipped","notify you when it has been sent","email you when it ships","let you know when","thank you for your purchase","thank you for your order","order summary"])
+}
+
+priv fn reject_delivery(input:DeliveryInput,subject:str,body:str,tracked:bool,schema:bool) -> bool {
+    if subject.contains("invoice request") || (subject.starts_with("re:") || subject.starts_with("re[")) && subject.contains("invoice") { return true }
+    if schema { return false }
+    let name=lower(input.name)
+    if belongs_to(input.domain,parcel_meal_domains()) || contains_any("$name\n$subject",parcel_meal_brands()) { return true }
+    if name.contains("google play") || subject.contains("google play") || contains_any("$name\n${input.domain}",parcel_digital_storefront_hints()) { return true }
+    !tracked && contains_any(body,["pc-dig-","digital download","download code","steam key","license key","licence key","activation key"])
+}
+
+priv fn parcel_status(stage:str) -> str {
+    match stage {
+        "preparing"=>"info_received"
+        "moving"=>"in_transit"
+        "today"=>"out_for_delivery"
+        "missed"=>"attempt_fail"
+        "collect"=>"available_for_pickup"
+        "problem"=>"exception"
+        "back"=>"returned"
+        _=>stage.clone()
+    }
+}

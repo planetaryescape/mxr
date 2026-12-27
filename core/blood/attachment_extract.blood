@@ -1,0 +1,85 @@
+namespace mxr
+
+priv fn file_kind(p:Part) -> str {
+    let mime=lower(pair(p.mime_type,";").0.trim())
+    let name=lower(p.filename)
+    let dot=std.text.rfind(name,".") ?? name.len()
+    let ext=if dot<name.len() { name[dot+1..].clone() } else { "" }
+    if mime=="text/html" || ext=="html" || ext=="htm" { return "html" }
+    let textual:Vec<str> = ["txt","md","markdown","json","xml","yaml","yml","csv","tsv"]
+    let formats:Vec<str> = ["application/json","application/xml","application/x-yaml","application/yaml","application/markdown"]
+    if mime.starts_with("text/") || textual.contains(ext) || formats.contains(mime) { return "text" }
+    if mime=="application/pdf" || ext=="pdf" { return "pdf" }
+    if ext=="docx" || mime.ends_with(".wordprocessingml.document") { return "docx" }
+    if ext=="pptx" || mime.ends_with(".presentationml.presentation") { return "pptx" }
+    if ext=="xlsx" || ext=="xlsm" || mime.ends_with(".spreadsheetml.sheet") || mime.ends_with(".sheet.macroenabled.12") { return "xlsx" }
+    if ext=="ods" || mime.ends_with(".opendocument.spreadsheet") { return "ods" }
+    ""
+}
+
+priv fn ocr_part(directory:str,bytes:[u8]) -> Result<str,str> needs { std.sys.Fs,std.sys.Process } {
+    let input=std.path.join(directory,"scan.pdf")
+    write_new(input,bytes)?
+    let prefix=std.path.join(directory,"page")
+    let render=std.sys.Command { program:"pdftoppm",args:["-png","-r","150","-scale-to","3000","-f","1","-l","4",input,move prefix],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:15000000000 }
+    let result=std.sys.run_bytes(render,65536) ?? return .Ok("")
+    if result.timed_out || !(result.status is .Code {code:0u8}) { return .Ok("") }
+    let pages:Vec<str> = []
+    let entries=std.sys.Fs.list(directory) ?? return .Err("Cannot read pages from the scan")
+    for entry in entries {
+        if entry.name.starts_with("page-") && entry.name.ends_with(".png") { pages.push(entry.name.clone()) }
+    }
+    pages.sort()
+    let lines:Vec<str> = []
+    for page in pages {
+        let read=std.sys.Command { program:"tesseract",args:[std.path.join(directory,page),"stdout"],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:15000000000 }
+        let response=std.sys.run_bytes(read,1048576) ?? return .Ok("")
+        if response.timed_out || !(response.status is .Code {code:0u8}) { continue }
+        lines.push(std.text.from_utf8_lossy(response.stdout.view_of()))
+    }
+    .Ok(std.text.join(lines,"\n\n"))
+}
+
+priv fn scanned_attachment(directory:str,bytes:[u8]) -> Result<str,str> needs { std.sys.Fs,std.sys.Random,std.sys.Process } {
+    let temp=std.path.join(directory,".ocr-${nonce()?}")
+    std.sys.Fs.create_dir_mode(temp,448) ?? return .Err("Cannot create a private directory for scanned pages")
+    let result=ocr_part(temp,bytes)
+    std.sys.Fs.remove_tree(temp) ?? return .Err("Could not remove temporary pages after reading a PDF")
+    move result
+}
+
+priv fn document_text(directory:str,p:Part,kind:str) -> Result<str,str> needs { std.sys.Fs,std.sys.Random,std.sys.Process } {
+    if kind.is_empty() || p.data.is_empty() || p.is_inline { return .Ok("") }
+    if (kind=="html" || kind=="text") && p.size_bytes>16777216 { return .Ok("") }
+    let bytes=unbase64(p.data)?
+    if p.size_bytes!=bytes.len() { return .Ok("") }
+    if kind=="pdf" {
+        if directory.is_empty() { return .Ok("") }
+        match pdf_text(directory,bytes.view_of()) {
+            .Ok(pages)=>{
+                let text=std.text.join(pages,"\n\n")
+                let n=0u64
+                for c in text.chars() {
+                    if !std.text.is_whitespace(c) { n+=1; if n>=24 { return .Ok(move text) } }
+                }
+            }
+            .Err(err)=>{ if err.starts_with("Could not remove") { return .Err(err.clone()) } }
+        }
+        return scanned_attachment(directory,bytes.view_of())
+    }
+    if kind=="text" { return .Ok(std.text.from_utf8_lossy(bytes.view_of())) }
+    if kind=="html" { return .Ok(visible_page(std.text.from_utf8_lossy(bytes.view_of()),16777216).text) }
+    .Ok(office_text(bytes.view_of(),kind))
+}
+
+priv fn file_excerpts(directory:str,mail:Mail) -> Result<Vec<FileExcerpt>,str> needs { std.sys.Fs,std.sys.Random,std.sys.Process } {
+    let files:Vec<FileExcerpt> = []
+    for p in mail.attachments {
+        if files.len()>=6 { break }
+        let raw=document_text(directory,p,file_kind(p))?
+        if raw.is_empty() { continue }
+        let text=raw[..raw.floor_char_boundary(std.num.min(raw.len(),65536))].trim().clone()
+        if !text.is_empty() { files.push(FileExcerpt { name:p.filename.clone(),text:move text }) }
+    }
+    .Ok(move files)
+}

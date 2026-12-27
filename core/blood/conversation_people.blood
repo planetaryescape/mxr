@@ -1,0 +1,174 @@
+namespace mxr
+
+priv struct TalkPerson {
+    addresses:Vec<str>
+    name:str
+    label:str
+    first:str
+    inbound:u64=0
+    outbound:u64=0
+    since:i64=0
+    last:i64=0
+    close:u64=3
+}
+
+priv fn talk_person(db:Store,account:str,g:Talk,id:str,now:i64) -> Result<TalkPerson,str> needs { Platform } {
+    let addresses=person_addresses(db,account,id)?
+    let name=""
+    if g.names.lookup(id) is .Some(value) { name=value.1.clone() }
+    let facts=db.one("SELECT json_object('since',min(first),'last',max(last),'received',sum(inbound),'sent',sum(outbound),'name',max(CASE WHEN email=?3 THEN display END)) FROM known_contacts WHERE account=?1 AND email IN (SELECT value FROM json_each(?2))",[account.clone(),std.json.encode(addresses),id.clone()])? ?? "{}"
+    let c=std.json.Cursor.new(facts)
+    if name.is_empty() && !arg(c,"name").contains("@") { name=arg(c,"name") }
+    let label=first_text([name.clone(),id.clone()])
+    let (local,_)=pair(id,"@")
+    let first=if name.trim().is_empty() { local.clone() } else { name.split_whitespace()[0].clone() }
+    let inbound=numeric(c,"received",0)
+    let outbound=numeric(c,"sent",0)
+    let since=numeric(c,"since",0).to_i64()
+    let last=numeric(c,"last",0).to_i64()
+    let close=if outbound>=10 && inbound>=5 && last>=now-7776000 && since<=now-2592000 { 0u64 }
+        else if outbound>=3 && last>=now-31536000 { 1u64 }
+        else if outbound>0 { 2u64 } else { 3u64 }
+    .Ok(TalkPerson {addresses:move addresses,name:move name,label:move label,first:move first,inbound,outbound,since,last,close})
+}
+
+priv fn talk_day(at:i64,now:i64) -> Result<str,str> needs { Platform } {
+    let date=local_time(at)?
+    let current=local_time(now)?
+    let days=current/86400-date/86400
+    if days<=0 { return .Ok("today") }
+    if days==1 { return .Ok("yesterday") }
+    if days<7 { return .Ok(pair(format_date(date,7)," ").0.clone()) }
+    let day=format_date(date,12).trim().clone()
+    let year=first_chars(format_date(date,11),4)
+    .Ok(if year==first_chars(format_date(current,11),4) { day.clone() } else { "$day $year" })
+}
+
+priv fn talk_times(n:u64) -> str {
+    if n==1 { "once" } else if n==2 { "twice" } else { "$n times" }
+}
+
+priv fn relationship_line(p:TalkPerson,now:i64) -> Result<str,str> needs { Platform } {
+    if p.since==0 { return .Ok("You and ${p.first} are new to each other.") }
+    let year=first_chars(format_date(local_time(p.since)?,11),4)
+    if p.outbound==0 { return .Ok("You haven't written to ${p.first} yet. ${p.first} has written ${talk_times(p.inbound)} since $year.") }
+    let last=if p.last>0 { " Last: ${talk_day(p.last,now)?}." } else { "" }
+    .Ok("You've written ${talk_times(p.outbound)} since $year.$last")
+}
+
+priv fn talk_closeness(close:u64) -> str {
+    match close { 0 => "close", 1 => "regular", 2 => "occasional", _ => "new" }
+}
+
+priv fn group_title(people:Vec<TalkPerson>) -> str {
+    if people.is_empty() { return "Group" }
+    if people.len()>3 { return "${people[0].first}, ${people[1].first} and ${people.len()-2} others" }
+    let names:Vec<str> = []
+    for p in people { names.push(p.first.clone()) }
+    std.text.join(names,", ")
+}
+
+priv fn pace_label(seconds:i64) -> str {
+    let minutes=std.num.max(seconds/60,1i64)
+    if minutes<60 { "usually ${minutes}m" } else if minutes<2880 { "usually ${minutes/60}h" } else { "usually ${minutes/1440}d" }
+}
+
+priv struct TalkRow {
+    id:str
+    account:str
+    band:str
+    title:str
+    who:str
+    members:Vec<TalkPerson>
+    group:bool
+    topics:Vec<TalkTopic>
+    close:u64=3
+    last:i64=0
+    since:i64=0
+    ratio:f64=0.0
+    unread:bool=false
+    pinned:bool=false
+    overdue:bool=false
+    usual:i64=0
+    why:str=""
+}
+
+priv fn talk_row(db:Store,a:Account,g:Talk,id:str,topics:Vec<TalkTopic>,now:i64) -> Result<TalkRow,str> needs { Platform } {
+    let group=id.starts_with("group:")
+    let members:Vec<TalkPerson> = []
+    let close=3u64
+    if group {
+        if topics.is_empty() { return .Err("Missing conversation") }
+        for address in topics[0].people {
+            let person=talk_person(db,a.id,g,address,now)?
+            close=std.num.min(close,person.close)
+            members.push(move person)
+        }
+    } else {
+        let person=talk_person(db,a.id,g,person_email(id)?,now)?
+        close=person.close
+        members.push(move person)
+    }
+    let pinned=!group && g.pins.contains(members[0].addresses[0])
+    let title=if group { group_title(members) } else { members[0].label.clone() }
+    let who=if group { title.clone() } else { members[0].first.clone() }
+    let band=topic_band(topics,now)
+    let row=TalkRow {id:id.clone(),account:a.id.clone(),band:band.clone(),title:move title,who:who.clone(),members:move members,group,topics:topics.clone(),close,pinned}
+    let reason=""
+    for topic in topics {
+        row.last=std.num.max(row.last,topic.last)
+        if topic.unread { row.unread=true }
+        if topic.turn is .Some(turn) {
+            let ratio=turn.age.to_f64()/desk_pace(turn).to_f64()
+            if ratio>row.ratio { row.ratio=ratio }
+            if row.since!=0 { continue }
+            row.since=turn.since
+            row.overdue=turn.overdue
+            if turn.samples>=2 { row.usual=turn.usual }
+            reason=turn.reason.clone()
+        }
+    }
+    if row.last==0 { row.last=now }
+    let history=match close {
+        0 => "you write to each other often"
+        1 => "you write now and then"
+        2 => "you've written before"
+        _ => "you haven't written to them yet"
+    }
+    if topics.is_empty() && pinned {
+        if row.members[0].last>0 { row.last=row.members[0].last }
+        row.band="pinned"
+        row.why="Here because: you pinned them (you)."
+    } else if band=="your_turn" { row.why="Here because: $who $reason, and $history (rule)." }
+    else if band=="quiet" { row.why="Here because: nothing needs you here since ${talk_day(row.last,now)?} (rule)." }
+    else { row.why="Here because: $history; last ${talk_day(row.last,now)?} (rule)." }
+    .Ok(move row)
+}
+
+priv fn talk_row_order(a:TalkRow,b:TalkRow) -> std.Ordering {
+    if a.band=="your_turn" && b.band=="your_turn" {
+        if a.close!=b.close { return if a.close<b.close { .Less } else { .Greater } }
+        if a.ratio!=b.ratio { return if a.ratio>b.ratio { .Less } else { .Greater } }
+        if a.since!=b.since { return if a.since<b.since { .Less } else { .Greater } }
+    } else if a.last!=b.last { return if a.last>b.last { .Less } else { .Greater } }
+    std.text.cmp(a.id,b.id)
+}
+
+priv fn talk_row_data(db:Store,r:TalkRow,preview:bool) -> Result<str,str> needs { Platform } {
+    let fields:Vec<str> = [field("id",r.id),field("kind",if r.group { "group" } else { "person" }),field("account_id",r.account),field("band",r.band),field("title",r.title),field("closeness",talk_closeness(r.close)),"\"your_turn\":${r.since!=0 || r.band=="your_turn"}",field("last_at",format_date(r.last,0)),"\"overdue\":${r.overdue}","\"pinned\":${r.pinned}","\"unread\":${r.unread}",field("why",r.why)]
+    let people:Vec<str> = []
+    for p in r.members { people.push(person_ref(p.addresses,p.name)) }
+    if r.group { fields.push("\"members\":${array(people)}") } else { fields.push("\"person\":${people[0]}") }
+    let topics:Vec<str> = []
+    for t in r.topics { topics.push(topic_data(t)) }
+    fields.push("\"topics\":${array(topics)}")
+    if r.since!=0 { fields.push(field("turn_since",format_date(r.since,0))) }
+    if r.usual!=0 { fields.push("\"usual_reply_seconds\":${r.usual}"); fields.push(field("pace_label",pace_label(r.usual))) }
+    if preview && !r.topics.is_empty() {
+        let text=topic_preview(db,r.topics[0])?
+        if !text.is_empty() { fields.push("\"preview\":$text") }
+        let draft=conversation_draft(db,r.account,r.topics)?
+        if !draft.is_empty() { fields.push("\"draft\":$draft") }
+    }
+    .Ok(object(fields))
+}

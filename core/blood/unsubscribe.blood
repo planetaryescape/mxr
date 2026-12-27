@@ -1,0 +1,170 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct PurgeReview {
+    address: str
+    account: str
+    ids: Vec<str>
+    method: Unsubscribe
+    expires: i64
+    boot: str
+}
+
+priv fn list_method(e: Engine,m: Envelope) -> Result<Unsubscribe,str> needs { Platform } {
+    if m.unsubscribe.kind!="None" { return .Ok(m.unsubscribe.clone()) }
+    if e.cfg.ca_file.is_empty() { return .Ok(Unsubscribe {}) }
+    .Ok(unsubscribe_method(e.db.mail(m.id)?.headers,true))
+}
+
+priv fn method_order(kind: str) -> u64 {
+    match kind {
+        "OneClick" => 0
+        "HttpLink" => 1
+        "Mailto" => 2
+        "BodyLink" => 3
+        _ => 4
+    }
+}
+
+priv fn plan_unsubscribe(e: Engine,items: Vec<Envelope>) -> Result<(str,str),str> needs { Platform } {
+    let stamp:i64=-9223372036854775807
+    let best=Unsubscribe {}
+    let id=""
+    for m in items {
+        let method=list_method(e,m)?
+        if method.kind=="None" { continue }
+        let time=Platform.date(m.date)
+        if time<stamp { continue }
+        if time==stamp {
+            if method_order(method.kind)>method_order(best.kind) { continue }
+            if best.kind==method.kind && std.text.cmp(id,m.id) is .Less { continue }
+        }
+        stamp=time
+        best=move method
+        id=m.id.clone()
+    }
+    let done=!id.is_empty() && e.db.get("unsubscribe:$id")?=="confirmed"
+    let request=if id.is_empty() || done { "null" } else { object([field("message_id",id),"\"method\":${best.json()}"]) }
+    let plan=object(["\"matched_messages\":${items.len()}","\"request\":$request","\"already_unsubscribed\":$done"])
+    .Ok((payload("UnsubscribePlan","plan",plan),move id))
+}
+
+priv fn unsubscribe_once(e: Engine, message_id: str, preview: bool) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let method=list_method(e,e.db.message(message_id)?)?
+    if method.kind=="None" { return .Err("This message has no safe unsubscribe method") }
+    if preview { return .Ok(payload("UnsubscribePreview","method",method.json())) }
+    if method.kind=="HttpLink" || method.kind=="BodyLink" {
+        if unsubscribe_url(method.url,false) is .None { return .Err("Unsafe unsubscribe URL") }
+        return .Ok(payload("UnsubscribePage","url",quote(method.url)))
+    }
+    let key="unsubscribe:$message_id"
+    let last=e.db.get(key)?
+    if last=="confirmed" { return .Ok(data("Ack","")) }
+    let now=Platform.seconds()
+    if number(last)>now.to_u64() { return .Err("An unsubscribe is already in progress") }
+    e.db.set(key,"${now+300}")?
+    let result=perform_unsubscribe(e,message_id,method)
+    if result is .Err(why) { return .Err(move why) }
+    e.db.set(key,"confirmed")?
+    .Ok(data("Ack",""))
+}
+
+priv fn sender_footprint(e: Engine,address: str,account: str,query: str) -> Result<Vec<Envelope>,str> needs { Platform } {
+    if !mailbox_address(address) { return .Err("Specify a sender email address") }
+    let filter=parse_filter(query,account)?
+    let sql="SELECT envelope FROM messages WHERE (${filter.expression}) AND lower(json_extract(envelope,'$.from.email'))=? ORDER BY date DESC,id"
+    filter.args.push(lower(address))
+    e.db.envelopes(sql,filter.args)
+}
+
+priv fn unsubscribe_request(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    let message=arg(req,"message_id")
+    if !message.is_empty() {
+        if !account.is_empty() && e.db.message(message)?.account_id!=account { return .Err("Message is outside the selected account") }
+        return unsubscribe_once(e,message,opt(req,"dry_run"))
+    }
+    let address=lower(arg(req,"address").trim())
+    let items: Vec<Envelope> = []
+    if !address.is_empty() { items=sender_footprint(e,address,account,arg(req,"query"))? }
+    else {
+        for id in array_strings(req,"message_ids")? {
+            let found=e.db.envelopes("SELECT envelope FROM messages WHERE id=?",[id.clone()])?
+            if found.is_empty() { continue }
+            if !account.is_empty() && found[0].account_id!=account { return .Err("Message is outside the selected account") }
+            items.push(found[0].clone())
+        }
+    }
+    let (plan,id)=plan_unsubscribe(e,items)?
+    if cmd=="PlanUnsubscribe" || opt(req,"dry_run") { return .Ok(move plan) }
+    if id.is_empty() { return .Err("No matching unsubscribe method") }
+    unsubscribe_once(e,id,false)
+}
+
+priv fn purge(mut e: Engine,req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let commit=arg(req,"cmd")=="CommitUnsubscribePreview"
+    let dry=!commit && opt(req,"dry_run")
+    let archive=!commit || opt(req,"archive")
+    let address=lower(arg(req,"address").trim())
+    let token=arg(req,"preview_token")
+    let now=Platform.seconds()
+    let items=sender_footprint(e,address,account,"")?
+    let reviewed: Set<str> = Set.new()
+    let scope: Option<PurgeReview> = .None
+    if commit && token.is_empty() { return .Err("Preview the sender before committing") }
+    if !dry && !token.is_empty() {
+        let value=e.db.named("purges",token)? ?? return .Err("Preview expired or already used")
+        let saved=std.json.decode<PurgeReview>(value) ?? return .Err("Invalid sender preview")
+        if saved.expires<=now || saved.boot!=e.journal.boot || saved.address!=address || saved.account!=account { return .Err("Preview belongs to a different account or sender, or has expired") }
+        e.db.undefine("purges",token)?
+        for id in saved.ids { let _=reviewed.insert(id.clone()) }
+        scope=.Some(move saved)
+    }
+    let all: Vec<str> = []
+    let lists: Vec<str> = []
+    let chosen=Unsubscribe {}
+    for item in items {
+        if scope is .Some && !reviewed.contains(item.id) { continue }
+        all.push(item.id.clone())
+        let method=list_method(e,item)?
+        if method.kind=="None" { continue }
+        if lists.is_empty() { chosen=move method }
+        lists.push(item.id.clone())
+    }
+    if scope is .Some(saved) && saved.method!=chosen { return .Err("The unsubscribe method changed. Preview again.") }
+    let ids=if lists.is_empty() { move all } else { move lists }
+    let status="preview"
+    let archived:u64=0
+    let mutation=""
+    let error=""
+    let open_url=if chosen.kind=="HttpLink" || chosen.kind=="BodyLink" { chosen.url.clone() } else { "" }
+    if dry {
+        token=new_id()?
+        e.db.exec("DELETE FROM named WHERE collection='purges' AND (json_extract(entry,'$.expires')<=?+0 OR rowid NOT IN (SELECT rowid FROM named WHERE collection='purges' ORDER BY rowid DESC LIMIT 63))",["$now"])?
+        let review=PurgeReview { address:address.clone(),account:account.clone(),ids:ids.clone(),method:chosen.clone(),expires:now+600,boot:e.journal.boot.clone() }
+        e.db.define("purges",token,std.json.encode(review))?
+    } else {
+        token=""
+        if ids.is_empty() { status="no_method"; error="No messages matched this sender" }
+        else if chosen.kind=="None" {
+            if archive && opt(req,"archive_on_no_method") { status="archive_only" }
+            else { status="no_method"; error="No unsubscribe method available" }
+        } else {
+            match unsubscribe_once(e,ids[0],false) {
+                .Ok(_) => { status=if open_url.is_empty() { "unsubscribed" } else { "open_page" } }
+                .Err(reason) => { status="failed"; error=move reason; open_url="" }
+            }
+        }
+        if archive && status!="no_method" && status!="failed" {
+            let done=apply_change(mut e,account,ids,Change { action:"read-archive" },false,60)?
+            let result=std.json.Cursor.new(done).field("result") ?? return .Err("Missing archive receipt")
+            archived=numeric(result,"succeeded",0)
+            mutation=arg(result,"mutation_id")
+        }
+    }
+    let result=object([field("address",address),field("query","from:$address"),"\"account_id\":${optional_string(account)}","\"dry_run\":$dry",
+        "\"method\":${chosen.json()}",field("status",status),"\"message_count\":${ids.len()}","\"archived_count\":$archived",
+        "\"message_ids\":${std.json.encode(ids)}","\"mutation_id\":${optional_string(mutation)}","\"error\":${optional_string(error)}",
+        "\"preview_token\":${optional_string(token)}","\"open_url\":${optional_string(open_url)}"])
+    .Ok(payload("UnsubscribePurgeResult","result",result))
+}

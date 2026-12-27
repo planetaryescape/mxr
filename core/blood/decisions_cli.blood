@@ -1,0 +1,52 @@
+namespace mxr
+
+priv fn decisions_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    let json=fmt=="json" || fmt=="jsonl"
+    let op=o.word(1)
+    let rows:Vec<str> = []
+    if op=="show" {
+        let raw=invoke(mut s,"GetDecision",[field("id",o.word(2))])?
+        let value=field_json(std.json.Cursor.new(raw),"decision")
+        if value=="null" { return .Err("decision not found") }
+        if json { return output(value) }
+        rows.push(move value)
+    } else {
+        if !op.is_empty() && op!="rebuild" { return .Err("Use decisions, decisions show or decisions rebuild") }
+        let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?)]
+        if o.values.contains("--since") || op=="rebuild" { fields.push("\"since_days\":${option_number(o,"--since",180,4294967295)?}") }
+        if op=="rebuild" {
+            let raw=invoke(mut s,"RebuildDecisionLog",fields)?
+            let c=std.json.Cursor.new(raw)
+            let n=numeric(c,"extracted",0)
+            let skipped=numeric(c,"skipped",0)
+            let errors=numeric(c,"errors",0)
+            if json { return output(object(["\"extracted\":$n","\"skipped\":$skipped","\"errors\":$errors"])) }
+            return output("extracted=$n skipped=$skipped errors=$errors")
+        }
+        fields.push("\"limit\":${options_limit(o)?}")
+        if o.values.contains("--topic") { fields.push(field("topic",o.get("--topic"))) }
+        let raw=invoke(mut s,"ListDecisionLog",fields)?
+        rows=optional_items(std.json.Cursor.new(raw),"decisions")?
+        if json { return print_rows(array(rows),fmt) }
+    }
+    for value in rows {
+        let c=std.json.Cursor.new(value)
+        let id=arg(c,"id")
+        if fmt=="ids" { output(id)?; continue }
+        let day=first_chars(first_text([arg(c,"decided_at"),arg(c,"extracted_at")]),10)
+        let topic=first_text([arg(c,"topic"),"(no topic)"])
+        let info="[$day] [${terminal_text(topic)}]"
+        let text=terminal_text(arg(c,"decision"))
+        let cited=std.text.join(strings(c,"evidence_msg_ids"),", ")
+        if op=="show" {
+            output("$id $info\n$text")?
+            if !arg(c,"rationale").is_empty() { output("Rationale: ${terminal_text(arg(c,"rationale"))}")? }
+            if !cited.is_empty() { output("Citations: $cited")? }
+        } else {
+            output("$info $text")?
+            if !cited.is_empty() { output("    cite: $cited")? }
+        }
+    }
+    .Ok(())
+}

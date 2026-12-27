@@ -1,0 +1,187 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Change {
+    action: str
+    folder: str = ""
+    add: Vec<str> = []
+    remove: Vec<str> = []
+    replace: bool = false
+    archive: bool = false
+    flags: u32 = 0
+}
+
+priv fn keyword_allowed(word: str) -> bool {
+    if word.is_empty() || word.len() > 255 { return false }
+    for c in word.chars() {
+        if c <= 32 || c >= 127 || c == '"' || c == '\\' || c == '(' || c == ')' || c == ']' || c == '{' || c == '%' || c == '*' { return false }
+    }
+    true
+}
+
+priv fn keyword_edit(old: Vec<str>, change: Change) -> Result<Vec<str>,str> {
+    let words: Vec<str> = []
+    if !change.replace {
+        for key in old {
+            if !change.remove.contains(key) { words.push(key.clone()) }
+        }
+    }
+    for key in change.add {
+        if !keyword_allowed(key) { return .Err("Invalid IMAP keyword") }
+        if !words.contains(key) { words.push(key.clone()) }
+    }
+    .Ok(move words)
+}
+
+priv fn changed(e:Engine,m: Envelope, change: Change, folders: Vec<Folder>) -> Result<Envelope,str> {
+    let next = m.clone()
+    match change.action {
+        "flags" => {
+            if ((m.flags ^ change.flags)&0xfffffffc) != 0 { return .Err("SetFlags only supports read and star changes") }
+            next.flags=change.flags
+        }
+        "labels" | "route" => label_edit(mut next,change,folders)?
+        "read" => next.flags |= 1
+        "unread" => next.flags &= 0xfffffffe
+        "star" => next.flags |= 2
+        "unstar" => next.flags &= 0xfffffffd
+        "keywords" => next.keywords = keyword_edit(m.keywords,change)?
+        "archive" | "trash" | "spam" | "move" | "read-archive" | "inbox" => {
+            let target = match change.action {
+                "archive" | "read-archive" => role_of(folders,"Archive")
+                "trash" => role_of(folders,"Trash")
+                "spam" => role_of(folders,"Spam")
+                "inbox" => role_of(folders,"INBOX")
+                _ => change.folder.clone()
+            }
+            let role = ""
+            for f in folders { if lower(f.name) == lower(target) || !f.title.is_empty() && lower(f.title)==lower(target) { role = f.role.clone(); target=f.name.clone(); break } }
+            if role.is_empty() { return .Err("Unknown destination folder $target") }
+            if change.action == "read-archive" { next.flags |= 1 }
+            next.flags = (next.flags & 0xffffff87) | folder_flags(role)
+            next.folder = target.clone()
+            next.label_provider_ids = [move target]
+            for label in m.label_provider_ids {
+                if label == m.folder || label == next.folder || label == "ARCHIVE" { continue }
+                if label == "UNREAD" && next.flags & 1 != 0 { continue }
+                next.label_provider_ids.push(label.clone())
+            }
+        }
+        "label" | "unlabel" => {
+            if change.folder.is_empty() || !header_safe(change.folder) { return .Err("Invalid label") }
+            let current: Vec<str> = []
+            for label in m.label_provider_ids {
+                if label != change.folder || label == m.folder { current.push(label.clone()) }
+            }
+            if change.action == "label" && !current.contains(change.folder) { current.push(change.folder.clone()) }
+            next.label_provider_ids = move current
+        }
+        _ => return .Err("Unknown mail action")
+    }
+    let account=e.cfg.accounts[e.cfg.index(m.account_id)?]
+    if account.sync.kind=="fake" { fake_move_labels(mut next,m,change) }
+    .Ok(move next)
+}
+
+priv fn apply_change(mut e: Engine, selector: str, ids: Vec<str>, change: Change, preview: bool, undo_window: i64) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    if ids.is_empty() { return .Err("Select at least one message") }
+    let selected: Vec<Envelope> = []
+    let planned: Vec<Envelope> = []
+    let seen: Set<str> = Set.new()
+    for id in ids {
+        if !seen.insert(id.clone()) { continue }
+        let message = e.db.message(id)?
+        if !selector.is_empty() && selector != message.account_id { return .Err("Message is outside the selected account") }
+        let index = e.cfg.index(message.account_id)?
+        let folders = e.db.folders(message.account_id)?
+        let next=changed(e,message,change,folders)?
+        validate_change(e.cfg.accounts[index],message,next,change)?
+        planned.push(move next)
+        selected.push(move message)
+    }
+    let count = selected.len()
+    if preview {
+        return .Ok(data("MutationPreview","\"action\":${quote(change.action)},\"selected_messages\":$count,\"message_ids\":${std.json.encode(ids)},\"messages\":${std.json.encode(selected)}"))
+    }
+    let mutation_id = new_id()?
+    let dirty: Set<u64> = Set.new()
+    let snapshots: Vec<PriorMessage> = []
+    let unavailable = false
+    let completed: u64 = 0
+    let failure = ""
+    for i in 0..selected.len() {
+        let index = e.cfg.index(selected[i].account_id)?
+        let _ = dirty.insert(index)
+        if change_provider(e.db,e.cfg.accounts[index],selected[i],planned[i],change,mutation_id) is .Err(reason) {
+            failure = move reason
+            break
+        }
+        if e.applying_rules && e.cfg.accounts[index].sync.kind!="fake" && e.cfg.accounts[index].sync.kind!="pop3" {
+            e.db.save_envelope(planned[i])?
+        }
+        if undo_window > 0 && can_undo(change) {
+            if e.cfg.accounts[index].sync.kind == "pop3" && change.action == "trash" { unavailable=true }
+            else { snapshots.push(undo_snapshot(selected[i],planned[i])) }
+        }
+        completed += 1
+    }
+    let undo_id = ""
+    if !snapshots.is_empty() && !unavailable {
+        if keep_undo(e.db,mutation_id,change.action,snapshots,undo_window) is .Err { unavailable=true }
+        else { undo_id=mutation_id.clone() }
+    }
+    for index in dirty.items_view() {
+        if e.cfg.accounts[index].sync.kind != "fake" {
+            if sync_one(mut e,index) is .Err(why) {
+                return .Err("Applied $completed of $count changes. Refresh failed: $why")
+            }
+        }
+    }
+    if completed > 0 { publish(mut e.journal,"MailChanged","") }
+    if !failure.is_empty() { return .Err("Applied $completed of $count changes. $failure") }
+    if change.action == "flags" || change.action == "keywords" { return .Ok(data("Ack","")) }
+    .Ok(mutation_totals(e,selected,undo_id,unavailable))
+}
+
+priv fn mutate(mut e: Engine, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let preview = opt(req,"dry_run")
+    if arg(req,"cmd") == "SetKeywords" {
+        let change = Change { action:"keywords", add:strings(req,"add"), remove:strings(req,"remove"), replace:opt(req,"replace") }
+        return apply_change(mut e,account,[arg(req,"message_id")],change,preview,60)
+    }
+    if arg(req,"cmd") == "SetFlags" {
+        let change = Change { action:"flags",flags:flag_bits(req.str_or("flags","invalid") ?? return .Err("Invalid flags"))? }
+        return apply_change(mut e,account,[arg(req,"message_id")],change,preview,60)
+    }
+    let ids = selected_ids(e,req,account)?
+    apply_change(mut e,account,ids,mutation_change(req)?,preview,60)
+}
+
+priv fn folder_action(mut e: Engine, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let i = e.cfg.index(account)?
+    let cmd = arg(req,"cmd")
+    let old = if cmd == "RenameLabel" { arg(req,"old") } else { arg(req,"name") }
+    let new_name = if cmd == "RenameLabel" { arg(req,"new") } else { old.clone() }
+    if old.trim().is_empty() || new_name.trim().is_empty() || !header_safe(old) || !header_safe(new_name) { return .Err("Invalid label name") }
+    let a = e.cfg.accounts[i]
+    if opt(req,"dry_run") { return .Ok(data("LabelPreview","\"name\":${quote(old)},\"new\":${quote(new_name)}")) }
+    provider_label(e.db,a,cmd,old,new_name)?
+    let id = a.id.clone()
+    let fake = a.sync.kind == "fake"
+    if !fake { sync_one(mut e,i)? }
+    if cmd == "DeleteLabel" { return .Ok(data("Ack","")) }
+    if !arg(req,"color").is_empty() {
+        let key = stable_id("$id:label",new_name)?
+        e.db.set("label-color:$key",arg(req,"color"))?
+    }
+    let folder=Folder {name:new_name.clone(),role:"custom"}
+    for saved in e.db.folders(id)? { if saved.name==new_name || !saved.title.is_empty() && saved.title==new_name { folder=saved.clone(); break } }
+    let info = label_details(e.db,id,folder,fake)?
+    .Ok(payload("Label","label",info))
+}
+
+test "keyword input cannot change system flags or end a command" {
+    assert keyword_allowed("sales-2026")
+    assert !keyword_allowed("\\Seen")
+    assert !keyword_allowed("test)\r\nA1 EXPUNGE")
+}

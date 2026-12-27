@@ -1,0 +1,67 @@
+namespace mxr
+
+priv struct TaskSync {
+    directory:str
+    program:str
+    morning:i64
+}
+
+priv fn schedule_links(e:Engine,work:std.sync.Channel<TaskSync>) -> i64 needs { Platform,std.sys.Fs,std.sys.Env } {
+    if !e.cfg.todos { return 60 }
+    let due=e.db.scalar("SELECT EXISTS(SELECT 1 FROM task_links WHERE checked<=unixepoch()-30 AND json_type(link,'$.baseline')='object')",[])
+    if due is .Ok(0) { return 300 }
+    let program=microsoft_program()
+    if !program.is_empty() {
+        let _=std.sync.Channel.try_send(work,TaskSync {directory:e.data_dir.clone(),program:move program,morning:e.cfg.hours.morning})
+    }
+    60
+}
+
+priv fn microsoft_cycle(job:TaskSync) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Random,std.sys.Clock } {
+    let lock=Platform.lock(std.path.join(job.directory,"ms-todo.lock"))
+    if lock<0 { return .Ok(()) }
+    defer Platform.close(lock,0)
+    let db=Store.open(std.path.join(job.directory,"mxr-blood.db"))?
+    defer db.close()
+    db.exec("PRAGMA foreign_keys=ON",[])?
+    let links=select_links(db,"","",true)?
+    let _=sync_links(db,job.program,links,job.morning,false,true)?
+    .Ok(())
+}
+
+priv fn microsoft_worker(work:std.sync.Channel<TaskSync>) needs { Platform,std.sys.Process,std.sys.Random,std.sys.Clock } {
+    loop {
+        let job=std.sync.Channel.recv(work) ?? break
+        if Platform.stopped()!=0 || std.sync.Channel.is_closed(work) { break }
+        let _=microsoft_cycle(job)
+    }
+}
+
+priv fn serve_connections(mut e:Engine,listener:i64) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Stdio,std.tasks.Tasks } {
+    let work=std.sync.Channel.new<TaskSync>(1)
+    defer std.sync.Channel.release(move work)
+    let result:Result<(),str> = .Ok(())
+    let reading=std.sync.Channel.new<MirrorSync>(1)
+    defer std.sync.Channel.release(move reading)
+    let models=std.sync.Channel.new<ModelTask>(2)
+    defer std.sync.Channel.release(move models)
+    let results=std.sync.Channel.new<ModelReply>(4)
+    defer std.sync.Channel.release(move results)
+    scope(max_concurrency=5) {
+        let sync=fork { microsoft_worker(work) }
+        let news=fork { reading_worker(reading) }
+        let writer=fork { model_worker(models,results) }
+        let second=fork { model_worker(models,results) }
+        if listener<0 { result=serve_stdio(mut e,models,results) }
+        else { result=run_server(mut e,listener,work,reading,models,results) }
+        std.sync.Channel.close(models)
+        std.sync.Channel.close(results)
+        std.tasks.Task.join_ok(move writer)
+        std.tasks.Task.join_ok(move second)
+        std.sync.Channel.close(reading)
+        std.tasks.Task.join_ok(move news)
+        std.sync.Channel.close(work)
+        std.tasks.Task.join_ok(move sync)
+    }
+    move result
+}

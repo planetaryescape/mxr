@@ -1,0 +1,81 @@
+namespace mxr
+
+priv fn record_cli_kind(raw:str) -> Result<str,str> {
+    let kind=canonical_kind(raw)
+    if kind.is_empty() { return .Err("$raw is not a kind of record; use receipt, order, booking, invoice, statement, ticket, contract, warranty or account.") }
+    .Ok(move kind)
+}
+
+priv fn record_cli_filter(o:Options) -> Result<str,str> needs { Platform } {
+    let fields:Vec<str> = []
+    let kinds:Vec<str> = []
+    if o.values.contains("--kind") {
+        for word in o.get("--kind").split(",") { kinds.push(record_cli_kind(word)?) }
+    }
+    fields.push("\"kinds\":${std.json.encode(kinds)}")
+    add_text(mut fields,"issuer",o.get("--issuer"))
+    add_text(mut fields,"group_id",o.get("--group"))
+    if o.values.contains("--year") { fields.push("\"year\":${option_number(o,"--year",0,9999)?}") }
+    for key in ["min","max"] {
+        let value=o.get("--$key")
+        if value.is_empty() { continue }
+        let amount=value.trim().clone()
+        if amount.starts_with("£") { amount=amount[2..amount.len()].clone() }
+        else if amount.starts_with("€") { amount=amount[3..amount.len()].clone() }
+        else if amount.starts_with(r"$") { amount=amount[1..amount.len()].clone() }
+        let minor=parse_minor(amount)? ?? return .Err("$value is not an amount.")
+        fields.push("\"${key}_amount_minor\":$minor")
+    }
+    for (yes,no,name) in [("--has-pdf","--no-pdf","has_pdf"),("--checked","--unchecked","checked")] {
+        if o.flags.contains(yes) && o.flags.contains(no) { return .Err("Choose $yes or $no") }
+        if o.flags.contains(yes) || o.flags.contains(no) { fields.push("\"$name\":${o.flags.contains(yes)}") }
+    }
+    .Ok(object(fields))
+}
+
+priv fn record_cli_edit(o:Options) -> Result<str,str> {
+    let edit=o.word(3)
+    let options:Vec<str> = []
+    if !edit.is_empty() {
+        let (name,value)=pair(edit,"=")
+        if !edit.contains("=") { return .Err("Write a fix as field=value, like amount=£12.50 or issuer=Amazon.") }
+        options.push(object([field("op","set"),field("field",name.trim()),field("value",value.trim())]))
+    }
+    for op in ["confirm","clear"] {
+        if o.values.contains("--record-$op") { options.push(object([field("op",op),field("field",o.get("--record-$op"))])) }
+    }
+    if o.flags.contains("--confirm-all") { options.push(object([field("op","confirm_all")])) }
+    if options.len()!=1 || o.words.len()>4 { return .Err("Choose one of field=value, --confirm FIELD, --confirm-all or --clear FIELD.") }
+    .Ok(options[0].clone())
+}
+
+priv fn records_change_cli(mut s:Stream,o:Options) -> Result<str,str> needs { Platform } {
+    let op=o.word(1)
+    let id=o.word(2)
+    if id.is_empty() { return .Err("Give an id for records $op.") }
+    let fields:Vec<str> = ["\"dry_run\":${o.flags.contains("--dry-run")}"]
+    let command=match op {
+        "fix"=>{
+            fields.push(field("record_id",id))
+            fields.push("\"edit\":${record_cli_edit(o)?},\"apply_to_sender\":${o.flags.contains("--for-sender")}")
+            "SetRecordField"
+        }
+        "dismiss"=>{
+            fields.push("\"record_ids\":${std.json.encode(more_words(o,2))},\"restore\":${o.flags.contains("--restore")}")
+            "DismissRecord"
+        }
+        "file" | "sender"=>{
+            fields.push(field("message_id",id))
+            if o.values.contains("--kind") { fields.push(field("kind",record_cli_kind(o.get("--kind"))?)) }
+            if op=="file" { "FileRecord" } else {
+                let selected:Vec<str> = []
+                for flag in ["always","never","clear"] { if o.flags.contains("--$flag") { selected.push(flag.clone()) } }
+                if selected.len()!=1 { return .Err("Say --always, --never or --clear.") }
+                if selected[0]!="clear" { fields.push(field("verdict",selected[0])) }
+                "SetRecordSender"
+            }
+        }
+        _=>return .Err("Unknown records command $op")
+    }
+    invoke(mut s,command,fields)
+}

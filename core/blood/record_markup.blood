@@ -1,0 +1,118 @@
+namespace mxr
+
+priv fn child_json(node:std.json.Cursor,key:str) -> std.json.Cursor {
+    node.field(key) ?? std.json.Cursor.new("null")
+}
+
+priv fn markup_text(node:std.json.Cursor,keys:Vec<str>) -> str {
+    for key in keys {
+        let raw=schema_text(child_json(node,key))
+        if !raw.trim().is_empty() { return raw.trim().clone() }
+    }
+    ""
+}
+
+priv fn markup_name(node:std.json.Cursor,keys:Vec<str>) -> str {
+    for key in keys {
+        let part=child_json(node,key)
+        let name=part.as_str() ?? arg(part,"name")
+        if !name.trim().is_empty() { return name.trim().clone() }
+    }
+    ""
+}
+
+priv fn markup_tag(node:std.json.Cursor,key:str) -> str {
+    let child=child_json(node,key)
+    let value=child.as_str() ?? markup_text(child,["@id","name"])
+    if key=="@type" && value.is_empty() { value=strings(node,key).get_cloned(0) ?? "" }
+    let parts=value.split("/")
+    if parts.is_empty() { return "" }
+    parts[parts.len()-1].clone()
+}
+
+priv fn markup_money(node:std.json.Cursor,keys:Vec<str>) -> Result<Option<Money>,str> needs { Platform } {
+    for key in keys {
+        let child=child_json(node,key)
+        let amount=first_text([schema_text(child),markup_text(child,["price","value"])])
+        let currency=std.text.ascii_upper_str(first_text([markup_text(child,["priceCurrency","currency"]),markup_text(node,["priceCurrency"])]))
+        if currency.len()!=3 || amount.trim().is_empty() { continue }
+        let minor=parse_minor(amount.trim())? ?? continue
+        if minor>0 { return .Ok(.Some(Money {minor,currency:move currency,text:amount.trim().clone()})) }
+    }
+    .Ok(.None)
+}
+
+priv fn markup_date(text:str) -> str needs { Platform } {
+    if text.is_empty() { return "" }
+    let date=if text.len()==19 { "${text}Z" } else { text.clone() }
+    if datetime_seconds(date) is .Ok(at) { return format_date(at,0) }
+    let day=std.time.parse_date(first_chars(text,10)) ?? return ""
+    record_day(std.time.days_from_civil(day))
+}
+
+priv fn markup_when(mut doc:DocumentEntry,key:str,node:std.json.Cursor,fields:Vec<str>) needs { Platform } {
+    for name in fields {
+        let text=markup_text(node,[name.clone()])
+        let at=markup_date(text)
+        if !at.is_empty() { record_fact(mut doc,key,at,"schema",text,true); break }
+    }
+}
+
+priv fn markup_place(node:std.json.Cursor) -> str {
+    let address=child_json(node,"address")
+    if (address.kind() ?? return "")==.Str {
+        let parts=arg(node,"address").split(",")
+        if parts.len()>=2 { return parts[parts.len()-2].trim().clone() }
+    }
+    markup_text(address,["addressLocality","addressRegion"])
+}
+
+priv fn markup_items(node:std.json.Cursor,key:str) -> Result<Vec<str>,str> {
+    let raw=field_json(node,key)
+    if raw.starts_with("[") { return json_items(raw) }
+    if raw.starts_with("{") { return .Ok([move raw]) }
+    .Ok([])
+}
+
+priv fn schema_paid(mut doc:DocumentEntry,money:Option<Money>) {
+    if money is .Some(m) { record_fact(mut doc,"amount",std.json.encode(m),"schema",m.text,true) }
+}
+
+priv fn schema_order(node:std.json.Cursor,parcel:bool) -> Result<DocumentEntry,str> needs { Platform } {
+    let order=if parcel { child_json(node,"partOfOrder") } else { node }
+    let status=markup_tag(order,"orderStatus")
+    if parcel { status=first_text([markup_tag(node,"deliveryStatus"),status.clone()]) }
+    let stage=match status {
+        "OrderInTransit" | "OrderPickupAvailable"=>"shipped"
+        "OrderDelivered"=>"delivered"
+        "OrderReturned"=>"return"
+        "OrderCancelled"=>"cancellation"
+        _=>if parcel { "shipped" } else { "confirmation" }
+    }
+    let reason=match stage { "shipped"=>"shipping email", "delivered"=>"delivery email", _=>"order confirmation" }
+    let doc=DocumentEntry {kind:"order",origin:"schema",stage,reason,issuer:markup_name(order,["merchant","seller","broker"]),reference:markup_text(order,["orderNumber","confirmationNumber"])}
+    markup_when(mut doc,"issued_at",order,["orderDate"])
+    let names:Vec<str> = []
+    if !parcel { schema_paid(mut doc,markup_money(node,["totalPaymentDue","price","totalPrice"])?) }
+    for item in markup_items(node,if parcel { "itemShipped" } else { "acceptedOffer" })? {
+        let part=std.json.Cursor.new(item)
+        let name=if parcel { markup_text(part,["name"]) } else { first_text([markup_name(part,["itemOffered"]),markup_text(part,["name"])]) }
+        if !name.is_empty() && !names.contains(name) { names.push(move name) }
+        if !parcel { schema_paid(mut doc,markup_money(part,["price","value"])?) }
+    }
+    let title=if names.len()>1 { "${names[0]} and ${names.len()-1} more" } else { names.get_cloned(0) ?? "" }
+    if !parcel && title.is_empty() { title=markup_text(node,["name","description"]) }
+    record_fact(mut doc,"title",title,"schema",title,true)
+    .Ok(move doc)
+}
+
+priv fn schema_bill(node:std.json.Cursor) -> Result<DocumentEntry,str> needs { Platform } {
+    let status=markup_tag(node,"paymentStatus")
+    let paid=status=="PaymentComplete" || status=="PaymentAutomaticallyApplied"
+    let doc=DocumentEntry {kind:"invoice",origin:"schema",stage:if paid { "receipt" } else { "invoice" },reason:if paid { "paid bill" } else { "bill" },issuer:markup_name(node,["provider","broker","seller"]),reference:markup_text(node,["confirmationNumber","identifier","invoiceNumber"])}
+    let title=first_text([markup_text(node,["description","name"]),markup_text(child_json(node,"referencesOrder"),["description","name"])])
+    record_fact(mut doc,"title",title,"schema",title,true)
+    markup_when(mut doc,"issued_at",node,["dateCreated","dateIssued","datePublished"])
+    schema_paid(mut doc,markup_money(node,["totalPaymentDue","price","minimumPaymentDue"])?)
+    .Ok(move doc)
+}

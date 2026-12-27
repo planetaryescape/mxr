@@ -1,0 +1,284 @@
+namespace mxr
+
+priv struct Lexicon {
+    tree:Vocabulary=Vocabulary {}
+    names:Vec<str> = []
+    naming:Vec<str> = []
+}
+
+priv struct Cues {
+    groups:Vec<str> = []
+    nearest:str=""
+}
+
+priv struct MailValue {
+    start:u64
+    end:u64
+    value:str
+    shape:str
+    spread:bool=false
+}
+
+priv struct SignLine {
+    start:u64
+    end:u64
+    found:Cues
+}
+
+priv struct SignPage {
+    subject_end:u64
+    subject:Vec<str>
+    whole:Vec<str>
+    subject_words:Vec<str>
+    lines:Vec<SignLine>
+}
+
+priv fn unspaced(c:std.text.Char) -> bool {
+    c>=0x3040 && c<=0x30ff || c>=0x3400 && c<=0x9fff || c>=0xac00 && c<=0xd7af || c>=0xe00 && c<=0xe7f
+}
+
+priv fn plain_sign_text(text:str) -> str {
+    let plain=" "
+    for c in std.text.lower(text).chars() {
+        let symbol=c=='-' || c==39 || c=='%' || c==36 || c==0xa3 || c==0x20ac || c==0xa9
+        let mark=c>=0x300 && c<=0x36f || c>=0x900 && c<=0x97f || c>=0xe00 && c<=0xe7f || c>=0x591 && c<=0x5c7 || c>=0x64b && c<=0x65f
+        if symbol || mark || std.text.is_alphanumeric(c) { std.text.push_char(mut plain,c) }
+        else if !plain.ends_with(" ") { plain.push(" ") }
+    }
+    if !plain.ends_with(" ") { plain.push(" ") }
+    move plain
+}
+
+priv fn lexicon(groups:Vec<(str,str)>,naming:Vec<str>) -> Lexicon {
+    let result=Lexicon {naming:naming.clone()}
+    let count=0u64
+    for (name,words) in groups {
+        let cue=result.names.len()
+        result.names.push(name.clone())
+        for part in words.split("|") {
+            let prefix=part.ends_with("*")
+            let stem=if prefix { part[0..part.len()-1].clone() } else { part.clone() }
+            let single=true
+            for c in stem.chars() { if !unspaced(c) { single=false; break } }
+            let node=0u64
+            for i in 0..stem.len() {
+                let key=node*256+stem.byte(i).to_u64()
+                if result.tree.next.lookup(key) is .Some(next) { node=next }
+                else { count+=1; node=count; result.tree.next.insert(key,node) }
+            }
+            let prior=result.tree.end.lookup(node) ?? 0
+            result.tree.terms.push(CueEnd {cue,subject:false,compound:false,prior,prefix,unspaced:single})
+            result.tree.end.insert(node,result.tree.terms.len())
+        }
+    }
+    move result
+}
+
+priv fn find_cues(book:Lexicon,text:str) -> Cues {
+    let line=plain_sign_text(text)
+    let seen:[bool;32]=[false;32]
+    let result=Cues {}
+    for (start,_) in line.char_indices() {
+        let node=0u64
+        let at=start
+        while at<line.len() {
+            node=book.tree.next.lookup(node*256+line.byte(at).to_u64()) ?? break
+            at+=1
+            let index=book.tree.end.lookup(node) ?? continue
+            while index!=0 {
+                let term=book.tree.terms[index-1]
+                if term.unspaced || start>0 && line.byte(start-1)==' ' && (term.prefix || at<line.len() && line.byte(at)==' ') {
+                    seen[term.cue]=true
+                    let name=book.names[term.cue]
+                    if book.naming.contains(name) { result.nearest=name.clone() }
+                }
+                index=term.prior
+            }
+        }
+    }
+    for i in 0..book.names.len() { if seen[i] { result.groups.push(book.names[i].clone()) } }
+    move result
+}
+
+priv fn sign_words(text:str) -> Vec<str> {
+    let words:Vec<str> = []
+    let word=""
+    for c in text.chars() {
+        let single=unspaced(c) && std.text.is_alphabetic(c)
+        if !single && (std.text.is_alphabetic(c) || c==39 && !word.is_empty()) {
+            if c==0x130 { word.push("i\u{307}") }
+            else { std.text.push_char(mut word,std.text.lower_char(c)) }
+            continue
+        }
+        if !word.is_empty() { words.push(move word); word="" }
+        if single || c==':' || c=='%' || c==0xa3 || c==36 || c==0x20ac || c=='#' { words.push(std.text.from_scalar(c)) }
+        else if c>='0' && c<='9' && (words.is_empty() || words[words.len()-1]!="0") { words.push("0") }
+    }
+    if !word.is_empty() { words.push(move word) }
+    move words
+}
+
+priv fn sign_opening(text:str,limit:u64) -> str {
+    let n=0u64
+    let start=0u64
+    let joins=false
+    for (i,c) in text.char_indices() {
+        let next=std.text.is_alphanumeric(c) && !unspaced(c) || c=='-' || c=='_'
+        if next && !joins { start=i }
+        if n==limit {
+            let end=if next { start } else { i }
+            return text[0..end].clone()
+        }
+        joins=next
+        n+=1
+    }
+    text.clone()
+}
+
+priv fn sign_page(book:Lexicon,text:str,subject_end:u64) -> SignPage {
+    let lines:Vec<SignLine> = []
+    let start=0u64
+    while start<text.len() {
+        let end=std.num.min((text.find_from("\n",start) ?? text.len())+1,text.len())
+        let part=text[start..end]
+        if !part.trim().is_empty() { lines.push(SignLine {start,end,found:find_cues(book,part)}) }
+        start=end
+    }
+    let subject=text[0..subject_end]
+    SignPage {subject_end,lines:move lines,subject:find_cues(book,subject).groups,whole:find_cues(book,text).groups,subject_words:sign_words(subject)}
+}
+
+priv fn sign_has_word(words:Vec<str>) -> bool {
+    for w in words { if w!=":" && w!="#" { return true } }
+    false
+}
+
+priv fn word_window(mut signs:Set<str>,words:Vec<str>,side:str,before:bool,width:u64,near:u64,bigrams:bool) {
+    let n=std.num.min(words.len(),width)
+    for i in 0..n {
+        let at=if before { words.len()-1-i } else { i }
+        let word=words[at]
+        if i<near { let _=signs.insert("${side}$i $word") }
+        let _=signs.insert("$side $word")
+        if bigrams && i>0 {
+            let j=if before { at } else { at-1 }
+            let _=signs.insert("${side}$side ${words[j]} ${words[j+1]}")
+        }
+    }
+}
+
+priv fn paired_sign(mut signs:Set<str>,prefix:str,key:str,kind:str) {
+    let _=signs.insert("$prefix $key")
+    let _=signs.insert("$prefix $key $kind")
+}
+
+priv fn page_signs(book:Lexicon,page:SignPage,text:str,values:Vec<MailValue>,v:MailValue) -> Set<str> {
+    let signs:Set<str> = Set.new()
+    let shape=v.shape.clone()
+    let size=v.value.replace("-","").char_count()
+    let _=signs.insert("=")
+    let _=signs.insert("=$shape")
+    let _=signs.insert("=$shape${std.num.min(size,13u64)}")
+    if v.value.contains("-") { let _=signs.insert("=hyphen${std.num.min(v.value.char_count()-size,3u64)}") }
+    if v.spread { let _=signs.insert("=spread") }
+    else {
+        for c in text[v.start..v.end].chars() {
+            if std.text.is_whitespace(c) { let _=signs.insert("=grouped"); break }
+        }
+    }
+    for (prefix,i) in [("=<",if v.start==0 { text.len() } else { text.floor_char_boundary(v.start-1) }),("=>",v.end)] {
+        if i<text.len() && text.is_char_boundary(i) {
+            let c=std.text.decode_char(text,i).c
+            if !std.text.is_alphanumeric(c) && !std.text.is_whitespace(c) { let _=signs.insert("$prefix${std.text.from_scalar(c)}") }
+        }
+    }
+    let subject=v.start<page.subject_end
+    let line=0u64
+    let left=0u64
+    let right=text.len()
+    for idx in 0..page.lines.len() {
+        let r=page.lines[idx]
+        if r.start<=v.start && r.end>v.start { line=idx; left=r.start; right=r.end; break }
+    }
+    let lead=text[left..v.start].clone()
+    let tail=text[v.end..std.num.max(right,v.end)].clone()
+    let before=sign_words(lead)
+    let after=sign_words(tail)
+    let alone=!sign_has_word(before) && !sign_has_word(after) && v.end>0
+    let place=if subject { "subject" } else if alone { "alone" } else if !sign_has_word(before) { "opens" } else if !sign_has_word(after) { "closes" } else { "inside" }
+    let _=signs.insert("=$place")
+    let _=signs.insert("=$place $shape")
+    let depth=if line<4 { line } else if line<8 { 4u64 } else if line<16 { 8u64 } else { 16u64 }
+    let _=signs.insert("=line$depth")
+    let rank=0u64
+    let alike=0u64
+    let same=0u64
+    for other in values {
+        if other.shape==shape {
+            if other.start<v.start { rank+=1 }
+            if other.value.len()==v.value.len() && other.value!=v.value { alike+=1 }
+        }
+        if other.value==v.value {
+            same+=1
+            if other.start<page.subject_end && !subject { let _=signs.insert("=in subject too") }
+        }
+    }
+    let _=signs.insert("=rank${std.num.min(rank,4u64)}")
+    let _=signs.insert("=alike${std.num.min(alike,4u64)}")
+    if same>1 { let _=signs.insert("=repeats") }
+    word_window(mut signs,before,"<",true,8,3,true)
+    word_window(mut signs,after,">",false,6,2,true)
+    if before.len()<3 {
+        if line>0 {
+            let r=page.lines[line-1]
+            word_window(mut signs,sign_words(text[r.start..r.end]),"^",true,12,0,true)
+        }
+        if line+1<page.lines.len() {
+            let r=page.lines[line+1]
+            word_window(mut signs,sign_words(text[r.start..r.end]),"_",false,10,0,false)
+        }
+    }
+    let head=find_cues(book,lead)
+    let offset=0u64
+    for (i,c) in lead.char_indices() { if c=='.' || c=='!' || c=='?' || c==0x3002 { offset=i } }
+    let sentence=find_cues(book,lead[offset..lead.len()]).groups
+    for name in sentence { paired_sign(mut signs,"=c<",name,shape) }
+    for name in head.groups { if !sentence.contains(name) { let _=signs.insert("=c<< $name") } }
+    for name in find_cues(book,tail).groups { let _=signs.insert("=c> $name") }
+    for d in 1..4 {
+        if line>=d && !subject {
+            for name in page.lines[line-d].found.groups {
+                let _=signs.insert("=c^$d $name")
+                if alone { paired_sign(mut signs,"=c^a",name,shape) }
+            }
+        }
+        if line+d<page.lines.len() {
+            for name in page.lines[line+d].found.groups {
+                let _=signs.insert("=c_$d $name")
+                if alone { let _=signs.insert("=c_a $name") }
+            }
+        }
+    }
+    for name in page.subject { paired_sign(mut signs,"=cs",name,place) }
+    for name in page.whole { paired_sign(mut signs,"=cm",name,shape) }
+    if !head.nearest.is_empty() { paired_sign(mut signs,"=near",head.nearest,shape) }
+    else if line>0 && !page.lines[line-1].found.nearest.is_empty() { paired_sign(mut signs,"=near^",page.lines[line-1].found.nearest,shape) }
+    if !subject {
+        for word in page.subject_words {
+            let _=signs.insert("s $word")
+            if alone { let _=signs.insert("sa $word") }
+        }
+    }
+    move signs
+}
+
+priv fn sign_scores(signs:Set<str>,table:u32,bias:Vec<i32>) -> Vec<f32> needs { Platform } {
+    let totals=bias.clone()
+    for key in signs.items_view() {
+        let bucket=word_hash(0x811c9dc5,key)%32768
+        for i in 0..totals.len() { totals[i]+=Platform.weight(table,bucket*totals.len().to_u32()+i.to_u32()) }
+    }
+    let scores:Vec<f32> = []
+    for value in totals { scores.push(value.to_f32()/40.0) }
+    move scores
+}

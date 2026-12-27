@@ -1,0 +1,63 @@
+namespace mxr
+
+priv fn list_schedules(db: Store,account: str) -> Result<str,str> needs { Platform } {
+    let sql="SELECT json_object('draft',json(d.data),'due',t.due,'attempt',t.attempt,'outcome',t.outcome) FROM timers t JOIN drafts d ON d.id=t.target WHERE t.kind='send' AND (?='' OR t.account=?) ORDER BY t.due,t.target"
+    let results: Vec<str> = []
+    for raw in db.query(sql,[account.clone(),account.clone()])? {
+        let row=std.json.Cursor.new(raw)
+        let d=std.json.decode<Outgoing>(field_json(row,"draft")) ?? return .Err("Invalid scheduled draft")
+        let due=numeric(row,"due",0).to_i64()
+        let attempt=numeric(row,"attempt",0).to_i64()
+        let last=if attempt>0 { quote(format_date(attempt,0)) } else { "null" }
+        let values=draft_json(d)
+        let draft=std.json.Cursor.new(values)
+        results.push(object([field("draft_id",d.id),field("account_id",d.account_id),field("send_at",format_date(due,0)),field("subject",d.subject),
+            "\"to\":${field_json(draft,"to")}","\"cc\":${field_json(draft,"cc")}","\"bcc\":${field_json(draft,"bcc")}",
+            "\"last_attempt_at\":$last","\"last_attempt_outcome\":${optional_string(arg(row,"outcome"))}"]))
+    }
+    .Ok(payload("ScheduledSends","sends",array(results)))
+}
+
+priv fn schedule_request(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform } {
+    let cmd=arg(req,"cmd")
+    if cmd=="ListScheduledSends" { return list_schedules(e.db,account) }
+    let id=arg(req,"draft_id")
+    let d=draft_from_store(e.db,id)?
+    if !account.is_empty() && account!=d.account_id { return .Err("Draft outside selected account") }
+    let state=e.db.get("sent:${d.account_id}:$id")?
+    if state=="pending" || state=="sent" { return .Err("This send has already started") }
+    let dry=opt(req,"dry_run")
+    if cmd=="CancelScheduledSend" {
+        if e.db.one("SELECT target FROM timers WHERE kind='send' AND target=?",[id.clone()])? is .None { return .Err("Send is not scheduled") }
+        if !dry { retire_timer(e.db,"send",id)? }
+        return .Ok(data("Ack",""))
+    }
+    let i=e.cfg.index(d.account_id)?
+    let a=e.cfg.accounts[i]
+    if a.send.kind.is_empty() { return .Err("No send provider configured") }
+    let due=timer_stamp(req,"send_at",e.cfg.hours)?
+    if opt(req,"undo_window") { due=std.num.max(due,Platform.seconds()+60) }
+    if due<=0 { return .Err("Invalid send time") }
+    let revision=numeric(req,"expected_revision",0)
+    if revision!=d.revision && !dry { return .Err("Scheduling requires the reviewed draft revision") }
+    if (!d.attachments.is_empty() || !d.managed.is_empty()) && !opt(req,"managed_attachments_reviewed") && !dry { return .Err("Review the attachments before scheduling") }
+    let _=sender_for(a,d.sender,"")?
+    if delivery_list(d)?.is_empty() { return .Err("Specify at least one recipient") }
+    if dry { return .Ok(data("SchedulePreview","\"draft\":${draft_json(d)},\"send_at\":${quote(format_date(due,0))}")) }
+    set_timer(e.db,"send",id,d.account_id,due,"$revision","ready")?
+    .Ok(data("Ack",""))
+}
+
+priv fn flush_sends(mut e: Engine,now: i64) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let sql="SELECT json_object('cmd','SendStoredDraft','managed_attachments_reviewed',json('true'),'draft_id',target,'expected_revision',cast(entry AS INTEGER),'account_id',account) FROM timers WHERE state='ready' AND kind='send' AND due<=? ORDER BY due,target LIMIT 8"
+    for raw in e.db.query(sql,["$now"])? {
+        let req=std.json.Cursor.new(raw)
+        let id=arg(req,"draft_id")
+        let account=arg(req,"account_id")
+        e.db.exec("UPDATE timers SET state='sending',attempt=?,outcome='sending' WHERE kind='send' AND target=?",["$now",id.clone()])?
+        if draft_action(mut e,req,account) is .Err(error) {
+            e.db.exec("UPDATE timers SET state='blocked',outcome=? WHERE kind='send' AND target=?",[first_chars(clean(error),200),id.clone()])?
+        } else { publish(mut e.journal,"MailChanged","") }
+    }
+    .Ok(())
+}

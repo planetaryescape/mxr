@@ -1,0 +1,48 @@
+namespace mxr
+
+priv fn key_change(o:Options) -> Result<str,str> {
+    let id=o.word(2)
+    if id.is_empty() { return .Err("Specify an action or switch") }
+    match o.word(1) {
+        "set"=>{
+            let keys=more_words(o,3)
+            if keys.is_empty()!=o.flags.contains("--none") { return .Err("Give one or more keys or --none") }
+            .Ok(object([field("kind","set_action"),field("id",id),"\"keys\":${std.json.encode(keys)}"]))
+        }
+        "reset"=>.Ok(object([field("kind","reset_action"),field("id",id)]))
+        _=>{
+            if id!="on" && id!="off" { return .Err("Use keys single-keys on or off") }
+            .Ok(object([field("kind","single_keys"),"\"on\":${id=="on"}"]))
+        }
+    }
+}
+
+priv fn key_edit_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let dry=o.flags.contains("--dry-run")
+    let change=key_change(o)?
+    let raw=invoke(mut s,"UpdateKeys",["\"change\":$change","\"dry_run\":$dry"])?
+    let update=std.json.Cursor.new(raw).field("update") ?? return .Err("Missing shortcut result")
+    let map=std.json.decode<Keymap>(field_json(update,"keymap")) ?? return .Err("Invalid shortcut response")
+    let file=arg(update,"file")
+    let problems=strings(update,"problems")
+    let saved=opt(update,"saved")
+    let parts:Vec<str> = ["\"saved\":$saved","\"dry_run\":$dry",field("file",file),"\"problems\":${std.json.encode(problems)}","\"single_keys\":${map.single_keys}"]
+    let text=if map.single_keys { "Single-character shortcuts are on" } else { "Single-character shortcuts are off" }
+    if shortcut_index(map,arg(std.json.Cursor.new(change),"id")) is .Some(i) {
+        let a=map.actions[i]
+        let keys=if a.clients.contains("web") { a.keys.clone() } else if !a.tui.is_empty() { a.tui[0].keys.clone() } else { [] }
+        let action=object([field("id",a.id),field("label",a.label),"\"keys\":${std.json.encode(keys)}"])
+        parts.push("\"action\":$action")
+        text="${a.label} (${a.id})"
+        if keys.is_empty() { text.push(" has no key; the palette runs it") }
+        else { text.push(" is ${std.text.join(keys,", ")}") }
+    }
+    let format=o.get("--format")
+    if format=="json" || format=="jsonl" { output(object(parts))? }
+    else if !problems.is_empty() { output("Can't save:")?; for p in problems { output("  ${terminal_text(p)}")? } }
+    else if dry { output(terminal_text("Dry run: $text. Nothing written to $file."))? }
+    else if saved { output(terminal_text("$text. Saved $file; restart the TUI and reload the web app to use it."))? }
+    else { output(terminal_text("$text already; $file is unchanged."))? }
+    if !problems.is_empty() { return .Err("nothing written to ${terminal_text(file)}") }
+    .Ok(())
+}

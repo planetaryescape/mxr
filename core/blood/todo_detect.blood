@@ -1,0 +1,134 @@
+namespace mxr
+
+priv fn todo_kind(action:str,promised:bool,rsvp:bool) -> str {
+    if promised { return "promise" }
+    if rsvp { return "rsvp" }
+    match action {
+        "pay"=>"bill"
+        "fix_payment"=>"payment_failed"
+        "sign" | "verify"=>action.clone()
+        "renew_or_cancel"=>"renewal"
+        "attend"=>"rsvp"
+        _=>"other"
+    }
+}
+
+priv fn todo_verb(action:str) -> str {
+    match action {
+        "fix_payment"=>"fix"
+        "renew_or_cancel"=>"renew"
+        "other"=>"review"
+        _=>action.clone()
+    }
+}
+
+priv fn asks_dedup(t:Todo,object_key:str) -> Result<str,str> needs { Platform } {
+    let kind=if t.kind=="bill" || t.kind=="payment_failed" { "payment" } else { t.kind.clone() }
+    let hash=sha256(object_key)?
+    if t.origin=="ics" && t.kind=="rsvp" { return .Ok("asks|rsvp|$hash") }
+    let at=datetime_seconds(first_text([t.due_at.clone(),t.source_date.clone()]))?
+    let date=format_date(at+zone_offset("",at)?,11)
+    let period=if t.due_at.is_empty() { "sent" } else { "due" }
+    .Ok("asks|$kind|$hash|$period:${date[0..7]}")
+}
+
+priv fn ask_person(m:Envelope,owned:Vec<str>,promised:bool) -> Option<Address> {
+    if !promised { return .Some(m.author.clone()) }
+    for recipient in m.to { if !owned.contains(lower(recipient.email)) { return .Some(recipient.clone()) } }
+    for recipient in m.cc { if !owned.contains(lower(recipient.email)) { return .Some(recipient.clone()) } }
+    .None
+}
+
+priv fn todo_data_source(asks:Asks,zone:u64) -> str {
+    if asks.facts.zones[zone].kind=="attachment" { return "attachment" }
+    if asks.facts.zones[zone].kind=="calendar" { return "ics" }
+    if asks.html!="null" && numeric(std.json.Cursor.new(asks.html),"zone",999999)==zone { return "schema" }
+    "rule"
+}
+
+priv fn ask_unit_key(asks:Asks,index:u64,unit:AskUnit) -> str {
+    "$ASK_POLICY:${asks.id}:unit:$index:zone:${unit.zone}:${unit.span.start}..${unit.span.end}"
+}
+
+priv fn detected_fields(mut t:Todo,asks:Asks,index:u64,person:Address,tags:AskTags) -> Result<str,str> needs { Platform } {
+    let unit=asks.units[index]
+    let evidence=todo_data_source(asks,unit.zone)
+    let reason=t.reason.clone()
+    for key in ["kind","title","quote"] { set_todo_field(mut t,key,evidence,reason,true) }
+    let name=t.counterparty.clone()
+    set_todo_field(mut t,"requester","rule",if t.kind=="promise" { "you promised $name" } else { "$name asked" },true)
+    set_todo_field(mut t,"asks_fingerprint","rule",asks.hash,true)
+    set_todo_field(mut t,"asks_provenance","rule",ask_unit_key(asks,index,unit),true)
+    set_todo_field(mut t,"counterparty","rule",person.email,true)
+    if tags.amount is .Some(i) {
+        let a=asks.facts.amounts[i]
+        t.amount_minor=.Some(a.minor)
+        t.currency=a.currency.clone()
+        let words=asks.facts.zones[a.zone].text[a.span.start..a.span.end].clone()
+        set_todo_field(mut t,"amount",todo_data_source(asks,a.zone),words,true)
+    }
+    if tags.due is .Some(i) {
+        let d=asks.facts.dates[i]
+        t.due_at=d.at.clone()
+        let phrase=asks.facts.zones[d.zone].text[d.span.start..d.span.end].clone()
+        t.due_words=fact_clip(phrase,120)
+        set_todo_field(mut t,"due_at",todo_data_source(asks,d.zone),phrase,d.checked)
+    }
+    let payment=tags.action=="pay" || tags.action=="fix_payment"
+    let description=std.text.lower(t.reason)
+    if tags.reference is .Some(i) {
+        let ref=asks.facts.references[i]
+        if ref.kind!="reference" || payment { description="${ref.kind}:${std.text.lower(ref.value)}" }
+    }
+    let action=capitalise(tags.action)
+    if tags.action=="renew_or_cancel" { action="RenewOrCancel" }
+    if payment { action="payment|${first_text([t.currency.clone(),"unknown"])}" }
+    .Ok("${std.text.lower(person.email)}|$action|$description")
+}
+
+priv fn ask_bill_count(asks:Asks) -> u64 {
+    let n=0u64
+    for u in asks.units { if u.answer=="asks_you" && u.tags is .Some(t) && t.action=="pay" { n+=1 } }
+    n
+}
+
+priv fn payment_failure(asks:Asks) -> Result<bool,str> needs { Platform } {
+    for z in asks.facts.zones {
+        if z.kind!="authored" && z.kind!="subject" { continue }
+        if matching(r"(?i)\b(failed|declined|unsuccessful|expired|unpaid|returned|bounced|cancelled|unable|couldn['’]?t|could not|problem|trouble|didn['’]?t go through)\b",z.text)? { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn detected_todo(cfg:Config,asks:Asks,index:u64,m:Envelope,first:bool,now:i64) -> Result<Option<Todo>,str> needs { Platform } {
+    let u=asks.units[index]
+    if asks.pending || u.answer!="asks_you" && u.answer!="you_promised" { return .Ok(.None) }
+    let tags=u.tags ?? return .Ok(.None)
+    let promised=u.answer=="you_promised"
+    let zone=asks.facts.zones[u.zone]
+    let rsvp=tags.action=="reply" && (zone.kind=="calendar" || has_rule(u.votes,"authored_rsvp"))
+    let kind=todo_kind(tags.action,promised,rsvp)
+    let person=ask_person(m,asks.facts.owner_addresses,promised) ?? return .Ok(.None)
+    let name=todo_person(person)?
+    let quote=ask_quote(asks,u)
+    let action=if promised { "other" } else { tags.action.clone() }
+    let title=if rsvp { "RSVP to ${fact_clip(strip_urls(m.subject)?,100)}" } else { todo_title(action,quote,m.subject,name)? }
+    let t=Todo {account_id:m.account_id.clone(),thread_id:m.thread_id.clone(),source_message_id:m.id.clone(),source_date:m.date.clone(),
+        created_at:format_date(now,0),updated_at:format_date(now,0),kind:move kind,verb:todo_verb(tags.action),title:first_text([strip_urls(title)?,title.clone()]),
+        reason:quote.clone(),counterparty:move name,sender_domain:source_domain(person.email)}
+    let key=detected_fields(mut t,asks,index,person,tags)?
+    if zone.kind=="calendar" {
+        calendar_todo(mut t,asks,m,cfg,first,now)?
+        return .Ok(.Some(move t))
+    }
+    let multiple=t.kind=="bill" && ask_bill_count(asks)>1
+    let link=todo_link("",if multiple { quote.clone() } else { zone.text.clone() },t.kind)?
+    t.action_url=link.url.clone()
+    t.action_domain=link.domain.clone()
+    bill_evidence(mut t,asks,u,tags,multiple)?
+    if t.kind=="payment_failed" && payment_failure(asks)? { set_todo_field(mut t,"alert_notice","rule","payment_failed",true) }
+    retime_todo(mut t,cfg.hours.morning)?
+    place_todo(mut t,now,cfg.catchup_days,first)?
+    t.dedup=asks_dedup(t,key)?
+    .Ok(.Some(move t))
+}

@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn choose_topic(topics:Vec<TalkTopic>,wanted:str) -> u64 {
+    if !wanted.is_empty() { for i in 0..topics.len() { if topics[i].thread==wanted { return i } } }
+    let best=0u64
+    for i in 0..topics.len() {
+        let t=topics[i]
+        if t.state=="your_turn" { return i }
+        if t.state=="done" && topics[best].state!="done" { continue }
+        if (t.state!="done" && topics[best].state=="done") || t.last>topics[best].last { best=i }
+    }
+    best
+}
+
+priv fn group_line(members:Vec<TalkPerson>) -> str {
+    if members.is_empty() { return "A conversation with nobody." }
+    let labels:Vec<str> = []
+    for i in 0..members.len()-1 { labels.push(members[i].label.clone()) }
+    let last=members[members.len()-1].label
+    if labels.is_empty() { "A conversation with $last." } else { "A conversation with ${std.text.join(labels,", ")} and $last." }
+}
+
+priv fn person_suggestions(db:Store,account:str,addresses:Vec<str>) -> Result<Vec<str>,str> needs { Platform } {
+    let relevant:Vec<str> = []
+    for raw in merge_suggestions(db,account)? {
+        let c=std.json.Cursor.new(raw)
+        for address in strings(c,"addresses") {
+            if addresses.contains(address) { relevant.push(raw.clone()); break }
+        }
+    }
+    .Ok(move relevant)
+}
+
+priv fn person_page(e:Engine,a:Account,req:std.json.Cursor,turns:Vec<DeskRow>,now:i64) -> Result<Option<str>,str> needs { Platform } {
+    let person=arg(req,"person").trim().clone()
+    let selected=arg(req,"topic")
+    let conversation=opt(req,"conversation")
+    let group=person.starts_with("group:")
+    let threads:Vec<str> = []
+    let addresses:Vec<str> = []
+    let key=person.clone()
+    if group {
+        let (_,id)=pair(person,":")
+        if !matching(r"(?i)^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$",id)? { return .Err("not a thread id: $id") }
+        threads.push(lower(id))
+    } else {
+        if !person.contains("@") { return .Err("\"$person\" is not a person: pass an address, person:<email> or group:<thread id>") }
+        addresses=person_addresses(e.db,a.id,person)?
+        key="person:${addresses[0]}"
+        threads=person_thread_ids(e.db,a.id,addresses,0,40)?
+        if !selected.is_empty() && !threads.contains(selected) { threads.push(selected.clone()) }
+    }
+    if threads.is_empty() { return .Ok(.None) }
+    let g=gather_talk(e.db,a,turns,threads,now,e.cfg.large_thread)?
+    let own:Vec<TalkTopic> = []
+    let shared:Vec<TalkTopic> = []
+    for t in g.topics {
+        if group { key=t.key.clone(); own.push(t.clone()); break }
+        if t.key==key { own.push(t.clone()) }
+        else if t.key.starts_with("group:") && t.people.contains(addresses[0]) {
+            let topic=t.clone()
+            for member in t.people {
+                if member!=addresses[0] { topic.others.push(talk_person(e.db,a.id,g,member,now)?.first.clone()) }
+            }
+            shared.push(move topic)
+        }
+    }
+    if own.is_empty() && shared.is_empty() { return .Ok(.None) }
+    let row=talk_row(e.db,a,g,key,own,now)?
+    if own.is_empty() { row.band=topic_band(shared,now) }
+    for t in shared { own.push(t.clone()) }
+    let topics:Vec<str> = []
+    for t in own { topics.push(topic_data(t)) }
+    let header=talk_closeness(row.close)
+    if !group && row.usual!=0 { header="$header · ${pace_label(row.usual)}" }
+    let relationship=if group { group_line(row.members) } else { relationship_line(row.members[0],now)? }
+    let fields:Vec<str> = ["\"row\":${talk_row_data(e.db,row,conversation)?}",field("relationship_line",relationship),field("header_line",header),"\"topics\":${array(topics)}"]
+    if conversation {
+        let topic=own[choose_topic(own,selected)]
+        fields.push("\"conversation\":${conversation_data(e.db,topic,row.who)?}")
+    }
+    if !group {
+        let suggestions=person_suggestions(e.db,a.id,addresses)?
+        if !suggestions.is_empty() { fields.push("\"merge_suggestions\":${array(suggestions)}") }
+    }
+    .Ok(.Some(object(fields)))
+}
+
+priv fn get_person(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if !e.cfg.conversations { return .Err("Messages is disabled") }
+    let now=Platform.seconds()
+    let turns=talk_turns(compose_desk(mut e,account,now)?)
+    for a in e.cfg.accounts {
+        if !account.is_empty() && a.id!=account { continue }
+        if person_page(e,a,req,turns,now)? is .Some(page) { return .Ok(payload("PersonPage","page",page)) }
+    }
+    .Err("No conversations with ${arg(req,"person")} in Messages.")
+}

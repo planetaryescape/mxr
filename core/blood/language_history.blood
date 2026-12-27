@@ -1,0 +1,40 @@
+namespace mxr
+
+priv const HISTORY_REFUSAL:str="This draft includes text written from your history, and your model is a cloud one; refine it with a local model, or allow cloud history with llm.allow_cloud_relationship_data = true."
+
+priv fn language_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS model_notes(scope TEXT NOT NULL,id TEXT NOT NULL,account TEXT NOT NULL,digest TEXT NOT NULL,value TEXT NOT NULL CHECK(json_valid(value)),PRIMARY KEY(scope,id))",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS drop_model_notes AFTER DELETE ON messages BEGIN DELETE FROM model_notes WHERE id=old.id OR id=old.thread; END",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS model_history(account TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(account,digest))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS model_history_digest ON model_history(digest,created)",[])
+}
+
+priv fn history_hashes(text:str) -> Result<Vec<str>,str> needs { Platform } {
+    let rows:Vec<str> = []
+    let normalized=text.replace(".","\n").replace("!","\n").replace("?","\n").replace("'","").replace("’","")
+    for sentence in normalized.split("\n") {
+        let line=""
+        for ch in sentence.chars() {
+            if std.text.is_alphanumeric(ch) { std.text.push_char(mut line,ch) } else { line.push(" ") }
+        }
+        let words=std.text.lower(line).split_whitespace()
+        if words.len()>=4 {
+            let hash=sha256(std.text.join(words," "))?
+            rows.push(hash[0..16].clone())
+        }
+    }
+    .Ok(move rows)
+}
+
+priv fn history_sources(db:Store,account:str,text:str) -> Result<Vec<str>,str> needs { Platform } {
+    let digests=history_hashes(text)?
+    if digests.is_empty() { return .Ok([]) }
+    db.query("SELECT DISTINCT account FROM model_history WHERE digest IN(SELECT value FROM json_each(?)) AND created>=? AND (?='' OR account=?)",[std.json.encode(digests),"${Platform.seconds()-604800}",account.clone(),account.clone()])
+}
+
+priv fn record_history_text(db:Store,account:str,text:str) -> Result<(),str> needs { Platform } {
+    let digests=history_hashes(text)?
+    let now=Platform.seconds()
+    db.exec("INSERT OR REPLACE INTO model_history(account,digest,created) SELECT ?,value,? FROM json_each(?)",[account.clone(),"$now",std.json.encode(digests)])?
+    db.exec("DELETE FROM model_history WHERE created<? OR rowid IN (SELECT rowid FROM model_history WHERE account=? ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 5000)",["${now-604800}",account.clone()])
+}

@@ -1,0 +1,176 @@
+namespace mxr
+
+priv struct Playback {
+    seen:u64=0
+    failed:Set<str> = Set.new()
+    playing:Vec<u32> = []
+}
+
+priv fn sound_tones(name:str) -> Vec<(f64,u64)> {
+    match name {
+        "bell" => [(880.0,70),(1320.0,110)]
+        "glass" => [(1174.66,80),(1567.98,140)]
+        "pop" => [(660.0,90)]
+        "sent" => [(523.25,55),(659.25,65),(783.99,95)]
+        "archive" => [(783.99,55),(659.25,65),(523.25,90)]
+        "thud" => [(196.0,120)]
+        "alert" => [(440.0,70),(440.0,70)]
+        _ => []
+    }
+}
+
+priv fn sound_wav(name:str,volume:f64) -> Vec<u8> {
+    let tones=sound_tones(name)
+    let size=0u64
+    for (_,ms) in tones { size+=ms*96 }
+    let b=std.bytes.Bytes.with_capacity(size+44)
+    b.push_str("RIFF")
+    b.push_u32_le(std.u64.to_u32(size+36))
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(1)
+    b.push_u32_le(48000)
+    b.push_u32_le(96000)
+    b.push_u16_le(2)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(std.u64.to_u32(size))
+    for (hz,ms) in tones {
+        let step=6.283185307179586*hz/48000.0
+        for sample in 0..ms*48 {
+            let amplitude=volume*32767.0*std.f64.sin(step*std.u64.to_f64(sample))
+            b.push_u16_le(std.i16.to_u16(std.f64.to_i16(amplitude)))
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn play_chime(args:Vec<str>) -> Result<(),str> needs { std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    if args.len()!=3 || !known_sound(args[1]) { return .Err("Expected a chime name and volume") }
+    let level=std.num.parse_f64(args[2]) ?? return .Err("Expected a volume")
+    if level<0.0 || level>1.0 || !std.f64.is_finite(level) { return .Err("Volume must be between 0.0 and 1.0") }
+    if level==0.0 || args[1]=="none" { return .Ok(()) }
+    let path=std.path.join(std.sys.temp_dir(),"mxr-${nonce()?}.wav")
+    let wav=sound_wav(args[1],level)
+    write_new(path,wav.view_of())?
+    let player=if std.sys.Fs.exists("/usr/bin/afplay") ?? false { "/usr/bin/afplay" } else { "aplay" }
+    let cmd=std.sys.Command {program:move player,args:[path.clone()],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:5000000000}
+    let result=try std.sys.run_bytes(cmd,4096)
+    std.sys.Fs.remove(path) ?? return .Err("Could not remove the chime file")
+    let .Ok(reply)=result else { return .Err("Could not start audio playback") }
+    if reply.spawn is .Some || reply.timed_out || !(reply.status is .Code {code:0u8}) { return .Err("Could not play the notification sound") }
+    .Ok(())
+}
+
+priv fn start_helper(args:Vec<str>) -> Result<u32,str> needs { std.sys.Process } {
+    let exe=std.sys.Process.self_path() ?? return .Err("Cannot resolve the mxr executable")
+    let cmd=std.sys.command(exe)
+    cmd.args=args.clone()
+    let opts=std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.Null,own_group:true,detached:true,reset_sigpipe:true}
+    let child=std.sys.spawn_io(cmd,opts) ?? return .Err("Could not launch the helper")
+    let detached=std.sys.IoChild.detach(move child)
+    match move detached {
+        .Ok(pid) => .Ok(pid)
+        .Err(std.sys.IoDetachError {child:retry,error:_}) => {
+            std.sys.IoChild.abort(move retry)
+            .Err("Could not start the helper in the background")
+        }
+    }
+}
+
+priv fn chime_sound(config:Chimes,event:str) -> str {
+    let raw=std.json.encode(config)
+    arg(std.json.Cursor.new(raw),event)
+}
+
+priv fn queue_sound(mut state:Playback,sound:str,level:f64) needs { std.sys.Process } {
+    if state.playing.len()>=8 || sound=="none" || level==0.0 { return }
+    if start_helper(["chime-player",sound.clone(),"$level"]) is .Ok(pid) { state.playing.push(pid) }
+}
+
+priv fn notify_sound(mut state:Playback,config:Chimes,event:str) needs { std.sys.Process } {
+    if config.enabled && !event.is_empty() { queue_sound(mut state,chime_sound(config,event),config.volume) }
+}
+
+priv fn request_sound(req:std.json.Cursor,result:str) -> str {
+    let response=std.json.Cursor.new(result)
+    let kind=arg(response,"kind")
+    match arg(req,"cmd") {
+        "SendDraft" | "SendStoredDraft" => if kind=="SendReceipt" { "sent" } else { "" }
+        "Snooze" => if kind=="Ack" { "snoozed" } else { "" }
+        "Unsnooze" => if kind=="Ack" { "unsnoozed" } else { "" }
+        "Mutation" => {
+            if kind!="MutationResult" || numeric(child_json(response,"result"),"succeeded",0)==0 { return "" }
+            match arg(req,"mutation") {
+                "Archive" | "ReadAndArchive" => "archived"
+                "Route" => if opt(req,"archive") { "archived" } else { "" }
+                "Trash" => "trashed"
+                "Spam" => "spam"
+                _ => ""
+            }
+        }
+        _ => ""
+    }
+}
+
+priv fn journal_sound(mut state:Playback,c:std.json.Cursor) -> str {
+    let account=arg(c,"account_id")
+    let event=arg(c,"event")
+    if event=="SyncError" || (event=="OperationFailed" && arg(c,"operation")=="sync" && !account.is_empty()) {
+        if state.failed.contains(account) { return "" }
+        let _=state.failed.insert(account.clone())
+        return "error"
+    }
+    match event {
+        "SyncCompleted" => { let _=state.failed.remove(account); "" }
+        "NewMessages" | "ImportantBreakthrough" => "new_mail"
+        "MessageUnsnoozed" => "unsnoozed"
+        "ReminderTriggered" | "ReplyLaterReturned" => "reminder"
+        "OperationFailed" | "MutationReconciliationFailed" => "error"
+        _ => ""
+    }
+}
+
+priv fn tick_chimes(mut state:Playback,config:Chimes,journal:Journal) needs { Platform,std.sys.Process } {
+    if !state.playing.is_empty() {
+        let active:Vec<u32> = []
+        for pid in state.playing {
+            if Platform.child_status(pid)==0 { active.push(pid) }
+        }
+        state.playing=move active
+    }
+    if state.seen+journal.entries.len()<journal.sequence { state.seen=journal.sequence-journal.entries.len() }
+    while state.seen<journal.sequence {
+        let c=std.json.Cursor.new(journal.entries[state.seen%CHANGE_LIMIT])
+        let event=journal_sound(mut state,c)
+        notify_sound(mut state,config,event)
+        state.seen+=1
+    }
+}
+
+test "chimes render little endian 48 kHz mono PCM without accessing audio devices" {
+    let data=sound_wav("glass",0.5)
+    assert data.len()==44+220*96
+    assert data[0]==82 && data[8]==87 && data[22]==1 && data[34]==16
+    assert data[44]==0 && data[45]==0 && data[47]!=0
+    let quiet=sound_wav("sent",0.0)
+    for i in 44..quiet.len() { assert quiet[i]==0 }
+}
+
+test "sync errors sound once per account until a successful sync" {
+    let state=Playback {}
+    let a=std.json.Cursor.new(r#"{"event":"SyncError","account_id":"a"}"#)
+    assert journal_sound(mut state,a)=="error"
+    assert journal_sound(mut state,a)==""
+    assert journal_sound(mut state,std.json.Cursor.new(r#"{"event":"OperationFailed","operation":"sync","account_id":"b"}"#))=="error"
+    assert journal_sound(mut state,std.json.Cursor.new(r#"{"event":"SyncCompleted","account_id":"a"}"#))==""
+    assert journal_sound(mut state,a)=="error"
+}
+
+test "only completed mutations play a notification sound" {
+    let req=std.json.Cursor.new(r#"{"cmd":"Mutation","mutation":"Archive"}"#)
+    assert request_sound(req,r#"{"kind":"MutationPreview"}"#)==""
+    assert request_sound(req,r#"{"kind":"MutationResult","result":{"succeeded":0}}"#)==""
+    assert request_sound(req,r#"{"kind":"MutationResult","result":{"succeeded":1}}"#)=="archived"
+}

@@ -1,0 +1,70 @@
+namespace mxr
+
+priv const LAST_SECOND: i64 = 253402300799
+priv const DAY_SECONDS: i64 = 86400
+
+priv struct TimeCandidate {
+    at: i64
+    local: i64
+    note: str = ""
+    implied: Vec<str> = []
+}
+
+priv fn two_digits(n: i64) -> str {
+    if n<10 { "0$n" } else { "$n" }
+}
+
+priv fn date_days(seconds: i64) -> i64 {
+    if seconds<0 { (seconds-86399)/86400 } else { seconds/86400 }
+}
+
+priv fn zone_offset(zone: str, at: i64) -> Result<i64,str> needs { Platform } {
+    let offset=Platform.zone(zone,at)
+    if offset>86400 || offset< -86400 { return .Err("Unknown time zone \"$zone\". Use an IANA name like \"Europe/London\".") }
+    .Ok(offset)
+}
+
+priv fn local_candidate(zone: str, when: i64) -> Result<TimeCandidate,str> needs { Platform } {
+    if when>LAST_SECOND || when< -62135596800 { return .Err("out_of_range") }
+    let first=zone_offset(zone,when-DAY_SECONDS)?
+    let last=zone_offset(zone,when+DAY_SECONDS)?
+    let a=when-first
+    let b=when-last
+    let at=a
+    let note=""
+    if first!=last {
+        let ok_a=zone_offset(zone,a)? == first
+        let ok_b=zone_offset(zone,b)? == last
+        if ok_b && !ok_a { at=b }
+        if ok_a && ok_b {
+            at=std.num.min(a,b)
+            note="${format_date(when,10)} happens twice as clocks go back. This is the first."
+        }
+        if !ok_a && !ok_b {
+            note="${format_date(when,10)} is skipped as clocks go forward, so this is ${format_date(a+last,10)}."
+        }
+    }
+    .Ok(TimeCandidate { at,local:at+zone_offset(zone,at)?,note:move note })
+}
+
+priv fn future_label(n: i64,unit: str) -> str {
+    if n==1 { "in 1 $unit" } else { "in $n ${unit}s" }
+}
+
+priv fn relative_time(c: TimeCandidate,now: TimeCandidate) -> str {
+    let minutes=(c.at-now.at)/60
+    if minutes<1 { return "in under a minute" }
+    if minutes<60 { return future_label(minutes,"minute") }
+    let days=date_days(c.local)-date_days(now.local)
+    if minutes<720 || days==0 { return future_label((minutes+30)/60,"hour") }
+    if days==1 { return "tomorrow" }
+    if days<14 { return future_label(days,"day") }
+    if days<60 { return future_label(days/7,"week") }
+    future_label(days/30,"month")
+}
+
+priv fn offset_text(delta: i64) -> str {
+    let sign=if delta<0 { "-" } else { "+" }
+    let secs=if delta<0 { -delta } else { delta }
+    "$sign${two_digits(secs/3600)}:${two_digits(secs/60%60)}"
+}

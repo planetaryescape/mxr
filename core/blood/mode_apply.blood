@@ -1,0 +1,89 @@
+namespace mxr
+
+priv fn mode_prior(db:Store,account:str,thread:str,mode:str) -> Result<str,str> needs { Platform } {
+    .Ok(db.one("SELECT json_object('through',through,'ids',ids,'changed',changed) FROM mode_done WHERE account=? AND thread=? AND mode=?",
+        [account.clone(),thread.clone(),mode.clone()])? ?? "")
+}
+
+priv fn mark_done(db:Store,p:DonePlan,id:str,now:i64) -> Result<(),str> needs { Platform } {
+    if p.mark {
+        let prior=mode_prior(db,p.account,p.thread,p.mode)?
+        db.exec("INSERT OR REPLACE INTO mode_done(account,thread,mode,through,ids,changed) VALUES(?,?,?,?,?,?)",
+            [p.account.clone(),p.thread.clone(),p.mode.clone(),"${p.through}",std.json.encode(p.ids),"$now"])?
+        let next=mode_prior(db,p.account,p.thread,p.mode)?
+        db.exec("INSERT INTO mode_priors VALUES(?,?,?,?,?,?)",[id.clone(),p.account.clone(),p.thread.clone(),p.mode.clone(),move prior,move next])?
+    }
+    for task in p.todos {
+        let expected=db.one("SELECT json_set(data,'$.state','done','$.done_at',?1,'$.updated_at',?1,'$.user_touched',json('true')) FROM todos WHERE id=?2 AND state='open'",
+            [format_date(now,0),task.clone()])? ?? return .Err("Task changed while marking done")
+        db.exec("INSERT INTO todo_priors SELECT ?,id,data,changed,? FROM todos WHERE id=?",[id.clone(),expected.clone(),task.clone()])?
+        db.exec("UPDATE todos SET state='done',data=?,changed=? WHERE id=?",[move expected,"$now",task.clone()])?
+    }
+    db.exec("UPDATE mail_importance SET dismissed=? WHERE dismissed IS NULL AND message IN (SELECT id FROM messages WHERE account=? AND thread=?)",["$now",p.account.clone(),p.thread.clone()])
+}
+
+priv fn check_done_undo(db:Store,id:str) -> Result<bool,str> needs { Platform } {
+    let mismatch=db.scalar("SELECT count(*) FROM mode_priors p LEFT JOIN mode_done d USING(account,thread,mode) WHERE mutation=? AND (d.thread IS NULL OR p.expected!=json_object('through',d.through,'ids',d.ids,'changed',d.changed))",[id.clone()])?
+    if mismatch!=0 { return .Err("Conversation changed after this action") }
+    if db.scalar("SELECT count(*) FROM todo_priors p LEFT JOIN todos t ON t.id=p.id WHERE p.mutation=? AND (t.id IS NULL OR p.expected!=t.data)",[id.clone()])?!=0 {
+        return .Err("Task changed after this action")
+    }
+    .Ok(db.one("SELECT mutation FROM mode_priors WHERE mutation=?1 UNION SELECT mutation FROM todo_priors WHERE mutation=?1 LIMIT 1",[id.clone()])? is .Some)
+}
+
+priv fn restore_done(db:Store,id:str) -> Result<(),str> needs { Platform } {
+    let _=check_done_undo(db,id)?
+    db.exec("DELETE FROM mode_done WHERE (account,thread,mode) IN (SELECT account,thread,mode FROM mode_priors WHERE mutation=?)",[id.clone()])?
+    db.exec("INSERT INTO mode_done SELECT account,thread,mode,json_extract(prior,'$.through'),json_extract(prior,'$.ids'),json_extract(prior,'$.changed') FROM mode_priors WHERE mutation=? AND prior!=''",[id.clone()])?
+    db.exec("UPDATE todos SET state='open',data=p.prior,changed=p.changed FROM todo_priors p WHERE p.mutation=? AND todos.id=p.id",[id.clone()])?
+    db.exec("DELETE FROM undo WHERE id=?",[id.clone()])
+}
+
+priv fn record_done(db:Store,batch:DoneBatch,snapshots:Vec<PriorMessage>) -> Result<(),str> needs { Platform } {
+    let now=Platform.seconds()
+    db.exec("DELETE FROM undo WHERE expires<=?",["$now"])?
+    db.exec("INSERT INTO undo(id,kind,items,expires) VALUES(?,'mode_done',?,?)",[batch.mutation.clone(),std.json.encode(snapshots),"${now+60}"])?
+    for p in batch.plans { if p.failed.is_empty() { mark_done(db,p,batch.mutation,now)? } }
+    .Ok(())
+}
+
+priv fn done_archive(e:Engine,id:str,m:Envelope) -> Result<PriorMessage,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let account=e.cfg.accounts[e.cfg.index(m.account_id)?]
+    let change=Change {action:"read-archive"}
+    let after=changed(e,m,change,e.db.folders(m.account_id)?)?
+    validate_change(account,m,after,change)?
+    change_provider(e.db,account,m,after,change,id)?
+    .Ok(undo_snapshot(m,after))
+}
+
+priv fn apply_done(mut e:Engine,mut batch:DoneBatch) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let dirty:Set<u64> = Set.new()
+    let snapshots:Vec<PriorMessage> = []
+    let any=false
+    batch.mutation=new_id()?
+    for i in 0..batch.plans.len() {
+        let p=batch.plans[i].clone()
+        if !p.failed.is_empty() { continue }
+        for message in p.archive {
+            let m=e.db.message(message)?
+            let _=dirty.insert(e.cfg.index(m.account_id)?)
+            match done_archive(e,batch.mutation,m) {
+                .Ok(prior) => snapshots.push(move prior)
+                .Err(why) => { batch.plans[i].failed="$why; run done again to retry"; break }
+            }
+        }
+        if batch.plans[i].failed.is_empty() { any=true }
+    }
+    if !any && snapshots.is_empty() { batch.mutation=""; return .Ok(()) }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    if e.db.finish(record_done(e.db,batch,snapshots)) is .Err(why) {
+        for i in 0..batch.plans.len() {
+            if batch.plans[i].failed.is_empty() { batch.plans[i].failed="couldn't mark it done ($why); run done again" }
+        }
+        if snapshots.is_empty() { batch.mutation="" }
+        else if keep_undo(e.db,batch.mutation,"mode_done",snapshots,60) is .Err { batch.mutation=""; batch.unavailable=true }
+    }
+    for i in dirty.items_view() { if e.cfg.accounts[i].sync.kind!="fake" { sync_one(mut e,i)? } }
+    publish(mut e.journal,"MailChanged","")
+    .Ok(())
+}

@@ -1,0 +1,108 @@
+namespace mxr
+
+priv fn ask_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS ask_entries(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,version TEXT NOT NULL,fingerprint TEXT NOT NULL,summary TEXT NOT NULL,assessment TEXT NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS ask_pending(account TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS assess_requests AFTER INSERT ON classify_pending BEGIN INSERT INTO ask_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("INSERT INTO ask_pending SELECT DISTINCT m.account FROM messages m LEFT JOIN ask_entries a ON a.message=m.id WHERE a.message IS NULL OR a.version!=? ON CONFLICT DO NOTHING",[ASK_POLICY])
+}
+
+priv fn ask_participants(m:Envelope) -> Vec<Address> {
+    let participants:Vec<Address> = [m.author.clone()]
+    for address in m.to { participants.push(address.clone()) }
+    for address in m.cc { participants.push(address.clone()) }
+    for address in m.bcc { participants.push(address.clone()) }
+    move participants
+}
+
+priv fn prior_letter(db:Store,rows:Vec<Envelope>,i:u64) -> Result<PriorLetter,str> needs { Platform } {
+    if i==0 { return .Ok(PriorLetter {}) }
+    let link=rows[i].in_reply_to
+    let index=i-1
+    if !link.is_empty() {
+        let j=i
+        while j>0 {
+            j-=1
+            if rows[j].message_id_header==link { index=j; break }
+        }
+    }
+    let previous=rows[index]
+    let mail=db.mail(previous.id)?
+    .Ok(PriorLetter {id:previous.id.clone(),body:ask_body(mail),same:lower(previous.author.email)==lower(rows[i].author.email)})
+}
+
+priv fn ask_body(mail:Mail) -> str {
+    if (mail.plain_from_html || mail.plain.is_empty()) && !mail.html.is_empty() { return visible_page(mail.html,524288).text }
+    mail.plain.clone()
+}
+
+priv fn task_input(a:Account,m:Envelope,mail:Mail,home:str,names:Vec<str>,prior:PriorLetter,replied:bool) -> Result<AskInput,str> needs { Platform } {
+    let owner=owned_address(a,m.author.email)
+    let headers=judge_headers(mail)?
+    let list=headers.list || !owner && (home=="reading" || home=="screened_out")
+    let body=ask_body(mail)
+    let automatic=headers.generated || headers.bulk || headers.auto_reply
+    let human=m.flags&48==0 && !list && !automatic && (home=="messages" || owner || headers.reply)
+    let addresses:Vec<str> = [lower(a.email)]
+    for alias in a.aliases { if !addresses.contains(lower(alias)) { addresses.push(lower(alias)) } }
+    addresses.sort()
+    let input=AskInput {id:m.id.clone(),account:a.id.clone(),subject:m.subject.clone(),pending:body.is_empty() && mail.html.is_empty(),body:move body,sender:m.author.email.clone(),sent:datetime_seconds(m.date)?,role:recipient_role(a,m,list),owner,names:names.clone(),addresses:move addresses,prior:prior.clone(),replied,bulk:headers.bulk || m.flags&32!=0,human}
+    for address in ask_participants(m) {
+        if !owned_address(a,address.email) && address.name is .Some(name) { input.other_names.push(name.clone()) }
+    }
+    for address in m.to {
+        if !owned_address(a,address.email) && address.name is .Some(name) { input.other_to.push(name.clone()) }
+    }
+    .Ok(move input)
+}
+
+priv fn ask_thread(db:Store,a:Account,thread:str,directory:str) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let rows=db.envelopes("SELECT envelope FROM messages WHERE account=? AND thread=? ORDER BY rowid",[a.id.clone(),thread.clone()])?
+    let names:Vec<str> = []
+    let last=0u64
+    for i in 0..rows.len() {
+        if owned_address(a,rows[i].author.email) { last=i }
+        for address in ask_participants(rows[i]) {
+            if owned_address(a,address.email) && address.name is .Some(name) && !names.contains(name) { names.push(name.clone()) }
+        }
+    }
+    names.sort()
+    for i in 0..rows.len() {
+        let m=rows[i]
+        let home=db.one("SELECT home FROM assessments WHERE message=?",[m.id.clone()])? ?? continue
+        let mail=db.mail(m.id)?
+        let input=task_input(a,m,mail,home,names,prior_letter(db,rows,i)?,last>i)?
+        let digest=db.one("SELECT digest FROM messages WHERE id=?",[m.id.clone()])? ?? return .Err("Missing message content")
+        let invite=invite_status(db,m,mail,input.owner)?
+        let fingerprint=sha256(array([quote(invite),quote(ASK_POLICY),std.json.encode(a.trusted_auth),quote(digest),quote(home),std.json.encode(ask_participants(m)),std.json.encode(input)]))?
+        if db.scalar("SELECT count(*) FROM ask_entries WHERE message=? AND version=? AND fingerprint=?",[m.id.clone(),ASK_POLICY,fingerprint.clone()])?>0 { continue }
+        let asks=assess_requests(input,fingerprint)?
+        include_ask_html(mut asks,input,mail,a.trusted_auth)?
+        if invite=="pending" && mail.calendar is .Some(c) { include_ask_calendar(mut asks,c) }
+        if invite=="answered" { finish_invite(db,m.id,Platform.seconds())? }
+        if !mail.attachments.is_empty() && !input.owner && !input.bulk && input.role!="list" {
+            include_files(mut asks,input,file_excerpts(directory,mail)?)?
+        }
+        ask_promises(db,m,asks)?
+        db.exec("INSERT OR REPLACE INTO ask_entries VALUES(?,?,?,?,?,?)",[m.id.clone(),a.id.clone(),ASK_POLICY,fingerprint.clone(),std.json.encode(ask_summary(asks)),std.json.encode(asks)])?
+    }
+    .Ok(())
+}
+
+priv fn scan_asks(db:Store,a:Account,directory:str) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let threads=db.query("SELECT DISTINCT thread FROM messages WHERE account=? ORDER BY thread",[a.id.clone()])?
+    for thread in threads { ask_thread(db,a,thread,directory)? }
+    db.set("ask-authority-2:${a.id}",std.json.encode(a.trusted_auth))?
+    db.exec("DELETE FROM ask_pending WHERE account=?",[a.id.clone()])
+}
+
+priv fn ensure_asks(mut e:Engine,account:str) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_assessed(mut e,account)?
+    for a in e.cfg.accounts {
+        if !account.is_empty() && account!=a.id { continue }
+        if e.db.get("ask-authority-2:${a.id}")?==std.json.encode(a.trusted_auth) && e.db.scalar("SELECT count(*) FROM ask_pending WHERE account=?",[a.id.clone()])?==0 { continue }
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(scan_asks(e.db,a,e.data_dir))?
+    }
+    .Ok(())
+}

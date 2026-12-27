@@ -1,0 +1,128 @@
+namespace mxr
+
+priv struct McpCatalog {
+    tools:Vec<str> = []
+    by_name:Map<str,str> = Map.new()
+}
+
+priv fn mcp_catalog() -> Result<McpCatalog,str> needs { Platform } {
+    let head:[u8;1]=[0]
+    let size=Platform.mcp_tools(mut head[0..1])
+    let buf=std.bytes.Bytes.zeroed(size)
+    if Platform.mcp_tools(mut buf.slice_mut(0,size))!=size { return .Err("Invalid tool definitions") }
+    let text=std.text.from_utf8_slice(buf.view_of()) ?? return .Err("Invalid MCP catalog")
+    let catalog=McpCatalog {}
+    for item in text.split("\n") {
+        if item.is_empty() { continue }
+        let tool=std.json.Cursor.new(item)
+        let name=arg(tool,"name")
+        let schema=field_json(tool,"inputSchema")
+        if !name.starts_with("mxr_") || catalog.by_name.contains(name) || schema=="null" { return .Err("Invalid tool $name") }
+        catalog.by_name.insert(move name,move schema)
+        catalog.tools.push(item.clone())
+    }
+    .Ok(move catalog)
+}
+
+priv fn mcp_type(schema:std.json.Cursor,raw:str) -> bool {
+    let value=std.json.Cursor.new(raw)
+    let variants=strings(schema,"type")
+    let kind=arg(schema,"type")
+    if !kind.is_empty() { variants.push(kind.clone()) }
+    for variant in variants {
+        match variant {
+            "null" => if raw=="null" { return true }
+            "boolean" => if raw=="true" || raw=="false" { return true }
+            "string" => if raw.starts_with("\"") {
+                let options=strings(schema,"enum")
+                if options.is_empty() || options.contains(value.as_str() ?? return false) { return true }
+            }
+            "array" => if raw.starts_with("[") { return true }
+            "object" => if raw.starts_with("{") { return true }
+            "integer" => {
+                let format=arg(schema,"format")
+                if format.starts_with("uint") {
+                    let n=value.as_u64() ?? continue
+                    if format=="uint64" || n<=4294967295 { return true }
+                } else {
+                    let n=value.as_i64() ?? continue
+                    if format!="int32" || n>=-2147483648 && n<=2147483647 { return true }
+                }
+            }
+            _ => ()
+        }
+    }
+    false
+}
+
+priv fn mcp_check(root:std.json.Cursor,spec:str,raw:str,depth:u64) -> Result<(),str> {
+    if depth>32 { return .Err("parameters are too deeply nested") }
+    if spec=="true" { return .Ok(()) }
+    let schema=std.json.Cursor.new(spec)
+    let ref=arg(schema,"\u{24}ref")
+    if !ref.is_empty() {
+        let name=pair(ref,"#/\u{24}defs/").1
+        let definition=field_json(child_json(root,"\u{24}defs"),name)
+        if definition=="null" { return .Err("unknown parameter definition") }
+        return mcp_check(root,definition,raw,depth+1)
+    }
+    if field_json(schema,"anyOf")!="null" {
+        for possible in optional_items(schema,"anyOf")? {
+            if mcp_check(root,possible,raw,depth+1) is .Ok { return .Ok(()) }
+        }
+        return .Err("invalid selection")
+    }
+    if !mcp_type(schema,raw) { return .Err("wrong value or type") }
+    if raw.starts_with("{") {
+        let value=std.json.Cursor.new(raw)
+        let props=child_json(schema,"properties")
+        let seen:Set<str> = Set.new()
+        while (value.next_field() ?? return .Err("malformed object")) is .Some(member) {
+            let key=member.key_str() ?? return .Err("invalid parameter name")
+            if !seen.insert(key.clone()) { return .Err("duplicate parameter $key") }
+            let named=field_json(props,key)
+            if named=="null" { continue }
+            let content=json_text(member.value)?
+            if mcp_check(root,named,content,depth+1) is .Err(reason) { return .Err("$key: $reason") }
+        }
+        for key in strings(schema,"required") {
+            if !seen.contains(key) { return .Err("missing field \u{60}$key\u{60}") }
+        }
+    } else if raw.starts_with("[") {
+        let child=field_json(schema,"items")
+        if child!="null" {
+            for item in json_items(raw)? { mcp_check(root,child,item,depth+1)? }
+        }
+    }
+    .Ok(())
+}
+
+priv fn valid_tool_id(id:str) -> Result<(),str> {
+    if valid_owner_id(id) { return .Ok(()) }
+    .Err("invalid id \u{60}$id\u{60}: invalid length: found ${id.len()}")
+}
+
+priv fn check_tool_ids(input:std.json.Cursor) -> Result<(),str> {
+    for key in ["account_id","thread_id","message_id","draft_id","category_id","attachment_id","workspace_id","recovery_generation"] {
+        if field_json(input,key)!="null" { valid_tool_id(arg(input,key))? }
+    }
+    for key in ["thread_ids","message_ids","add_category_ids","remove_category_ids"] {
+        for id in strings(input,key) { valid_tool_id(id)? }
+    }
+    .Ok(())
+}
+
+test "tool schemas validate nested values before daemon access" {
+    provide { Platform } {
+        let result=mcp_catalog()
+        assert result is .Ok(c) && c.tools.len()==83
+        if result is .Ok(catalog) {
+            let spec=catalog.by_name.lookup("mxr_mutate") ?? ""
+            let root=std.json.Cursor.new(spec)
+            assert mcp_check(root,spec,r#"{"action":"trash","message_ids":["a"]}"#,0) is .Ok
+            assert mcp_check(root,spec,r#"{"action":"send","message_ids":["a"]}"#,0) is .Err
+            assert mcp_check(root,spec,r#"{"action":"star","message_ids":[1]}"#,0) is .Err
+            assert mcp_check(root,spec,r#"{"action":"star","message_ids":[],"confirm":"true"}"#,0) is .Err
+        }
+    }
+}

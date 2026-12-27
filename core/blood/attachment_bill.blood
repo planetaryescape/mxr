@@ -1,0 +1,130 @@
+namespace mxr
+
+priv const FILE_TOTAL_DUE_LINE:str=r###"(?i)(?aW:\b)(?:amount\s+(?:due|payable|owed|outstanding)|total\s+(?:amount\s+)?(?:due|payable|to\s+pay|owing)|balance\s+(?:due|payable|outstanding)|net\s+payable|please\s+pay|minimum\s+(?:payment|amount)|invoice\s+total|grand\s+total|total\s+amount)(?aW:\b)"###
+priv const FILE_DUE_LINE:str=r###"(?i)(?aW:\b)(?:due(?:\s+date|\s+by|\s+on)?|pay(?:ment|able)?\s+(?:by|due|before|date|terms)|no\s+later\s+than|deadline|within\s+[0-9]{1,3}\s+days)(?aW:\b)"###
+priv const FILE_BILL_FILENAME:str=r###"(?i)(?:invoice|inv[-_ ]?[0-9]|bill|statement|levy|account|utility|rates|tax|rent|tuition|fee|remittance|notice)"###
+priv const FILE_ATTACH_HINT:str=r###"(?i)(?aW:\b)(?:attach(?:ed|ment|ing)|enclosed|invoice|bill|statement|levy|payment|remittance|fee|account|pay|due)(?aW:\b)"###
+priv const FILE_CREDIT_OR_PAID_HEADER:str=r###"(?i)(?aW:\b)(?:paid\s+in\s+full|payment\s+(?:received|confirmed|successful|complete)|amount\s+paid\s*[:=]\s*total|tax\s+receipt|receipt\s+(?:no|number|#)|credit\s+note|refund\s+advice|will\s+be\s+(?:collected|debited|taken)\s+(?:automatically|by\s+direct\s+debit)|paid\s+by\s+direct\s+debit)(?aW:\b)"###
+
+priv struct AttachedBill {
+    zone:u64
+    span:AskSpan
+    document:Reading
+    tags:AskTags
+    named:bool
+}
+
+priv fn bill_layout(raw:str) -> Result<str,str> needs { Platform } {
+    let lines:Vec<str> = []
+    let blank=false
+    for row in raw.split("\n") {
+        let line=row.trim()
+        if line.is_empty() { blank=true; continue }
+        if line.starts_with("|") && line.ends_with("|") && line.len()>=2 {
+            if matching(r"^[-:| \t]+$",line)? { continue }
+            let cells:Vec<str> = []
+            for item in line.split("|") {
+                let cell=item.replace("**","").replace("__","").trim()
+                if !cell.is_empty() { cells.push(cell.clone()) }
+            }
+            if cells.is_empty() { continue }
+            if cells.len()==2 {
+                let end=cells[0].len()
+                while end>0 && cells[0].byte(end-1)==58 { end-=1 }
+                line="${cells[0][..end]}: ${cells[1]}"
+            } else { line=std.text.join(cells," | ") }
+        } else {
+            let start=0u64
+            while start<line.len() && line.byte(start)==35 { start+=1 }
+            line=line[start..].clone().replace("**","").replace("__","").trim()
+        }
+        if line.is_empty() { continue }
+        if blank && !lines.is_empty() { lines.push("") }
+        blank=false
+        lines.push(line.clone())
+    }
+    .Ok(std.text.join(lines,"\n"))
+}
+
+priv fn bill_line(text:str,at:u64) -> AskSpan {
+    let start=at
+    while start>0 && text.byte(start-1)!=10 { start-=1 }
+    let end=text.find_from("\n",at) ?? text.len()
+    AskSpan { start,end }
+}
+
+priv fn bill_total(facts:AskFacts,zone:u64,text:str) -> Result<Option<(u64,AskSpan)>,str> needs { Platform } {
+    let first:Option<u64> = .None
+    let consistent=true
+    let chosen:Option<u64> = .None
+    let line=AskSpan { start:0,end:0 }
+    for i in 0..facts.amounts.len() {
+        let a=facts.amounts[i]
+        if a.zone!=zone { continue }
+        if first is .Some(n) {
+            if a.minor!=facts.amounts[n].minor || a.currency!=facts.amounts[n].currency { consistent=false }
+        } else { first=.Some(i) }
+        if a.span.start>=line.end {
+            if chosen is .Some(n) && facts.amounts[n].minor<=0 { return .Ok(.None) }
+            line=bill_line(text,a.span.start)
+        }
+        if matching(FILE_TOTAL_DUE_LINE,text[line.start..line.end].clone())? { chosen=.Some(i) }
+    }
+    let amount=if chosen is .Some(i) { i } else if consistent && first is .Some(i) { i } else { return .Ok(.None) }
+    if facts.amounts[amount].minor<=0 { return .Ok(.None) }
+    .Ok(.Some((amount,bill_line(text,facts.amounts[amount].span.start))))
+}
+
+priv fn bill_deadline(facts:AskFacts,zone:u64,text:str) -> Result<Option<u64>,str> needs { Platform } {
+    let labeled=false
+    let chosen:Option<u64> = .None
+    let conflict=false
+    for i in 0..facts.dates.len() {
+        let d=facts.dates[i]
+        if d.zone!=zone { continue }
+        let line=bill_line(text,d.span.start)
+        if matching(FILE_DUE_LINE,text[line.start..line.end].clone())? {
+            if !labeled { chosen=.None; conflict=false; labeled=true }
+        } else if labeled { continue }
+        if chosen is .Some(n) {
+            if d.at!=facts.dates[n].at { conflict=true }
+        } else { chosen=.Some(i) }
+    }
+    .Ok(if conflict { .None } else { chosen })
+}
+
+priv fn bill_reference(facts:AskFacts,zone:u64) -> Option<u64> {
+    let chosen:Option<u64> = .None
+    let rank=5u64
+    for i in 0..facts.references.len() {
+        let r=facts.references[i]
+        if r.zone!=zone { continue }
+        let score:u64=match r.kind {
+            "invoice"=>0
+            "account"=>1
+            "policy"=>2
+            "order"=>3
+            _=>4
+        }
+        if score<rank { rank=score; chosen=.Some(i) }
+    }
+    chosen
+}
+
+priv fn bill_reading(facts:AskFacts,zone:u64,name:str) -> Result<Option<AttachedBill>,str> needs { Platform } {
+    let text=facts.zones[zone].text
+    if matching(FILE_CREDIT_OR_PAID_HEADER,text)? || matching(DOC_CREDIT,text)? { return .Ok(.None) }
+    let total=matching(FILE_TOTAL_DUE_LINE,text)?
+    if matching(DOC_COMPLETE,text)? && !total { return .Ok(.None) }
+    if matching(DOC_AUTO,text)? && !document_failed(text)? { return .Ok(.None) }
+    let named=matching(FILE_BILL_FILENAME,name)?
+    let bill=document_bill(text)?
+    let statement=matching(DOC_STATEMENT,text)?
+    if !named && !bill && !statement && !total { return .Ok(.None) }
+    let (amount,span)=bill_total(facts,zone,text)? ?? return .Ok(.None)
+    let due=bill_deadline(facts,zone,text)?
+    let past=matching(DOC_NOW,text)?
+    let tags=AskTags { act:"obligation",actor:"owner",action:"pay",amount:.Some(amount),due,reference:bill_reference(facts,zone) }
+    let doc=Reading { kind:if statement && !bill { "statement" } else { "bill" },status:if past { "past_due" } else { "due" },required_fields_present:past || due is .Some }
+    .Ok(.Some(AttachedBill { zone,span:move span,document:move doc,tags:move tags,named }))
+}

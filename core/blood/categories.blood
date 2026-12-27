@@ -1,0 +1,101 @@
+namespace mxr
+
+priv fn normalized(text:str,fold:bool) -> Result<str,str> needs { Platform } {
+    let size=std.num.max(text.len(),64u64)
+    let out=std.bytes.Bytes.zeroed(size)
+    let n=Platform.normalize(text,if fold { 1 } else { 0 },mut out.slice_mut(0,size))
+    if n<0 { return .Err("Unicode normalization failed") }
+    if n.to_u64()>size {
+        size=n.to_u64()
+        out=std.bytes.Bytes.zeroed(size)
+        if Platform.normalize(text,if fold { 1 } else { 0 },mut out.slice_mut(0,size))!=n { return .Err("Unicode normalization failed") }
+    }
+    let value=std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? return .Err("Invalid normalized text")
+    .Ok(move value)
+}
+
+priv fn category_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS categories(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort_key TEXT NOT NULL UNIQUE,revision INTEGER NOT NULL DEFAULT 1)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS category_manual(message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,category TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,decision INTEGER,revision INTEGER NOT NULL,PRIMARY KEY(message,category))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS manual_by_category ON category_manual(category,message)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS category_sources(message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,category TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,rule TEXT NOT NULL,priority INTEGER NOT NULL,assigned INTEGER NOT NULL,rule_name TEXT NOT NULL,rule_revision TEXT NOT NULL,PRIMARY KEY(message,category,rule))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS sources_by_category ON category_sources(category,message,priority,rule)",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS category_links AS WITH pairs AS (SELECT message,category FROM category_manual UNION SELECT message,category FROM category_sources) SELECT p.*,coalesce(m.decision,(SELECT assigned FROM category_sources s WHERE s.message=p.message AND s.category=p.category ORDER BY priority,rule LIMIT 1),0) AS assigned,coalesce(m.revision,0) AS revision,m.decision FROM pairs p LEFT JOIN category_manual m USING(message,category)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS reviews(token TEXT PRIMARY KEY,kind TEXT NOT NULL,snapshot TEXT NOT NULL,expires INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS category_undo(id TEXT PRIMARY KEY,expires INTEGER NOT NULL,snapshot TEXT NOT NULL)",[])
+}
+
+priv fn issue_review(db:Store,kind:str,snapshot:str,ttl:i64) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let token=new_id()?
+    db.exec("DELETE FROM reviews WHERE expires<=unixepoch() OR rowid IN (SELECT rowid FROM reviews WHERE kind=? ORDER BY rowid DESC LIMIT -1 OFFSET 255)",[kind.clone()])?
+    db.exec("INSERT INTO reviews(token,kind,snapshot,expires) VALUES(?,?,?,unixepoch()+?)",[token.clone(),kind.clone(),snapshot.clone(),"$ttl"])?
+    .Ok(move token)
+}
+
+priv fn take_review(db:Store,kind:str,token:str,consume:bool) -> Result<str,str> needs { Platform } {
+    let sql=if consume { "DELETE FROM reviews WHERE kind=? AND token=? AND expires>unixepoch() RETURNING snapshot" } else { "SELECT snapshot FROM reviews WHERE kind=? AND token=? AND expires>unixepoch()" }
+    let row=db.one(sql,[kind.clone(),token.clone()])? ?? return .Err("Missing, expired or already used preview. Preview again.")
+    .Ok(move row)
+}
+
+priv fn category_list(db:Store,id:str,account:str) -> Result<str,str> needs { Platform } {
+    let fields="'id',c.id,'name',c.name,'total_count',count(m.id),'unread_count',count(*) FILTER(WHERE (json_extract(m.envelope,'$.flags')&1)=0)"
+    let rows=db.query("SELECT json_object($fields) FROM categories c LEFT JOIN category_links l ON l.category=c.id AND l.assigned=1 LEFT JOIN messages m ON m.id=l.message AND (?1='' OR m.account=?1) WHERE (?2='' OR c.id=?2) GROUP BY c.id ORDER BY c.sort_key,c.id",[account.clone(),id.clone()])?
+    .Ok(payload("Categories","categories",array(rows)))
+}
+
+priv fn category_name(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    let id=arg(req,"category_id")
+    let name=normalized(arg(req,if cmd=="RenameCategory" { "new_name" } else { "name" }).trim(),false)?
+    if name.is_empty() || matching(r"\p{Cc}",name)? { return .Err("Category name must contain visible text and no control characters") }
+    if cmd=="RenameCategory" && id.is_empty() { return .Err("Missing category ID") }
+    if !id.is_empty() && db.scalar("SELECT count(*) FROM categories WHERE id=?",[id.clone()])?==0 { return .Err("Category not found") }
+    let folded=normalized(name,true)?
+    let available=db.scalar("SELECT count(*) FROM categories WHERE sort_key=? AND id!=?",[folded.clone(),id.clone()])?==0
+    if cmd=="PreviewCategoryName" || opt(req,"dry_run") { return .Ok(data("CategoryNamePreview","${field("normalized_name",name)},\"available\":$available")) }
+    if !available { return .Err("A category with that name already exists") }
+    if cmd=="CreateCategory" {
+        id=new_id()?
+        db.exec("INSERT INTO categories(id,name,sort_key) VALUES(?,?,?)",[id.clone(),move name,move folded])?
+    } else {
+        db.exec("UPDATE categories SET name=?,sort_key=?,revision=revision+1 WHERE id=?",[move name,move folded,id.clone()])?
+    }
+    category_list(db,id,"")
+}
+
+priv fn category_messages(db:Store,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let id=arg(req,"category_id")
+    if db.scalar("SELECT count(*) FROM categories WHERE id=?",[id.clone()])?==0 { return .Err("Category not found") }
+    let limit=std.num.min(numeric(req,"limit",50),500u64)
+    let offset=std.num.min(numeric(req,"offset",0),4294967295u64)
+    let from="FROM messages m JOIN category_links l ON m.id=l.message AND l.assigned=1 WHERE l.category=?1 AND (?2='' OR m.account=?2)"
+    let args:Vec<str> = [id.clone(),account.clone()]
+    let count=db.scalar("SELECT count(*) $from",args.clone())?
+    let rows=db.envelopes("SELECT m.envelope $from ORDER BY m.date DESC,m.id LIMIT $limit OFFSET $offset",args)?
+    .Ok(data("CategoryMessages","\"envelopes\":${wire_envelopes(rows)},\"total\":$count,\"has_more\":${offset+limit<count}"))
+}
+
+priv fn category_delete(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let preview=arg(req,"cmd")=="PreviewDeleteCategory"
+    let dry=opt(req,"dry_run")
+    let snapshot=if preview { "{}" } else { take_review(db,"delete_category",arg(req,"preview_token"),!dry)? }
+    let id=if preview { arg(req,"category_id") } else { arg(std.json.Cursor.new(snapshot),"category_id") }
+    let refs=db.query("SELECT DISTINCT json_extract(entry,'$.name') FROM named,json_each(named.entry,'$.actions') a WHERE collection='rules' AND json_extract(a.value,'$.category_id')=?",[id.clone()])?
+    if !refs.is_empty() { return .Err("Edit or remove rules that refer to this category first: ${std.text.join(refs,", ")}") }
+    let value=db.one("SELECT json_object('name',name,'rev',revision) FROM categories WHERE id=?",[id.clone()])? ?? return .Err("Category not found")
+    let name=arg(std.json.Cursor.new(value),"name")
+    let rows=db.query("SELECT json_array(message,assigned,revision) FROM category_links WHERE category=? ORDER BY message",[id.clone()])?
+    let hash=sha256("$value:${array(rows)}")?
+    let selection=object([field("category_id",id),field("snapshot",hash)])
+    let total=db.scalar("SELECT count(*) FROM category_links WHERE category=? AND assigned=1",[id.clone()])?
+    let result:Vec<str> = [field("category_id",id),field("name",name)]
+    if preview {
+        result.push("\"affected_messages\":$total")
+        result.push(field("preview_token",issue_review(db,"delete_category",selection,600)?))
+        return .Ok(payload("CategoryDeletePreview","preview",object(result)))
+    }
+    if selection!=snapshot { return .Err("Category changed after preview. Preview again.") }
+    if !dry { db.exec("DELETE FROM categories WHERE id=?",[id.clone()])? }
+    .Ok(data("CategoryDeleted",std.text.join(result,",")))
+}

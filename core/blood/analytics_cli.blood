@@ -1,0 +1,113 @@
+namespace mxr
+
+priv fn wrapped_window(o:Options,mut args:Vec<str>) -> Result<(),str> needs { Platform } {
+    let chosen=0u64
+    if o.values.contains("--year") { chosen+=1 }
+    if o.values.contains("--since-days") { chosen+=1 }
+    if o.flags.contains("--ytd") { chosen+=1 }
+    if chosen>1 { return .Err("Choose --year, --since-days or --ytd") }
+    let now=Platform.seconds()
+    let date=format_date(now,11)
+    let year=o.values.lookup("--year") ?? date[0..4].clone()
+    let end=now
+    let start=0i64
+    let label=""
+    if o.values.contains("--since-days") {
+        let days=option_number(o,"--since-days",0,1000000)?
+        start=now-days.to_i64()*86400
+        label="last $days days"
+    } else {
+        start=datetime_seconds("$year-01-01T00:00:00Z")?
+        if o.values.contains("--year") {
+            end=datetime_seconds("$year-12-31T23:59:59Z")?
+            label=year.clone()
+        } else { label="$year year-to-date" }
+    }
+    args.push("\"since_unix\":$start")
+    args.push("\"until_unix\":$end")
+    args.push(field("label",label))
+    .Ok(())
+}
+
+priv fn print_aggregation(c:std.json.Cursor,format:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let query=field("query",arg(c,"query"))
+    let key=field("group_by",arg(c,"group_by"))
+    let groups=field_json(c,"groups")
+    if format=="json" {
+        return output(object([query.clone(),key.clone(),"\"total\":${numeric(c,"total",0)}","\"groups\":$groups"]))
+    }
+    for row in json_items(groups)? {
+        let item=std.json.Cursor.new(row)
+        if format=="jsonl" { output("{$query,$key,${row[1..row.len()]}")? }
+        else { output("${numeric(item,"count",0)}\t${numeric(item,"unread",0)}\t${clean(arg(item,"label"))}")? }
+    }
+    .Ok(())
+}
+
+priv fn analytics_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Stdio } {
+    let args:Vec<str> = []
+    let name=o.word(0)
+    let target=o.word(1)
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    let default_limit=match name { "subscriptions" => 200u64,"senders" => 20u64,"stale" => 100u64,_ => 50u64 }
+    let limit=option_number(o,if name=="senders" { "--top" } else { "--limit" },default_limit,100000)?
+    if o.values.contains("--account") { args.push(field("account_id",o.get("--account"))) }
+    for key in ["min-inbound","threshold-days","max-lookback-days","since-days","older-than-days","within-days"] {
+        if o.values.contains("--$key") { args.push("\"${key.replace("-","_")}\":${option_number(o,"--$key",0,4294967295)?}") }
+    }
+    let (cmd,key)=match name {
+        "storage" => {
+            let group=o.values.lookup("--by") ?? "sender"
+            if group=="message" { ("ListLargestMessages","rows") }
+            else { args.push(field("group_by",group)); ("ListStorageBreakdown","rows") }
+        }
+        "subscriptions" => {
+            args.push("\"rank\":${o.flags.contains("--rank")}")
+            args.push("\"all_accounts\":${!o.values.contains("--account")}")
+            ("ListSubscriptions","subscriptions")
+        }
+        "senders" => {
+            if o.values.contains("--since") { args.push("\"since_unix\":${activity_instant(o.get("--since"),unix_ms())?/1000}") }
+            ("ListSenders","senders")
+        }
+        "sender" => {
+            args.push(field("email",target))
+            ("GetSenderProfile","profile")
+        }
+        "contacts" => match target {
+            "asymmetry" => ("ListContactAsymmetry","rows")
+            "decay" => ("ListContactDecay","rows")
+            "refresh" => { args.push("\"dry_run\":${o.flags.contains("--dry-run")}"); ("RefreshContacts","rows") }
+            _ => return .Err("Expected contacts asymmetry, decay or refresh")
+        }
+        "response-time" => {
+            args.push(field("direction",if o.flags.contains("--theirs") { "they_replied" } else { "i_replied" }))
+            if o.values.contains("--counterparty") { args.push(field("counterparty",o.get("--counterparty"))) }
+            ("ListResponseTime","summary")
+        }
+        "stale" => {
+            if o.flags.contains("--mine") && o.flags.contains("--theirs") { return .Err("Choose --mine or --theirs") }
+            args.push(field("perspective",if o.flags.contains("--theirs") { "theirs" } else { "mine" }))
+            ("ListStaleThreads","rows")
+        }
+        "wrapped" => { wrapped_window(o,mut args)?; ("Wrapped","summary") }
+        _ => return .Err("Unknown analytics operation")
+    }
+    args.push("\"limit\":$limit")
+    let raw=invoke(mut s,cmd,args)?
+    let result=field_json(std.json.Cursor.new(raw),key)
+    if cmd=="RefreshContacts" { return output(if json { raw.clone() } else { "Refreshed $result contact rows." }) }
+    if !result.starts_with("[") { return output(result) }
+    if json { return print_rows(result,format) }
+    for row in json_items(result)? {
+        let entry=std.json.Cursor.new(row)
+        let parts:Vec<str> = []
+        for k in ["email","key","sender_email","counterparty_email","message_id","from_email","count","message_count","bytes","size_bytes","unread_count","total_inbound","total_outbound","days_stale","days_since_inbound","opened_count","subject","latest_subject"] {
+            let value=field_json(entry,k)
+            if value!="null" { parts.push(if value.starts_with("\"") { clean(arg(entry,k)) } else { move value }) }
+        }
+        output(std.text.join(parts,"\t"))?
+    }
+    .Ok(())
+}

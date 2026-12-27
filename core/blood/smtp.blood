@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn smtp_response(mut s: Stream, expected: u64) -> Result<Vec<str>,str> needs { Platform } {
+    let lines: Vec<str> = []
+    let code: u64 = 0
+    while lines.len() < 128 {
+        let row = s.line()?
+        if row.len() < 3 || !std.text.is_ascii_digit(row.byte(0)) || !std.text.is_ascii_digit(row.byte(1)) || !std.text.is_ascii_digit(row.byte(2)) { return .Err("Malformed SMTP response") }
+        let value = number(row[0..3])
+        if value < 200 || value > 599 || (code != 0 && code != value) { return .Err("Invalid SMTP status") }
+        code = value
+        if row.len() > 3 && row.byte(3) != ' ' && row.byte(3) != '-' { return .Err("Invalid SMTP response separator") }
+        if row.len() > 4 { lines.push(lower(row[4..row.len()].clone())) }
+        if row.len() > 3 && row.byte(3) == '-' { continue }
+        if code == expected || (expected == 250 && (code == 251 || code == 252)) { return .Ok(move lines) }
+        if code >= 500 { return .Err("SMTP permanently rejected the request ($code)") }
+        if code >= 400 { return .Err("SMTP temporarily deferred the request ($code)") }
+        return .Err("Unexpected SMTP response ($code)")
+    }
+    .Err("Too many lines in SMTP response")
+}
+
+priv fn smtp_exchange(mut s: Stream, command: str, expected: u64) -> Result<Vec<str>,str> needs { Platform } {
+    s.write_line(command)?
+    smtp_response(mut s,expected)
+}
+
+priv fn smtp_login(mut s: Stream, endpoint: Endpoint) -> Result<Vec<str>,str> needs { Platform } {
+    let _ = smtp_response(mut s,220)?
+    let caps = smtp_exchange(mut s,"EHLO [127.0.0.1]",250)?
+    if endpoint.tls == "starttls" {
+        if !caps.contains("starttls") { return .Err("SMTP did not offer STARTTLS") }
+        let _ = smtp_exchange(mut s,"STARTTLS",220)?
+        s.upgrade(endpoint.host,endpoint.pin)?
+        caps = smtp_exchange(mut s,"EHLO [127.0.0.1]",250)?
+    }
+    if endpoint.auth {
+        if endpoint.username.is_empty() || endpoint.password.is_empty() && endpoint.bearer.is_empty() { return .Err("SMTP credentials are missing") }
+        let methods: Vec<str> = []
+        for cap in caps {
+            if cap.starts_with("auth ") || cap.starts_with("auth=") {
+                for method in cap[5..cap.len()].clone().split(" ") { methods.push(method.clone()) }
+            }
+        }
+        if !endpoint.bearer.is_empty() {
+            if !methods.contains("xoauth2") { return .Err("SMTP requires XOAUTH2 support") }
+            let _=smtp_exchange(mut s,"AUTH XOAUTH2 ${xoauth2(endpoint)?}",235)?
+        } else if methods.contains("plain") {
+            let blob = std.enc.base64_str("\u{0}${endpoint.username}\u{0}${endpoint.password}",.Standard)
+            let _ = smtp_exchange(mut s,"AUTH PLAIN $blob",235)?
+        } else if methods.contains("login") {
+            let _ = smtp_exchange(mut s,"AUTH LOGIN",334)?
+            let _ = smtp_exchange(mut s,std.enc.base64_str(endpoint.username,.Standard),334)?
+            let _ = smtp_exchange(mut s,std.enc.base64_str(endpoint.password,.Standard),235)?
+        } else { return .Err("No supported SMTP authentication mechanism") }
+    }
+    .Ok(move caps)
+}
+
+priv fn dot_stuff(text: str) -> str {
+    let out = text.replace("\r\n.","\r\n..")
+    if out.starts_with(".") { out = ".$out" }
+    if !out.ends_with("\r\n") { out.push("\r\n") }
+    out.push(".\r\n")
+    out
+}
+
+priv fn smtp_send(endpoint: Endpoint, sender: str, recipients: Vec<str>, mime: str) -> Result<(),str> needs { Platform } {
+    if recipients.is_empty() { return .Err("Specify at least one recipient") }
+    let utf8 = !std.bytes.is_ascii(sender)
+    for addr in recipients { if !std.bytes.is_ascii(addr) { utf8 = true } }
+    let s = endpoint.open()?
+    defer s.close()
+    let caps = smtp_login(mut s,endpoint)?
+    if utf8 && !caps.contains("smtputf8") { return .Err("The server does not support international addresses") }
+    let params = if utf8 { " SMTPUTF8" } else { "" }
+    let _ = smtp_exchange(mut s,"MAIL FROM:<$sender>$params",250)?
+    for addr in recipients {
+        let _ = smtp_exchange(mut s,"RCPT TO:<$addr>",250)?
+    }
+    let _ = smtp_exchange(mut s,"DATA",354)?
+    s.send(dot_stuff(mime))?
+    let _ = smtp_response(mut s,250)?
+    let _ = s.write_line("QUIT")
+    .Ok(())
+}
+
+test "SMTP transparently transports dots and ends DATA once" {
+    assert dot_stuff(".\r\n..double-dot\r\nend") == "..\r\n...double-dot\r\nend\r\n.\r\n"
+}
+
+test "SMTP rejects a status that switches codes mid reply" {
+    provide { Platform } {
+        let s = Stream { fd: -1 }
+        s.buffer.push_str("250-host\r\n220 go ahead\r\n")
+        assert smtp_response(mut s,250) is .Err
+    }
+}

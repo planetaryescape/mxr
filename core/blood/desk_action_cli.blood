@@ -1,0 +1,100 @@
+namespace mxr
+
+priv fn cli_moment(mut s:Stream,phrase:str) -> Result<(str,str),str> needs { Platform } {
+    if phrase.trim().is_empty() { return .Err("Give a time") }
+    let raw=invoke(mut s,"ResolveTime",[field("input",phrase)])?
+    let doc=std.json.Cursor.new(raw)
+    if (doc.opt_field("error") ?? return .Err("Invalid time")) is .Some(err) { return .Err(arg(err,"message")) }
+    let resolved=doc.field("resolution") ?? return .Err("Missing time resolution")
+    .Ok((arg(resolved,"at"),arg(resolved,"description")))
+}
+
+priv fn show_desk_outcome(item:std.json.Cursor,later:bool,dry:bool) -> str {
+    let error=arg(item,"error")
+    if later {
+        if !error.is_empty() { return "not deferred: $error" }
+        if arg(item,"kind")=="reply_later" { return "reply later: back in You owe and the reply queue then" }
+        return "waiting: back then if nobody has replied"
+    }
+    if !error.is_empty() { return "not done: $error" }
+    let parts:Vec<str> = []
+    let archived=numeric(item,"archived",0)
+    let read=numeric(item,"marked_read",0)
+    if archived>0 { parts.push(if dry { "would archive $archived" } else { "archived $archived" }) }
+    if read>0 {
+        let verb=if !dry { "marked" } else if archived>0 { "mark" } else { "would mark" }
+        parts.push("$verb $read read")
+    }
+    if !arg(item,"resolved_commitment_id").is_empty() { parts.push("promise kept") }
+    if numeric(item,"reply_later_cleared",0)>0 { parts.push("out of reply later") }
+    if numeric(item,"reminders_cancelled",0)>0 { parts.push("won't come back on a timer") }
+    if opt(item,"dismissed") { parts.push("off the desk until someone writes") }
+    if parts.is_empty() { "nothing left to change" } else { std.text.join(parts,", ") }
+}
+
+priv fn print_desk_actions(raw:str,fmt:str,later:bool,when:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let c=std.json.Cursor.new(raw)
+    let rows=field_json(c,"items")
+    let items=json_items(rows)?
+    let dry=opt(c,"dry_run")
+    let mutation=arg(c,"mutation_id")
+    let failed=0u64
+    for row in items { if !arg(std.json.Cursor.new(row),"error").is_empty() { failed+=1 } }
+    let table=!has_term([fmt.clone()],["json","jsonl","ids","csv"])
+    if fmt=="json" {
+        let fields:Vec<str> = ["\"dry_run\":$dry","\"mutation_id\":${field_json(c,"mutation_id")}","\"undo_unavailable\":${opt(c,"undo_unavailable")}","\"items\":$rows"]
+        if later { fields.push(field("until",arg(c,"until"))) }
+        output(object(fields))?
+    } else if fmt=="jsonl" { print_rows(rows,fmt)? }
+    else {
+        if fmt=="csv" {
+            output(if later { "thread_id,kind,message_id,until,error" } else { "thread_id,lane,archived,marked_read,dismissed,resolved_commitment_id,error,reply_later_cleared" })?
+        } else if table {
+            let n=count_words(items.len()-failed,"conversation","conversations")
+            if later { output(if dry { "Would defer $n for $when." } else { "Deferred $n for $when." })? }
+            else { output(if dry { "Would put away $n." } else { "Done: $n." })? }
+        }
+        for row in items {
+            let item=std.json.Cursor.new(row)
+            let id=arg(item,"thread_id")
+            let error=arg(item,"error")
+            let lane=arg(item,"lane")
+            if fmt=="ids" { if error.is_empty() { output(id)? } }
+            else if fmt=="csv" {
+                if later { output("$id,${arg(item,"kind")},${arg(item,"message_id")},${arg(c,"until")},${csv_cell(error)}")? }
+                else { output("$id,$lane,${numeric(item,"archived",0)},${numeric(item,"marked_read",0)},${opt(item,"dismissed")},${arg(item,"resolved_commitment_id")},${csv_cell(error)},${numeric(item,"reply_later_cleared",0)}")? }
+            } else {
+                let label=if later { "" } else { "${pad_column(lane,10)}  " }
+                output("  $id  $label${show_desk_outcome(item,later,dry)}")?
+            }
+        }
+        if table && !mutation.is_empty() { output("Undo with: mxr undo $mutation")? }
+    }
+    if failed!=0 {
+        let verb=if later { "deferred" } else { "done" }
+        return .Err("$failed of ${items.len()} not $verb (each item says why)")
+    }
+    .Ok(())
+}
+
+priv fn change_desk_cli(mut s:Stream,o:Options,ids:Vec<str>) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let dry=o.flags.contains("--dry-run")
+    if o.word(1)=="later" {
+        let (until,when)=cli_moment(mut s,o.get("--at"))?
+        let raw=invoke(mut s,"DeferThreads",["\"thread_ids\":${std.json.encode(ids)}",field("until",until),"\"dry_run\":$dry"])?
+        return print_desk_actions(raw,fmt,true,when)
+    }
+    let lane=o.get("--lane").replace("-","_")
+    let promise=o.get("--promise")
+    if !promise.is_empty() && ids.len()!=1 { return .Err("--promise takes exactly one thread id: the promise's conversation") }
+    let rows:Vec<str> = []
+    for id in ids {
+        let fields:Vec<str> = [field("thread_id",id)]
+        add_text(mut fields,"lane",lane)
+        add_text(mut fields,"commitment_id",promise)
+        rows.push(object(fields))
+    }
+    let raw=invoke(mut s,"ResolveDeskItems",["\"items\":${array(rows)}","\"dry_run\":$dry"])?
+    print_desk_actions(raw,fmt,false,"")
+}

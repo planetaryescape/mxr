@@ -1,0 +1,118 @@
+namespace mxr
+
+priv fn guide_text(g:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output("${arg(g,"name")}: ${arg(g,"header")}\n${arg(g,"lands_here")}\n\n${arg(g,"about")}")?
+    let keys:Vec<str> = []
+    for item in json_items(field_json(g,"keys"))? {
+        let k=std.json.Cursor.new(item)
+        keys.push("${arg(k,"key")} ${arg(k,"verb")}")
+    }
+    output("\nKeys: ${std.text.join(keys," · ")}\n\nHints, each at its element the first time it's needed:")?
+    for item in json_items(field_json(g,"hints"))? {
+        let h=std.json.Cursor.new(item)
+        let suffix=if opt(h,"seen") { " [dismissed; mxr modes hint ID --show brings it back]" } else { "" }
+        output("  ${arg(h,"id")} (${arg(h,"anchor")}): ${arg(h,"text")}$suffix")?
+    }
+    .Ok(())
+}
+
+priv fn membership_text(row:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output(terminal_text(arg(row,"subject")))?
+    let modes=json_items(field_json(row,"modes"))?
+    if modes.is_empty() { output("  In no mode. Inbox still shows it.")? }
+    for item in modes {
+        let m=std.json.Cursor.new(item)
+        let early=if opt(m,"early") { "  (early version)" } else { "" }
+        output("  ${pad_column(arg(m,"name"),9)} ${arg(m,"key")}$early\n    ${terminal_text(arg(m,"reason"))}")?
+    }
+    if field_json(row,"assessments")!="null" {
+        for item in json_items(field_json(row,"assessments"))? {
+            let a=std.json.Cursor.new(item)
+            if field_json(a,"not_sure")!="null" { let d=std.json.Cursor.new(field_json(a,"deciding")); output("  Not sure: ${terminal_text(arg(d,"reason"))}")? }
+        }
+    }
+    let done:Vec<str> = []
+    for key in strings(row,"done_in") { done.push(mode_name(key)) }
+    if !done.is_empty() { output("  Done in: ${std.text.join(done,", ")}")? }
+    if !arg(std.json.Cursor.new(field_json(row,"new_sender")),"sender_email").is_empty() {
+        let q=std.json.Cursor.new(field_json(row,"new_sender"))
+        output("  ${arg(q,"question")} Answer with `mxr sender kind ${terminal_text(arg(q,"sender_email"))} KIND`.")?
+    }
+    .Ok(())
+}
+
+priv fn done_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let mode=guide_mode(o.get("--mode"))
+    if mode_name(mode).is_empty() { return .Err("Specify a mail mode with --mode") }
+    let dry=o.flags.contains("--dry-run")
+    let fields:Vec<str> = [field("mode",mode),"\"dry_run\":$dry","\"thread_ids\":${std.json.encode(more_words(o,2))}"]
+    let todos:Vec<str> = []
+    if o.values.contains("--todo") { for id in o.get("--todo").split(",") { todos.push(id.clone()) } }
+    fields.push("\"todo_ids\":${std.json.encode(todos)}")
+    if o.values.contains("--sender") {
+        if !o.values.contains("--account") { return .Err("Choose --account with --sender") }
+        let sender=object([field("account_id",o.get("--account")),field("sender_email",o.get("--sender"))])
+        fields.push("\"sender\":$sender")
+    }
+    let raw=invoke(mut s,"SetModeDone",fields)?
+    let row=std.json.Cursor.new(raw)
+    let items=field_json(row,"items")
+    let id=arg(row,"mutation_id")
+    let undo=opt(row,"undo_unavailable")
+    if o.get("--format")=="json" { return output(object(["\"dry_run\":$dry","\"items\":$items","\"mutation_id\":${optional_string(id)}","\"undo_unavailable\":$undo"])) }
+    if o.get("--format")=="jsonl" { return print_rows(items,"jsonl") }
+    for text in json_items(items)? {
+        let item=std.json.Cursor.new(text)
+        let error=arg(item,"error")
+        let message=if !error.is_empty() { "not done: $error" } else if dry { "would be: ${arg(item,"copy")}" } else { arg(item,"copy") }
+        output(terminal_text("${arg(item,"thread_id")}: $message"))?
+    }
+    if !id.is_empty() { output("Undo with: mxr undo ${terminal_text(id)}")? }
+    else if undo { output("Undo is not available for this run.")? }
+    .Ok(())
+}
+
+priv fn mode_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    let id=o.word(2)
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    let answer=match op {
+        "explain"=>invoke(mut s,"GetModeGuide",if id.is_empty() { [] } else { [field("mode",id)] })?
+        "hint"=>invoke(mut s,"SetHintSeen",[field("hint",id),"\"seen\":${!o.flags.contains("--show")}"])?
+        "rail"=>return now_cli(mut s,o,true)
+        "done"=>return done_cli(mut s,o)
+        "why"=>{
+            let thread=o.get("--thread")
+            if thread.is_empty()==id.is_empty() { return .Err("Give a message id or --thread THREAD_ID") }
+            let which=if thread.is_empty() { field("message_id",id) } else { field("thread_id",thread) }
+            invoke(mut s,"GetModeMembership",[which,"\"thread_ids\":[]"])?
+        }
+        "seen"=>{
+            let mode=guide_mode(id)
+            let revision=o.get("--revision")
+            let account=o.get("--account")
+            if (mode!="todo" && mode!="updates") || revision.is_empty() || account.is_empty() || o.word(3).is_empty() { return .Err("Use modes seen todos|notices ROW_ID --account ACCOUNT --revision REVISION") }
+            let dry=o.flags.contains("--dry-run")
+            let _=invoke(mut s,"SetModeRowSeen",[field("account_id",account),field("mode",mode),field("revision",revision),field("row_id",o.word(3)),"\"dry_run\":$dry"])?
+            if json { return output(object(["\"seen\":${!dry}","\"dry_run\":$dry"])) }
+            let text=if dry { "Would mark this row revision seen" } else { "Row revision seen" }
+            return output("$text: ${terminal_text(revision)}")
+        }
+        _=>return .Err("Choose modes explain, hint, why, seen or done")
+    }
+    let row=std.json.Cursor.new(answer)
+    if arg(row,"kind")=="HintSeen" {
+        let newly=opt(row,"newly_seen")
+        if json { return output(object([field("hint",id),"\"newly_seen\":$newly"])) }
+        let label=if newly { "marked seen" } else { "no change" }
+        return output("${terminal_text(id)}: $label")
+    }
+    let rows=field_json(row,if op=="why" { "threads" } else { "guides" })
+    if json { return print_rows(rows,format) }
+    for item in json_items(rows)? {
+        let entry=std.json.Cursor.new(item)
+        if op=="why" { membership_text(entry)? } else { guide_text(entry)? }
+    }
+    .Ok(())
+}

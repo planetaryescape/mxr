@@ -1,0 +1,176 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct ParcelAssessment {
+    kind:str=""
+    kind_odds:Vec<f32> = []
+    stage:str=""
+    stage_odds:f32=0.0
+    margin:f32=0.0
+    tracking:str=""
+    numbers:Vec<str> = []
+    order:str=""
+    courier:str=""
+    day:str=""
+    last_day:str=""
+    from_hour:str=""
+    until_hour:str=""
+}
+
+priv struct NumberCandidate {
+    score:f32
+    value:str
+}
+
+priv struct ParcelDetails {
+    candidates:Vec<NumberCandidate> = []
+    order:NumberCandidate=NumberCandidate {score:-1.0,value:""}
+    day:NumberCandidate=NumberCandidate {score:-1.0,value:""}
+    hours:NumberCandidate=NumberCandidate {score:-1.0,value:""}
+    courier:str=""
+}
+
+priv fn parcel_odds(scores:Vec<f32>) -> Vec<f32> {
+    let top=scores[0]
+    for value in scores { if value>top { top=value } }
+    let odds:Vec<f32> = []
+    let total=0.0f32
+    for value in scores {
+        let p=std.f32.exp(value-top)
+        odds.push(p)
+        total+=p
+    }
+    for i in 0..odds.len() { odds[i]=odds[i]/total }
+    move odds
+}
+
+priv fn parcel_class(signs:Set<str>) -> ParcelAssessment needs { Platform } {
+    let kinds=["parcel","meal","return","sent","none"]
+    let stages=["ordered","preparing","moving","today","missed","collect","delivered","problem","back","cancelled"]
+    let odds=parcel_odds(sign_scores(signs,1,[30,-93,-118,-62,243]))
+    let best=0u64
+    for i in 1..odds.len() { if odds[i]>=odds[best] { best=i } }
+    let scores=parcel_odds(sign_scores(signs,2,[73,7,11,13,-45,20,65,-26,-85,-32]))
+    let stage=0u64
+    let second=0.0f32
+    for i in 1..scores.len() {
+        if scores[i]>scores[stage] { second=scores[stage]; stage=i }
+        else if scores[i]>second { second=scores[i] }
+    }
+    ParcelAssessment {kind:kinds[best].clone(),kind_odds:move odds,stage:stages[stage].clone(),stage_odds:scores[stage],margin:scores[stage]-second}
+}
+
+priv fn offer_number(mut candidate:NumberCandidate,score:f32,value:str) {
+    if score>=0.0 && score>candidate.score {
+        candidate.score=score
+        candidate.value=value.clone()
+    }
+}
+
+priv fn parcel_details(mut details:ParcelDetails,book:ParcelBooks,text:str,split:u64,values:Vec<MailValue>) -> Result<(),str> needs { Platform } {
+    if details.courier.is_empty() { details.courier=courier_from(book,text,false) }
+    let days=parcel_days(text,true)?
+    if !days.is_empty() {
+        let page=sign_page(book.dates,text,split)
+        for v in days {
+            let signs=page_signs(book.dates,page,text,days,v)
+            let score=sign_scores(signs,4,[-187])[0]
+            if v.shape=="hours" { offer_number(mut details.hours,score,v.value) }
+            else { offer_number(mut details.day,score,v.value) }
+        }
+    }
+    if values.is_empty() { return .Ok(()) }
+    let page=sign_page(book.things,text,split)
+    for v in values {
+        let signs=page_signs(book.things,page,text,values,v)
+        let (digits,letters,_)=word_measurements(v.value)
+        let _=signs.insert("=p ${number_pattern(v.value)}")
+        let _=signs.insert("=digits $digits")
+        let _=signs.insert("=letters ${std.num.min(letters,8u64)}")
+        let _=signs.insert("=start ${v.value[0..1]}")
+        if tracking_shape(v.value) { let _=signs.insert("=known number") }
+        let scores=sign_scores(signs,3,[-260,-327])
+        offer_number(mut details.order,scores[1],v.value)
+        if scores[0]>=0.0 {
+            let at=0u64
+            while at<details.candidates.len() && details.candidates[at].score>=scores[0] { at+=1 }
+            details.candidates.insert(at,NumberCandidate {score:scores[0],value:bare_number(v.value)}) ?? return .Err("Invalid tracking number position")
+        }
+    }
+    .Ok(())
+}
+
+priv fn parcel_arrival(mut parcel:ParcelAssessment,day:str,hours:str) -> Result<(),str> needs { Platform } {
+    if day.is_empty() || parcel.stage=="delivered" { return .Ok(()) }
+    let apart=parcel_days(day,false)?
+    if apart.len()>=2 {
+        parcel.day=apart[0].value.clone()
+        parcel.last_day=apart[apart.len()-1].value.clone()
+    } else { parcel.day=day.clone() }
+    if hours.is_empty() { return .Ok(()) }
+    let times=match_ranges(PARCEL_TIME,hours,2)?
+    if !times.is_empty() {
+        let (a,b)=times[0]
+        let first=hours[a..b].trim()
+        if times.len()==2 {
+            let (c,d)=times[1]
+            parcel.from_hour=move first
+            parcel.until_hour=hours[c..d].trim()
+        } else if lower(hours).starts_with("f") || lower(hours).starts_with("a") { parcel.from_hour=move first }
+        else { parcel.until_hour=move first }
+    }
+    .Ok(())
+}
+
+priv fn assess_parcel(book:ParcelBooks,sender:str,title:str,texts:Vec<str>) -> Result<ParcelAssessment,str> needs { Platform } {
+    let subject=parcel_opening(title.replace("\r"," ").replace("\n"," "),500)
+    let primary=0u64
+    for i in 0..texts.len() {
+        if parcel_opening(texts[i],40).len()>=40 { primary=i; break }
+        if texts[i].len()>=texts[primary].len() { primary=i }
+    }
+    let parcel=ParcelAssessment {}
+    let chosen=primary
+    let selected=""
+    let values:Vec<MailValue> = []
+    for pass in 0..texts.len()+1 {
+        let index=if pass==0 { primary } else { pass-1 }
+        if pass>0 && (index==primary || texts[index].trim().is_empty()) { continue }
+        let body=if texts.is_empty() { "" } else { parcel_opening(texts[index],8000) }
+        let joined="$subject\n$body"
+        let numbers=parcel_numbers(joined)?
+        let signs=parcel_signs(book,sender,subject,body,numbers)?
+        let candidate=parcel_class(signs)
+        if pass==0 || candidate.kind_odds[0]>parcel.kind_odds[0] {
+            parcel=move candidate
+            chosen=index
+            selected=move joined
+            values=move numbers
+            if parcel.kind_odds[0]>=0.7 { break }
+        }
+    }
+    let details=ParcelDetails {}
+    parcel_details(mut details,book,selected,subject.len(),values)?
+    for index in 0..texts.len() {
+        if index==chosen || texts[index].trim().is_empty() { continue }
+        let joined="$subject\n${parcel_opening(texts[index],8000)}"
+        parcel_details(mut details,book,joined,subject.len(),parcel_numbers(joined)?)?
+    }
+    parcel.order=details.order.value.clone()
+    for candidate in details.candidates {
+        if !candidate.value.is_empty() && !parcel.numbers.contains(candidate.value) { parcel.numbers.push(candidate.value.clone()) }
+    }
+    if !parcel.numbers.is_empty() { parcel.tracking=parcel.numbers[0].clone() }
+    parcel.courier=courier_from(book,sender,true)
+    if parcel.courier.is_empty() { parcel.courier=courier_number(parcel.tracking) }
+    if parcel.courier.is_empty() { parcel.courier=details.courier.clone() }
+    parcel_arrival(mut parcel,details.day.value,details.hours.value)?
+    .Ok(move parcel)
+}
+
+test "Parcel details combine two body views and keep the first tracking number" {
+    provide { Platform } {
+        let result=assess_parcel(parcel_books(),"UPS","Your parcel is out for delivery",["Your package will arrive today.", "Track your shipment: 1Z999AA10123456784"])
+        assert result is .Ok(parcel) && parcel.kind_odds[0]>=0.7 && parcel.courier=="UPS" && parcel.tracking=="1Z999AA10123456784"
+    }
+}

@@ -1,0 +1,159 @@
+namespace mxr
+
+priv struct HtmlPage {
+    text:str=""
+    links:u64=0
+    unsubscribe:bool=false
+    hidden:bool=false
+    layout:bool=false
+    pixel:bool=false
+}
+
+priv fn page_block(name:str) -> bool {
+    match name {
+        "p" | "div" | "br" | "tr" | "td" | "th" | "table" | "li" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" |
+        "blockquote" | "hr" | "section" | "article" | "header" | "footer" | "center" | "pre" | "body" => true
+        _ => false
+    }
+}
+
+priv fn page_close(open:str,name:str,closing:bool) -> bool {
+    match open {
+        "p" => name!="br" && page_block(name)
+        "li" => if closing { name=="ul" || name=="ol" || name=="menu" } else { name=="li" }
+        "dt" | "dd" => if closing { name=="dl" } else { name=="dt" || name=="dd" }
+        "td" | "th" | "tr" => if closing {
+            name=="tbody" || name=="thead" || name=="tfoot" || name=="table" || open!="tr" && name=="tr"
+        } else { name=="tr" || open!="tr" && (name=="td" || name=="th") }
+        _ => false
+    }
+}
+
+priv fn page_tag_end(html:str,begin:u64) -> u64 {
+    let last:u8=32
+    let quote:u8=0
+    let i=begin
+    let fallback=html.len()
+    while i<html.len() {
+        let b=html.byte(i)
+        if b=='>' && fallback==html.len() { fallback=i }
+        if quote!=0 { if b==quote { quote=0 } }
+        else if b=='>' { return i }
+        else if last=='=' && (b==39 || b==34) { quote=b }
+        if !std.text.is_ascii_space(b) { last=b }
+        i+=1
+    }
+    fallback
+}
+
+priv fn inspect_tag(mut page:HtmlPage,name:str,raw:str) -> bool {
+    if name!="img" && name!="table" && name!="a" && !raw.contains("style") && !raw.contains("hidden") { return false }
+    let attrs=html_attributes(raw)
+    if name=="a" {
+        let href=header(attrs,"href")
+        if href.starts_with("https://") || href.starts_with("http://") {
+            page.links+=1
+            if !page.unsubscribe {
+                page.unsubscribe=contains_any(href,["unsubscribe","optout","opt-out","opt_out","manage-preferences","manage_preferences","email-preferences",
+                    "email_preferences","subscription-preferences","preferences","abmelden","abbestellen","desabonner","desinscrire","darse-de-baja","afmelden","mailchi.mp"])
+            }
+        }
+    } else if name=="table" {
+        let role=header(attrs,"role")
+        if role=="presentation" || role=="none" { page.layout=true }
+    } else if name=="img" {
+        let width=header(attrs,"width").replace("px","")
+        let height=header(attrs,"height").replace("px","")
+        if (width=="1" || width=="0") && (height=="1" || height=="0") { page.pixel=true }
+    }
+    match name {
+        "area" | "base" | "br" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source" | "track" | "wbr" => return false
+        _ => {}
+    }
+    for attr in attrs { if attr.name=="hidden" { return true } }
+    let style=header(attrs,"style")
+    !style.is_empty() && hidden_style(name,style)
+}
+
+priv fn visible_page(input:str,limit:u64) -> HtmlPage {
+    rendered_page(input,limit,false)
+}
+
+priv fn rendered_page(input:str,limit:u64,paragraphs:bool) -> HtmlPage {
+    let page=HtmlPage {}
+    let html=lower(input)
+    let i=0u64
+    let hidden=""
+    let depth=0u64
+    let space=false
+    while i<html.len() {
+        let reading=page.text.len()<limit
+        if html.byte(i)=='<' {
+            if i+4<=html.len() && html.byte(i+1)=='!' && html.byte(i+2)=='-' && html.byte(i+3)=='-' {
+                i=(html.find_from("-->",i+4) ?? break)+3
+                continue
+            }
+            let end=page_tag_end(html,i+1)
+            if end>=html.len() { break }
+            let closing=html.byte(i+1)=='/'
+            let start=i+1
+            while start<end && html.byte(start)=='/' { start+=1 }
+            let stop=start
+            while stop<end && stop-start<12 && std.text.is_ascii_alnum(html.byte(stop)) { stop+=1 }
+            let name=html[start..stop].clone()
+            let raw=html[i+1..end]
+            i=end+1
+            if depth>0 {
+                if closing && hidden==name { depth-=1; continue }
+                if depth==1 && page_close(hidden,name,closing) { depth=0 }
+                else if name==hidden && !raw.ends_with("/") { depth+=1; continue }
+            }
+            if depth==0 && !closing && inspect_tag(mut page,name,raw.clone()) {
+                page.hidden=true
+                depth=1
+                hidden=move name
+                continue
+            }
+            if !closing && (name=="style" || name=="script" || name=="title" || name=="noscript" || name=="template") {
+                let close=html.find_from("</$name",i) ?? break
+                i=(html.find_from(">",close) ?? break)+1
+            } else if paragraphs && depth==0 && reading && !page.text.is_empty() && (name=="br" || (closing && name=="p")) {
+                if !page.text.ends_with("\n\n") { page.text.push("\n") }
+                if name=="p" && !page.text.ends_with("\n\n") { page.text.push("\n") }
+                space=false
+            } else if depth==0 && reading && page_block(name) && !page.text.is_empty() && !page.text.ends_with("\n") {
+                space=false
+                page.text.push("\n")
+            }
+            continue
+        }
+        if depth!=0 || !reading { i=html.find_from("<",i) ?? break; continue }
+        let scalar=std.text.scalar_at(input,i)
+        let next=i+std.text.scalar_len(input.byte(i))
+        if scalar==38 {
+            let end=next
+            while end<html.len() && end-i<12 && html.byte(end)!=';' { end+=1 }
+            if end<html.len() && end-i<12 && html.byte(end)==';' {
+                let code=page_entity(input[next..end].clone())
+                if code<0x110000 { scalar=code; next=end+1 }
+            }
+        }
+        i=next
+        let c=std.text.Char(scalar)
+        if invisible(c) { continue }
+        if std.text.is_whitespace(c) { space=!page.text.is_empty() && !page.text.ends_with("\n"); continue }
+        if space { page.text.push(" "); space=false }
+        std.text.push_char(mut page.text,c)
+    }
+    page.text=page.text.trim()
+    move page
+}
+
+test "the visible page excludes concealed previews and closes table cells implicitly" {
+    let html=r#"<p style="display:none!important; display:block">bad<p>Gr&uuml;&szlig;e &amp; tea<br>is &#x32;&#51; &euro;.<table role="presentation"><td hidden>99<td><span style="clip-path:inset(50%)">bad</span>Done.</table><IMG width=1 height='1px'><a href='HTTPS://example.org/preferences'>Unsubscribe</a>"#
+    let page=visible_page(html,8192)
+    assert page.text=="Grüße & tea\nis 23 €.\nDone.\nUnsubscribe"
+    assert page.layout && page.hidden && page.pixel && page.unsubscribe && page.links==1
+    assert visible_page(html,0).unsubscribe
+    assert visible_page("<script>don't read</script><p title='><'>A &shy;B&#x200b;C</p>",99).text=="A BC"
+}

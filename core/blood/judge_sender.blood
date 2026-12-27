@@ -1,0 +1,206 @@
+namespace mxr
+
+priv fn contains_any(text:str,values:Vec<str>) -> bool {
+    for part in values { if text.contains(part) { return true } }
+    false
+}
+
+priv fn starts_any(text:str,values:Vec<str>) -> bool {
+    for part in values { if text.starts_with(part) { return true } }
+    false
+}
+
+priv fn word_parts(text:str,digits:bool) -> Vec<str> {
+    let values:Vec<str> = []
+    let word=""
+    for c in text.chars() {
+        if std.text.is_alphabetic(c) || (digits && std.text.is_alphanumeric(c)) { std.text.push_char(mut word,c) }
+        else if !word.is_empty() { values.push(move word); word="" }
+    }
+    if !word.is_empty() { values.push(move word) }
+    move values
+}
+
+priv fn subject_template(subject:str) -> str {
+    let rest=std.text.lower(subject.trim())
+    while starts_any(rest,["re:","fwd:","fw:","aw:"]) {
+        let (_,tail)=pair(rest,":")
+        rest=tail.trim()
+    }
+    let template=""
+    let digits=false
+    for c in rest.chars() {
+        if c>='0' && c<='9' {
+            if !digits { template.push("#") }
+            digits=true
+        } else if !digits || c!='.' && c!=',' {
+            digits=false
+            std.text.push_char(mut template,c)
+        }
+    }
+    std.text.join(template.split_whitespace()," ")
+}
+
+priv fn free_mail(domain:str) -> bool {
+    if judge_free_mail().contains(domain) { return true }
+    let parts=domain.split(".")
+    if parts.len()<2 || parts.len()>3 || !judge_free_mail_brands().contains(parts[0]) { return false }
+    for i in 1..parts.len() { if parts[i].len()>3 { return false } }
+    true
+}
+
+priv fn role_address(local:str) -> bool {
+    let (name,_)=pair(local,"+")
+    let (first,_)=pair(name.replace(".","-").replace("_","-"),"-")
+    let roles=judge_role_local_parts()
+    roles.contains(name) || roles.contains(first)
+}
+
+priv fn address_hint(local:str,domain:str) -> u64 {
+    if contains_any(local,judge_notifying_local_parts()) { return 25 }
+    if contains_any(local,judge_newsletter_local_parts()) { return 27 }
+    let parts=domain.split(".")
+    if parts.len()>2 {
+        for i in 0..parts.len()-2 { if judge_notifying_domain_labels().contains(parts[i]) { return 26 } }
+        for i in 0..parts.len()-2 { if judge_newsletter_domain_labels().contains(parts[i]) { return 28 } }
+    }
+    0
+}
+
+priv fn organization_word(word:str) -> bool {
+    !word.is_empty() && "|$JUDGE_ORGANISATION_WORDS|".contains("|$word|")
+}
+
+priv fn organization_name(name:str,domain:str) -> bool {
+    let words=word_parts(name,true)
+    for word in words { if organization_word(word) { return true } }
+    if free_mail(domain) { return false }
+    let squeezed=std.text.join(words,"")
+    let labels=domain.split(".")
+    for i in 1..labels.len() {
+        let label=labels[i-1].replace("-","")
+        if label.len()>=4 && squeezed.contains(label) { return true }
+        for word in words {
+            if word.char_count()>=4 && label.contains(word) { return true }
+        }
+    }
+    false
+}
+
+priv fn judge_name(name:str,local:str,domain:str) -> str {
+    if name.is_empty() || name.contains("@") { return "" }
+    let first=name.split(" ").get_cloned(0) ?? ""
+    let brand=first.len()>=4 && domain.contains(first)
+    let own=!first.is_empty() && !brand && word_parts(local,false).contains(first)
+    for word in word_parts(name,true) { if organization_word(word) { own=false } }
+    let split=name.len()
+    for joint in judge_at_organisation() { split=std.num.min(split,name.find(joint) ?? name.len()) }
+    if split<name.len() { return if organization_name(name[0..split],domain) { "organization" } else { "via" } }
+    if !own && organization_name(name,domain) { return "organization" }
+    let count=name.split_whitespace().len()
+    if count<2 || count>4 { return "" }
+    for c in name.chars() {
+        if c>='0' && c<='9' || c=='&' || c=='|' || c=='/' || c==':' { return "" }
+    }
+    "person"
+}
+
+priv fn judge_first_name(name:str,domain:str) -> str {
+    let first=""
+    for c in name.chars() {
+        if !std.text.is_alphabetic(c) && c!='-' && c!=39 { break }
+        std.text.push_char(mut first,c)
+    }
+    if first.char_count()<2 || organization_word(first) || (!free_mail(domain) && domain.contains(first)) { return "" }
+    move first
+}
+
+priv fn judge_signed(first:str,authored:str) -> bool {
+    if first.is_empty() { return false }
+    let lines=authored.split("\n")
+    let n=0u64
+    for i in 0..lines.len() {
+        let line=lines[lines.len()-1-i]
+        if line.trim().is_empty() { continue }
+        n+=1
+        if n>12 { break }
+        if line.contains("@") || line.contains("©") { continue }
+        let words=word_parts(line,false)
+        if words.len()<=5 && words.contains(first) && !words.contains("team") { return true }
+    }
+    false
+}
+
+priv struct JudgeHeaders {
+    list:bool=false
+    unsubscribe:bool=false
+    generated:bool=false
+    bulk:bool=false
+    reply:bool=false
+    service:bool=false
+    notifier:bool=false
+    campaign:bool=false
+    transactional:bool=false
+    one_click:bool=false
+    post:bool=false
+    personal:bool=false
+    auto_reply:bool=false
+    refuted:bool=false
+    mismatch:bool=false
+}
+
+priv fn judge_headers(mail:Mail) -> Result<JudgeHeaders,str> needs { Platform } {
+    let h=JudgeHeaders {}
+    let service=judge_service_headers()
+    let notify=judge_notifier_prefixes()
+    let campaign=judge_campaign_headers()
+    let gmail=false
+    let mailer=false
+    for header in mail.headers {
+        let key=lower(header.name)
+        let s=lower(header.value)
+        if service.contains(key) { h.service=true }
+        if starts_any(key,notify) { h.notifier=true }
+        if campaign.contains(key) { h.campaign=true }
+        match key {
+            "x-pm-message-stream" | "feedback-id" => {
+                if matching(r"(?:^|[^a-z0-9])(?:campaigns?|broadcasts?|newsletter|marketing)(?:[^a-z0-9]|$)",s)? { h.campaign=true }
+                if s.contains("transactional") || key=="x-pm-message-stream" && s.trim()=="outbound" { h.transactional=true }
+            }
+            "list-unsubscribe-post" => if s.contains("one-click") { h.one_click=true }
+            "list-post" => if s.contains("mailto:") { h.post=true }
+            "list-id" => {
+                if matching(r"^(?:[^<]*<[^<>\s]*\.[^<>\s]*>|[^<>\s]*\.[^<>\s]*$)",s.trim())? { h.list=true }
+                if contains_any(s,judge_campaign_list_domains()) { h.campaign=true }
+            }
+            "x-mailer" | "user-agent" => {
+                if contains_any(s,judge_campaign_mailers()) { h.campaign=true }
+                if contains_any(s,judge_personal_mailers()) { h.personal=true; mailer=true }
+            }
+            "message-id" => {
+                if s.contains("@mail.gmail.com>") || s.contains("@mx.google.com>") { gmail=true }
+                let domain=captures(r"<[^<>]*@([^<>]+)",s,0)?
+                if domain.len()>1 {
+                    if judge_personal_message_id_domains().contains(domain[1].trim()) { h.personal=true }
+                    for suffix in judge_personal_message_id_suffixes() { if domain[1].trim().ends_with(suffix) { h.personal=true } }
+                }
+            }
+            "auto-submitted" => {
+                if matching(r"^auto-(?:generated|replied)(?:[; \t]|$)",s)? { h.generated=true }
+                if s.trim().starts_with("auto-replied") { h.auto_reply=true }
+            }
+            "precedence" => if s=="bulk" || s=="list" || s=="junk" { h.bulk=true }
+            "in-reply-to" | "references" => if matching(r"<[^\s<>@]+@[^\s<>]+>",s)? { h.reply=true }
+            "list-unsubscribe" => if matching(r"<\s*(?:https?://|mailto:)[^\s>]+\s*>",s)? { h.unsubscribe=true }
+            "x-autoreply" | "x-autorespond" => h.auto_reply=true
+            "return-path" => {
+                let (local,domain)=pair(s.replace("<","").replace(">",""),"@")
+                if !domain.is_empty() && (domain.ends_with("amazonses.com") || local.contains("=") || matching(r"(?:^|[<@.+_-])(?:bounces?|bnc|em|returns)(?:$|[>@.+_-])",s)?) { h.service=true }
+            }
+            "authentication-results" | "arc-authentication-results" => if s.contains("dmarc=fail") { h.refuted=true }
+            _ => {}
+        }
+    }
+    if mailer && gmail { h.personal=false; h.mismatch=true }
+    .Ok(move h)
+}

@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn context_day(when:str) -> Result<str,str> needs { Platform } {
+    let then=local_time(datetime_seconds(when)?)?
+    let now=local_time(Platform.seconds())?
+    let days=now/86400-then/86400
+    if days==0 { return .Ok("today") }
+    if days==1 { return .Ok("yesterday") }
+    if days>=2 && days<=6 { return .Ok(first_chars(format_date(then,13),3)) }
+    let date=format_date(then,12).trim()
+    let year=first_chars(format_date(then,11),4)
+    if year!=first_chars(format_date(now,11),4) { date.push(" $year") }
+    .Ok(move date)
+}
+
+priv fn context_duration(seconds:u64) -> str {
+    let minutes=std.num.max(1u64,(seconds+59)/60)
+    if minutes<60 { return "${minutes}m" }
+    if minutes<2880 { return "${(minutes+59)/60}h" }
+    "${(minutes+1439)/1440}d"
+}
+
+priv fn context_name(person:str) -> str {
+    if person.contains("@") { return person.clone() }
+    for word in person.split(" ") { if !word.is_empty() { return word.clone() } }
+    person.clone()
+}
+
+priv fn context_relationship(person:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let email=arg(person,"email")
+    let name=context_name(first_text([arg(person,"display_name"),email.clone()]))
+    let who=if name==email { email.clone() } else { "$name ($email)" }
+    let count=numeric(person,"messages_from_them",0)
+    if opt(person,"bulk_sender") { return .Ok("bulk mail from $who: ${count_words(count,"email","emails")}") }
+    let total=count+numeric(person,"messages_from_you",0)
+    let parts:Vec<str> = ["$who: ${count_words(total,"email","emails")}"]
+    if field_json(person,"your_reply_p50_seconds")!="null" { parts.push("you usually reply within ${context_duration(numeric(person,"your_reply_p50_seconds",0))}") }
+    if field_json(person,"their_reply_p50_seconds")!="null" { parts.push("$name usually replies within ${context_duration(numeric(person,"their_reply_p50_seconds",0))}") }
+    let last=arg(person,"last_contact_elsewhere_at")
+    parts.push(if last.is_empty() { "your first conversation" } else { "last spoke ${context_day(last)?}" })
+    .Ok(std.text.join(parts," · "))
+}
+
+priv fn gist_source(gist:std.json.Cursor) -> str {
+    if field_json(gist,"provenance")=="null" { return "" }
+    let c=child_json(gist,"provenance")
+    let model=arg(c,"model")
+    let description=if strings(c,"sources").contains("relationship_history") { "from this thread and your history with them" } else { "from this thread only" }
+    "${arg(c,"locality")} model $model · $description"
+}
+
+priv fn context_line(label:str,text:str) -> Result<(),str> needs { std.sys.Stdio } {
+    output("${pad_column(label,10)}${terminal_text(text)}")
+}
+
+priv fn context_display(context:std.json.Cursor,gist:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let status=arg(gist,"status")
+    if status=="ready" {
+        if field_json(gist,"gist")!="null" { context_line("Gist",arg(gist,"gist"))? }
+        if field_json(gist,"ask")=="null" { context_line("Asks you","nothing")? }
+        else {
+            let ask=child_json(gist,"ask")
+            context_line("Asks you","to ${arg(ask,"summary")}")?
+            if field_json(ask,"quote")!="null" { context_line("","\"${arg(child_json(ask,"quote"),"text")}\"")? }
+        }
+    }
+    if field_json(context,"counterparty")!="null" {
+        context_line("With",context_relationship(child_json(context,"counterparty"))?)?
+    }
+    if field_json(context,"owed_reply")!="null" {
+        context_line("You owe","a reply since ${context_day(arg(child_json(context,"owed_reply"),"since"))?}")?
+    }
+    let label="Promises"
+    for item in optional_items(context,"promises")? {
+        let p=std.json.Cursor.new(item)
+        let c=child_json(p,"commitment")
+        let name=context_name(arg(p,"owner"))
+        if !name.contains("@") {
+            let first=first_chars(name,1)
+            name="${std.text.upper(first)}${name[first.len()..name.len()]}"
+        }
+        let text="$name promised: ${arg(c,"what")}"
+        let when=arg(c,"by_when")
+        if !when.is_empty() {
+            text.push(", due ${context_day(when)?}")
+            if opt(c,"date_unverified") { text.push(" (date unverified)") }
+        }
+        context_line(label,text)?
+        label=""
+    }
+    if status=="ready" {
+        let source=gist_source(gist)
+        if !source.is_empty() { context_line("AI",source)? }
+    } else if !status.is_empty() && status!="disabled" {
+        context_line("AI","no gist: ${first_text([arg(gist,"reason"),"the model gave no answer"])}")?
+    }
+    .Ok(())
+}

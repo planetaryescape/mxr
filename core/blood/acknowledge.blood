@@ -1,0 +1,157 @@
+namespace mxr
+
+priv const ACK_CHANGED:str="The conversation changed since the preview, so nothing was sent. Preview Got it again."
+
+priv fn ack_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS ack_previews(token TEXT PRIMARY KEY,command TEXT NOT NULL,expires INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS acknowledgements(target TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,draft TEXT NOT NULL,sent TEXT)",[])
+}
+
+priv fn ack_text(first:str,h:Habits) -> (str,str) {
+    let greet=h.greeting_rate>=0.3
+    let close=h.sign_off_rate>=0.3
+    let text=if greet { "${h.greeting.replace("{name}",first)}\n\nGot it, thanks." } else { "Thanks $first, got it." }
+    if close { text.push("\n\n"); text.push(h.sign_off.replace("{name}",first)) }
+    let description=if greet && close { "Your usual greeting and sign-off with $first." }
+        else if greet { "Your usual greeting with $first." }
+        else if close { "Your usual sign-off with $first." }
+        else { "No greeting or sign-off of yours with $first to go on, so a plain thanks." }
+    (move text,move description)
+}
+
+priv fn html_escape(text:str) -> str {
+    text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&#39;")
+}
+
+priv fn ack_html(text:str) -> str {
+    let paragraphs:Vec<str> = []
+    for part in text.split("\n\n") {
+        if !part.trim().is_empty() { paragraphs.push("<p>${html_escape(part).replace("\n","<br>")}</p>") }
+    }
+    std.text.join(paragraphs,"\n")
+}
+
+priv fn ack_recipient(db:Store,a:Account,m:Envelope,mail:Mail) -> Result<str,str> needs { Platform } {
+    if owned_address(a,m.author.email) { return .Err("Got it won't reply to a message you sent. Reply by hand if you mean to.") }
+    let reply=addresses(header(mail.headers,"reply-to"))
+    if reply.len()>1 { return .Err("Got it won't reply to ${std.text.join(reply,", ")}: it would go to more than one person. Reply by hand if you mean to.") }
+    let from=lower(m.author.email)
+    let recipient=lower(reply.get_cloned(0) ?? from.clone())
+    let params:Vec<str> = [a.id.clone(),recipient.clone()]
+    let reason=""
+    if !mailbox_address(recipient) { reason="there's no address to reply to" }
+    else if !list_identifier(mail).is_empty() { reason="the message came through a mailing list" }
+    else if automatic_email(recipient) { reason="it looks like an automated or no-reply address" }
+    else if db.scalar("SELECT EXISTS(SELECT 1 FROM known_contacts WHERE account=? AND email=? AND list_id!='')",params)?>0 { reason="it sends to mailing lists" }
+    else {
+        let choice=db.one("SELECT choice FROM sender_choices WHERE account=? AND sender=?",params)? ?? ""
+        if choice=="screened_out" { reason="you screened it out" }
+        else if choice=="reading" { reason="you put it in Newsletters, as a mailing list" }
+        else if choice=="updates" { reason="you put it in Notices, as automated mail" }
+        else if recipient!=from && (source_domain(recipient).is_empty() || source_domain(recipient)!=source_domain(from)) {
+            if db.scalar("SELECT EXISTS(SELECT 1 FROM mail_facts WHERE account=? AND outbound=1 AND EXISTS(SELECT 1 FROM json_each(recipients) WHERE lower(json_extract(value,'$.email'))=?))",params)?==0 {
+                reason="their Reply-To is on another domain you've never written to"
+            }
+        }
+    }
+    if !reason.is_empty() { return .Err("Got it won't reply to $recipient: $reason. Reply by hand if you mean to.") }
+    .Ok(move recipient)
+}
+
+priv fn ack_pending(draft:str,account:str) -> str {
+    "Got it needs an outcome check (draft $draft). It won't be sent again. Query mxr send-outcome 'draft:$draft' --account $account; do not resend blindly."
+}
+
+priv fn ack_target(e:Engine,a:Account,t:DeskThread,now:i64) -> Result<Envelope,str> needs { Platform } {
+    let target:Option<u64> = .None
+    let sent:i64=0
+    for i in 0..t.letters.len() {
+        let item=t.letters[i]
+        if item.ts>now+86400 || item.m.flags&48!=0 { continue }
+        if item.out!=0 { sent=std.num.max(sent,item.seq) }
+        else if answers_letter(item) && newer_letter(t,target,item.seq) { target=.Some(i) }
+    }
+    let i=target ?? return .Err("Nobody in this conversation has written to you, so there's nothing to acknowledge.")
+    let turn=""
+    if desk_turn(e.db,a,t,now)? is .Some(row) && (row.lane!="waiting" || row.back!=0) { turn=turn_summary(row) }
+    let (membership,_)=held_thread(e.db,t.id,"messages",turn)?
+    if membership.is_empty() { return .Err("This conversation isn't in Messages (you were only copied, it went to a crowd, or it's done here), so Got it doesn't apply. Reply by hand if you mean to.") }
+    let m=t.letters[i]
+    if e.db.one("SELECT CASE WHEN sent IS NULL THEN draft ELSE '' END FROM acknowledgements WHERE target=?",[m.m.id.clone()])? is .Some(claim) {
+        if claim.is_empty() { return .Err("Already acknowledged: Got it went to that message.") }
+        return .Err(ack_pending(claim,a.id))
+    }
+    if sent>m.seq { return .Err("Already answered: you've written in this conversation since their last message.") }
+    .Ok(m.m.clone())
+}
+
+priv fn ack_plan(e:Engine,a:Account,m:Envelope) -> Result<(Outgoing,Vec<str>),str> needs { Platform } {
+    let mail=e.db.mail(m.id)?
+    let email=lower(m.author.email)
+    let to=ack_recipient(e.db,a,m,mail)?
+    let name=m.author.name.clone() ?? ""
+    if name.trim().is_empty() || name.contains("@") { name=e.db.one("SELECT display FROM known_contacts WHERE account=? AND email=? AND display IS NOT NULL",[a.id.clone(),email.clone()])? ?? "" }
+    let first=name.split_whitespace().get_cloned(0) ?? pair(email,"@").0.clone()
+    let (text,reason)=ack_text(first,habits_with(e.db,a.id,email,name)?)
+    let html=ack_html(text)
+    let sender=lower(reply_sender(a,m,mail))
+    let subject=reply_subject(m.subject)
+    let recipient=Address {email:to.clone()}
+    if to==email && !name.is_empty() { recipient.name=.Some(move name) }
+    let fields:Vec<str> = [field("account_id",a.id),field("thread_id",m.thread_id),field("reply_to_message_id",m.id),field("from",sender),"\"to\":[${std.json.encode(recipient)}]",field("subject",subject),field("text",text),field("html",html),field("built_from",reason),"\"countdown_seconds\":5"]
+    let draft=Outgoing {account_id:a.id.clone(),sender:move sender,to:[move to],intent:"reply",original:m.id.clone(),thread:m.thread_id.clone(),subject:move subject,body:move text,html:.Some(move html)}
+    reply_headers(mut draft,m)
+    .Ok((move draft,move fields))
+}
+
+priv fn acknowledge(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    if !e.cfg.conversations { return .Err("Messages is disabled") }
+    let now=Platform.seconds()
+    let dry=opt(req,"dry_run")
+    let thread=arg(req,"thread_id")
+    let token=arg(req,"preview_token")
+    let expected=arg(req,"expect_text")
+    if !dry {
+        if token.is_empty() || expected.is_empty() { return .Err("Got it sends only what you previewed: preview it first, then send with its preview_token and text.") }
+        let (prefix,_)=pair(token,".")
+        let issued=std.num.parse_i64(prefix) ?? return .Err(ACK_CHANGED)
+        if issued>now || issued<now-60 { return .Err("That Got it preview is more than a minute old, so nothing was sent. Preview it again.") }
+    }
+    let account=e.db.one("SELECT account FROM messages WHERE thread=? LIMIT 1",[thread.clone()])? ?? return .Err("No conversation $thread.")
+    ensure_todos(mut e,account)?
+    refresh_released(e,account)?
+    let a=e.cfg.accounts[e.cfg.index(account)?].clone()
+    let selected:Vec<str> = [thread.clone()]
+    let threads=desk_threads(e.db,a,std.json.encode(selected),now)?
+    if threads.is_empty() { return .Err("No conversation $thread.") }
+    let target=ack_target(e,a,threads[0],now)?
+    let (draft,fields)=ack_plan(e,a,target)?
+    let command=sha256(std.json.encode(draft))?
+    fields.push("\"dry_run\":$dry")
+    if dry {
+        let key="$now.${sha256(new_id()?)?}"
+        e.db.exec("DELETE FROM ack_previews WHERE expires<?",["$now"])?
+        e.db.exec("INSERT INTO ack_previews VALUES(?,?,?)",[key.clone(),command.clone(),"${now+60}"])?
+        fields.push(field("preview_token",key))
+        fields.push(field("preview_expires_at",format_date(now+60,0)))
+    } else {
+        if expected!=draft.body || e.db.one("DELETE FROM ack_previews WHERE token=? AND command=? AND expires>=? RETURNING token",[token.clone(),command.clone(),"$now"])? is .None { return .Err(ACK_CHANGED) }
+        draft.id=new_id()?
+        let sender=a.clone()
+        sender.email=sender_for(a,draft.sender,"")?.email
+        let wire=wire_message(sender,draft,false)?
+        let hash=send_command(draft)?
+        let _=safety_report(e,a,draft,req,false,hash,false,true)?
+        e.db.exec("INSERT INTO acknowledgements(target,draft) VALUES(?,?)",[target.id.clone(),draft.id.clone()])?
+        let identity=SendIdentity {operation_id:"${draft.id}:1",expected_revision:1}
+        let sent=dispatch_send(e.db,sender,draft,draft.to,wire,false,identity,hash)
+        let .Ok(result)=move sent else { return .Err(ack_pending(draft.id,account)) }
+        let id=arg(std.json.Cursor.new(result),"local_message_id")
+        if id.is_empty() { return .Err(ack_pending(draft.id,account)) }
+        e.db.exec("UPDATE acknowledgements SET sent=? WHERE target=?",[id.clone(),target.id.clone()])?
+        let _=mark_hint(e.db,"messages.got_it",true)?
+        fields.push(field("sent_message_id",id))
+        publish(mut e.journal,"ModesChanged","\"account_id\":null")
+    }
+    .Ok(payload("MessagesAck","ack",object(fields)))
+}

@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn resolution_current(db:Store,t:Todo,offer:std.json.Cursor) -> Result<bool,str> needs { Platform } {
+    let id=arg(offer,"message_id")
+    let quote=arg(offer,"quote")
+    let rows=db.envelopes("SELECT envelope FROM messages WHERE id=? AND account=? AND thread=? AND date=?",[id.clone(),t.account_id.clone(),arg(offer,"thread_id"),arg(offer,"source_date")])?
+    if rows.is_empty() || quote.is_empty() { return .Ok(false) }
+    match arg(offer,"quote_location") {
+        "subject"=>.Ok(rows[0].subject.contains(quote))
+        "body"=>.Ok(resolution_body(db,id)?.contains(quote))
+        _=>.Ok(false)
+    }
+}
+
+priv fn resolution_day(raw:str) -> Result<str,str> needs { Platform } {
+    if raw.is_empty() { return .Ok("no date") }
+    let at=local_time(datetime_seconds(raw)?)?
+    .Ok("${format_date(at,13).replace("  "," ")} ${first_chars(format_date(at,11),4)}")
+}
+
+priv fn resolution_summary(action:str,dry:bool,t:Todo,after:Todo) -> Result<str,str> needs { Platform } {
+    if !dry {
+        return .Ok(match action {
+            "undo"=>"Undid the resolution offer."
+            "dismiss"=>"Dismissed the resolution offer."
+            _=>"Accepted the resolution offer."
+        })
+    }
+    let title=t.title
+    let words=match action {
+        "undo"=>"undo the accepted resolution for “$title”"
+        "dismiss"=>"dismiss the resolution offer for “$title”"
+        _ if after.state=="done"=>"complete “$title” based on the quoted email"
+        _=>"change the due date for “$title” from ${resolution_day(t.due_at)?} to ${resolution_day(after.due_at)?}"
+    }
+    .Ok("Would $words. Nothing changed yet.")
+}
+
+priv fn apply_resolution(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let before=resolve_todo(db,arg(req,"todo_id"))?
+    let raw=current_resolution(db,before.id)?
+    let offer=std.json.Cursor.new(raw)
+    if raw.is_empty() || arg(offer,"id")!=arg(req,"suggestion_id") { return .Err("That resolution offer is no longer current. Refresh the to-do and review the newer evidence.") }
+    let action=arg(req,"action")
+    let status=arg(offer,"status")
+    if action=="accept" && status=="accepted" {
+        return .Ok(payload("TodoChange","change",object(["\"dry_run\":false",field("action","resolution_accept"),"\"changed\":[]","\"unchanged\":[]",field("summary","This resolution was already accepted; nothing changed again.")])))
+    }
+    let (projected,verb)=match action {
+        "preview"=>("pending","previewed")
+        "accept"=>("accepted","accepted")
+        "dismiss"=>("dismissed","dismissed")
+        "undo"=>("undone","undone")
+        _=>return .Err("Choose preview, accept, dismiss or undo")
+    }
+    let undo=action=="undo"
+    let dry=opt(req,"dry_run") || action=="preview"
+    if !undo && status!="pending" || undo && status!="accepted" { return .Err("This resolution offer is $status and cannot be $verb.") }
+    if !resolution_current(db,before,offer)? { return .Err("The source email is no longer available; refresh this to-do.") }
+    let id=arg(offer,"message_id")
+    let expected=db.one("SELECT expected FROM task_resolutions WHERE todo=? AND message=?",[before.id.clone(),id.clone()])? ?? return .Err("Missing resolution evidence")
+    if action!="dismiss" && (expected!=resolution_version(before)? || !undo && before.state!="open") {
+        return .Err("The to-do changed after this offer was created. Refresh and review the current task.")
+    }
+    let now=Platform.seconds()
+    let after=before.clone()
+    if undo {
+        let prior=db.one("SELECT prior FROM task_resolutions WHERE todo=? AND message=?",[before.id.clone(),id.clone()])? ?? return .Err("The offer has no snapshot.")
+        after=decode_todo(prior)?
+        after.updated_at=format_date(now,0)
+    } else if action!="dismiss" {
+        after.updated_at=format_date(now,0)
+        after.user_touched=true
+        if arg(offer,"action")=="complete" {
+            after.state="done"
+            after.done_at=after.updated_at.clone()
+        } else {
+            after.due_at=arg(offer,"proposed_due_at")
+            after.due_words=arg(offer,"proposed_due_words")
+            if after.due_at.is_empty() || after.due_words.is_empty() { return .Err("The proposed date is no longer valid.") }
+            set_todo_field(mut after,"due_at",arg(offer,"source_method"),arg(offer,"quote"),true)
+            retime_todo(mut after,e.cfg.hours.morning)?
+            if after.surface_at!=before.surface_at { after.surfaced_at="" }
+        }
+    }
+    let updated=set_json(raw,"status",quote(projected))?
+    if !dry {
+        if action!="dismiss" { save_todo(db,after)? }
+        let snapshot=if action=="accept" { std.json.encode(before) } else { "" }
+        db.exec("UPDATE task_resolutions SET offer=?,expected=?,prior=? WHERE todo=? AND message=?",[updated.clone(),resolution_version(after)?,move snapshot,before.id.clone(),move id])?
+    }
+    after.resolution=move updated
+    let summary=resolution_summary(action,dry,before,after)?
+    let row=todo_data(db,after,now,false)?
+    let name=if dry { "resolution_preview" } else { "resolution_$action" }
+    .Ok(payload("TodoChange","change",object(["\"dry_run\":$dry",field("action",name),"\"changed\":[$row]","\"unchanged\":[]",field("summary",summary)])))
+}
+
+priv fn resolve_suggestion(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    todo_transaction(e.db,apply_resolution(e,req))
+}

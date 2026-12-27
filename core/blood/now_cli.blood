@@ -1,0 +1,132 @@
+namespace mxr
+
+priv fn rail_display(raw:str,fmt:str) -> Result<(),str> needs { std.sys.Stdio } {
+    if fmt=="json" { return output(raw) }
+    let rail=std.json.Cursor.new(raw)
+    let entries=field_json(rail,"entries")
+    if fmt=="jsonl" { return print_rows(entries,fmt) }
+    let group=""
+    for item in json_items(entries)? {
+        let c=std.json.Cursor.new(item)
+        if !group.is_empty() && group!=arg(c,"group") { output("  ----------")? }
+        group=arg(c,"group")
+        let count=field_json(c,"count")
+        if count=="null" { count="" }
+        while count.len()<4 { count=" $count" }
+        let quiet=numeric(c,"quiet",0)
+        let note=if quiet==0 { "" } else { " Quiet: $quiet." }
+        output("  ${pad_column(arg(c,"name"),9)} ${pad_column(arg(c,"key"),4)} $count$note")?
+    }
+    let links:Vec<str> = []
+    for item in json_items(field_json(rail,"more"))? {
+        let c=std.json.Cursor.new(item)
+        let key=arg(c,"key")
+        let name=arg(c,"name")
+        links.push(if key.is_empty() { name.clone() } else { "$name ($key)" })
+    }
+    output("  More: ${std.text.join(links,", ")}")
+}
+
+priv fn now_label(kind:str,row:std.json.Cursor) -> str {
+    match kind {
+        "people"=>first_text([arg(row,"counterparty_name"),arg(row,"counterparty_email")])
+        "breakthrough"=>first_text([arg(row,"sender_name"),arg(row,"sender_email")])
+        "due_soon"=>arg(row,"title")
+        "updates"=>arg(row,"line")
+        _=>arg(row,"subject")
+    }
+}
+
+priv fn now_line(kind:str,item:str,fmt:str) -> Result<(),str> needs { std.sys.Stdio } {
+    if fmt=="jsonl" { return output(set_json(item,"section",quote(kind))?) }
+    let c=std.json.Cursor.new(item)
+    let row=match kind {
+        "people"=>std.json.Cursor.new(field_json(c,"row"))
+        "due_soon"=>std.json.Cursor.new(field_json(c,"todo"))
+        _=>std.json.Cursor.new(item)
+    }
+    let thread=arg(row,"thread_id")
+    if fmt=="ids" {
+        if !thread.is_empty() { output(thread)? }
+        return .Ok(())
+    }
+    let id=if kind=="due_soon" { arg(row,"id") } else { thread.clone() }
+    let title=now_label(kind,row)
+    let why=arg(c,"why")
+    if fmt=="csv" { return output("$kind,$id,${csv_cell(title)},${csv_cell(why)}") }
+    if kind=="updates" {
+        output("  ${arg(c,"headline")}")?
+        for line in json_items(field_json(c,"lines"))? {
+            let source=std.json.Cursor.new(line)
+            let todo=arg(source,"in_todo")
+            let suffix=if todo.is_empty() { "" } else { "  ($todo)" }
+            output("  ${pad_column(brief_cell(arg(source,"source_name"),20),20)}  ${arg(source,"fact")}$suffix")?
+        }
+    } else if kind=="due_soon" {
+        let amount=arg(std.json.Cursor.new(field_json(row,"amount")),"display")
+        let detail=if amount.is_empty() { "" } else { "  $amount" }
+        output("  $title$detail  $why")?
+    } else {
+        let name=if kind=="reading" { first_text([arg(c,"sender_name"),arg(c,"sender_email")]) } else { pad_column(brief_cell(title,22),22) }
+        output("  $name  ${arg(row,"subject")}\n    $why")?
+        if (c.opt_field("new_sender") ?? return .Err("Invalid sender question")) is .Some(q) {
+            output("    ${arg(q,"question")} Answer with \u{60}mxr sender kind ${arg(q,"sender_email")} KIND\u{60}.")?
+        }
+    }
+    .Ok(())
+}
+
+priv fn now_display(raw:str,fmt:str) -> Result<(),str> needs { std.sys.Stdio } {
+    if fmt=="json" { return output(raw) }
+    let now=std.json.Cursor.new(raw)
+    let table=fmt!="csv" && fmt!="jsonl" && fmt!="ids"
+    if table {
+        output(arg(now,"headline"))?
+        let empty=arg(now,"empty_state")
+        if !empty.is_empty() { output("\n$empty")? }
+    } else if fmt=="csv" { output("section,id,title,why")? }
+    for (kind,title) in [("breakthrough","NEEDS ATTENTION"),("people","PEOPLE"),("due_soon","DUE SOON"),("updates","UPDATES"),("reading","NEWSLETTERS")] {
+        let key=if kind=="breakthrough" { "breakthroughs" } else { kind.clone() }
+        let section=field_json(now,key)
+        if section=="null" { continue }
+        let c=std.json.Cursor.new(section)
+        let items:Vec<str> = match kind {
+            "breakthrough"=>json_items(section)?
+            "people"=>json_items(field_json(c,"rows"))?
+            "due_soon"=>json_items(field_json(c,"todos"))?
+            _=>[section.clone()]
+        }
+        if items.is_empty() { continue }
+        if table {
+            let label=if kind=="updates" { "$title  ${arg(c,"cut_label")} digest" } else { title.clone() }
+            let more=if kind=="reading" { "for tonight" } else { arg(c,"more_line") }
+            if kind=="breakthrough" && numeric(now,"breakthrough_total",0)>items.len() { more="${numeric(now,"breakthrough_total",0)} flagged" }
+            if !more.is_empty() { label.push("  ($more)") }
+            output("\n$label")?
+            let overload=arg(c,"overload_line")
+            if !overload.is_empty() { output("  $overload")? }
+        }
+        for item in items { now_line(kind,item,fmt)? }
+    }
+    if table {
+        let later=arg(now,"not_now")
+        if !later.is_empty() { output("\n$later")? }
+        let other=std.json.Cursor.new(field_json(now,"unaccounted"))
+        let count=numeric(other,"unread_count",0)
+        if count!=0 {
+            let senders=strings(other,"sample_senders")
+            let note=if senders.is_empty() { "" } else { " (${std.text.join(senders,", ")})" }
+            output("\nEverything else in Inbox: ${count_words(count,"unread email","unread emails")}$note.")?
+        }
+    }
+    .Ok(())
+}
+
+priv fn now_cli(mut s:Stream,o:Options,rail:bool) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let args:Vec<str> = []
+    add_text(mut args,"account_id",o.get("--account"))
+    let raw=invoke(mut s,if rail { "GetRail" } else { "GetNow" },args)?
+    let d=std.json.Cursor.new(raw)
+    if rail { return rail_display(field_json(d,"rail"),o.get("--format")) }
+    now_display(field_json(d,"now"),o.get("--format"))
+}

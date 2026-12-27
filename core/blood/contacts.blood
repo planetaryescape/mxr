@@ -1,0 +1,107 @@
+namespace mxr
+
+priv fn contact_imbalance(db:Store,req:std.json.Cursor,account:str,limit:u64) -> Result<str,str> needs { Platform } {
+    let n=numeric(req,"min_inbound",3)
+    let keys="'email',email,'display_name',display,'total_inbound',inbound,'total_outbound',outbound,'asymmetry',score,'last_seen_at',strftime('%Y-%m-%dT%H:%M:%SZ',last,'unixepoch')"
+    let sql="WITH ranked AS (SELECT *,1.0*abs(inbound-outbound)/max(inbound,outbound,1) AS score FROM contacts WHERE (?1='' OR account=?1) AND inbound>=$n AND email NOT IN owner_email) SELECT json_object($keys) FROM ranked ORDER BY score DESC,inbound+outbound DESC,email LIMIT $limit"
+    let rows=db.query(sql,[account.clone()])?
+    .Ok(payload("ContactAsymmetry","rows",array(rows)))
+}
+
+priv fn contact_decay(db:Store,req:std.json.Cursor,account:str,limit:u64) -> Result<str,str> needs { Platform } {
+    let cutoff=time_cutoff(req,"threshold_days",30)?
+    let start=time_cutoff(req,"max_lookback_days",1095)?
+    let keys="'email',email,'display_name',display,'last_inbound_at',strftime('%Y-%m-%dT%H:%M:%SZ',received,'unixepoch'),'last_outbound_at',strftime('%Y-%m-%dT%H:%M:%SZ',sent,'unixepoch'),'days_since_inbound',max(unixepoch()-received,0)/86400,'days_since_outbound',max(unixepoch()-sent,0)/86400"
+    let sql="SELECT json_object($keys) FROM contacts WHERE (?1='' OR account=?1) AND received<$cutoff AND received>=$start AND email NOT IN owner_email AND (sent IS NULL OR sent<received) ORDER BY received DESC,email LIMIT $limit"
+    .Ok(payload("ContactDecay","rows",array(db.query(sql,[account.clone()])?)))
+}
+
+priv fn contact_rebuild(e:Engine,full:bool,dry:bool) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let changed=db.scalar("SELECT count(*) FROM mail_facts WHERE outbound=0 AND sender COLLATE NOCASE IN owner_email",[])?
+    let missing=db.scalar("SELECT count(*) FROM messages WHERE id NOT IN (SELECT id FROM mail_catalog)",[])?
+    if !dry {
+        catalog_missing(db)?
+        if full {
+            db.exec("UPDATE correspondence SET outbound=1 WHERE outbound=0 AND id IN (SELECT id FROM mail_catalog WHERE sender COLLATE NOCASE IN owner_email)",[])?
+            db.exec("ANALYZE mail_catalog",[])?
+            db.exec("ANALYZE correspondence",[])?
+        }
+        db.exec("PRAGMA optimize",[])?
+    }
+    let count=db.scalar("SELECT count(*) FROM contacts",[])?
+    if !full { return .Ok(payload("RefreshedContacts","rows","$count")) }
+    .Ok(data("AnalyticsRebuildSummary","\"directions_reclassified\":$changed,\"list_ids_backfilled\":$missing,\"reply_pairs_resolved\":0,\"business_hours_backfilled\":0,\"contacts_rows\":$count"))
+}
+
+priv fn top_senders(db:Store,req:std.json.Cursor,account:str,limit:u64) -> Result<str,str> needs { Platform } {
+    let stamp=req.i64_or("since_unix",0) ?? return .Err("Invalid sender timestamp")
+    let fields="'account_id',account,'display_name',display,'sender_email',sender,'message_count',n,'unread_count',unread,'latest_subject',subject,'latest_at',date"
+    let ranked="SELECT *,count(*) OVER w AS n,sum((flags&1)=0) OVER w AS unread,row_number() OVER(PARTITION BY account,lower(sender) ORDER BY ts DESC,id DESC) AS rn FROM mail_facts WHERE (?1='' OR account=?1) AND sender!='' AND ts>=?2 AND outbound=0 WINDOW w AS (PARTITION BY account,lower(sender))"
+    let rows=db.query("SELECT json_object($fields) FROM ($ranked) WHERE rn=1 ORDER BY n DESC,ts DESC,sender LIMIT $limit",[account.clone(),"$stamp"])?
+    .Ok(payload("Senders","senders",array(rows)))
+}
+
+priv fn sender_profile(e:Engine,account:str,query:str) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let a=e.cfg.accounts[e.cfg.index(account)?]
+    let email=lower(query.trim())
+    if email.is_empty() { return .Err("Expected sender email") }
+    let args:Vec<str> = [a.id.clone(),email.clone()]
+    let key="account=?1 AND email=?2"
+    let info=db.one("SELECT json_object('display_name',display,'first_seen_at',strftime('%Y-%m-%dT%H:%M:%SZ',first,'unixepoch'),'last_seen_at',strftime('%Y-%m-%dT%H:%M:%SZ',last,'unixepoch'),'last_inbound_at',strftime('%Y-%m-%dT%H:%M:%SZ',received,'unixepoch'),'last_outbound_at',strftime('%Y-%m-%dT%H:%M:%SZ',sent,'unixepoch'),'total_inbound',inbound,'total_outbound',outbound,'list_id',list_id) FROM contacts WHERE $key",args.clone())?
+    let .Some(base)=info else { return .Ok(payload("SenderProfile","profile","null")) }
+    let c=std.json.Cursor.new(base)
+    let fields:Vec<str> = [field("account_id",a.id),field("email",email),"\"is_list_sender\":${!arg(c,"list_id").is_empty()}"]
+    for name in ["display_name","first_seen_at","last_seen_at","last_inbound_at","last_outbound_at","total_inbound","total_outbound","list_id"] {
+        let value=field_json(c,name)
+        if value!="null" { fields.push("\"$name\":$value") }
+    }
+    let common="account=?1 AND lower(sender)=?2"
+    let open=db.scalar("SELECT count(*) FROM mail_facts f WHERE $common AND NOT EXISTS(SELECT 1 FROM mail_facts newer WHERE newer.account=f.account AND newer.thread=f.thread AND (newer.ts>f.ts OR (newer.outbound AND newer.ts>=f.ts)))",args.clone())?
+    fields.push("\"open_thread_count\":$open")
+    let matched="SELECT bytes,parts,outbound FROM mail_facts WHERE id IN (SELECT id FROM contact_mail WHERE $key)"
+    let sizes=db.one("WITH matches AS ($matched) SELECT json_object('inbound_storage_bytes',coalesce(sum(bytes) FILTER(WHERE outbound=0),0),'outbound_storage_bytes',coalesce(sum(bytes) FILTER(WHERE outbound=1),0),'attachment_count',coalesce(sum(json_array_length(parts)),0),'attachment_bytes',(SELECT coalesce(sum(json_extract(p.value,'$.bytes')),0) FROM matches JOIN json_each(matches.parts) p)) FROM matches",args.clone())? ?? return .Err("Missing sender statistics")
+    for name in ["inbound_storage_bytes","outbound_storage_bytes","attachment_count","attachment_bytes"] { fields.push("\"$name\":${field_json(std.json.Cursor.new(sizes),name)}") }
+    let responses:Vec<u64> = []
+    for seconds in db.query("SELECT latency FROM reply_pairs WHERE $key AND direction='i_replied' ORDER BY latency",args.clone())? { responses.push(number(seconds)) }
+    fields.push("\"response_histogram\":${histogram(responses)}")
+    fields.push("\"replied_count\":${responses.len()}")
+    let cadence=86400u64
+    if !responses.is_empty() {
+        let pair=responses[(responses.len()-1)/2]+responses[responses.len()/2]
+        let days=db.one("SELECT ?/172800.0",["$pair"])? ?? "0"
+        fields.push("\"cadence_days_p50\":$days")
+        cadence=std.num.max(cadence,(pair+1)/2)
+    }
+    let latest="SELECT * FROM mail_facts WHERE $common AND outbound=0 ORDER BY ts DESC,id DESC LIMIT 1"
+    let question=db.one("SELECT json_object('message_id',q.id,'thread_id',q.thread,'subject',q.subject,'received_at',q.date,'days_waiting',(unixepoch()-q.ts)/86400) FROM ($latest) q WHERE (instr(subject,'?') OR instr(json_extract(q.envelope,'$.snippet'),'?')) AND (unixepoch()-q.ts)/86400*86400>=$cadence AND NOT EXISTS(SELECT 1 FROM contact_mail m JOIN messages x ON m.id=x.id WHERE m.email=?2 AND x.thread=q.thread AND m.outbound AND m.ts>q.ts)",args.clone())?
+    if question is .Some(item) { fields.push("\"unanswered_question\":$item") }
+    let recent=db.query("SELECT json_object('message_id',id,'thread_id',thread,'subject',subject,'snippet',json_extract(envelope,'$.snippet'),'from_name',display,'from_email',sender,'date',date,'direction',CASE WHEN outbound THEN 'outbound' ELSE 'inbound' END,'has_attachments',json(CASE WHEN json_extract(envelope,'$.has_attachments') THEN 'true' ELSE 'false' END)) FROM mail_facts WHERE $common ORDER BY ts DESC,id LIMIT 12",args.clone())?
+    fields.push("\"recent_messages\":${array(recent)}")
+    let day=date_days(Platform.seconds())
+    let start=(day-(day+3)%7-77)*86400
+    let weeks=db.query("WITH RECURSIVE weeks(t) AS (SELECT $start UNION ALL SELECT t+604800 FROM weeks WHERE t<$start+11*604800), activity AS (SELECT ts,outbound FROM contact_mail WHERE $key AND ts>=$start) SELECT json_object('week_start',strftime('%Y-%m-%dT%H:%M:%SZ',t,'unixepoch'),'inbound_count',count(*) FILTER(WHERE outbound=0),'outbound_count',count(*) FILTER(WHERE outbound=1)) FROM weeks LEFT JOIN activity ON ts>=t AND ts<t+604800 GROUP BY t ORDER BY t",args)?
+    fields.push("\"weekly_activity\":${array(weeks)}")
+    let relationship=relationship_profile(db,a.id,email)?
+    if relationship!="null" { fields.push("\"relationship\":$relationship") }
+    .Ok(payload("SenderProfile","profile",object(fields)))
+}
+
+priv fn search_groups(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let query=arg(req,"query")
+    let group=arg(req,"group_by")
+    let limit=std.num.min(numeric(req,"limit",4294967295),4294967295u64)
+    let f=parse_filter(query,account)?
+    let total=e.db.scalar("SELECT count(*) FROM messages WHERE ${f.expression}",f.args.clone())?
+    let matched="SELECT * FROM mail_facts WHERE id IN (SELECT id FROM messages WHERE ${f.expression})"
+    let groups=match group {
+        "from" => "SELECT *,coalesce(nullif(lower(trim(sender)),''),'(unknown)') AS k,CASE WHEN trim(display)!='' AND trim(sender)!='' THEN trim(display)||' <'||lower(trim(sender))||'>' ELSE coalesce(nullif(lower(trim(sender)),''),'(unknown)') END AS title FROM matched"
+        "list" => "SELECT *,coalesce(list_id,'(none)') AS k,coalesce(list_id,'(none)') AS title FROM matched"
+        "category" => "SELECT f.*,coalesce(c.name,'(none)') AS k,coalesce(c.name,'(none)') AS title FROM matched f LEFT JOIN (SELECT message,lower(trim(substr(label,10))) AS name FROM message_labels WHERE substr(label,1,9) COLLATE BINARY IN ('CATEGORY_','category:') AND trim(substr(label,10))!='') c ON c.message=f.id"
+        _ => return .Err("Expected --group-by from, list or category")
+    }
+    let sql="WITH matched AS ($matched), grouped AS ($groups) SELECT json_object('key',k,'label',title,'count',count(*),'unread',sum((flags&1)=0),'oldest',min(ts),'newest',max(ts)) FROM grouped GROUP BY k ORDER BY count(*) DESC,sum((flags&1)=0) DESC,max(ts) DESC,title LIMIT $limit"
+    let rows=e.db.query(sql,f.args)?
+    .Ok(data("SearchAggregation","${field("query",query)},${field("group_by",group)},\"total\":$total,\"groups\":${array(rows)}"))
+}

@@ -1,0 +1,180 @@
+namespace mxr
+
+priv fn html_entities(text: str) -> str {
+    gap_text(text).replace("&lt;","<").replace("&gt;",">").replace("&nbsp;"," ").replace("&quot;","\"").replace("&apos;","'")
+        .replace("&Tab;","\t").replace("&NewLine;","\n").replace("&amp;","&")
+}
+
+priv fn check_html_url(input: str) -> Result<(),str> {
+    let url=""
+    for c in input.chars() {
+        if c>32 && c!=127 && c!=160 { std.text.push_char(mut url,c) }
+    }
+    if !url.contains(":") { return .Ok(()) }
+    let (scheme,_)=pair(url,":")
+    if scheme.contains("/") || scheme.contains("?") || scheme.contains("#") { return .Ok(()) }
+    match lower(scheme) {
+        "http" | "https" | "mailto" | "tel" | "cid" => .Ok(())
+        "data" => {
+            let (meta,text)=pair(url,",")
+            if !lower(meta).starts_with("data:image/") || lower(meta).contains("svg") { return .Err("Unsafe HTML data URL") }
+            let bytes=if lower(meta).ends_with(";base64") { unbase64(text)? } else { decode_hex_escapes(text,'%') }
+            if image_media(bytes.view_of()).is_empty() { return .Err("Expected a raster image in the data URL") }
+            .Ok(())
+        }
+        _ => .Err("Unsupported URL scheme in HTML")
+    }
+}
+
+priv fn check_css(input: str) -> Result<(),str> {
+    let css=lower(input)
+    if css.contains("expression(") || css.contains("javascript:") || css.contains("-moz-binding") { return .Err("Active CSS is not allowed in mail") }
+    let i:u64=0
+    while i<css.len() {
+        let start=css.find_from("url(",i) ?? break
+        let end=css.find_from(")",start+4) ?? return .Err("Unclosed CSS URL")
+        let value=std.text.trim_matches(input[start+4..end].trim(),"\"'")
+        check_html_url(value)?
+        i=end+1
+    }
+    .Ok(())
+}
+
+priv fn check_html(html: str) -> Result<(),str> {
+    if html.trim().is_empty() { return .Err("HTML body is empty") }
+    if html.len()>2097152 { return .Err("HTML exceeds 2 MiB") }
+    let text=lower(html)
+    let i:u64=0
+    let tags:u64=0
+    let tables:u64=0
+    let slots:u64=0
+    let row:u64=0
+    while i<text.len() {
+        let start=text.find_from("<",i) ?? break
+        i=start+1
+        if text[i..text.len()].starts_with("!--") { i+=3; continue }
+        if i>=text.len() || !std.text.is_ascii_alpha(text.byte(i)) && text.byte(i)!='/' { continue }
+        let delim:u8=0
+        let end=i
+        while end<text.len() {
+            let b=text.byte(end)
+            if delim!=0 { if b==delim { delim=0 } }
+            else if b==39 || b=='"' { delim=b }
+            else if b=='>' || b=='<' { break }
+            end+=1
+        }
+        if end==text.len() || text.byte(end)!='>' { return .Err("Invalid HTML tag") }
+        let closing=text.byte(i)=='/'
+        let attrs=html_attributes(html[i..end].clone())
+        i=end+1
+        if attrs.is_empty() { continue }
+        tags+=1
+        if tags>20000 || attrs.len()>65 { return .Err("HTML is too complex") }
+        let name=attrs[0].name
+        if closing {
+            if name=="table" && tables>0 { tables-=1 }
+            continue
+        }
+        let cell=name=="td" || name=="th"
+        match name {
+            "script" | "object" | "embed" | "applet" | "iframe" | "frame" | "frameset" | "form" | "input" | "button" | "textarea" | "select" | "base" | "animate" | "animatemotion" | "animatetransform" | "set" | "foreignobject" => return .Err("Forbidden HTML element <$name>")
+            "meta" => if lower(header(attrs,"http-equiv").trim())=="refresh" { return .Err("HTML refresh is not allowed") }
+            "style" => {
+                let finish=text.find_from("</style",i) ?? return .Err("Unclosed style block")
+                check_css(html[i..finish].clone())?
+                i=finish
+            }
+            "table" => { tables+=1 }
+            "td" | "th" | "tr" | "tbody" | "thead" | "tfoot" | "caption" | "col" | "colgroup" => {
+                if tables==0 { return .Err("Table element <$name> outside a table") }
+                if name=="tr" { row=0 }
+            }
+            _ => ()
+        }
+        let span:u64=1
+        for j in 1..attrs.len() {
+            let key=attrs[j].name
+            let value=attrs[j].value
+            if key.starts_with("on") && key.len()>2 { return .Err("HTML event handlers are not allowed") }
+            match key {
+                "style" => check_css(value)?
+                "href" | "src" | "xlink:href" | "action" | "background" | "poster" | "formaction" | "longdesc" | "cite" | "usemap" | "dynsrc" | "lowsrc" => check_html_url(value)?
+                "srcset" | "imagesrcset" => {
+                    for item in value.split(",") {
+                        let fields=item.split_whitespace()
+                        if !fields.is_empty() { check_html_url(fields[0])? }
+                    }
+                }
+                "rowspan" | "colspan" => if cell {
+                    let n=number(value.trim())
+                    if n==0 || n>100 || span>10000 { return .Err("Invalid HTML table span") }
+                    span*=n
+                }
+                _ => ()
+            }
+        }
+        if cell {
+            row+=1
+            slots+=span
+            if row>64 || slots>200000 { return .Err("HTML table is too large") }
+        }
+    }
+    .Ok(())
+}
+
+test "HTML email allows static markup and blocks active content in attributes, comments and CSS" {
+    assert check_html("<style>p {color: red}</style><p>OK</p>") is .Ok
+    assert check_html("<a href='jav&#x61;script:alert(1)'>bad</a>") is .Err
+    assert check_html("<!--[if mso]><img onerror='oops'><![endif]-->") is .Err
+    assert check_html("<style>body { background: url(file:///home/file); }</style>") is .Err
+    assert check_html("<td>orphan</td>") is .Err
+    assert check_html("<table><tr><td>Hello</td></tr></table>") is .Ok
+}
+
+priv fn html_input(mut o: Options) -> Result<(),str> needs { std.sys.Fs,std.sys.Stdio } {
+    let pipe=o.flags.contains("--html-stdin")
+    let file=o.values.contains("--html-file")
+    if !pipe && !file {
+        if !o.inline_files.is_empty() || o.values.contains("--signature-html") || o.values.contains("--text-file") { return .Err("Specify --html-stdin or --html-file") }
+        return .Ok(())
+    }
+    if o.word(0)!="compose" || pipe && file || o.flags.contains("--body-stdin") || o.values.contains("--body") { return .Err("Choose one HTML or Markdown source for compose") }
+    let html=if pipe { input_utf8(2097152)? } else { text_bounded(o.get("--html-file"),2097152)? }
+    if o.values.contains("--signature-html") {
+        let signature=text_bounded(o.get("--signature-html"),2097152)?.trim_end()
+        let index=std.text.rfind(lower(html),"</body>") ?? html.len()
+        html="${html[0..index]}$signature${html[index..html.len()]}"
+    }
+    check_html(html)?
+    if o.values.contains("--text-file") {
+        let text=text_bounded(o.get("--text-file"),FRAME_LIMIT)?
+        if text.trim().is_empty() { return .Err("Empty text alternative. Omit --text-file to generate one.") }
+        o.values.insert("--body",move text)
+    }
+    o.values.insert("--html",move html)
+    .Ok(())
+}
+
+priv fn inline_parts(o: Options,mut parts: Vec<Part>,used: u64) -> Result<(),str> needs { std.sys.Fs } {
+    let size=used
+    let ids: Set<str> = Set.new()
+    for item in o.inline_files {
+        let (key,value)=pair(item,"=")
+        let cid=key.trim()
+        if cid.is_empty() || value.trim().is_empty() { return .Err("Use --inline CID=PATH") }
+        for i in 0..cid.len() {
+            let c=cid.byte(i)
+            if !std.text.is_ascii_alnum(c) && c!='.' && c!='_' && c!='-' && c!='+' { return .Err("Invalid inline image ID") }
+        }
+        if !ids.insert(cid.clone()) { return .Err("Duplicate inline image ID") }
+        let path=value.trim()
+        let bytes=std.sys.Fs.read_regular_bounded(path,FRAME_LIMIT-size) ?? return .Err("Cannot read inline image within the upload limit")
+        size+=bytes.len()
+        if std.enc.base64_encoded_len(size,.Standard)>=FRAME_LIMIT { return .Err("Inline images exceed the IPC upload limit") }
+        let media=image_media(bytes.view_of())
+        if media.is_empty() { return .Err("Unsupported inline image") }
+        parts.push(Part { filename:basename(path),mime_type:move media,content_id:move cid,is_inline:true,
+            data:std.enc.base64_str(bytes.view_of(),.Standard),size_bytes:bytes.len() })
+    }
+    .Ok(())
+}

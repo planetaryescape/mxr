@@ -1,0 +1,69 @@
+namespace mxr
+
+priv fn todo_person(address:Address) -> Result<str,str> needs { Platform } {
+    let value=address.name ?? return .Ok(address.email.clone())
+    let clean=substitute(r#"^["']+|["']+$"#,value.trim(),"")?
+    let person=clean.split(" via ")[0].trim().clone()
+    if person.contains("@") { return .Ok(address.email.clone()) }
+    if find_range(r"(?<=\p{L})[0-9][0-9a-fA-F-]{5,}$",person,0)? is .Some(bounds) {
+        let (start,end)=bounds
+        let digits=0u64
+        for i in start..end { if std.text.is_ascii_digit(person.byte(i)) { digits+=1 } }
+        if digits>=4 { person=person[0..start].trim_end().clone() }
+    }
+    for noise in name_noise() {
+        let at=lower(person).find(noise) ?? continue
+        person="${person[0..at]}${person[at+noise.len()..person.len()]}"
+    }
+    let result=substitute(r"^[\s|,:\-]+|[\s|,:\-]+$",person,"")?
+    if matching(r"\p{L}",result)? { return .Ok(move result) }
+    .Ok(address.email.clone())
+}
+
+
+priv fn strip_urls(text:str) -> Result<str,str> needs { Platform } {
+    let kept:Vec<str> = []
+    for word in text.split_whitespace() {
+        if !matching(r#"(?i)^[<(\["']*(?:https?://|www\.)"#,word)? { kept.push(word.clone()) }
+    }
+    while !kept.is_empty() {
+        if !matching(r"(?i)^(?:at|via|here)?[,:;\-(]*$",kept[kept.len()-1])? { break }
+        kept.truncate(kept.len()-1)
+    }
+    substitute(r"[\s,:;\-(]+$",std.text.join(kept," "),"")
+}
+
+priv fn bill_title(text:str) -> str {
+    let normalized=lower(text)
+    for (needle,what) in bill_things() {
+        let at=normalized.find(needle) ?? continue
+        if at>0 && std.text.is_ascii_alnum(normalized.byte(at-1)) { continue }
+        let end=at+needle.len()
+        if end<normalized.len() && std.text.is_ascii_alnum(normalized.byte(end)) { continue }
+        return what.clone()
+    }
+    ""
+}
+
+priv fn todo_title(action:str,quote:str,subject:str,person:str) -> Result<str,str> needs { Platform } {
+    if action=="other" {
+        let label=completion_title(quote)?
+        if !label.is_empty() { return .Ok(fact_clip(label,120)) }
+    }
+    if action=="pay" { return .Ok("Pay ${first_text([bill_title(subject),bill_title(quote),person.clone()])}") }
+    if action=="fix_payment" { return .Ok("Fix payment for $person") }
+    let cleaned=strip_urls(quote)?
+    if action=="verify" {
+        let value=lower(cleaned)
+        for verb in ["verify ","confirm ","activate "] {
+            let start=value.find(verb) ?? continue
+            let end=cleaned.find_from(":",start) ?? cleaned.len()
+            let words=substitute(r"[.!?]+$",cleaned[start..end].clone(),"")?
+            return .Ok(fact_clip("${capitalise(words)} for $person",120))
+        }
+    }
+    let words=substitute(r"[.!?]+$",cleaned.trim(),"")?
+    words=substitute(r"^(?:I'll |I will |We'll |We will |Please |please )",words,"")?
+    if words.starts_with("send you ") { words="send ${words[9..words.len()]}" }
+    .Ok(capitalise(fact_clip(words,120)))
+}

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cc_bin="${CC:-clang}"
+packages="$(cd "$(dirname "$0")/../packages" && pwd)"
+set -- "-DMX_PACKAGES=\"$packages\"" "$@"
+if [[ "$(uname -s)" != Darwin ]]; then
+  exec "$cc_bin" "$@"
+fi
+openssl="${OPENSSL_DIR:-$(brew --prefix openssl@3)}"
+pcre="${PCRE2_DIR:-$(dirname "$(dirname "$openssl")")/opt/pcre2}"
+if [[ ! -f "$pcre/include/pcre2.h" ]]; then
+  pcre="$(brew --prefix pcre2)"
+fi
+psl="${PSL_DIR:-$(dirname "$(dirname "$openssl")")/opt/libpsl}"
+if [[ ! -f "$psl/include/libpsl.h" ]]; then
+  psl="$(brew --prefix libpsl)"
+fi
+utf8proc="${UTF8PROC_DIR:-$(dirname "$(dirname "$openssl")")/opt/utf8proc}"
+if [[ ! -f "$utf8proc/include/utf8proc.h" ]]; then
+  utf8proc="$(brew --prefix utf8proc)"
+fi
+icu="${ICU_DIR:-$(dirname "$openssl")/icu4c}"
+if [[ ! -f "$icu/include/unicode/ucal.h" ]]; then
+  icu="$(brew --prefix icu4c)"
+fi
+for arg in "$@"; do
+  case "$arg" in
+    -c|-S|-E) exec "$cc_bin" -isystem "$openssl/include" -isystem "$pcre/include" -isystem "$psl/include" -isystem "$utf8proc/include" -isystem "$icu/include" "$@" ;;
+  esac
+done
+exec "$cc_bin" -isystem "$openssl/include" -isystem "$pcre/include" -isystem "$psl/include" -isystem "$utf8proc/include" -isystem "$icu/include" -L"$openssl/lib" -L"$pcre/lib" -L"$psl/lib" -L"$utf8proc/lib" -L"$icu/lib" "$@"

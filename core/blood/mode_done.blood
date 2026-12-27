@@ -1,0 +1,154 @@
+namespace mxr
+
+priv struct DonePlan {
+    thread:str
+    mode:str
+    account:str=""
+    provider:str="the mail server"
+    failed:str=""
+    mark:bool=false
+    through:i64=-62135596800
+    ids:Vec<str> = []
+    archive:Vec<str> = []
+    unread:u64=0
+    todos:Vec<str> = []
+    left:Vec<str> = []
+    due:str=""
+    inbox:bool=false
+    filed:bool=false
+}
+
+priv struct DoneBatch {
+    plans:Vec<DonePlan> = []
+    mutation:str=""
+    unavailable:bool=false
+}
+
+priv fn mode_name(mode:str) -> str {
+    match mode {
+        "messages" => "Messages"
+        "todo" => "Todos"
+        "updates" => "Notices"
+        "reading" => "Newsletters"
+        "archive" => "Records"
+        _ => ""
+    }
+}
+
+priv fn provider_place(kind:str) -> str {
+    match kind {
+        "gmail" => "Gmail"
+        "outlook_work" | "outlook_personal" => "Outlook"
+        _ => "the mail server"
+    }
+}
+
+priv fn due_detail(at:i64,now:i64) -> Result<str,str> needs { Platform } {
+    let day=format_date(at+zone_offset("",at)?,13).replace("  "," ")
+    if at<now { return .Ok("was due $day") }
+    if at-now<518400 { return .Ok("due ${first_chars(day,3)}") }
+    .Ok("due $day")
+}
+
+priv fn join_and(items:Vec<str>) -> str {
+    if items.len()<2 { return std.text.join(items,"") }
+    let head:Vec<str> = []
+    for i in 0..items.len()-1 { head.push(items[i].clone()) }
+    "${std.text.join(head,", ")} and ${items[items.len()-1]}"
+}
+
+priv fn done_copy(p:DonePlan) -> str {
+    if !p.failed.is_empty() { return "" }
+    let text=if p.mode=="todo" { "Ticked off." } else if !p.archive.is_empty() { "Done." } else { "Done in ${mode_name(p.mode)}." }
+    if p.filed { text.push(" Filed in Records.") }
+    if !p.left.is_empty() {
+        let held:Vec<str> = []
+        for mode in p.left {
+            let name=mode_name(mode)
+            if mode=="todo" && !p.due.is_empty() { name.push(" (${p.due})") }
+            held.push(move name)
+        }
+        text.push(" Still in ${join_and(held)}.")
+    }
+    let place=if p.provider.starts_with("the ") { "on ${p.provider}" } else { "in ${p.provider}" }
+    if !p.archive.is_empty() { text.push(" Archived $place.") }
+    else if p.inbox && p.left.is_empty() { text.push(" Left in the inbox $place.") }
+    move text
+}
+
+priv fn done_item(p:DonePlan) -> str {
+    let fields:Vec<str> = [field("thread_id",p.thread),field("mode",p.mode),"\"marked\":${p.mark && p.failed.is_empty()}",
+        "\"archived\":${p.archive.len()}","\"marked_read\":${p.unread}",field("provider",p.provider),field("copy",done_copy(p))]
+    add_text(mut fields,"account_id",p.account)
+    add_text(mut fields,"error",p.failed)
+    if !p.todos.is_empty() { fields.push("\"todos_ticked\":${std.json.encode(p.todos)}") }
+    if !p.left.is_empty() { fields.push("\"still_in\":${std.json.encode(p.left)}") }
+    object(fields)
+}
+
+priv fn finish_fields(batch:DoneBatch,dry:bool) -> Vec<str> {
+    let items:Vec<str> = []
+    for plan in batch.plans { items.push(done_item(plan)) }
+    let fields:Vec<str> = ["\"dry_run\":$dry","\"items\":${array(items)}","\"undo_unavailable\":${batch.unavailable}"]
+    add_text(mut fields,"mutation_id",batch.mutation)
+    move fields
+}
+
+priv fn mode_plan(e:Engine,thread:str,mode:str,todo_ids:Vec<str>,exact:Set<str>) -> Result<DonePlan,str> needs { Platform } {
+    let db=e.db
+    let p=DonePlan {thread:thread.clone(),mode:mode.clone()}
+    let rows=db.query("SELECT json_object('id',m.id,'ts',m.ts,'flags',m.flags,'account',m.account,'inbox',m.inbox,'outbound',m.outbound,'covered',coalesce(m.ts<d.through OR m.ts=d.through AND m.id IN (SELECT value FROM json_each(d.ids)),0)) FROM visible_mail m LEFT JOIN mode_done d ON d.account=m.account AND d.thread=m.thread AND d.mode=? WHERE m.thread=? ORDER BY m.ts,m.seq",[mode.clone(),thread.clone()])?
+    if rows.is_empty() { p.failed="conversation not found"; return .Ok(move p) }
+    p.account=arg(std.json.Cursor.new(rows[0]),"account")
+    p.provider=provider_place(e.cfg.accounts[e.cfg.index(p.account)?].sync.kind)
+    let current=db.query("SELECT DISTINCT mode FROM open_modes WHERE thread=? AND account=?",[thread.clone(),p.account.clone()])?
+    let tasks=db.query("SELECT json_object('id',id,'due',json_extract(data,'$.due_at'),'kind',json_extract(data,'$.kind'),'dedup',dedup) FROM todos WHERE account=? AND thread=? AND state='open' ORDER BY changed,id",[p.account.clone(),thread.clone()])?
+    if !tasks.is_empty() { current.push("todo") }
+    if !current.contains(mode) {
+        if db.one("SELECT thread FROM mode_done WHERE account=? AND thread=? AND mode=?",[p.account.clone(),thread.clone(),mode.clone()])? is .Some { p.failed="already done in ${mode_name(mode)}" }
+        else if mode=="todo" { p.failed="no open to-do on this conversation" }
+        else { p.failed="not in ${mode_name(mode)}" }
+        return .Ok(move p)
+    }
+    let due=LAST_SECOND
+    let open=false
+    for raw in tasks {
+        let task=std.json.Cursor.new(raw)
+        let id=arg(task,"id")
+        if mode=="todo" && (todo_ids.is_empty() || todo_ids.contains(id)) {
+            p.todos.push(move id)
+            let kind=arg(task,"kind")
+            if e.cfg.records && !task_record_kind(kind).is_empty() && !arg(task,"dedup").starts_with("record-renewal|") { p.filed=true }
+        } else {
+            open=true
+            let value=arg(task,"due")
+            if !value.is_empty() { due=std.num.min(due,Platform.date(value)) }
+        }
+    }
+    if mode=="todo" && p.todos.is_empty() { p.failed="that to-do is not open on this conversation"; return .Ok(move p) }
+    if due!=LAST_SECOND { p.due=due_detail(due,Platform.seconds())? }
+    let pending=false
+    let live:Vec<str> = []
+    let count=0u64
+    for raw in rows {
+        let m=std.json.Cursor.new(raw)
+        let id=arg(m,"id")
+        let ts=m.i64_or("ts",0) ?? return .Err("Invalid message time")
+        if mode!="todo" && (exact.is_empty() || exact.contains(id) || numeric(m,"covered",0)!=0) {
+            p.mark=true
+            if ts>p.through { p.through=ts; p.ids=[] }
+            if ts==p.through { p.ids.push(id.clone()) }
+        }
+        if numeric(m,"inbox",0)==0 { continue }
+        if !exact.is_empty() && !exact.contains(id) && numeric(m,"outbound",0)==0 { pending=true }
+        if numeric(m,"flags",0)&1==0 { count+=1 }
+        live.push(move id)
+    }
+    for name in ["messages","todo","updates","reading"] {
+        if !current.contains(name) { continue }
+        if name!=mode || pending || mode=="todo" && open { p.left.push(name.clone()) }
+    }
+    p.inbox=!live.is_empty()
+    if p.left.is_empty() && e.cfg.archive_on_done { p.archive=move live; p.unread=count }
+    .Ok(move p)
+}

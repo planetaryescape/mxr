@@ -1,0 +1,125 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct SnoozedMail {
+    message_id: str
+    account_id: str
+    snoozed_at: str
+    wake_at: str
+    original_labels: Vec<str>
+    prior: PriorMessage
+}
+
+priv fn snooze_info(row: SnoozedMail) -> str {
+    object([field("message_id",row.message_id),field("account_id",row.account_id),
+        field("snoozed_at",row.snoozed_at),field("wake_at",row.wake_at),"\"original_labels\":${std.json.encode(row.original_labels)}"])
+}
+
+priv fn read_snooze(raw: str) -> Result<SnoozedMail,str> {
+    let item=std.json.decode<SnoozedMail>(raw) ?? return .Err("Corrupt snooze")
+    .Ok(move item)
+}
+
+priv fn retire_timer(db: Store,kind: str,id: str) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM timers WHERE kind=? AND target=?",[kind.clone(),id.clone()])
+}
+
+priv fn snooze_plan(e: Engine,m: Envelope,wake: i64) -> Result<SnoozedMail,str> needs { Platform } {
+    let stamp=format_date(wake,0)
+    if e.db.one("SELECT entry FROM timers WHERE kind='snooze' AND target=?",[m.id.clone()])? is .Some(existing) {
+        let old=read_snooze(existing)?
+        old.wake_at=move stamp
+        return .Ok(move old)
+    }
+    let labels: Vec<str> = []
+    for label in m.label_provider_ids { labels.push(stable_id("${m.account_id}:label",label)?) }
+    let planned=if lower(m.folder)=="inbox" {
+        changed(e,m,Change { action:"archive" },e.db.folders(m.account_id)?)?
+    } else { m.clone() }
+    .Ok(SnoozedMail { message_id:m.id.clone(),account_id:m.account_id.clone(),snoozed_at:format_date(Platform.seconds(),0),
+        wake_at:move stamp,original_labels:move labels,prior:undo_snapshot(m,planned) })
+}
+
+priv fn deliver_snooze(mut e: Engine,row: SnoozedMail) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    let index=e.cfg.index(row.account_id)?
+    let account=e.cfg.accounts[index].clone()
+    let due=datetime_seconds(row.wake_at)?
+    let active=e.db.one("SELECT state FROM timers WHERE kind='snooze' AND target=?",[row.message_id.clone()])?
+    if active is .Some(state) && state!="ready" { return .Err("Snooze needs reconciliation") }
+    let move_inbox=active is .None && row.prior.folder!=row.prior.expected_folder
+    let initial=if move_inbox { "parking" } else { "ready" }
+    set_timer(e.db,"snooze",row.message_id,row.account_id,due,std.json.encode(row),initial)?
+    if !move_inbox { return .Ok(()) }
+    let message=e.db.message(row.message_id)?
+    let change=Change {action:"archive"}
+    let after=changed(e,message,change,e.db.folders(row.account_id)?)?
+    change_provider(e.db,account,message,after,change,new_id()?)?
+    if account.sync.kind!="fake" { sync_one(mut e,index)? }
+    reconcile_snooze(e.db,row)?
+    publish(mut e.journal,"MailChanged","")
+    .Ok(())
+}
+
+priv fn reconcile_snooze(db: Store,row: SnoozedMail) -> Result<(),str> needs { Platform } {
+    let current=current_target(db,row.prior)? ?? return .Err("Cannot identify the archived message")
+    if current.folder!=row.prior.expected_folder { return .Err("Archive has not reached the mailbox") }
+    let next=row.clone()
+    next.message_id=current.id.clone()
+    next.prior.id=current.id.clone()
+    db.exec("UPDATE timers SET target=?,entry=?,state='ready' WHERE kind='snooze' AND target=?",
+        [current.id.clone(),std.json.encode(next),row.message_id.clone()])
+}
+
+priv fn wake_mail(mut e: Engine,row: SnoozedMail) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    let i=e.cfg.index(row.account_id)?
+    let current=current_target(e.db,row.prior)? ?? return .Err("Cannot find the snoozed message")
+    if row.prior.folder!=row.prior.expected_folder && current.folder!=row.prior.folder {
+        let after=restored_message(current,row.prior)?
+        let change=Change {action:"restore",folder:after.folder.clone()}
+        e.db.exec("UPDATE timers SET state='waking' WHERE kind='snooze' AND target=?",[row.message_id.clone()])?
+        change_provider(e.db,e.cfg.accounts[i],current,after,change,new_id()?)?
+        if e.cfg.accounts[i].sync.kind!="fake" { sync_one(mut e,i)? }
+    }
+    retire_timer(e.db,"snooze",row.message_id)?
+    publish(mut e.journal,"MailChanged","")
+    .Ok(())
+}
+
+priv fn snooze_request(mut e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    let cmd=arg(req,"cmd")
+    let listing=cmd=="ListSnoozed"
+    let adding=cmd=="Snooze"
+    let wake=if adding { timer_stamp(req,"wake_at",e.cfg.hours)? } else { 0i64 }
+    let list: Vec<SnoozedMail> = []
+    let rows: Vec<str> = []
+    let all=opt(req,"all")
+    if listing || all {
+        if adding { return .Err("Specify a search or messages to snooze") }
+        for raw in e.db.query("SELECT entry FROM timers WHERE kind='snooze' AND (?='' OR account=?) ORDER BY due,target",[account.clone(),account.clone()])? { list.push(read_snooze(raw)?) }
+    } else {
+        let one=arg(req,"message_id")
+        let ids: Vec<str> = if !one.is_empty() { [move one] } else { selected_ids(e,req,account)? }
+        let unique: Set<str> = Set.new()
+        for id in ids {
+            if !unique.insert(id.clone()) { continue }
+            if adding {
+                let m=e.db.message(id)?
+                if !account.is_empty() && m.account_id!=account { return .Err("Message is outside the selected account") }
+                list.push(snooze_plan(e,m,wake)?)
+            } else if e.db.one("SELECT entry FROM timers WHERE kind='snooze' AND target=?",[id.clone()])? is .Some(raw) {
+                let row=read_snooze(raw)?
+                if !account.is_empty() && row.account_id!=account { return .Err("Message is outside the selected account") }
+                list.push(move row)
+            }
+        }
+    }
+    if listing || opt(req,"dry_run") {
+        for row in list { rows.push(snooze_info(row)) }
+        return .Ok(payload("SnoozedMessages","snoozed",array(rows)))
+    }
+    for row in list {
+        if adding { deliver_snooze(mut e,row)? }
+        else { wake_mail(mut e,row)? }
+    }
+    .Ok(data("Ack",""))
+}

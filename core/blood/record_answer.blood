@@ -1,0 +1,83 @@
+namespace mxr
+
+priv fn record_answer_list(db:Store,req:std.json.Cursor,all:Ledger,query:str,ranked:Vec<RankedRecord>,now:i64) -> Result<str,str> needs { Platform } {
+    let selected:Set<u64> = Set.new()
+    for r in ranked { selected.insert(r.index) }
+    let members:Vec<Card> = []
+    for i in 0..all.cards.len() { if selected.contains(i) { members.push(all.cards[i].clone()) } }
+    let issuer=members[0].issuer.clone()
+    for c in members { if std.text.lower(c.issuer.trim())!=std.text.lower(issuer.trim()) { issuer=""; break } }
+    let offset=numeric(req,"offset",0)
+    if offset>members.len() { offset=members.len() }
+    let totals=record_totals(members)?
+    let header:Vec<str> = [if issuer.is_empty() { "\"$query\"" } else { issuer.clone() },count_words(members.len(),"record","records")]
+    let amounts:Vec<str> = []
+    for raw in json_items(totals)? { amounts.push(arg(std.json.Cursor.new(raw),"display")) }
+    if !amounts.is_empty() { header.push(std.text.join(amounts," + ")) }
+    let page=record_page(db,members,offset,numeric(req,"list_limit",50),now)?
+    let fields:Vec<str> = [field("header",std.text.join(header," · ")),"\"count\":${members.len()},\"offset\":$offset,\"records\":$page,\"months\":${record_months(all,members)?},\"totals\":$totals",field("first",format_date(members[members.len()-1].stamp,0)),field("last",format_date(members[0].stamp,0)),field("top_record_id",all.cards[ranked[0].index].id)]
+    add_text(mut fields,"issuer",issuer)
+    .Ok(object(fields))
+}
+
+priv fn record_answer_card(db:Store,c:Card,asked:str,now:i64) -> Result<str,str> needs { Platform } {
+    let record=record_data(db,c,false,now)?
+    let kind=if asked=="document" { "document" }
+        else if asked=="date" { "issued_at" }
+        else if asked=="amount" && c.amount is .Some { "amount" }
+        else if !c.reference.is_empty() { "reference" }
+        else if c.amount is .Some { "amount" }
+        else { "issued_at" }
+    let fields:Vec<str> = ["\"record\":$record",field("field",kind)]
+    if kind=="document" {
+        let name=arg(child_json(std.json.Cursor.new(record),"pdf"),"filename")
+        fields.push(field("label","Document"))
+        fields.push(field("value",if name.is_empty() { "No PDF on this record" } else { name.clone() }))
+        fields.push(field("copy",name))
+    } else if record_find(c.facts,kind) is .Some(fact) {
+        let raw=record_field_data(c.kind,fact)?
+        fields.push("\"provenance\":$raw")
+        for key in ["label","value","copy"] { fields.push(field(key,arg(std.json.Cursor.new(raw),key))) }
+    } else {
+        let date=record_date_label(c.stamp,false)?
+        fields.push(field("label","Date"))
+        fields.push(field("value",date))
+        fields.push(field("copy",date))
+    }
+    .Ok(object(fields))
+}
+
+priv fn answer_records(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let text=arg(req,"query").trim().clone()
+    if text.is_empty() { return .Err("Ask for something, like \"lisbon booking ref\".") }
+    let all=records_for(e.db,account)?
+    let q=parse_record_query(text)
+    let ranked=rank_records(all,q)
+    let now=Platform.seconds()
+    let list=!ranked.is_empty() && (opt(req,"list") || (q.asked=="any" && ranked.len()>=2 && ranked[0].score-ranked[1].score<4))
+    let parts:Vec<str> = [field("query",text),field("asked",q.asked),field("mode",if list { "list" } else { "answer" }),"\"matching\":${ranked.len()}"]
+    if ranked.is_empty() {
+        let note="No record matches \"$text\"."
+        let fallback:Vec<str> = []
+        if opt(req,"fallback") {
+            note.push(" Searching all mail instead.")
+            match archive_answer(mut e,text,std.json.Cursor.new("{}"),account,6) {
+                .Ok(raw)=>fallback.push("\"answer\":$raw")
+                .Err(reason)=>fallback.push(field("error",reason))
+            }
+        }
+        fallback.push(field("note",note))
+        parts.push("\"fallback\":${object(fallback)}")
+    } else {
+        if list { parts.push("\"list\":${record_answer_list(e.db,req,all,text,ranked,now)?}") }
+        parts.push("\"answer\":${record_answer_card(e.db,all.cards[ranked[0].index],q.asked,now)?}")
+        let also:Vec<str> = []
+        let n=numeric(req,"limit",4)
+        for i in 1..ranked.len() {
+            if i>n { break }
+            also.push(record_data(e.db,all.cards[ranked[i].index],false,now)?)
+        }
+        if !also.is_empty() { parts.push("\"also\":${array(also)}") }
+    }
+    .Ok(payload("RecordAnswer","answer",object(parts)))
+}

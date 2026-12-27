@@ -1,0 +1,137 @@
+namespace mxr
+
+priv struct GistMessage {
+    id:str
+    prompt:str
+    plain:str
+    subject:str
+    heading:str
+}
+
+priv struct GistTranscript {
+    messages:Vec<GistMessage> = []
+    history:str=""
+    user:str=""
+}
+
+priv fn gist_history(db:Store,a:Account,rows:Vec<Envelope>) -> Result<str,str> needs { Platform } {
+    let info=thread_party(db,a,rows)? ?? return .Ok("")
+    let c=std.json.Cursor.new(info)
+    let text="History with ${arg(c,"email")}: ${numeric(c,"messages_from_them",0)} messages from them, ${numeric(c,"messages_from_you",0)} from the owner"
+    if field_json(c,"your_reply_p50_seconds")!="null" {
+        let hours=(numeric(c,"your_reply_p50_seconds",0)+3599)/3600
+        text.push(", the owner usually replies within $hours hours")
+    }
+    if field_json(c,"last_contact_elsewhere_at")!="null" { text.push(", last contact before this thread on ${first_chars(arg(c,"last_contact_elsewhere_at"),10)}") }
+    else { text.push(", no earlier conversations") }
+    text.push(".")
+    .Ok(move text)
+}
+
+priv fn gist_transcript(db:Store,a:Account,rows:Vec<Envelope>,share:bool) -> Result<GistTranscript,str> needs { Platform } {
+    let t=GistTranscript {}
+    let owner=owner_block(a).replace(" (primary)","")
+    if share { t.history=gist_history(db,a,rows)? }
+    let remaining=24000u64
+    let i=rows.len()
+    while i>0 {
+        i-=1
+        let m=rows[i]
+        let mail=db.mail(m.id)?
+        let plain=if mail.plain_from_html { "" } else { mail.plain.clone() }
+        let body=if plain.is_empty() && mail.html.is_empty() { m.snippet.clone() } else {
+            let text=if plain.is_empty() { mail.html_text.clone() } else { plain.clone() }
+            first_text([read_letter(text,[],true)?.text,plain.clone()])
+        }
+        if body.len()>6000 {
+            let end=6000u64
+            while end>0 && (body.byte(end)&192)==128 { end-=1 }
+            body=body[..end].clone()
+        }
+        if body.len()>remaining { break }
+        remaining-=body.len()
+        let mine=if owned_address(a,m.author.email) { " (you)" } else { "" }
+        let date=m.date.replace("Z","+00:00")
+        let heading="[msg_id=${m.id}]\nFrom: ${m.author.email}$mine\nDate: $date\nSubject: ${m.subject}\n"
+        t.messages.push(GistMessage { id:m.id.clone(),prompt:move body,plain:move plain,subject:m.subject.clone(),heading:move heading })
+    }
+    t.messages.reverse()
+    let untrusted=if t.history.is_empty() { "" } else { "${t.history}\n\n" }
+    untrusted.push("Messages, oldest to newest:\n\n")
+    let blocks:Vec<str> = []
+    for m in t.messages { blocks.push("${m.heading}${m.prompt.trim()}\n") }
+    untrusted.push(std.text.join(blocks,"\n"))
+    t.user="$owner\n${mail_block(untrusted)}\n\nReturn JSON only."
+    .Ok(move t)
+}
+
+priv fn gist_plain_text(raw:str,cap:u64) -> str {
+    let plain=""
+    for c in raw.replace(" — ",", ").replace("—",", ").chars() {
+        if c==42 || c==96 || c==35 { continue }
+        if c<32 || (c>=127 && c<=159) { plain.push(" ") } else { std.text.push_char(mut plain,c) }
+    }
+    let collapsed=read_collapse(plain)
+    let i=0u64
+    while i<collapsed.len() && (collapsed.byte(i)==45 || collapsed.byte(i)==62 || collapsed.byte(i)==32) { i+=1 }
+    while i<collapsed.len() && (collapsed.byte(i)==34 || collapsed.byte(i)==39) { i+=1 }
+    let text=pay_trim_end(collapsed[i..],"\"'").trim().clone()
+    if text.char_count()<=cap { return move text }
+    let shortened=first_chars(text,cap-1)
+    let cut=std.text.rfind(shortened," ") ?? shortened.len()
+    "${pay_trim_end(shortened[..cut],",;: ")}…"
+}
+
+priv fn standard_quote(c:std.text.Char) -> std.text.Char {
+    match c {
+        '‘' | '’' | '‛' | '′'=>39
+        '“' | '”' | '‟' | '″'=>34
+        _=>c
+    }
+}
+
+priv fn original_quote(source:str,wanted:str) -> str {
+    if source.is_empty() || wanted.is_empty() { return "" }
+    let normalized=""
+    let indexes:Vec<u64> = []
+    let space=false
+    for (offset,c) in source.char_indices() {
+        if std.text.is_whitespace(c) {
+            if space { continue }
+            space=true
+            indexes.push(offset)
+            normalized.push(" ")
+        } else {
+            space=false
+            let ch=standard_quote(c)
+            for i in 0..std.text.char_width(ch) { indexes.push(offset) }
+            std.text.push_char(mut normalized,ch)
+        }
+    }
+    indexes.push(source.len())
+    let start=normalized.find(wanted) ?? return ""
+    source[indexes[start]..indexes[start+wanted.len()]].clone()
+}
+
+priv fn gist_quote(t:GistTranscript,ask:std.json.Cursor) -> str {
+    let cited=arg(ask,"msg_id").trim()
+    let normalized=""
+    for c in read_collapse(arg(ask,"quote")).chars() { std.text.push_char(mut normalized,standard_quote(c)) }
+    let i=0u64
+    while i<normalized.len() && normalized.byte(i)==34 { i+=1 }
+    let wanted=pay_trim_end(normalized[i..],"\"")
+    if wanted.char_count()<8 || wanted.char_count()>400 { return "" }
+    for step in 0..2 {
+        for j in 0..t.messages.len() {
+            let index=if step==0 { j } else { t.messages.len()-1-j }
+            let m=t.messages[index]
+            if (step==0)!=(m.id==cited) { continue }
+            for k in 0..2 {
+                let plain=(step==0 && k==0) || (step==1 && k==1)
+                let found=if plain { original_quote(m.plain,wanted) } else { original_quote(m.prompt,wanted) }
+                if !found.is_empty() { return object([field("message_id",m.id),field("text",found)]) }
+            }
+        }
+    }
+    ""
+}

@@ -1,0 +1,80 @@
+namespace mxr
+
+priv fn local_midnight(now:i64) -> Result<i64,str> needs { Platform } {
+    .Ok(local_candidate("",date_days(local_time(now)?)*86400)?.at)
+}
+
+priv fn arrivals_since(db:Store,account:str,now:i64,mark:bool) -> Result<i64,str> needs { Platform } {
+    let raw=db.one("SELECT viewed FROM mode_views WHERE account=? AND mode='arrivals:visit'",[account.clone()])? ?? ""
+    let last=if raw.is_empty() { 0i64 } else { datetime_seconds(raw)? }
+    let lapsed=last!=0 && now-last>=60
+    if mark && (last==0 || lapsed) {
+        let statement="INSERT OR REPLACE INTO mode_views SELECT ?1,'arrivals:since',?2 WHERE ?2!='' UNION ALL SELECT ?1,'arrivals:visit',?3"
+        db.exec(statement,[account.clone(),raw.clone(),format_date(now,0)])?
+    }
+    if !mark && lapsed { return .Ok(std.num.max(last,now-86400)) }
+    let previous=db.one("SELECT viewed FROM mode_views WHERE account=? AND mode='arrivals:since'",[account.clone()])?
+    if previous is .Some(value) { return .Ok(std.num.min(now,std.num.max(datetime_seconds(value)?,now-86400))) }
+    local_midnight(now)
+}
+
+priv fn arrival_since_label(since:i64,now:i64) -> Result<str,str> needs { Platform } {
+    let at=local_time(since)?
+    let clock=format_date(at,10)
+    let days=date_days(local_time(now)?)-date_days(at)
+    if days==0 { return .Ok(move clock) }
+    if days==1 { return .Ok("yesterday $clock") }
+    .Ok("${pair(format_date(at,13)," ").0} $clock")
+}
+
+priv fn arrival_age(seconds:i64) -> str {
+    if seconds<3600 { return "${std.num.max(1i64,seconds/60)}m" }
+    if seconds<172800 { return "${seconds/3600}h" }
+    "${seconds/86400}d"
+}
+
+priv fn arrival_buckets() -> Vec<str> {
+    ["messages","todo","updates","reading","archive","screened_out","spam","trash","sorting"]
+}
+
+priv fn bucket_name(key:str) -> str {
+    match key {
+        "screened_out"=>"screened out"
+        "sorting"=>"still sorting"
+        "spam" | "trash"=>key.clone()
+        _=>mode_name(key)
+    }
+}
+
+priv fn arrival_count(mode:str,n:u64,also:bool) -> str {
+    let key=if also { "in ${mode_name(mode)}" } else { bucket_name(mode) }
+    object([field("bucket",mode),"\"count\":$n",field("label","$n $key")])
+}
+
+priv fn arrival_clause() -> str { "(?1='' OR account=?1) AND first_seen>=?2 AND first_seen<?3" }
+
+priv fn list_arrivals(db:Store,req:std.json.Cursor,account:str,since:i64,until:i64) -> Result<str,str> needs { Platform } {
+    if until<=since { return .Err("until must be after since") }
+    let bucket=arg(req,"bucket")
+    let params:Vec<str> = [account.clone(),"$since","$until"]
+    let clause=arrival_clause()
+    match bucket {
+        "todo"=>clause.push(" AND also_todo")
+        "archive"=>clause.push(" AND also_archive")
+        ""=>()
+        _=>{
+            if !arrival_buckets().contains(bucket) { return .Err("Unknown arrivals bucket") }
+            clause.push(" AND home=?4")
+            params.push(bucket.clone())
+        }
+    }
+    let limit=std.num.max(1u64,std.num.min(1000u64,numeric(req,"limit",100)))
+    let count=db.scalar("SELECT count(*) FROM arrivals_now WHERE $clause",params)?
+    let items:Vec<str> = []
+    for item in db.query("SELECT ${arrival_columns()} FROM arrivals_now WHERE $clause ORDER BY first_seen DESC,ts DESC,id DESC LIMIT $limit",params)? {
+        items.push(arrival_item(std.json.Cursor.new(item)))
+    }
+    let fields:Vec<str> = [field("since",format_date(since,0)),field("until",format_date(until,0)),"\"total\":$count","\"items\":${array(items)}"]
+    add_text(mut fields,"bucket",bucket)
+    .Ok(payload("ArrivalList","list",object(fields)))
+}

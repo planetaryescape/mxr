@@ -1,0 +1,117 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct QuotedNumber {
+    raw:str
+    value:f64
+    unit:str
+}
+
+@derive(std.Json)
+priv struct NumberDelta {
+    raw:str
+    previous_raw:str
+    change:f64
+    text:str
+    against:str
+}
+
+priv fn number_unit(currency:str,after:str) -> str {
+    if !currency.trim().is_empty() {
+        return match lower(currency.trim()) {
+            "£" | "gbp" => "GBP"
+            r"$" | "usd" => "USD"
+            "€" | "eur" => "EUR"
+            "¥" => "JPY"
+            "₹" => "INR"
+            "r" | "zar" => "ZAR"
+            "cad" => "CAD"
+            "aud" => "AUD"
+            _ => "XXX"
+        }
+    }
+    let unit=lower(after.trim())
+    match unit {
+        "usd" | "gbp" | "eur" | "zar" => std.text.ascii_upper_str(unit)
+        "kms" | "kilometres" | "kilometers" => "km"
+        "miles" => "mi"
+        "kgs" => "kg"
+        "lb" => "lbs"
+        "hr" | "hrs" | "hours" => "hour"
+        "min" | "mins" | "minutes" => "minute"
+        "signup" | "signups" | "sign-up" | "sign-ups" => "sign-up"
+        "kcal" | "calories" => "calorie"
+        "deployments" | "deployment" => "deploy"
+        _ => if unit.ends_with("s") && unit.len()>3 { unit[0..unit.len()-1].clone() } else { unit.clone() }
+    }
+}
+
+priv fn quoted_numbers(text:str) -> Result<Vec<QuotedNumber>,str> needs { Platform } {
+    let numbers:Vec<QuotedNumber> = []
+    for (start,end) in match_ranges(FACT_NUMBER,text,text.len())? {
+        let before=character_before(text,start)
+        let after=character_after(text,end)
+        if std.text.is_alphanumeric(before) || before=='#' || before==':' || before=='-' || before=='/' || before=='.' || before=='_' { continue }
+        if std.text.is_alphanumeric(after) || after==':' || after=='/' || after=='_' || after=='-' && end+1<text.len() && std.text.is_ascii_digit(text.byte(end+1)) { continue }
+        let found=captures(FACT_NUMBER,text,start)?
+        if found.is_empty() { continue }
+        let unit=number_unit(found[1],found[3])
+        if unit.is_empty() { continue }
+        let value=std.num.parse_f64(found[2].replace(",","")) ?? continue
+        if !std.f64.is_finite(value) { continue }
+        numbers.push(QuotedNumber {raw:found[0].trim(),value,unit:move unit})
+        if numbers.len()>=6 { break }
+    }
+    .Ok(move numbers)
+}
+
+priv fn change_label(change:f64,suffix:str,now:i64,then:i64) -> Result<str,str> needs { Platform } {
+    let hours=(now-then)/3600
+    let period=if hours>=18 && hours<=30 { "the day before" }
+        else if hours>=144 && hours<=192 { "last week" }
+        else if hours>=648 && hours<=768 { "last month" }
+        else { format_date(then+zone_offset("",then)?,12).trim() }
+    if change==0.0 { return .Ok("same as $period") }
+    let direction=if change>0.0 { "up" } else { "down" }
+    let size=std.f64.abs(change)
+    let amount=std.text.fmt_f64_fixed_ties_even(size,if size<1.0 { 1 } else { 0 })
+    .Ok("$direction $amount$suffix on $period")
+}
+
+priv fn number_delta(current:Vec<QuotedNumber>,previous:Vec<QuotedNumber>,now:i64,then:i64) -> Result<Option<NumberDelta>,str> needs { Platform } {
+    for i in 0..current.len() {
+        let q=current[i]
+        let count=0u64
+        let position=0u64
+        for j in 0..current.len() {
+            if current[j].unit==q.unit { count+=1; if j<i { position+=1 } }
+        }
+        let indices:Vec<u64> = []
+        for j in 0..previous.len() { if previous[j].unit==q.unit { indices.push(j) } }
+        if indices.len()!=count { continue }
+        let prior=previous[indices[position]]
+        let points=q.unit=="%"
+        if !points && prior.value==0.0 { continue }
+        let change=if points { q.value-prior.value } else { (q.value-prior.value)/prior.value*100.0 }
+        if !std.f64.is_finite(change) { continue }
+        let text=change_label(change,if points { " points" } else { "%" },now,then)?
+        return .Ok(.Some(NumberDelta {raw:q.raw.clone(),previous_raw:prior.raw.clone(),change,text:move text,against:format_date(then,0)}))
+    }
+    .Ok(.None)
+}
+
+priv fn number_checks() -> Result<(),str> needs { Platform } {
+    let a=quoted_numbers("2026-11-06 #12 £2,500 and 7 runs, 72%")?
+    let b=quoted_numbers("£2,000 8 runs 73%")?
+    assert a.len()==3 && a[1].unit=="run" && a[0].value==2500.0
+    assert number_delta(a,b,604800,0) is .Ok(.Some(delta)) && delta.text=="up 25% on last week"
+    let c=quoted_numbers("£15 and £20, 75%")?
+    assert number_delta(a,c,86400,0) is .Ok(.Some(delta)) && delta.text=="down 3 points on the day before"
+    .Ok(())
+}
+
+test "a digest compares quantities only when both messages use the same units and arity" {
+    provide { Platform } {
+        assert number_checks() is .Ok
+    }
+}

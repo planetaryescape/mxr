@@ -1,0 +1,97 @@
+namespace mxr
+
+priv fn attachment_data(db: Store, req: std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let id = arg(req,"message_id")
+    let key = arg(req,"attachment_id")
+    let mail = db.mail(id)?
+    for i in 0..mail.attachments.len() {
+        let part = mail.attachments[i]
+        let part_id = if part.id.is_empty() { stable_id(id,"$i")? } else { part.id.clone() }
+        if part_id != key { continue }
+        let bytes = unbase64(part.data)?
+        if bytes.len() != part.size_bytes { return .Err("Attachment size does not match its metadata") }
+        let fields: Vec<str> = [field("message_id",id),field("attachment_id",key)]
+        if arg(req,"cmd") == "GetAttachmentTransferMetadata" {
+            fields.push(field("filename",part.filename))
+            fields.push(field("mime_type",part.mime_type))
+            fields.push(field("sha256",sha256(bytes.view_of())?))
+            fields.push("\"length_bytes\":${bytes.len()},\"max_chunk_bytes\":262144")
+            return .Ok(payload("AttachmentTransferMetadata","metadata",object(fields)))
+        }
+        let offset = numeric(req,"offset",0)
+        let length = numeric(req,"length",0)
+        if offset > bytes.len() || length == 0 || length > 262144 { return .Err("Invalid attachment range") }
+        let end = std.num.min(offset + length,bytes.len())
+        fields.push("\"offset\":$offset")
+        fields.push(field("data_base64",std.enc.base64_str(bytes.view_of()[offset..end],.Standard)))
+        return .Ok(payload("AttachmentChunk","chunk",object(fields)))
+    }
+    .Err("Attachment not found")
+}
+
+priv fn write_new(path: str, bytes: [u8]) -> Result<(),str> needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path,.CreateNew) ?? return .Err("Cannot create $path. Check the directory and any existing file.")
+    let written = try std.sys.Fs.write_all(fd,bytes)
+    let closed = try std.sys.Fs.close(move fd)
+    if written is .Err || closed is .Err {
+        let _ = try std.sys.Fs.remove(path)
+        return .Err("Cannot write $path")
+    }
+    .Ok(())
+}
+
+priv fn fetch_attachment(mut s: Stream, message: str, key: str) -> Result<Vec<u8>,str> needs { Platform } {
+    let common = "\"type\":\"Request\",\"message_id\":${quote(message)},\"attachment_id\":${quote(key)}"
+    let raw = rpc(mut s,4,"{$common,\"cmd\":\"GetAttachmentTransferMetadata\"}")?
+    let metadata = std.json.Cursor.new(raw).field("metadata") ?? return .Err("Missing attachment metadata")
+    let length = numeric(metadata,"length_bytes",MESSAGE_LIMIT + 1)
+    let step = std.num.min(numeric(metadata,"max_chunk_bytes",0),262144)
+    if length > MESSAGE_LIMIT || step == 0 || arg(metadata,"message_id") != message || arg(metadata,"attachment_id") != key { return .Err("Invalid attachment metadata") }
+    let buffer = std.bytes.Bytes.with_capacity(length)
+    while buffer.len() < length {
+        let offset = buffer.len()
+        let wanted = std.num.min(step,length - offset)
+        let response = rpc(mut s,5 + offset,"{$common,\"cmd\":\"ReadAttachmentChunk\",\"offset\":$offset,\"length\":$wanted}")?
+        let chunk = std.json.Cursor.new(response).field("chunk") ?? return .Err("Missing attachment data")
+        if arg(chunk,"attachment_id") != key || arg(chunk,"message_id") != message || numeric(chunk,"offset",length) != offset {
+            return .Err("Unexpected chunk identity or offset")
+        }
+        let data = unbase64(arg(chunk,"data_base64"))?
+        if data.is_empty() || data.len() > wanted { return .Err("Invalid attachment chunk length") }
+        buffer.push_bytes(data.view_of())
+    }
+    if sha256(buffer.view_of())? != arg(metadata,"sha256") { return .Err("Attachment checksum failed") }
+    .Ok(std.bytes.Bytes.into_vec(move buffer))
+}
+
+priv fn open_path(path: str) -> Result<(),str> needs { std.sys.Process } {
+    if !std.path.is_abs(path) { return .Err("Opening a file requires an absolute path") }
+    let program=if std.os.target() is .MacOs { "/usr/bin/open" } else { "xdg-open" }
+    let command=std.sys.argv_command([move program,path.clone()])
+    let result=std.sys.Process.run_status(command) ?? return .Err("Could not launch the file viewer")
+    if !(result.status is .Code { code:0u8 }) { return .Err("The file viewer failed") }
+    .Ok(())
+}
+
+priv fn materialize_file(e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Process } {
+    let id=arg(req,"message_id")
+    let key=arg(req,"attachment_id")
+    let open=arg(req,"cmd")=="OpenAttachment"
+    let mail=e.db.mail(id)?
+    for i in 0..mail.attachments.len() {
+        let part=mail.attachments[i]
+        let candidate=if part.id.is_empty() { stable_id(id,"$i")? } else { part.id.clone() }
+        if candidate!=key { continue }
+        let bytes=unbase64(part.data)?
+        if bytes.len()!=part.size_bytes { return .Err("Invalid attachment size") }
+        let name=basename(part.filename)
+        let path=if open { "" } else { arg(req,"destination") }
+        if !opt(req,"dry_run") {
+            if path.is_empty() { path=cached_file(e,bytes.view_of(),name)? }
+            else { write_new(path,bytes.view_of())? }
+            if open { open_path(path)? }
+        }
+        return .Ok(payload("AttachmentFile","file",object([field("attachment_id",key),field("filename",name),field("path",path)])))
+    }
+    .Err("Attachment not found")
+}

@@ -1,0 +1,87 @@
+namespace mxr
+
+priv fn finish_modes(mut e:Engine,threads:Vec<str>,mode:str,todos:Vec<str>,ids:Vec<str>,dry:bool) -> Result<DoneBatch,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let seen:Set<str> = Set.new()
+    let selected:Set<str> = Set.new()
+    for id in ids { let _=selected.insert(id.clone()) }
+    let batch=DoneBatch {}
+    for thread in threads {
+        if !seen.insert(thread.clone()) {
+            batch.plans.push(DonePlan {thread:thread.clone(),mode:mode.clone(),failed:"this thread is already in the request"})
+            continue
+        }
+        batch.plans.push(mode_plan(e,thread,mode,todos,selected)?)
+    }
+    if !dry { apply_done(mut e,mut batch)? }
+    .Ok(move batch)
+}
+
+priv fn set_mode_done(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let mode=arg(req,"mode")
+    let dry=opt(req,"dry_run")
+    if mode=="archive" { return .Err("Records has no done: records stay filed.") }
+    if mode_name(mode).is_empty() { return .Err("Unknown mail mode") }
+    let todos=if field_json(req,"todo_ids")=="null" { [] } else { array_strings(req,"todo_ids")? }
+    if mode!="todo" && !todos.is_empty() { return .Err("todo_ids only go with Todos") }
+    let threads=if field_json(req,"thread_ids")=="null" { [] } else { array_strings(req,"thread_ids")? }
+    ensure_todos(mut e,"")?
+    refresh_released(e,"")?
+    if field_json(req,"sender")!="null" {
+        if mode!="updates" && mode!="reading" { return .Err("done for a sender is for Notices and Newsletters") }
+        let sender=req.field("sender") ?? return .Err("Invalid sender")
+        let owner=resolve_account(e,arg(sender,"account_id"))?
+        let email=lower(arg(sender,"sender_email").trim())
+        if owner.is_empty() || email.is_empty() { return .Err("Choose an account and sender") }
+        for id in e.db.query("SELECT thread FROM open_modes WHERE account=? AND email=? AND mode=? GROUP BY thread ORDER BY max(ts) DESC",[move owner,move email,mode.clone()])? {
+            if !threads.contains(id) { threads.push(id.clone()) }
+        }
+    } else if threads.is_empty() { return .Err("no threads given") }
+    let result=finish_modes(mut e,threads,mode,todos,[],dry)?
+    .Ok(data("ModeDone",std.text.join(finish_fields(result,dry),",")))
+}
+
+priv fn digest_streaks(db:Store,d:Digest) -> Result<(),str> needs { Platform } {
+    let ids:Set<str> = Set.new()
+    for id in d.picked.messages { let _=ids.insert(id.clone()) }
+    let groups=UpdateGroups {}
+    for i in 0..d.items.len() {
+        let m=d.items[i]
+        if ids.contains(m.id) { group_index(mut groups,"${m.account}|${m.fact.key}",i) }
+    }
+    for group in groups.rows {
+        let first=d.items[group.indices[0]]
+        let opened=false
+        for i in group.indices { if d.items[i].opened!=0 { opened=true } }
+        let count=if opened { "0" } else { "1" }
+        db.exec("INSERT INTO source_settings(account,source,streak) VALUES(?1,?2,?3) ON CONFLICT(account,source) DO UPDATE SET streak=CASE WHEN excluded.streak=0 THEN 0 WHEN EXISTS(SELECT 1 FROM source_dismissals WHERE account=?1 AND source=?2 AND last>=?4) THEN streak ELSE streak+1 END",[first.account.clone(),first.fact.key.clone(),move count,"${d.cut.at}"])?
+        db.exec("INSERT OR REPLACE INTO source_dismissals VALUES(?,?,?)",[first.account.clone(),first.fact.key.clone(),"${d.now}"])?
+    }
+    .Ok(())
+}
+
+priv fn let_go_digest(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let dry=opt(req,"dry_run")
+    let token=arg(req,"selection_token")
+    if token.is_empty() && !dry { return .Err("Preview first (dry_run), then let go with the preview's selection_token.") }
+    let d=prepare_digest(mut e,account,arg(req,"cut"),arg(req,"source_key"),false)?
+    if !token.is_empty() && token!=d.picked.token { return .Err("This digest changed since the preview. Preview it again, then let go.") }
+    let pick=d.picked.clone()
+    let result=finish_modes(mut e,pick.threads,"updates",[],pick.messages,dry)?
+    pick.todos=0
+    for plan in result.plans { if plan.left.contains("todo") { pick.todos+=1 } }
+    if !dry && !pick.threads.is_empty() {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(digest_streaks(e.db,d))?
+    }
+    let fields=finish_fields(result,dry)
+    fields.push(field("cut_at",format_date(d.cut.at,0)))
+    fields.push(field("line",let_go_copy(pick)))
+    fields.push("\"message_count\":${pick.messages.len()}")
+    fields.push("\"source_count\":${pick.sources}")
+    fields.push("\"hidden_count\":${pick.hidden}")
+    fields.push("\"in_todo_count\":${pick.todos}")
+    fields.push("\"thread_ids\":${std.json.encode(pick.threads)}")
+    fields.push("\"message_ids\":${std.json.encode(pick.messages)}")
+    fields.push(field("selection_token",pick.token))
+    .Ok(payload("UpdatesLetGo","result",object(fields)))
+}

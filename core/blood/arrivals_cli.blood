@@ -1,0 +1,87 @@
+namespace mxr
+
+priv fn arrival_mode(name:str) -> Result<str,str> {
+    let key=guide_mode(name)
+    if key=="screenedout" { return .Ok("screened_out") }
+    if !arrival_buckets().contains(key) { return .Err("unknown mode \u{60}$name\u{60}; use messages, todos, notices, newsletters, records, screened_out, spam or sorting") }
+    .Ok(move key)
+}
+
+priv fn arrival_line_text(raw:str,fmt:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let c=std.json.Cursor.new(raw)
+    if fmt=="json" { return output(raw) }
+    if fmt=="csv" || fmt=="jsonl" {
+        if fmt=="csv" { output("bucket,count,also")? }
+        for key in ["counts","also"] {
+            let section=field_json(c,key)
+            if section=="null" { continue }
+            for item in json_items(section)? {
+                let entry=std.json.Cursor.new(item)
+                if fmt=="csv" { output("${arg(entry,"bucket")},${numeric(entry,"count",0)},${key=="also"}")? }
+                else { output(item)? }
+            }
+        }
+        return .Ok(())
+    }
+    if fmt!="ids" { output(arg(c,"line"))? }
+    let questions=field_json(c,"not_sure")
+    if questions!="null" {
+        if fmt!="ids" { output("\n${arg(c,"not_sure_line")}")? }
+        for item in json_items(questions)? {
+            let entry=std.json.Cursor.new(item)
+            let id=arg(entry,"message_id")
+            output(if fmt=="ids" { id.clone() } else { "  $id  ${arg(entry,"line")}" })?
+        }
+        if fmt!="ids" { output("  Answer with \u{60}mxr reclassify <id> <mode> --not-sure\u{60}; keeping it where it is counts too.")? }
+    }
+    if fmt!="ids" && !arg(c,"track_record").is_empty() { output("\n${arg(c,"track_record")}")? }
+    .Ok(())
+}
+
+priv fn arrival_list_text(raw:str,fmt:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if fmt=="json" { return output(raw) }
+    let result=std.json.Cursor.new(raw)
+    let rows=json_items(field_json(result,"items"))?
+    let n=numeric(result,"total",0)
+    if fmt=="csv" { output("message_id,first_seen_at,mode,arrived_in,sender,subject")? }
+    else if fmt!="ids" && fmt!="jsonl" {
+        let detail=if n>rows.len() { ", newest ${rows.len()} shown" } else { "" }
+        output("${count_words(n,"email","emails")}$detail")?
+    }
+    for row in rows {
+        let item=std.json.Cursor.new(row)
+        let id=arg(item,"message_id")
+        let seen=arg(item,"first_seen_at")
+        let email=arg(item,"sender_email")
+        let subject=arg(item,"subject")
+        match fmt {
+            "jsonl"=>output(row)?
+            "ids"=>output(id)?
+            "csv"=>output("$id,${seen.replace("Z","+00:00")},${arg(item,"bucket")},${arg(item,"arrived_in")},${csv_cell(email)},${csv_cell(subject)}")?
+            _=>{
+                let at=local_time(datetime_seconds(seen)?)?
+                let clock="${pair(format_date(at,13)," ").0} ${format_date(at,10)}"
+                let name=first_text([arg(item,"sender_name"),email.clone()])
+                output("$id  $clock  $name  $subject  [${arg(item,"chip")}]")?
+            }
+        }
+    }
+    .Ok(())
+}
+
+priv fn arrival_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fields:Vec<str> = []
+    add_text(mut fields,"account_id",o.get("--account"))
+    if o.word(1).is_empty() {
+        fields.push("\"mark_seen\":false")
+        let raw=invoke(mut s,"GetArrivals",fields)?
+        return arrival_line_text(field_json(std.json.Cursor.new(raw),"arrivals"),o.get("--format"))
+    }
+    if o.word(1)!="list" { return .Err("Unknown arrivals action") }
+    fields.push("\"limit\":${option_number(o,"--limit",100,4294967295)?}")
+    if o.values.contains("--mode") { fields.push(field("bucket",arrival_mode(o.get("--mode"))?)) }
+    add_text(mut fields,"since",o.get("--since"))
+    add_text(mut fields,"until",o.get("--until"))
+    let raw=invoke(mut s,"ListArrivals",fields)?
+    arrival_list_text(field_json(std.json.Cursor.new(raw),"list"),o.get("--format"))
+}

@@ -1,0 +1,124 @@
+namespace mxr
+
+priv fn completion_title(text:str) -> Result<str,str> needs { Platform } {
+    if !matching(COMPLETE_REQUIRED_TAIL_ANY,text)? { return .Ok("") }
+    let parts=captures(r"(?i)(?aW:\b)(?:the|your|this|our|my)\s+([\p{L}\p{N}][\p{L}\p{N} '’-]{0,100}?)\s+(?:must|needs to|is required to)\s+be\s+(completed|finished|submitted)(?aW:\b)",text,0)?
+    if parts.is_empty() { return .Ok("") }
+    let verb=match lower(parts[2]) { "submitted"=>"Submit", "finished"=>"Finish", _=>"Complete" }
+    .Ok("$verb ${parts[1]}")
+}
+
+priv fn delivery_tail(before:str,after:str,link:str) -> Result<bool,str> needs { Platform } {
+    if !starts_any(lower(link.trim_start()),["and ","then "]) || completion_title(before)?.is_empty() { return .Ok(false) }
+    let phrases=before.replace(".","\n").replace("?","\n").replace("!","\n").replace(";","\n").split("\n")
+    .Ok(matching(COMPLETE_FOLLOWUP,phrases[phrases.len()-1].trim())? && matching(COMPLETE_DELIVERY,after.trim_start())? && !states_due(after)?)
+}
+
+priv fn includes_delivery(text:str) -> Result<bool,str> needs { Platform } {
+    for (a,b) in match_ranges(COMPLETE_LINK,text,text.len())? {
+        if delivery_tail(text[0..a].clone(),text[b..text.len()].clone(),text[a..b].clone())? { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn billing_continuation(before:str,after:str,newline:bool) -> Result<bool,str> needs { Platform } {
+    if (newline && after.starts_with("\n")) || after.starts_with("\n\n") { return .Ok(false) }
+    let head=lower(before)
+    let rest=after.trim_start()
+    let end=rest.find("\n") ?? rest.len()
+    let next=rest[0..end].trim()
+    let line=lower(next)
+    if head.contains("confirm your delivery address") && line.starts_with("reply to this email with") { return .Ok(true) }
+    if !contains_any(head,["invoice","bill","statement","amount due","minimum payment","payment","card","payout","balance","charge","overdue","arrears"]) { return .Ok(false) }
+    if line.starts_with("please update your ") && !billing_conflict(head,line[7..line.len()].clone())? { line=line[7..line.len()].clone() }
+    if starts_any(line,["amount due","total due","minimum payment","payment due","due ","due:","account number","account ref","please pay","pay by","please settle","update your card","update your payment","update your bank"]) { return .Ok(true) }
+    if !starts_any(line,["amount outstanding","amount owed","balance outstanding","payment reference","reference:","reference number","ref:"]) { return .Ok(false) }
+    .Ok(!(states_amount(before)? && states_amount(next)?) && !(states_due(before)? && states_due(next)?))
+}
+
+priv fn wrapped_prose(before:str,after:str) -> bool {
+    if before.len()<50 || after.starts_with("\n") || after.starts_with("\r\n") { return false }
+    let start=before.rfind("\n") ?? before.len()
+    if start==before.len() { start=0 } else { start+=1 }
+    let line=before[start..before.len()].trim_end()
+    let colon=line.find(":") ?? 25
+    if colon>0 && colon<=24 { return false }
+    if line.len()<50 { return false }
+    let n=0u64
+    for _ in line.chars() { n+=1; if n>=50 { break } }
+    let next=after.trim_start()
+    let c=character_after(next,0)
+    if n<50 || std.text.upper_char(c)==c || next.starts_with("please ") { return false }
+    let prev=character_before(line,line.len())
+    prev==',' || std.text.is_alphabetic(prev)
+}
+
+priv fn add_span(text:str,start:u64,end:u64,mut spans:Vec<AskSpan>) {
+    let slice=text[start..end]
+    let trimmed=slice.trim()
+    if trimmed.is_empty() { return }
+    let left=start+slice.len()-slice.trim_start().len()
+    spans.push(AskSpan {start:left,end:left+trimmed.len()})
+}
+
+priv fn sentence_spans(text:str) -> Result<Vec<AskSpan>,str> needs { Platform } {
+    let spans:Vec<AskSpan> = []
+    let start=0u64
+    for (at,end) in match_ranges(r"[\n;]|[.!?](?=\s|$)",text,text.len())? {
+        let ch=text.byte(at)
+        if ch!='!' {
+            let before=text[start..at]
+            let after=text[end..text.len()]
+            if ch=='\n' && wrapped_prose(before,after) { continue }
+            if billing_continuation(before,after,ch=='\n')? { continue }
+        }
+        add_span(text,start,end,mut spans)
+        start=end
+    }
+    add_span(text,start,text.len(),mut spans)
+    .Ok(move spans)
+}
+
+priv fn ask_spans(text:str) -> Result<Vec<AskSpan>,str> needs { Platform } {
+    let requests:Vec<AskSpan> = []
+    for span in sentence_spans(text)? {
+        if !requests.is_empty() {
+            let i=requests.len()-1
+            let previous=requests[i]
+            let next=text[span.start..span.end].clone()
+            if !text[previous.end..span.start].contains("\n\n") && matching(COMPLETE_FOLLOWUP,next)? && !states_due(next)? && !completion_title(text[previous.start..previous.end].clone())?.is_empty() {
+                requests[i].end=span.end
+                continue
+            }
+        }
+        requests.push(span.clone())
+    }
+    let clauses:Vec<AskSpan> = []
+    for span in requests {
+        let start=span.start
+        let body=text[span.start..span.end].clone()
+        for (a,b) in match_ranges(ASK_NEXT_ACTION,body,body.len())? {
+            let next=captures(ASK_NEXT_ACTION,body,a)?[1].clone()
+            let before=body[0..a].clone()
+            let pos=b-next.len()
+            let after=body[pos..body.len()].clone()
+            if lower(next)=="sign" && lower(before.trim_end()).ends_with("review") { continue }
+            if delivery_tail(before,after,body[a..b].clone())? { continue }
+            if lower(next)=="send" && lower(before).contains("sign") && lower(after).starts_with("send it back") { continue }
+            add_span(text,start,span.start+a,mut clauses)
+            start=span.start+pos
+        }
+        add_span(text,start,span.end,mut clauses)
+    }
+    .Ok(move clauses)
+}
+
+test "related actions remain together unless a follow-up carries a separate deadline" {
+    provide { Platform } {
+        assert ask_spans("Your safety course must be completed. Please finish it and send me the certificate.") is .Ok(a) && a.len()==1
+        assert ask_spans("Your safety course must be completed. Please finish it by Friday.") is .Ok(b) && b.len()==2
+        assert ask_spans("Please review and sign and send it back. Please pay and upload the receipt.") is .Ok(c) && c.len()==3
+        assert ask_spans("Invoice #877.\nAmount due: £85\nPay by tomorrow.") is .Ok(d) && d.len()==1
+        assert completion_title("The café’s Q1-onboarding   needs to be completed soon.") is .Ok(e) && e=="Complete café’s Q1-onboarding"
+    }
+}

@@ -1,0 +1,279 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DraftTurn {
+    source:str=""
+    who:str
+    date:str
+    text:str
+    mine:bool
+    target:bool
+}
+
+@derive(std.Json)
+priv struct DraftExample {
+    source:str=""
+    label:str
+    mine:str
+    theirs:str=""
+}
+
+priv struct DraftVoice {
+    examples:Vec<DraftExample> = []
+    habits:Vec<str> = []
+    median:u64=0
+    register:str="neutral"
+    length:str="medium"
+    style:bool=false
+    baseline:str=""
+    count:u64=0
+    note:str=""
+    background:str=""
+    history:bool=false
+}
+
+priv struct DraftScene {
+    account:str
+    person:Address=Address { email:"" }
+    thread:str=""
+    subject:str=""
+    name:str=""
+    emails:Vec<str> = []
+    mode:str="new"
+    turns:Vec<DraftTurn> = []
+}
+
+priv fn writing_identity(db:Store,a:Account) -> Result<DraftScene,str> needs { Platform } {
+    let name=db.one("SELECT display FROM (SELECT display FROM mail_facts WHERE account=? AND outbound=1 AND trim(display)!='' ORDER BY ts DESC LIMIT 200) GROUP BY display ORDER BY count(*) DESC LIMIT 1",[a.id.clone()])? ?? ""
+    let addresses:Vec<str> = [lower(a.email)]
+    for other in a.aliases { if !addresses.contains(lower(other)) { addresses.push(lower(other)) } }
+    addresses.sort()
+    .Ok(DraftScene { account:a.id.clone(),name:move name,emails:move addresses })
+}
+
+priv fn other_party(a:Account,m:Envelope) -> Address {
+    if !owned_address(a,m.author.email) { return Address { email:lower(m.author.email),name:m.author.name.clone() } }
+    for addr in m.to { if !owned_address(a,addr.email) { return Address { email:lower(addr.email),name:addr.name.clone() } } }
+    for addr in m.cc { if !owned_address(a,addr.email) { return Address { email:lower(addr.email),name:addr.name.clone() } } }
+    Address { email:"" }
+}
+
+priv fn conversation_has(rows:Vec<Envelope>,email:str) -> bool {
+    for m in rows {
+        if lower(m.author.email)==lower(email) { return true }
+        for addr in m.to { if lower(addr.email)==lower(email) { return true } }
+        for addr in m.cc { if lower(addr.email)==lower(email) { return true } }
+    }
+    false
+}
+
+priv fn draft_source(m:Envelope,mine:bool,other:Address) -> str {
+    let fields:Vec<str> = [field("message_id",m.id),field("thread_id",m.thread_id),field("date",m.date),"\"from_me\":$mine",field("person",other.email)]
+    if other.name is .Some(name) { fields.push(field("person_name",name)) }
+    object(fields)
+}
+
+priv fn voice_text(raw:str) -> Result<str,str> needs { Platform } {
+    let text=if raw.trim_start().starts_with("<") { html_to_text(raw) } else { raw.clone() }
+    .Ok(read_letter(text,[],true)?.text.trim().clone())
+}
+
+priv fn draft_conversation(e:Engine,owner:str,thread:str,source:str,recipient:Address,forward:bool) -> Result<DraftScene,str> needs { Platform } {
+    let rows=model_thread(e.db,thread)?
+    draft_thread_scene(e,owner,thread,source,recipient,forward,rows)
+}
+
+priv fn draft_thread_scene(e:Engine,owner:str,thread:str,source:str,recipient:Address,forward:bool,rows:Vec<Envelope>) -> Result<DraftScene,str> needs { Platform } {
+    if rows.is_empty() { return .Err("the conversation before this reply isn't stored") }
+    let account=rows[0].account_id.clone()
+    if !owner.is_empty() && owner!=account { return .Err("that conversation belongs to account $account, not $owner; draft from its own account") }
+    let a=e.cfg.accounts[e.cfg.index(account)?].clone()
+    let scene=writing_identity(e.db,a)?
+    scene.thread=thread.clone()
+    let target=rows.len()-1
+    for i in 0..rows.len() {
+        if rows[i].id==source { target=i; break }
+        if !owned_address(a,rows[i].author.email) { target=i }
+    }
+    if forward || (!recipient.email.is_empty() && !conversation_has(rows,recipient.email)) {
+        scene.mode="forward"
+        scene.person=recipient.clone()
+        scene.person.email=lower(recipient.email)
+    } else {
+        scene.mode="reply"
+        scene.person=other_party(a,rows[target])
+    }
+    for i in 0..rows.len() {
+        let m=rows[i]
+        let raw=prompt_body(e.db,m)?
+        let text=first_text([voice_text(raw)?,raw.trim().clone(),m.snippet.clone()])
+        let mine=owned_address(a,m.author.email)
+        let when=format_date(datetime_seconds(m.date)?,15).replace("  "," ")
+        scene.turns.push(DraftTurn { source:draft_source(m,mine,other_party(a,m)),who:prompt_address(m.author),date:move when,text:move text,mine,target:i==target })
+    }
+    .Ok(move scene)
+}
+
+priv fn load_examples(db:Store,scene:DraftScene,before:i64,mut voice:DraftVoice) -> Result<(),str> needs { Platform } {
+    let seen:Set<str> = Set.new()
+    let names:Vec<str> = []
+    let bodies:Vec<str> = []
+    if scene.person.name is .Some(name) { names.push(name.clone()) }
+    let personal=0u64
+    for stage in 0..3 {
+        if stage<2 && scene.person.email.is_empty() { continue }
+        if stage==2 && personal>=3 { break }
+        let contact=if stage==2 { "" } else { scene.person.email.clone() }
+        let ids=sent_samples(db,scene.account,contact,scene.thread,before,25,stage!=1)?
+        for id in ids {
+            let other=scene.person.clone()
+            let theirs=""
+            if stage!=1 {
+                let parent=db.one("SELECT parent FROM reply_pairs WHERE id=?",[id.clone()])? ?? continue
+                let m=db.message(parent)?
+                if stage==2 {
+                    other=m.author.clone()
+                    if other.name is .Some(name) { names.push(name.clone()) }
+                }
+                if voice.examples.len()<5 { theirs=voice_text(prompt_body(db,m)?)? }
+            }
+            let m=db.message(id)?
+            let mine=voice_text(prompt_body(db,m)?)?
+            let words=mine.split_whitespace().len()
+            if words<3 || words>350 || !seen.insert(std.text.lower(first_chars(mine,80))) { continue }
+            bodies.push(mine.clone())
+            if stage!=2 { personal+=1 }
+            if voice.examples.len()<5 {
+                voice.examples.push(DraftExample { source:draft_source(m,true,other),label:prompt_address(other),mine:move mine,theirs:move theirs })
+            }
+        }
+    }
+    let habits=analyse_habits(bodies,names)?
+    if habits.samples>=3 { voice.median=habits.median_words }
+    let lines=habit_lines(habits)
+    if personal<3 && !lines.is_empty() { voice.habits.push("(From my emails in general; I haven't written to this person much.)") }
+    for line in lines { voice.habits.push(line.clone()) }
+    .Ok(())
+}
+
+priv const DRAFT_CLOUD_NOTE:str="Your LLM is a cloud endpoint, so this draft saw only the conversation, not your other emails. Set llm.allow_cloud_relationship_data = true to draft in your voice."
+
+priv fn voice_context(db:Store,scene:DraftScene,purpose:str,register:str,length:str,share:bool,mut voice:DraftVoice) -> Result<(),str> needs { Platform } {
+    let account=scene.account.clone()
+    let email=scene.person.email.clone()
+    let style="null"
+    let general="null"
+    if share {
+        if !email.is_empty() {
+            let raw=relationship_profile(db,account,email)?
+            let profile=std.json.Cursor.new(raw)
+            voice.background=arg(child_json(profile,"summary"),"text")
+            style=field_json(profile,"style")
+        }
+        general=db.one("SELECT profile FROM user_voice WHERE account=?",[account.clone()])? ?? "null"
+    }
+    voice.style=style!="null" || general!="null"
+    voice.history=voice.style || !voice.background.is_empty()
+    voice.register=register.clone()
+    voice.length=length.clone()
+    if voice.style {
+        let primary=if style!="null" { style.clone() } else { general.clone() }
+        let c=std.json.Cursor.new(primary)
+        let formality=c.f64_or("formality_score",0.0) ?? 0.0
+        let average=c.f64_or("avg_sentence_len",0.0) ?? 0.0
+        if numeric(c,"msg_count_used_theirs",0)>0 {
+            formality=0.6*(c.f64_or("formality_score_theirs",0.0) ?? 0.0)+0.4*formality
+            average=0.5*(c.f64_or("avg_sentence_len_theirs",0.0) ?? 0.0)+0.5*average
+        }
+        if register.is_empty() { voice.register=if formality<0.35 { "casual" } else if formality<0.65 { "neutral" } else { "formal" } }
+        if length.is_empty() { voice.length=if average<=12.0 { "short" } else if average<=20.0 { "medium" } else { "long" } }
+        voice.count=numeric(c,"msg_count_used",0)
+        let tone="${voice.register}, ${voice.length}"
+        if style!="null" {
+            voice.baseline=style.clone()
+            voice.note="Matched to $email ($tone)"
+        } else {
+            voice.note="Using your usual voice ($tone)"
+            for raw in optional_items(c,"register_modes")? {
+                let mode=std.json.Cursor.new(raw)
+                if first_text([arg(mode,"name"),arg(mode,"register")])==voice.register { voice.baseline=raw.clone(); break }
+            }
+        }
+    } else {
+        if register.is_empty() {
+            let clue=lower(purpose)
+            voice.register=if contains_any(clue,["formal","proposal","executive"]) { "formal" }
+                else if contains_any(clue,["quick","thanks","fyi"]) { "casual" }
+                else { "neutral" }
+        }
+        if length.is_empty() { voice.length="medium" }
+    }
+    .Ok(())
+}
+
+priv fn voice_match(voice:DraftVoice,text:str) -> str {
+    if voice.baseline.is_empty() { return "null" }
+    if voice.count<3 {
+        return object(["\"score\":0.0",field("confidence","low"),"\"notable_deltas\":[\"not enough prior sent mail for this contact\"]"])
+    }
+    let c=std.json.Cursor.new(voice.baseline)
+    let written=writing_style(text)
+    let delta=std.f64.abs(written.formality_score-(c.f64_or("formality_score",0.0) ?? 0.0))
+    let length=std.f64.abs(written.avg_sentence_len-(c.f64_or("avg_sentence_len",0.0) ?? 0.0))
+    let score=1.0-(delta+std.f64.min(1.0,length/30.0))/2.0
+    let notes:Vec<str> = []
+    if delta>0.25 { notes.push("formality differs by ${std.text.fmt_f64_fixed_ties_even(delta,2)}") }
+    if length>8.0 { notes.push("sentence length differs by ${std.text.fmt_f64_fixed_ties_even(length,1)} words") }
+    object(["\"score\":$score",field("confidence",if voice.count>=10 { "high" } else { "medium" }),"\"notable_deltas\":${std.json.encode(notes)}"])
+}
+
+priv fn desired_words(hint:str,voice:DraftVoice) -> u64 {
+    let length=if hint.is_empty() && voice.style { voice.length.clone() } else { hint.clone() }
+    match length {
+        "short"=>40
+        "medium"=>90
+        "long"=>180
+        _=>if voice.median==0 { 70 } else { std.num.min(std.num.max(voice.median,10u64),250u64) }
+    }
+}
+
+priv fn drafting_budget(plan:ModelPlan,tokens:u64) -> u64 {
+    let reserve=tokens+200+if plan.routed { 2048u64 } else { 0u64 }
+    let window=plan.primary.context_window
+    if window<=reserve { return 6000 }
+    std.num.min(std.num.max((window-reserve)*3,6000u64),28000u64)
+}
+
+priv fn draft_answer(raw:str,name:str) -> str {
+    let text=raw.trim().replace("\r\n","\n")
+    let ticks="\u{60}\u{60}\u{60}"
+    let open=text.find(ticks) ?? text.len()
+    if open<text.len() {
+        let line=text.find_from("\n",open+3) ?? text.len()
+        if line<text.len() {
+            let close=text.find_from(ticks,line+1) ?? text.len()
+            if close<text.len() { text=text[line+1..close].trim().clone() }
+        }
+    }
+    let lines=text.split("\n")
+    let start=0u64
+    let end=lines.len()
+    while start<end {
+        let line=std.text.lower(lines[start].trim())
+        let preamble=line.ends_with(":") && starts_any(line,["here","sure","certainly","below","okay","ok,","draft","reply","of course"])
+        if !preamble && !line.starts_with("subject:") && line!="---" && !line.is_empty() { break }
+        start+=1
+    }
+    while end>start {
+        let line=std.text.lower(lines[end-1].trim())
+        if !line.is_empty() && line!="---" && !starts_any(line,["note:","(note","let me know if you","feel free to adjust","i hope this draft"]) { break }
+        end-=1
+    }
+    text=std.text.join(lines.slice(start,end),"\n")
+    if text.len()>2 && text.starts_with("\"") && text.ends_with("\"") && !text[1..text.len()-1].contains("\"") { text=text[1..text.len()-1].clone() }
+    let replacement=if name.is_empty() { "[[?: your name]]" } else { name.clone() }
+    for placeholder in ["[Your Name]","[Your name]","[your name]","[Name]","[My Name]","<Your Name>"] {
+        text=text.replace(placeholder,replacement)
+    }
+    text.trim().clone()
+}

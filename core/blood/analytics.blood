@@ -1,0 +1,146 @@
+namespace mxr
+
+priv fn list_identifier(mail:Mail) -> str {
+    let raw=header(mail.headers,"list-id").trim()
+    let (left,right)=pair(raw,"<")
+    if right.is_empty() {
+        if left.contains(" ") { return "" }
+        return lower(left)
+    }
+    let (id,_) = pair(right,">")
+    lower(id.trim())
+}
+
+priv fn catalog_mail(db:Store,m:Envelope,mail:Mail) -> Result<(),str> needs { Platform } {
+    let parts:Vec<str> = []
+    for p in mail.attachments {
+        if p.is_inline { continue }
+        let size=if p.reported_size>0 { p.reported_size } else { p.size_bytes }
+        parts.push(object([field("mime_type",p.mime_type),"\"bytes\":$size"]))
+    }
+    let list=list_identifier(mail)
+    let sent_to=m.to.clone()
+    for a in m.cc { sent_to.push(a.clone()) }
+    for a in m.bcc { sent_to.push(a.clone()) }
+    let refs=thread_key(m.in_reply_to)
+    db.exec("INSERT OR REPLACE INTO mail_catalog(id,sender,display,ts,bytes,list_id,parts,recipients,reply_header) VALUES(?,?,?,unixepoch(?),?,nullif(?,''),?,?,?)",
+        [m.id.clone(),m.author.email.clone(),m.author.name.clone() ?? "",m.date.clone(),"${m.size_bytes}",move list,array(parts),std.json.encode(sent_to),move refs])
+}
+
+priv fn catalog_missing(db:Store) -> Result<(),str> needs { Platform } {
+    let after=""
+    loop {
+        let pending=db.envelopes("SELECT envelope FROM messages WHERE id>? AND NOT EXISTS(SELECT 1 FROM mail_catalog WHERE mail_catalog.id=messages.id) ORDER BY id LIMIT 200",[after.clone()])?
+        if pending.is_empty() { break }
+        for m in pending { catalog_mail(db,m,db.mail(m.id)?)?; after=m.id.clone() }
+    }
+    .Ok(())
+}
+
+priv fn analytics_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS mail_catalog(id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, sender TEXT NOT NULL,display TEXT NOT NULL,ts INTEGER NOT NULL, bytes INTEGER NOT NULL,list_id TEXT,parts TEXT NOT NULL,recipients TEXT NOT NULL,reply_header TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS mail_sender ON mail_catalog(lower(sender),ts DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS mail_size ON mail_catalog(bytes DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS mail_lists ON mail_catalog(list_id)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS owner_email(email TEXT PRIMARY KEY COLLATE NOCASE)",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS mail_facts AS SELECT m.id,m.account,m.thread,m.date,m.folder,m.envelope,c.sender,nullif(c.display,'') AS display,c.ts,c.bytes,c.list_id,c.parts,c.recipients,c.reply_header,d.outbound,d.draft,json_extract(m.envelope,'$.subject') AS subject,json_extract(m.envelope,'$.flags') AS flags,lower(json_extract(m.envelope,'$.to[0].email')) AS first_to, c.sender COLLATE NOCASE IN owner_email AND EXISTS(SELECT 1 FROM json_each(c.recipients) WHERE json_extract(value,'$.email')!='') AND NOT EXISTS(SELECT 1 FROM json_each(c.recipients) WHERE json_extract(value,'$.email')!='' AND json_extract(value,'$.email') COLLATE NOCASE NOT IN owner_email) AS self_mail FROM messages m JOIN mail_catalog c ON c.id=m.id JOIN correspondence d ON d.id=m.id",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS contact_mail AS SELECT id,account,ts,lower(sender) AS email,display,outbound,list_id FROM mail_facts WHERE outbound=0 AND sender!='' UNION ALL SELECT DISTINCT f.id,f.account,f.ts,lower(json_extract(t.value,'$.email')),NULL,f.outbound,f.list_id FROM mail_facts f JOIN json_each(f.recipients) t WHERE f.outbound=1 AND json_extract(t.value,'$.email')!=''",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS contacts AS SELECT account,email,max(display) AS display,min(ts) AS first,max(ts) AS last,max(ts) FILTER(WHERE outbound=0) AS received,max(ts) FILTER(WHERE outbound=1) AS sent,sum(1-outbound) AS inbound,sum(outbound) AS outbound,max(list_id) AS list_id FROM contact_mail GROUP BY account,email",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS reply_pairs AS SELECT r.id,p.id AS parent,r.account,r.ts AS replied,p.ts AS received,CASE WHEN r.outbound THEN 'i_replied' ELSE 'they_replied' END AS direction,lower(CASE WHEN r.outbound THEN p.sender ELSE coalesce(p.first_to,'') END) AS email,max(r.ts-p.ts,0) AS latency FROM mail_facts r JOIN mail_facts p ON p.id=(SELECT d.id FROM correspondence d JOIN messages m ON m.id=d.id WHERE d.account=r.account AND d.header=r.reply_header AND r.id!=d.id ORDER BY m.date,m.id LIMIT 1) WHERE r.reply_header!=''",[])?
+    contact_schema(db)?
+    catalog_missing(db)
+}
+
+priv fn owners(e:Engine) -> Result<(),str> needs { Platform } {
+    e.db.exec("DELETE FROM owner_email",[])?
+    for a in e.cfg.accounts {
+        e.db.exec("INSERT OR IGNORE INTO owner_email VALUES(?)",[a.email.clone()])?
+        for alias in a.aliases { e.db.exec("INSERT OR IGNORE INTO owner_email VALUES(?)",[alias.clone()])? }
+    }
+    .Ok(())
+}
+
+priv fn time_cutoff(req:std.json.Cursor,key:str,default_days:i64) -> Result<i64,str> needs { Platform } {
+    let days=req.i64_or(key,default_days) ?? return .Err("Invalid $key")
+    if days<0 || days>4294967295i64 { return .Err("Invalid $key") }
+    .Ok(Platform.seconds()-days*86400)
+}
+
+priv fn storage_buckets(e:Engine,group:str,account:str,limit:u64) -> Result<Vec<str>,str> needs { Platform } {
+    let sql=match group {
+        "sender" => "SELECT sender AS k,sum(bytes) AS size,count(*) AS n FROM mail_facts WHERE (?1='' OR account=?1) AND sender!='' GROUP BY sender"
+        "mimetype" => "SELECT json_extract(p.value,'$.mime_type') AS k,sum(json_extract(p.value,'$.bytes')) AS size,count(*) AS n FROM mail_facts f JOIN json_each(f.parts) p WHERE (?1='' OR f.account=?1) GROUP BY k"
+        "label" => "SELECT coalesce(nullif(i.title,''),l.label) AS k,sum(f.bytes) AS size,count(*) AS n FROM mail_facts f JOIN message_labels l ON l.message=f.id LEFT JOIN folder_info i ON i.account=l.account AND i.name=l.label WHERE (?1='' OR f.account=?1) GROUP BY l.account,l.label"
+        _ => return .Err("Expected sender, mimetype or label")
+    }
+    let rows=e.db.query("SELECT json_object('key',k,'bytes',size,'count',n) FROM ($sql) ORDER BY size DESC,n DESC,k LIMIT $limit",[account.clone()])?
+    if group!="label" { return .Ok(move rows) }
+    let adjusted:Vec<str> = []
+    for row in rows {
+        let key=arg(std.json.Cursor.new(row),"key")
+        let (name,_)=demo_label(key)
+        let fake=if e.cfg.index(account) is .Ok(i) { e.cfg.accounts[i].sync.kind=="fake" } else { false }
+        if fake { adjusted.push(set_json(row,"key",quote(name))?) } else { adjusted.push(row.clone()) }
+    }
+    .Ok(move adjusted)
+}
+
+priv fn largest(db:Store,account:str,from:i64,to:i64,limit:u64) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT json_object('message_id',id,'from_email',sender,'subject',subject,'size_bytes',bytes,'date',date) FROM mail_facts WHERE (?1='' OR account=?1) AND ts BETWEEN ?2 AND ?3 AND bytes>0 ORDER BY bytes DESC LIMIT $limit",[account.clone(),"$from","$to"])
+}
+
+priv fn subscriptions(db:Store,account:str,limit:u64,rank:bool) -> Result<str,str> needs { Platform } {
+    let order=if rank { "1.0*opened/n,archived DESC,ts DESC,id DESC" } else { "ts DESC,id DESC" }
+    let sql="WITH ranked AS (SELECT *,count(*) OVER w AS n,sum(flags&1) OVER w AS opened,sum((flags&65)=64) OVER w AS archived,row_number() OVER(PARTITION BY account,lower(sender) ORDER BY ts DESC,id DESC) AS rn FROM mail_facts WHERE (?1='' OR account=?1) AND sender!='' AND json_extract(envelope,'$.unsubscribe.kind')!='None' AND (flags&48)=0 WINDOW w AS (PARTITION BY account,lower(sender))), latest AS (SELECT * FROM ranked WHERE rn=1 ORDER BY ts DESC,id DESC LIMIT $limit) SELECT json_object('envelope',json(envelope),'n',n,'opened',opened,'archived',archived) FROM latest ORDER BY $order"
+    let rows:Vec<str> = []
+    for row in db.query(sql,[account.clone()])? {
+        let c=std.json.Cursor.new(row)
+        let m=std.json.decode<Envelope>(field_json(c,"envelope")) ?? return .Err("Invalid subscription")
+        rows.push(object([field("account_id",m.account_id),"\"sender_name\":${std.json.encode(m.author.name)}",field("sender_email",m.author.email),
+            "\"message_count\":${numeric(c,"n",0)}",field("latest_message_id",m.id),field("latest_provider_id",m.provider_id),field("latest_thread_id",m.thread_id),
+            field("latest_subject",m.subject),field("latest_snippet",m.snippet),field("latest_date",m.date),field("latest_flags",wire_flags(m.flags)),
+            "\"latest_has_attachments\":${m.has_attachments}","\"latest_size_bytes\":${m.size_bytes}","\"unsubscribe\":${m.unsubscribe.json()}",
+            "\"opened_count\":${numeric(c,"opened",0)}","\"replied_count\":0","\"archived_unread_count\":${numeric(c,"archived",0)}"]))
+    }
+    .Ok(payload("Subscriptions","subscriptions",array(rows)))
+}
+
+priv fn stale_threads(db:Store,req:std.json.Cursor,account:str,limit:u64) -> Result<str,str> needs { Platform } {
+    let who=match arg(req,"perspective") { "mine" => "0","theirs" => "1",_ => return .Err("Choose mine or theirs") }
+    let floor=std.num.max(946684800i64,time_cutoff(req,"within_days",365)?)
+    let cutoff=time_cutoff(req,"older_than_days",14)?
+    let rows=db.query("WITH ranked AS (SELECT *,row_number() OVER(PARTITION BY thread ORDER BY ts DESC,id DESC) AS rn FROM mail_facts WHERE (?1='' OR account=?1) AND ts>=?2 AND NOT self_mail) SELECT json_object('thread_id',thread,'latest_message_id',id,'latest_subject',subject,'counterparty_email',CASE WHEN outbound THEN coalesce(first_to,'') ELSE sender END,'latest_date',date,'days_stale',max(unixepoch()-ts,0)/86400) FROM ranked WHERE rn=1 AND outbound=$who AND ts<?3 ORDER BY ts DESC LIMIT $limit",[account.clone(),"$floor","$cutoff"])?
+    .Ok(payload("StaleThreads","rows",array(rows)))
+}
+
+priv fn analytics(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let cmd=arg(req,"cmd")
+    let limit=std.num.min(numeric(req,"limit",50),100000u64)
+    owners(e)?
+    match cmd {
+        "ListSubscriptions" => subscriptions(e.db,account,limit,opt(req,"rank"))
+        "ListStorageBreakdown" => .Ok(payload("StorageBreakdown","rows",array(storage_buckets(e,arg(req,"group_by"),account,limit)?)))
+        "ListLargestMessages" => {
+            let from=std.num.max(946684800i64,time_cutoff(req,"since_days",365000)?)
+            .Ok(payload("LargestMessages","rows",array(largest(e.db,account,from,LAST_SECOND,limit)?)))
+        }
+        "ListStaleThreads" => stale_threads(e.db,req,account,limit)
+        "ListContactAsymmetry" => contact_imbalance(e.db,req,account,limit)
+        "ListContactDecay" => contact_decay(e.db,req,account,limit)
+        "ListResponseTime" => {
+            let from=time_cutoff(req,"since_days",365000)?
+            let result=reply_statistics(e.db,account,arg(req,"direction"),arg(req,"counterparty"),from,LAST_SECOND,false)?
+            .Ok(payload("ResponseTime","summary",result))
+        }
+        "Wrapped" => wrapped(e,req,account)
+        "RefreshContacts" | "RebuildAnalytics" => {
+            let result=contact_rebuild(e,cmd=="RebuildAnalytics",opt(req,"dry_run"))?
+            if !opt(req,"dry_run") && refresh_contacts(e.db,cmd=="RebuildAnalytics")? { publish(mut e.journal,"ContactsRefreshed","") }
+            .Ok(move result)
+        }
+        "GetSenderProfile" => sender_profile(e,account,arg(req,"email"))
+        "ListSenders" => top_senders(e.db,req,account,limit)
+        "SearchAggregation" => search_groups(e,req,account)
+        _ => .Err("Unknown analytics command")
+    }
+}

@@ -1,0 +1,171 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct CategoriesSelected {
+    account:str
+    messages:Vec<str>
+    categories:Vec<str>
+    add:Vec<str> = []
+    version:str=""
+}
+
+priv fn unique_keys(values:Vec<str>,key:str) -> Result<(),str> {
+    let seen:Set<str> = Set.new()
+    for value in values {
+        if value.is_empty() || !seen.insert(value.clone()) { return .Err("Empty or duplicate $key") }
+    }
+    .Ok(())
+}
+
+priv fn category_selection(req:std.json.Cursor,account:str) -> Result<CategoriesSelected,str> {
+    let cmd=arg(req,"cmd")
+    if cmd=="ExplainCategoryMembership" {
+        return .Ok(CategoriesSelected {account:account.clone(),messages:[arg(req,"message_id")],categories:[arg(req,"category_id")]})
+    }
+    let messages=array_strings(req,"message_ids")?
+    if messages.is_empty() || messages.len()>200 { return .Err("Select between 1 and 200 messages") }
+    unique_keys(messages,"message ID")?
+    let add:Vec<str> = []
+    let categories:Vec<str> = []
+    if cmd=="GetCategoryMemberships" { categories=array_strings(req,"category_ids")? }
+    else {
+        add=array_strings(req,"add_category_ids")?
+        categories=add.clone()
+        for id in array_strings(req,"remove_category_ids")? { categories.push(id.clone()) }
+        if categories.is_empty() { return .Err("Select a category to add or remove") }
+        categories.sort()
+    }
+    if categories.len()>40 { return .Err("Select at most 40 categories") }
+    unique_keys(categories,"category ID")?
+    .Ok(CategoriesSelected {account:account.clone(),messages:move messages,categories:move categories,add:move add})
+}
+
+priv fn category_cells(db:Store,b:CategoriesSelected) -> Result<Vec<str>,str> needs { Platform } {
+    let messages=std.json.encode(b.messages)
+    let categories=std.json.encode(b.categories)
+    let selected=db.scalar("SELECT count(*) FROM messages WHERE id IN (SELECT value FROM json_each(?1)) AND (?2='' OR account=?2)",[messages.clone(),b.account.clone()])?
+    if selected!=b.messages.len() { return .Err("Message missing or outside the selected account") }
+    if db.scalar("SELECT count(*) FROM categories WHERE id IN (SELECT value FROM json_each(?))",[categories.clone()])?!=b.categories.len() { return .Err("Category not found") }
+    let source="SELECT json_object('message_id',message,'category_id',category,'rule_id',rule,'priority',priority,'rule_name',rule_name,'rule_revision',rule_revision,'assigned',json(CASE WHEN assigned THEN 'true' ELSE 'false' END)) AS src FROM category_sources WHERE message=m.value AND category=c.value ORDER BY priority,rule"
+    let fields="'message_id',m.value,'category_id',c.value,'revision',coalesce(l.revision,0),'manual',l.decision,'before',coalesce(l.assigned,0),'after',c.value IN (SELECT value FROM json_each(?3)),'sources',json((SELECT json_group_array(json(src)) FROM ($source)))"
+    db.query("SELECT json_object($fields) FROM json_each(?1) m CROSS JOIN json_each(?2) c LEFT JOIN category_links l ON l.message=m.value AND l.category=c.value ORDER BY m.key,c.key",[move messages,move categories,std.json.encode(b.add)])
+}
+
+priv fn category_why(cell:std.json.Cursor) -> Result<(str,str),str> {
+    let sources=field_json(cell,"sources")
+    let winner=std.json.Cursor.new(sources).index(0) ?? std.json.Cursor.new("null")
+    let manual=match field_json(cell,"manual") { "0" => "false","1" => "true",_ => "null" }
+    let reason=if manual=="true" { "Manual inclusion" } else if manual=="false" { "Manual exclusion" }
+        else if arg(winner,"rule_id").is_empty() { "No category rule source" }
+        else {
+            let action=if opt(winner,"assigned") { "Added" } else { "Removed" }
+            "$action by ${arg(winner,"rule_name")}"
+        }
+    let explanation=object([field("message_id",arg(cell,"message_id")),field("category_id",arg(cell,"category_id")),
+        "\"assigned\":${numeric(cell,"before",0)==1}","\"manual_decision\":$manual","\"winner\":${json_text(winner)?}","\"sources\":$sources"])
+    .Ok((move reason,move explanation))
+}
+
+priv fn category_inspect(db:Store,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let b=category_selection(req,account)?
+    let rows=category_cells(db,b)?
+    let cmd=arg(req,"cmd")
+    if cmd=="ExplainCategoryMembership" {
+        let (_,explanation)=category_why(std.json.Cursor.new(rows[0]))?
+        return .Ok(payload("CategoryMembershipExplanation","explanation",explanation))
+    }
+    let assigned:Map<str,u64> = Map.new()
+    let effects:Vec<str> = []
+    let added=0u64
+    let removed=0u64
+    for row in rows {
+        let cell=std.json.Cursor.new(row)
+        let id=arg(cell,"category_id")
+        let before=numeric(cell,"before",0)==1
+        let after=numeric(cell,"after",0)==1
+        if before {
+            let n=assigned.lookup(id) ?? 0
+            assigned.insert(id.clone(),n+1)
+        }
+        if cmd=="GetCategoryMemberships" { continue }
+        if before && !after { removed+=1 }
+        if !before && after { added+=1 }
+        let (reason,_)=category_why(cell)?
+        effects.push(object([field("message_id",arg(cell,"message_id")),field("category_id",id),"\"before\":$before","\"after\":$after",field("reason",reason)]))
+    }
+    if cmd=="GetCategoryMemberships" {
+        let states:Vec<str> = []
+        for id in b.categories {
+            let n=assigned.lookup(id) ?? 0
+            states.push(object([field("category_id",id),"\"selected_messages\":${b.messages.len()}","\"assigned_messages\":$n"]))
+        }
+        return .Ok(payload("CategoryMembershipStates","states",array(states)))
+    }
+    b.version=sha256(array(rows))?
+    let token=issue_review(db,"membership",std.json.encode(b),600)?
+    let preview=object(["\"effects\":${array(effects)}","\"category_ids\":${std.json.encode(b.categories)}","\"message_count\":${b.messages.len()}",
+        "\"added\":$added","\"removed\":$removed",field("preview_token",token)])
+    .Ok(payload("CategoryMembershipPreview","preview",preview))
+}
+
+priv fn write_assignments(db:Store,snapshot:str,id:str) -> Result<(),str> needs { Platform } {
+    let sql="INSERT INTO category_manual(message,category,decision,revision) SELECT json_extract(value,'$.message_id'),json_extract(value,'$.category_id'),json_extract(value,'$.after'),json_extract(value,'$.revision')+1 FROM json_each(?) WHERE 1 ON CONFLICT(message,category) DO UPDATE SET decision=excluded.decision,revision=excluded.revision"
+    db.exec(sql,[snapshot.clone()])?
+    db.exec("DELETE FROM category_undo WHERE expires<unixepoch()",[])?
+    db.exec("INSERT INTO category_undo(id,expires,snapshot) VALUES(?,unixepoch()+60,?)",[id.clone(),snapshot.clone()])
+}
+
+priv fn category_apply(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let dry=opt(req,"dry_run")
+    let spec=take_review(db,"membership",arg(req,"preview_token"),!dry)?
+    let b=std.json.decode<CategoriesSelected>(spec) ?? return .Err("Invalid preview")
+    let rows=category_cells(db,b)?
+    if sha256(array(rows))?!=b.version { return .Err("Category memberships changed after preview. Preview again.") }
+    let added=0u64
+    let removed=0u64
+    let updates:Vec<str> = []
+    for row in rows {
+        let cell=std.json.Cursor.new(row)
+        if field_json(cell,"manual")==field_json(cell,"after") { continue }
+        updates.push(row.clone())
+        if numeric(cell,"before",0)!=numeric(cell,"after",0) {
+            if numeric(cell,"after",0)==1 { added+=1 } else { removed+=1 }
+        }
+    }
+    let id=""
+    if !dry && !updates.is_empty() {
+        id=new_id()?
+        db.exec("BEGIN IMMEDIATE",[])?
+        db.finish(write_assignments(db,array(updates),id))?
+    }
+    .Ok(data("CategoryMembershipApplied","${field("mutation_id",id)},\"added\":$added,\"removed\":$removed"))
+}
+
+priv fn category_undo(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let id=arg(req,"mutation_id")
+    let rows=db.one("SELECT snapshot FROM category_undo WHERE id=? AND expires>=unixepoch()",[id.clone()])? ?? return .Err("Undo expired or already used")
+    let condition="FROM category_manual m JOIN json_each(?1) s ON m.message=json_extract(s.value,'$.message_id') AND m.category=json_extract(s.value,'$.category_id') AND m.revision=json_extract(s.value,'$.revision')+1"
+    let restored=db.scalar("SELECT count(*) $condition",[rows.clone()])?
+    let skipped=db.scalar("SELECT json_array_length(?)",[rows.clone()])?-restored
+    if !opt(req,"dry_run") {
+        db.exec("BEGIN IMMEDIATE",[])?
+        let sql="WITH valid AS (SELECT m.rowid AS row,json_extract(s.value,'$.manual') AS prior $condition) UPDATE category_manual AS target SET decision=valid.prior,revision=revision+1 FROM valid WHERE target.rowid=valid.row"
+        let result=db.exec(sql,[rows.clone()])
+        if result is .Ok { result=db.exec("DELETE FROM category_undo WHERE id=?",[id.clone()]) }
+        db.finish(result)?
+    }
+    .Ok(data("CategoryMembershipUndone","\"restored\":$restored,\"skipped\":$skipped"))
+}
+
+priv fn category_request(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    match arg(req,"cmd") {
+        "ListCategories" => category_list(e.db,"",account)
+        "ListCategoryMessages" => category_messages(e.db,req,account)
+        "PreviewCategoryName" | "CreateCategory" | "RenameCategory" => category_name(e.db,req)
+        "GetCategoryMemberships" | "PreviewCategoryMembership" | "ExplainCategoryMembership" => category_inspect(e.db,req,account)
+        "ApplyCategoryMembership" => category_apply(e.db,req)
+        "UndoCategoryMembership" => category_undo(e.db,req)
+        "PreviewDeleteCategory" | "DeleteCategory" => category_delete(e.db,req)
+        _ => .Err("Unknown category operation")
+    }
+}

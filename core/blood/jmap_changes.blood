@@ -1,0 +1,127 @@
+namespace mxr
+
+priv fn jmap_recipients(addresses: Vec<str>) -> str {
+    let values: Vec<str> = []
+    for addr in addresses { values.push(object([field("email",addr)])) }
+    array(values)
+}
+
+priv fn jmap_identity(s: Jmap, email: str) -> Result<str,str> needs { Platform } {
+    let response = match s.one("Identity/get",[]) {
+        .Ok(raw) => move raw
+        .Err(reason) => {
+            if reason.ends_with(": unknownMethod") { return .Ok("") }
+            return .Err(move reason)
+        }
+    }
+    let identities = std.json.Cursor.new(response).field("list") ?? return .Err("Invalid identity list")
+    while (identities.next_elem() ?? return .Err("Invalid identity")) is .Some(item) {
+        if lower(arg(item,"email")) == lower(email) { return .Ok(arg(item,"id")) }
+    }
+    .Err("The JMAP account has no matching sender identity")
+}
+
+priv fn jmap_upload(s: Jmap, kind: str, name: str, bytes: [u8]) -> Result<str,str> needs { Platform } {
+    let url = s.blob_url(s.upload,"",name,kind)?
+    let http = Http { url: move url, authorization: s.auth.clone(), media_type: kind.clone() }
+    let raw = http.request(bytes)?
+    let response = std.json.Cursor.new(raw.view_of())
+    let id = arg(response,"blobId")
+    if id.is_empty() || arg(response,"accountId") != s.mail_id || numeric(response,"size",MESSAGE_LIMIT+1) != bytes.len() { return .Err("Invalid JMAP blob upload receipt") }
+    .Ok(object([field("blobId",id),field("type",kind),field("name",name)]))
+}
+
+priv fn jmap_keywords(flags: u32, keywords: Vec<str>) -> str {
+    let fields: Vec<str> = []
+    if flags & 1 != 0 { fields.push("\"\u{24}seen\":true") }
+    if flags & 2 != 0 { fields.push("\"\u{24}flagged\":true") }
+    if flags & 4 != 0 { fields.push("\"\u{24}draft\":true") }
+    if flags & 128 != 0 { fields.push("\"\u{24}answered\":true") }
+    for word in keywords { fields.push("${quote(word)}:true") }
+    object(fields)
+}
+
+priv fn jmap_creation(s: Jmap, account: Account, draft: Outgoing, mime: str, folder: str) -> Result<str,str> needs { Platform } {
+    let (headers,_) = parse_headers(mime)
+    let mid = thread_key(header(headers,"message-id"))
+    let fields: Vec<str> = [
+        field("subject",draft.subject),
+        "\"mailboxIds\":{${quote(folder)}:true}",
+        "\"keywords\":${jmap_keywords(5,[])}",
+        "\"messageId\":[${quote(mid)}]",
+        "\"from\":${jmap_recipients([account.email.clone()])}",
+        "\"to\":${jmap_recipients(draft.to)}",
+        "\"cc\":${jmap_recipients(draft.cc)}",
+        "\"textBody\":[{\"partId\":\"text\",\"type\":\"text/plain\"}]",
+        "\"bodyValues\":{\"text\":{\"value\":${quote(draft.body)}}}"
+    ]
+    if !draft.in_reply_to.is_empty() { fields.push("\"inReplyTo\":[${quote(thread_key(draft.in_reply_to))}]") }
+    if !draft.references.is_empty() {
+        let ids: Vec<str> = []
+        for id in draft.references { ids.push(thread_key(id)) }
+        fields.push("\"references\":${std.json.encode(ids)}")
+    }
+    let files: Vec<str> = []
+    for file in draft.attachments {
+        let bytes = unbase64(file.data)?
+        files.push(jmap_upload(s,file.mime_type,file.filename,bytes.view_of())?)
+    }
+    if !draft.calendar.is_empty() { files.push(jmap_upload(s,"text/calendar; method=REPLY","reply.ics",draft.calendar)?) }
+    if !files.is_empty() { fields.push("\"attachments\":${array(files)}") }
+    .Ok(object(fields))
+}
+
+priv fn jmap_send(account: Account, draft: Outgoing, list: Vec<str>, mime: str) -> Result<(),str> needs { Platform } {
+    let s = jmap_session(account.sync)?
+    s.mailboxes()?
+    let identity = jmap_identity(s,account.email)?
+    let sent = s.box_id(role_of(s.folders,"Sent"))?
+    let drafts = match s.box_id(role_of(s.folders,"Drafts")) {
+        .Ok(value) => move value
+        .Err(_) => sent.clone()
+    }
+    let email = jmap_creation(s,account,draft,mime,drafts)?
+    let create = jmap_call("Email/set",s.mail_id,["\"create\":{\"message\":$email}"],"create")
+    let envelope = "{\"mailFrom\":{${field("email",account.email)}},\"rcptTo\":${jmap_recipients(list)}}"
+    let submission: Vec<str> = [field("emailId","#message"),"\"envelope\":$envelope"]
+    if !identity.is_empty() { submission.push(field("identityId",identity)) }
+    let filing = "{\"mailboxIds\":{${quote(sent)}:true},\"keywords\":${jmap_keywords(1,[])}}"
+    let submit = jmap_call("EmailSubmission/set",s.submit_id,[
+        "\"create\":{\"submission\":${object(submission)}}",
+        "\"onSuccessUpdateEmail\":{\"#submission\":$filing}"
+    ],"submit")
+    let result = s.call([move create,move submit],true)?
+    let first = jmap_result(result,"Email/set","create")?
+    let created = std.json.Cursor.new(first)
+    if arg(created,"accountId") != s.mail_id { return .Err("Invalid JMAP email account") }
+    if (created.opt_field("notCreated") ?? return .Err("Invalid JMAP creation response")) is .Some(errors) && field_json(errors,"message") != "null" {
+        return .Err("JMAP rejected email creation")
+    }
+    let last = jmap_result(result,"EmailSubmission/set","submit")?
+    let receipt = std.json.Cursor.new(last)
+    if arg(receipt,"accountId") != s.submit_id { return .Err("Unexpected submission account") }
+    let accepted = receipt.field("created") ?? return .Err("JMAP rejected the submission")
+    let submitted = accepted.field("submission") ?? return .Err("Missing submission receipt")
+    if arg(submitted,"id").is_empty() { return .Err("Invalid submission ID") }
+    .Ok(())
+}
+
+priv fn jmap_mutate(account: Account, before: Envelope, after: Envelope) -> Result<(),str> needs { Platform } {
+    let s = jmap_session(account.sync)?
+    let patch: Vec<str> = []
+    if before.flags != after.flags || before.keywords != after.keywords {
+        patch.push("\"keywords\":${jmap_keywords(after.flags,after.keywords)}")
+    }
+    if before.label_provider_ids != after.label_provider_ids {
+        s.mailboxes()?
+        let boxes: Vec<str> = []
+        for name in after.label_provider_ids { boxes.push("${quote(s.box_id(name)?)}:true") }
+        if boxes.is_empty() { return .Err("A message needs a mailbox") }
+        patch.push("\"mailboxIds\":${object(boxes)}")
+    }
+    if patch.is_empty() { return .Ok(()) }
+    let result = s.one("Email/set",["\"update\":{${quote(before.uid)}:${object(patch)}}"])?
+    let status = std.json.Cursor.new(result).field("updated") ?? return .Err("JMAP update failed")
+    let _ = status.field(before.uid) ?? return .Err("JMAP rejected the message update")
+    .Ok(())
+}

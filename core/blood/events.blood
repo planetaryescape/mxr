@@ -1,0 +1,133 @@
+namespace mxr
+
+priv const CHANGE_LIMIT: u64 = 4096
+
+priv struct Journal {
+    boot: str = ""
+    sequence: u64 = 0
+    entries: Vec<str> = []
+}
+
+priv fn publish(mut j: Journal, event: str, fields: str) {
+    let raw = if fields.is_empty() { object([field("event",event)]) } else { object([field("event",event),fields.clone()]) }
+    if j.sequence >= CHANGE_LIMIT { j.entries[j.sequence%CHANGE_LIMIT] = move raw }
+    else { j.entries.push(move raw) }
+    j.sequence += 1
+}
+
+priv fn since_sequence(j: Journal, cursor: str) -> Option<u64> {
+    let (boot,key) = pair(cursor,":")
+    if boot != j.boot || boot.is_empty() || key.is_empty() { return .None }
+    for c in key.chars() { if c < '0' || c > '9' { return .None } }
+    let n = std.num.parse_u64(key) ?? return .None
+    if n > j.sequence || j.sequence-n > j.entries.len() { return .None }
+    .Some(n)
+}
+
+priv fn changes(j: Journal, since: Option<str>, limit: u64, ipc: bool) -> str {
+    let seq = j.sequence
+    let reset = false
+    if since is .Some(cursor) {
+        if since_sequence(j,cursor) is .Some(n) { seq=n } else { reset=true }
+    }
+    let rows: Vec<str> = []
+    let end = std.num.min(j.sequence,seq+std.num.max(1u64,std.num.min(1024u64,limit)))
+    let bytes: u64 = 0
+    while seq < end {
+        let event = j.entries[seq%CHANGE_LIMIT]
+        if bytes+event.len() > FRAME_LIMIT/2 { break }
+        bytes += event.len()
+        seq += 1
+        rows.push(object(["\"seq\":$seq",field("cursor","${j.boot}:$seq"),"\"event\":$event"]))
+    }
+    let fields: Vec<str> = [
+        field("cursor","${j.boot}:$seq"),field("boot_id",j.boot),
+        "\"events\":${array(rows)}","\"reset_required\":$reset","\"has_more\":${seq < j.sequence}"
+    ]
+    if ipc { fields.push(field("kind","EventChanges")) }
+    object(fields)
+}
+
+priv fn open_events(mut p: Peer, j: Journal, req: HttpRequest) -> Result<(),str> needs { Platform } {
+    let cursor = req.header("last-event-id").trim()
+    if cursor.is_empty() { cursor = req.param("since").trim() }
+    p.socket.send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache, no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n")?
+    p.sse = true
+    p.heartbeat = Platform.seconds()+25
+    p.sequence = j.sequence
+    if !cursor.is_empty() {
+        if since_sequence(j,cursor) is .Some(seq) { p.sequence=seq }
+        else { reset_stream(p.socket,"${j.boot}:${j.sequence}")? }
+    }
+    .Ok(())
+}
+
+priv fn reset_stream(socket: Stream, cursor: str) -> Result<(),str> needs { Platform } {
+    let body = object([field("cursor",cursor),field("reason","cannot_calculate_changes")])
+    socket.send("event: reset\nid: $cursor\ndata: $body\n\n")
+}
+
+priv fn stream_event(p: Peer, j: Journal, seq: u64, event: str) -> Result<(),str> needs { Platform } {
+    let frame = std.bytes.Bytes.new()
+    if p.sse {
+        frame.push_str("id: ${j.boot}:$seq\nevent: daemon\ndata: $event\n\n")
+    } else {
+        let text = "{\"id\":0,\"source\":\"daemon\",\"payload\":{\"type\":\"Event\",${event[1..event.len()]}}"
+        if text.len() > FRAME_LIMIT { return .Err("Event exceeds frame limit") }
+        frame.push_u32_be(text.len().to_u32())
+        frame.push_str(text)
+    }
+    if Platform.offer(p.socket.fd,frame.view_of()) != 0 { return .Err("Client fell behind event stream") }
+    .Ok(())
+}
+
+priv fn flush_events(mut p: Peer, j: Journal, now: i64,e:Engine) -> Result<(),str> needs { Platform } {
+    if !p.sse && p.source.is_empty() { p.sequence=j.sequence; return .Ok(()) }
+    let pending = j.sequence-p.sequence
+    if pending > j.entries.len() {
+        if p.sse { reset_stream(p.socket,"${j.boot}:${j.sequence}")? }
+        else { stream_event(p,j,j.sequence,"{\"event\":\"EventsLagged\",\"skipped\":$pending}")? }
+        p.sequence=j.sequence
+    }
+    while p.sequence < j.sequence {
+        let event = j.entries[p.sequence%CHANGE_LIMIT]
+        p.sequence += 1
+        if scoped_source(p.source) {
+            let profile=e.cfg.access.profiles.lookup(p.source) ?? return .Err("Client profile removed")
+            let filtered=allowed_event(e,profile,event)?
+            if !filtered.is_empty() { stream_event(p,j,p.sequence,filtered)? }
+        } else { stream_event(p,j,p.sequence,event)? }
+    }
+    if p.sse && p.heartbeat <= now {
+        if Platform.offer(p.socket.fd,": ping\n\n") != 0 { return .Err("Event stream closed") }
+        p.heartbeat=now+25
+    }
+    .Ok(())
+}
+
+priv fn broadcast(mut peers: Vec<Peer>, e:Engine) needs { Platform } {
+    let now = Platform.seconds()
+    let i: u64 = 0
+    while i < peers.len() {
+        if flush_events(mut peers[i],e.journal,now,e) is .Err {
+            let p = peers.swap_remove(i) ?? break
+            p.socket.close()
+        } else { i += 1 }
+    }
+}
+
+test "event replay resumes exactly after a cursor and rejects missing history" {
+    let j = Journal { boot:"worker" }
+    publish(mut j,"MailChanged","")
+    publish(mut j,"ContactsRefreshed","")
+    let page = changes(j,.Some("worker:0"),1,true)
+    let reply = std.json.Cursor.new(page)
+    assert opt(reply,"has_more") && !opt(reply,"reset_required")
+    assert arg(reply,"cursor") == "worker:1" && page.contains("MailChanged") && !page.contains("ContactsRefreshed")
+    assert since_sequence(j,"other:2") is .None && since_sequence(j,"worker:3") is .None
+    for _ in 0..4096 { publish(mut j,"MailChanged","") }
+    assert since_sequence(j,"worker:1") is .None
+    assert since_sequence(j,"worker:2") is .Some
+    let snap = changes(j,.None,1024,true)
+    assert snap.contains("\"events\":[]") && snap.contains("\"reset_required\":false")
+}

@@ -1,0 +1,43 @@
+namespace mxr
+
+priv fn rail_quiet(db:Store,account:str,d:Desk) -> Result<u64,str> needs { Platform } {
+    let active:Vec<str> = []
+    for group in [d.owed.clone(),d.waiting.clone(),d.fresh.clone()] {
+        for row in group { if row.lane!="waiting" || row.back!=0 { active.push(row.thread.clone()) } }
+    }
+    let sql="SELECT count(DISTINCT f.thread) FROM open_modes f WHERE f.mode='messages' AND (?1='' OR f.account=?1) AND f.thread NOT IN (SELECT value FROM json_each(?2)) AND NOT EXISTS(SELECT 1 FROM desk_dismissals d WHERE d.thread=f.thread AND d.account=f.account AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.thread=d.thread AND m.account=d.account AND m.id NOT IN (SELECT value FROM json_each(d.ids))))"
+    db.scalar(sql,[account.clone(),std.json.encode(active)])
+}
+
+priv fn more_links() -> str {
+    let rows:Vec<str> = []
+    for (id,name,key) in [("screener","Screener","g S"),("snoozed","Snoozed",""),("invites","Invites","g v"),("deliveries","Deliveries",""),("subscriptions","Subscriptions",""),("drafts","Drafts","g d"),("sent","Sent","g t"),("starred","Starred","g s"),("all_mail","All mail","g a")] {
+        let fields:Vec<str> = [field("id",id),field("name",name)]
+        add_text(mut fields,"key",key)
+        if id=="screener" { fields.push(field("note","Every sender you've decided on. A new sender is asked about on their row.")) }
+        rows.push(object(fields))
+    }
+    array(rows)
+}
+
+priv fn get_rail(db:Store,account:str,d:Desk,due:u64,updates:u64,now:i64) -> Result<str,str> needs { Platform } {
+    let entries:Vec<str> = []
+    let badge=d.turns.len()+due
+    let quiet=rail_quiet(db,account,d)?
+    for g in guide_catalog() {
+        let id=g.mode
+        let group=if id=="now" { "home" } else { "modes" }
+        let key=if id=="now" { "g h" } else { mode_key(id) }
+        let fields:Vec<str> = [field("id",id),field("name",g.name),field("group",group),field("key",key),field("status","built"),field("header",g.header)]
+        match id {
+            "now"=>{ fields.push("\"count\":$badge"); fields.push("\"badge\":$badge") }
+            "messages"=>{ fields.push("\"count\":${d.turns.len()}"); fields.push("\"quiet\":$quiet") }
+            "todo"=>fields.push("\"count\":$due")
+            "updates"=>fields.push("\"count\":$updates")
+            _=>()
+        }
+        entries.push(object(fields))
+    }
+    entries.push(object([field("id","inbox"),field("name","Inbox"),field("key","g i"),field("group","lens"),field("status","built"),field("header","Everything, newest first. The modes hold the same mail, sorted.")]))
+    .Ok(payload("Rail","rail",object([field("generated_at",format_date(now,0)),"\"entries\":${array(entries)}","\"more\":${more_links()}"])))
+}

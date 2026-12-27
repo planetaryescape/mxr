@@ -1,0 +1,88 @@
+namespace mxr
+
+pub struct Store {
+    db: i64
+}
+
+pub fn Store.open(path: str) -> Result<Store, str> needs { Platform } {
+    let db = Platform.db_open(path)
+    if db == 0 { return .Err("Cannot open the mail database") }
+    .Ok(Store { db })
+}
+
+pub fn Store.close(move s: Store) needs { Platform } { Platform.db_close(s.db) }
+
+priv fn Store.error(s: Store) -> str needs { Platform } {
+    let msg = std.bytes.Bytes.zeroed(512)
+    let n = Platform.db_error(s.db, mut msg.slice_mut(0, 512))
+    let reason = std.text.from_utf8_lossy(msg.view_of()[0..n.to_u64()])
+    "SQLite: $reason"
+}
+
+priv fn Store.prepare(s: Store, sql: str, args: Vec<str>) -> Result<i64, str> needs { Platform } {
+    let stmt = Platform.prepare(s.db, sql)
+    if stmt == 0 { return .Err(s.error()) }
+    for i in 0..args.len() {
+        if Platform.bind(stmt, (i + 1).to_u32(), args[i]) != 0 {
+            let reason = s.error()
+            Platform.finalize(stmt)
+            return .Err(move reason)
+        }
+    }
+    .Ok(stmt)
+}
+
+pub fn Store.exec(s: Store, sql: str, args: Vec<str>) -> Result<(), str> needs { Platform } {
+    let stmt = s.prepare(sql, args)?
+    defer Platform.finalize(stmt)
+    loop {
+        match Platform.step(stmt) {
+            101 => return .Ok(())
+            100 => continue
+            _ => return .Err(s.error())
+        }
+    }
+}
+
+pub fn Store.query(s: Store, sql: str, args: Vec<str>) -> Result<Vec<str>, str> needs { Platform } {
+    let stmt = s.prepare(sql, args)?
+    defer Platform.finalize(stmt)
+    let rows: Vec<str> = []
+    let column = std.bytes.Bytes.zeroed(256)
+    loop {
+        match Platform.step(stmt) {
+            101 => break
+            100 => {
+                let cap = column.len()
+                let n = Platform.column(stmt, 0, mut column.slice_mut(0, cap))
+                if n < 0 { return .Err("Cannot read database column") }
+                let size = n.to_u64()
+                if size > cap {
+                    column = std.bytes.Bytes.zeroed(size)
+                    if Platform.column(stmt, 0, mut column.slice_mut(0, size)) != n { return .Err("Cannot read database text") }
+                }
+                let text = std.text.from_utf8_slice(column.view_of()[0..size]) ?? return .Err("Invalid database text")
+                rows.push(move text)
+            }
+            _ => return .Err(s.error())
+        }
+    }
+    .Ok(move rows)
+}
+
+pub fn Store.one(s: Store, sql: str, args: Vec<str>) -> Result<Option<str>, str> needs { Platform } {
+    let rows = s.query(sql, args)?
+    if rows.len() > 1 { return .Err("Expected one database record") }
+    .Ok(rows.get_cloned(0))
+}
+
+test "SQLite binds text including quotes and empty strings" {
+    provide { Platform } {
+        let .Ok(db) = Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.exec("create table sample(value text)", []) is .Ok
+        assert db.exec("insert into sample values (?),(?)", ["D'Arcy", ""]) is .Ok
+        assert db.query("select value from sample order by rowid", []) is .Ok(rows) && rows.len() == 2 && rows[0] == "D'Arcy" && rows[1] == ""
+        assert db.exec("insert into nosuch values (1)", []) is .Err
+    }
+}

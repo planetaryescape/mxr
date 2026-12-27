@@ -1,0 +1,191 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Attendee {
+    email: str
+    name: Option<str> = .None
+    uri: Option<str> = .None
+    partstat: Option<str> = .None
+    role: Option<str> = .None
+    rsvp: Option<bool> = .None
+}
+
+@derive(std.Json,Eq)
+priv struct Calendar {
+    method: str = ""
+    component: str = ""
+    uid: str = ""
+    summary: str = ""
+    organizer: str = ""
+    organizer_name: str = ""
+    dtstart: str = ""
+    dtend: str = ""
+    sequence: str = ""
+    stamp: str = ""
+    recurrence: str = ""
+    location: str = ""
+    description: str = ""
+    status: str = ""
+    zone: str = ""
+    end_zone: str = ""
+    rrule: str = ""
+    all_day: bool = false
+    rsvp: bool = false
+    attendees: Vec<Attendee> = []
+    start_utc: Option<i64> = .None
+    end_utc: Option<i64> = .None
+    warnings: Vec<str> = []
+    viewer: str = ""
+    answer: str = ""
+    raw: str = ""
+}
+
+priv fn cal_param(parts: Vec<str>,name: str) -> Option<str> {
+    for i in 1..parts.len() {
+        let (k,v)=pair(parts[i],"=")
+        if lower(k.trim())==name && !v.is_empty() { return .Some(unquote(v.trim())) }
+    }
+    .None
+}
+
+priv fn calendar_value(input: str) -> str {
+    let out=""
+    let escape=false
+    for c in input.chars() {
+        if escape {
+            if c=='n' || c=='N' { out.push("\n") } else { std.text.push_char(mut out,c) }
+            escape=false
+        } else if c=='\\' { escape=true }
+        else { std.text.push_char(mut out,c) }
+    }
+    out
+}
+
+priv fn calendar_escape(input: str) -> str {
+    input.replace("\\","\\\\").replace(";","\\;").replace(",","\\,").replace("\r\n","\n").replace("\r","\n").replace("\n","\\n")
+}
+
+priv fn calendar_time(raw: str,zone: str) -> Option<i64> needs { Platform } {
+    if raw.len()!=8 && raw.len()!=15 && raw.len()!=16 { return .None }
+    for i in 0..raw.len() {
+        if i==8 && raw.byte(i)=='T' || i==15 && raw.byte(i)=='Z' { continue }
+        if !std.text.is_ascii_digit(raw.byte(i)) { return .None }
+    }
+    if raw.len()>8 && raw.byte(8)!='T' || raw.len()==16 && !raw.ends_with("Z") { return .None }
+    let ymd="${raw[0..4]}-${raw[4..6]}-${raw[6..8]}"
+    let date=std.time.parse_date(ymd) ?? return .None
+    let seconds=std.time.days_from_civil(date)*86400
+    if raw.len()==8 { return .Some(seconds) }
+    let hour=number(raw[9..11].clone())
+    let minute=number(raw[11..13].clone())
+    let second=number(raw[13..15].clone())
+    if hour>23 || minute>59 || second>60 { return .None }
+    seconds+=(hour*3600+minute*60+second).to_i64()
+    if raw.ends_with("Z") || zone=="UTC" || zone=="GMT" { return .Some(seconds) }
+    if zone.is_empty() { return .None }
+    let .Ok(chosen)=local_candidate(zone,seconds) else { return .None }
+    .Some(chosen.at)
+}
+
+priv fn cal_email(value: str) -> str {
+    if lower(value).starts_with("mailto:") { return value[7..value.len()].trim() }
+    value.trim()
+}
+
+priv fn cal_line(line: str) -> (str,str) {
+    let quoted=false
+    for i in 0..line.len() {
+        if line.byte(i)=='"' { quoted=!quoted }
+        if !quoted && line.byte(i)==':' { return (line[0..i].clone(),line[i+1..line.len()].clone()) }
+    }
+    ("","")
+}
+
+priv fn calendar_data(text: str) -> Calendar needs { Platform } {
+    let cal=Calendar { raw:text.clone() }
+    let unfolded=text.replace("\r\n","\n").replace("\n ","").replace("\n\t","")
+    let active=false
+    let nested:u64=0
+    for line in unfolded.lines() {
+        let (property,value)=cal_line(line.trim())
+        let parts=split_fields(property,';')
+        if parts.is_empty() { continue }
+        let key=lower(parts[0])
+        if !active {
+            if key=="method" { cal.method=std.text.ascii_upper_str(value) }
+            if key=="begin" && (lower(value)=="vevent" || lower(value)=="vtodo") {
+                cal.component=std.text.ascii_upper_str(value)
+                active=true
+            }
+            continue
+        }
+        if key=="begin" { nested+=1; continue }
+        if key=="end" {
+            if nested>0 { nested-=1; continue }
+            if std.text.ascii_upper_str(value)==cal.component { break }
+        }
+        if nested!=0 { continue }
+        match key {
+            "uid" => {
+                if !cal.uid.is_empty() && cal.uid!=value { cal.warnings.push("fatal: conflicting UID") }
+                cal.uid=calendar_value(value)
+            }
+            "summary" => cal.summary=calendar_value(value)
+            "organizer" => {
+                if !cal.organizer.is_empty() && lower(cal.organizer)!=lower(cal_email(value)) { cal.warnings.push("fatal: conflicting organizer") }
+                cal.organizer=cal_email(value)
+                cal.organizer_name=cal_param(parts,"cn") ?? ""
+            }
+            "dtstart" => {
+                cal.dtstart=move value
+                cal.zone=cal_param(parts,"tzid") ?? ""
+                cal.all_day=cal.dtstart.len()==8 || lower(cal_param(parts,"value") ?? "")=="date"
+            }
+            "dtend" | "due" => { cal.dtend=move value; cal.end_zone=cal_param(parts,"tzid") ?? "" }
+            "recurrence-id" => cal.recurrence=move value
+            "dtstamp" => cal.stamp=move value
+            "description" => cal.description=calendar_value(value)
+            "location" => cal.location=calendar_value(value)
+            "sequence" => cal.sequence=move value
+            "status" => cal.status=move value
+            "rrule" => cal.rrule=move value
+            "attendee" => {
+                if cal.attendees.len()>=4096 { cal.warnings.push("fatal: too many attendees"); break }
+                let person=Attendee { email:cal_email(value),uri:.Some(value.clone()),name:cal_param(parts,"cn"),
+                    partstat:cal_param(parts,"partstat"),role:cal_param(parts,"role") }
+                if cal_param(parts,"rsvp") is .Some(answer) {
+                    person.rsvp=.Some(lower(answer)=="true")
+                    if person.rsvp==.Some(true) { cal.rsvp=true }
+                }
+                cal.attendees.push(move person)
+            }
+            _ => ()
+        }
+    }
+    if cal.end_zone.is_empty() { cal.end_zone=cal.zone.clone() }
+    cal.start_utc=calendar_time(cal.dtstart,cal.zone)
+    cal.end_utc=calendar_time(cal.dtend,cal.end_zone)
+    if !cal.dtstart.is_empty() && cal.start_utc is .None { cal.warnings.push("Start time has no recognized time zone") }
+    cal
+}
+
+priv fn viewer_match(mut cal: Calendar,a: Account) {
+    cal.viewer=""
+    cal.answer=""
+    for viewer in cal.attendees {
+        if !owned_address(a,viewer.email) { continue }
+        if !cal.viewer.is_empty() { cal.viewer=""; cal.answer=""; return }
+        cal.viewer=viewer.email.clone()
+        cal.answer=lower(viewer.partstat.clone() ?? "").replace("-","_")
+    }
+}
+
+test "calendar uses event times rather than VTIMEZONE or alarm fields" {
+    provide { Platform } {
+        let event=calendar_data("BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VTIMEZONE\nDTSTART:19710101T000000\nEND:VTIMEZONE\nBEGIN:VEVENT\nDTSTART;TZID=Europe/London:20260715T170000\nSUMMARY:Part one\\,\n  two\nATTENDEE;CN=\"One: Two\";RSVP=TRUE:mailto:person@example.org\nBEGIN:VALARM\nSUMMARY:Hidden\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR")
+        assert event.summary=="Part one, two" && event.rsvp
+        assert event.attendees[0].name==.Some("One: Two")
+        assert event.start_utc==.Some(Platform.date("2026-07-15T16:00:00Z"))
+        assert calendar_time("20260229","") is .None
+    }
+}

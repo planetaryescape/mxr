@@ -1,0 +1,94 @@
+namespace mxr
+
+priv fn skipped_gist(reason:str) -> str {
+    match reason {
+        "not_people"=>"not from a person, no gist"
+        "not_found"=>"no such conversation"
+        "recently_failed"=>"the model failed on it recently; tried again later"
+        "queue_full"=>"the queue is full; ask again"
+        "not_generated"=>"no gist yet (--generate queues one)"
+        _=>""
+    }
+}
+
+priv fn gist_table(batch:std.json.Cursor,rows:Vec<str>,ids:Vec<str>) -> Result<(),str> needs { std.sys.Stdio } {
+    if arg(batch,"model")=="disabled" { return output("No language model is configured, so there are no gists.") }
+    if arg(batch,"model")=="blocked" && rows.is_empty() { return output("Privacy settings keep conversations from the configured model.") }
+    let lines:Map<str,str> = Map.new()
+    for skip in optional_items(batch,"skipped")? {
+        let c=std.json.Cursor.new(skip)
+        lines.insert(arg(c,"thread_id"),skipped_gist(arg(c,"reason")))
+    }
+    for id in strings(batch,"in_flight") { lines.insert(id.clone(),"being written by the model") }
+    for id in strings(batch,"queued") { lines.insert(id.clone(),"queued for the model") }
+    for row in rows {
+        let c=std.json.Cursor.new(row)
+        let line=arg(c,"gist")
+        if field_json(c,"ask")!="null" { line="asks: ${arg(child_json(c,"ask"),"summary")} · $line" }
+        let source=gist_source(c)
+        if !source.is_empty() { line.push("  ($source)") }
+        lines.insert(arg(c,"thread_id"),terminal_text(line))
+    }
+    for id in ids { if lines.lookup(id) is .Some(line) { output("$id  $line")? } }
+    .Ok(())
+}
+
+priv fn gist_cli(mut s:Stream,ids:Vec<str>,fmt:str,generate:bool,automated:bool) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if ids.is_empty() { return .Err("Specify at least one thread") }
+    let raw=invoke(mut s,"GetThreadGists",["\"thread_ids\":${std.json.encode(ids)}","\"generate\":$generate","\"automated\":$automated"])?
+    let batch=field_json(std.json.Cursor.new(raw),"batch")
+    if fmt=="json" { return output(batch) }
+    let c=std.json.Cursor.new(batch)
+    if fmt=="jsonl" { return print_rows(field_json(c,"gists"),fmt) }
+    let rows=optional_items(c,"gists")?
+    if fmt!="ids" && fmt!="csv" { return gist_table(c,rows,ids) }
+    if fmt=="csv" { output("thread_id,gist,ask,ask_quote,source")? }
+    for row in rows {
+        let item=std.json.Cursor.new(row)
+        let id=arg(item,"thread_id")
+        if fmt=="ids" { output(id)?; continue }
+        let ask=child_json(item,"ask")
+        let quote=arg(child_json(ask,"quote"),"text")
+        output(std.text.join([id.clone(),csv_cell(arg(item,"gist")),csv_cell(arg(ask,"summary")),csv_cell(quote),csv_cell(gist_source(item))],","))?
+    }
+    .Ok(())
+}
+
+priv fn briefing_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    let id=o.word(2)
+    let fmt=o.get("--format")
+    let json=fmt=="json" || fmt=="jsonl"
+    let refresh="\"refresh\":${o.flags.contains("--refresh")}"
+    if op=="gists" { return gist_cli(mut s,more_words(o,2),fmt,o.flags.contains("--generate"),o.flags.contains("--automated")) }
+    if id.is_empty() { return .Err("Specify a thread id or recipient email") }
+    if op=="context" {
+        let raw=invoke(mut s,"GetThreadContext",[field("thread_id",id)])?
+        let context=field_json(std.json.Cursor.new(raw),"context")
+        let gist="null"
+        if !o.flags.contains("--no-ai") {
+            let reply=invoke(mut s,"GetThreadGist",[field("thread_id",id),refresh])?
+            gist=field_json(std.json.Cursor.new(reply),"gist")
+        }
+        if json { return output(object(["\"context\":$context","\"gist\":$gist"])) }
+        return context_display(std.json.Cursor.new(context),std.json.Cursor.new(gist))
+    }
+    let raw=match op {
+        "thread"=>invoke(mut s,"GetThreadBriefing",[field("thread_id",id),refresh])?
+        "recipient"=>invoke(mut s,"GetRecipientBriefing",[field("account_id",cli_owner(mut s,o)?),field("email",id),refresh])?
+        _=>return .Err("Specify briefing thread, recipient, context or gists")
+    }
+    let value=field_json(std.json.Cursor.new(raw),"briefing")
+    if json { return output(value) }
+    let c=std.json.Cursor.new(value)
+    output(arg(c,"body_markdown"))?
+    let citations=optional_items(c,"citations")?
+    if !citations.is_empty() { output("\nCitations:")? }
+    for row in citations {
+        let source=std.json.Cursor.new(row)
+        output("  - msg=${first_text([arg(source,"message_id"),"?"])} \"${terminal_text(arg(source,"quote"))}\"")?
+    }
+    let at=first_chars(arg(c,"generated_at"),16).replace("T"," ")
+    let source=if opt(c,"from_cache") { "[cached]" } else { "[fresh]" }
+    output("\n(generated $at $source)")
+}

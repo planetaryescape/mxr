@@ -1,0 +1,226 @@
+namespace mxr
+
+@derive(std.Json, Eq)
+priv struct Outgoing {
+    id: str = ""
+    account_id: str = ""
+    sender: str = ""
+    revision: u64 = 1
+    created_at: str = ""
+    updated_at: str = ""
+    intent: str = "new"
+    to: Vec<str> = []
+    cc: Vec<str> = []
+    bcc: Vec<str> = []
+    subject: str = ""
+    body: str = ""
+    attachments: Vec<Part> = []
+    managed: Vec<Resource> = []
+    html: Option<str> = .None
+    thread: str = ""
+    original: str = ""
+    in_reply_to: str = ""
+    references: Vec<str> = []
+    calendar: str = ""
+}
+
+priv fn mailbox_address(addr: str) -> bool {
+    if !header_safe(addr) || addr.len() > 254 { return false }
+    let (local,domain) = pair(addr,"@")
+    if local.is_empty() || domain.is_empty() || local.len() > 64 || domain.contains("@") { return false }
+    if local.starts_with(".") || local.ends_with(".") || addr.contains("..") { return false }
+    for b in 0..addr.len() {
+        let c = addr.byte(b)
+        if c <= 32 || c == '<' || c == '>' || c == '"' || c == ',' || c == ';' || c == '\\' || c == '(' || c == ')' || c == ':' { return false }
+    }
+    for label in domain.split(".") {
+        if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return false }
+        for i in 0..label.len() {
+            let b = label.byte(i)
+            if b < 128 && !std.text.is_ascii_alnum(b) && b != '-' { return false }
+        }
+    }
+    true
+}
+
+priv fn recipients(text: str) -> Result<Vec<str>,str> {
+    if !header_safe(text) { return .Err("Recipient contains control characters") }
+    let list: Vec<str> = []
+    if text.trim().is_empty() { return .Ok(move list) }
+    for part in split_fields(text,',') {
+        let addr = part.trim()
+        if addr.contains("<") {
+            let (_,tail) = pair(addr,"<")
+            if !tail.ends_with(">") || tail.contains("<") { return .Err("Invalid recipient") }
+            addr = tail[0..tail.len()-1].clone().trim()
+        }
+        if !mailbox_address(addr) { return .Err("Invalid recipient") }
+        list.push(move addr)
+    }
+    .Ok(move list)
+}
+
+priv fn delivery_list(d: Outgoing) -> Result<Vec<str>,str> {
+    let result: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    for group in [d.to.clone(),d.cc.clone(),d.bcc.clone()] {
+        for addr in group {
+            if !mailbox_address(addr) { return .Err("Invalid recipient") }
+            if seen.insert(lower(addr)) { result.push(addr.clone()) }
+        }
+    }
+    .Ok(move result)
+}
+
+priv fn encode_subject(text: str) -> str {
+    if std.bytes.is_ascii(text) && text.len() <= 68 && !text.contains("=?") { return text.clone() }
+    let chunks: Vec<str> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let end = text.floor_char_boundary(std.num.min(i+42,text.len()))
+        chunks.push("=?UTF-8?B?${std.enc.base64_str(text[i..end],.Standard)}?=")
+        i = end
+    }
+    std.text.join(chunks,"\r\n ")
+}
+
+priv fn wrapped_base64(encoded: str) -> str {
+    let output = ""
+    let i: u64 = 0
+    while i < encoded.len() {
+        let end = std.num.min(i+76,encoded.len())
+        output.push(encoded[i..end])
+        output.push("\r\n")
+        i = end
+    }
+    output
+}
+
+priv fn canonical_body(text: str) -> str {
+    text.replace("\r\n","\n").replace("\r","\n").replace("\n","\r\n")
+}
+
+priv fn encode_content(content_type: str, text: str) -> str {
+    let value = canonical_body(text)
+    let encode = !std.bytes.is_ascii(value) || value.contains("\u{0}")
+    if !encode {
+        for line in value.lines() {
+            if line.len() > 997 { encode = true; break }
+        }
+    }
+    let prefix = "Content-Type: $content_type\r\nContent-Transfer-Encoding: "
+    if encode { return "${prefix}base64\r\n\r\n${wrapped_base64(std.enc.base64_str(value,.Standard))}" }
+    if !value.ends_with("\r\n") { value.push("\r\n") }
+    "${prefix}7bit\r\n\r\n$value"
+}
+
+priv fn mime_type_for(name: str) -> str {
+    let parts = lower(name).split(".")
+    match parts[parts.len()-1] {
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "pdf" => "application/pdf"
+        "gif" => "image/gif"
+        "txt" => "text/plain"
+        "ics" => "text/calendar"
+        "html" | "htm" => "text/html"
+        "csv" => "text/csv"
+        "eml" => "message/rfc822"
+        _ => "application/octet-stream"
+    }
+}
+
+priv fn attachment_mime(part: Part) -> Result<str,str> {
+    let name = basename(part.filename).replace("\"","\\\"")
+    if name.len() > 512 || !header_safe(part.filename) { return .Err("Invalid attachment filename") }
+    let encoded = part.data.clone()
+    let bytes = unbase64(encoded)?
+    if bytes.len() != part.size_bytes { return .Err("Invalid attachment length") }
+    let kind = part.mime_type.clone()
+    if !header_safe(kind) || !kind.contains("/") || kind.contains(";") || kind.len() > 128 { return .Err("Invalid attachment media type") }
+    let disposition=if part.is_inline { "inline" } else { "attachment" }
+    let extra=""
+    if !header_safe(part.content_id) || !header_safe(part.location) { return .Err("Invalid inline asset reference") }
+    if !part.content_id.is_empty() { extra.push("Content-ID: <${part.content_id}>\r\n") }
+    if !part.location.is_empty() { extra.push("Content-Location: ${part.location}\r\n") }
+    .Ok("Content-Type: $kind\r\nContent-Disposition: $disposition; filename=\"$name\"\r\n${extra}Content-Transfer-Encoding: base64\r\n\r\n${wrapped_base64(encoded)}")
+}
+
+priv fn wire_message(account: Account, d: Outgoing, draft: bool) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if !mailbox_address(account.email) || !header_safe(d.subject) { return .Err("Invalid sender or subject") }
+    let _ = delivery_list(d)?
+    let (_,domain) = pair(account.email,"@")
+    let id = new_id()?
+    let text = "From: ${account.email}\r\n"
+    if !d.to.is_empty() { text.push("To: ${std.text.join(d.to,",\r\n ")}\r\n") }
+    if !d.cc.is_empty() { text.push("Cc: ${std.text.join(d.cc,",\r\n ")}\r\n") }
+    if draft && !d.bcc.is_empty() { text.push("Bcc: ${std.text.join(d.bcc,",\r\n ")}\r\n") }
+    if d.to.is_empty() && d.cc.is_empty() && !d.bcc.is_empty() { text.push("To: undisclosed-recipients:;\r\n") }
+    text.push("Subject: ${encode_subject(d.subject)}\r\nDate: ${format_date(Platform.seconds(),1)}\r\nMessage-ID: <$id@$domain>\r\n")
+    if !d.in_reply_to.is_empty() {
+        if !header_safe(d.in_reply_to) || d.in_reply_to.len() > 960 { return .Err("Invalid reply message ID") }
+        text.push("In-Reply-To: ${d.in_reply_to}\r\n")
+    }
+    if !d.references.is_empty() {
+        for item in d.references {
+            if !header_safe(item) || item.len() > 960 { return .Err("Invalid reference") }
+        }
+        text.push("References: ${std.text.join(d.references,"\r\n ")}\r\n")
+    }
+    text.push("MIME-Version: 1.0\r\n")
+    let body = encode_content("text/plain; charset=utf-8",d.body)
+    let remaining: Vec<u64> = []
+    let inline: Vec<u64> = []
+    for i in 0..d.attachments.len() {
+        if d.html is .Some && d.attachments[i].is_inline { inline.push(i) }
+        else { remaining.push(i) }
+    }
+    if d.html is .Some(html) {
+        check_html(html)?
+        let alt="alt-${new_id()?}"
+        let rich=encode_content("text/html; charset=utf-8",html)
+        if !inline.is_empty() {
+            let b="related-${new_id()?}"
+            rich="Content-Type: multipart/related; boundary=\"$b\"\r\n\r\n--$b\r\n$rich"
+            for i in inline { rich.push("\r\n--$b\r\n${attachment_mime(d.attachments[i])?}") }
+            rich.push("\r\n--$b--\r\n")
+        }
+        body="Content-Type: multipart/alternative; boundary=\"$alt\"\r\n\r\n--$alt\r\n$body\r\n--$alt\r\n$rich\r\n--$alt--\r\n"
+    }
+    if remaining.is_empty() && d.calendar.is_empty() {
+        text.push(body)
+    } else {
+        let boundary = "mxr-${new_id()?}"
+        let mode = if remaining.is_empty() { "alternative" } else { "mixed" }
+        text.push("Content-Type: multipart/$mode; boundary=\"$boundary\"\r\n\r\n--$boundary\r\n$body")
+        if !d.calendar.is_empty() {
+            text.push("\r\n--$boundary\r\n")
+            text.push(encode_content("text/calendar; method=REPLY; charset=utf-8",d.calendar))
+        }
+        for i in remaining {
+            let file=d.attachments[i]
+            text.push("\r\n--$boundary\r\n")
+            text.push(attachment_mime(file)?)
+        }
+        text.push("\r\n--$boundary--\r\n")
+    }
+    if text.len() > MESSAGE_LIMIT { return .Err("Message exceeds 64 MiB") }
+    .Ok(move text)
+}
+
+test "recipient parsing rejects header injection and malformed paths" {
+    assert recipients("A <a@example.org>, \"B, C\" <b@example.org>") is .Ok(items) && items.len() == 2
+    assert recipients("a@example.org\r\nBcc: b@example.org") is .Err
+    assert recipients("a@example.org> SIZE=42") is .Err
+    assert recipients("a@example.org, invalid") is .Err
+    assert recipients("josé@example.org") is .Ok
+}
+
+test "MIME folds long and multilingual subjects on character boundaries" {
+    provide { Platform } {
+        let value = "A long multilingual subject with an encoded word 東京 and a final word that crosses lines"
+        let encoded = encode_subject(value)
+        for line in encoded.lines() { assert line.len() <= 76 }
+        assert decode_words(encoded.replace("\r\n","")) == value
+    }
+}

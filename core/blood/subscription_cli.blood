@@ -1,0 +1,45 @@
+namespace mxr
+
+priv fn subscription_line(s:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let amount=arg(child_json(s,"amount"),"display")
+    for row in optional_items(s,"fields")? {
+        let f=std.json.Cursor.new(row)
+        if arg(f,"field")=="amount" && !opt(f,"checked") { amount.push(" ?") }
+    }
+    while amount.char_count()<12 { amount=" $amount" }
+    let next=arg(s,"next_expected")
+    let time=if arg(s,"status")=="ended" || next.is_empty() {
+        "last ${charge_date(date_days(datetime_seconds(arg(s,"last_charge"))?))}"
+    } else {
+        let day=charge_date(date_days(datetime_seconds(next)?))
+        if arg(s,"status")=="overdue" { "overdue since $day" } else { "next $day" }
+    }
+    let title=pad_column(brief_cell(arg(s,"title"),32),32)
+    output("  $title $amount  ${pad_column(arg(s,"cadence"),9)} ${pad_column(time,24)} ${arg(s,"id")}")?
+    for row in optional_items(s,"price_changes")? { output("      price ${terminal_text(arg(std.json.Cursor.new(row),"label"))}")? }
+    if !opt(s,"confirmed") { output("      seen twice; unconfirmed until the next charge")? }
+    .Ok(())
+}
+
+priv fn print_subscriptions(c:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    output(arg(c,"header"))?
+    if !arg(c,"empty_state").is_empty() { output("\n${arg(c,"empty_state")}")? }
+    let totals:Vec<str> = []
+    for row in optional_items(c,"totals")? {
+        let amount=std.json.Cursor.new(row)
+        totals.push("${arg(child_json(amount,"per_month"),"display")} a month, ${arg(child_json(amount,"per_year"),"display")} a year")
+    }
+    if !totals.is_empty() { output("\n${numeric(c,"live",0)} live: ${std.text.join(totals," + ")}")? }
+    for row in optional_items(c,"signals")? { output("  ! ${terminal_text(arg(std.json.Cursor.new(row),"label"))}")? }
+    let rows=optional_items(c,"subscriptions")?
+    for section in ["LIVE","ENDED"] {
+        let shown=false
+        for row in rows {
+            let s=std.json.Cursor.new(row)
+            if (arg(s,"status")=="ended")!=(section=="ENDED") { continue }
+            if !shown { output("\n$section")?; shown=true }
+            subscription_line(s)?
+        }
+    }
+    .Ok(())
+}

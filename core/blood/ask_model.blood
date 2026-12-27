@@ -1,0 +1,149 @@
+namespace mxr
+
+priv const ASK_POLICY:str="asks-r2c-20"
+
+@derive(std.Json)
+priv struct AskZone {
+    kind:str
+    author:Option<str> = .None
+    text:str
+}
+
+@derive(std.Json)
+priv struct AskAmount {
+    zone:u64
+    span:AskSpan
+    minor:i64
+    currency:str
+}
+
+@derive(std.Json)
+priv struct AskDeadline {
+    zone:u64
+    span:AskSpan
+    at:str
+    checked:bool
+}
+
+@derive(std.Json)
+priv struct AskIdentity {
+    zone:u64
+    span:AskSpan
+    kind:str
+    value:str
+}
+
+@derive(std.Json)
+priv struct AskFacts {
+    zones:Vec<AskZone> = []
+    recipient_role:str="unknown"
+    owner_authored:bool=false
+    owner_names:Vec<str> = []
+    owner_addresses:Vec<str> = []
+    predecessor:Option<str> = .None
+    owner_replied_afterwards:bool=false
+    amounts:Vec<AskAmount> = []
+    dates:Vec<AskDeadline> = []
+    references:Vec<AskIdentity> = []
+    template_key:str=""
+}
+
+@derive(std.Json,Eq)
+priv struct AskTags {
+    act:str="information"
+    actor:str="nobody"
+    state:str="pending"
+    action:str="other"
+    amount:Option<u64> = .None
+    due:Option<u64> = .None
+    reference:Option<u64> = .None
+}
+
+@derive(std.Json)
+priv struct AskVote {
+    rule:str
+    tags:AskTags
+}
+
+@derive(std.Json)
+priv struct Reading {
+    kind:str="other"
+    status:str="none"
+    required_fields_present:bool=false
+}
+
+@derive(std.Json)
+priv struct AskUnit {
+    zone:u64
+    span:AskSpan
+    votes:Vec<AskVote> = []
+    tags:Option<AskTags> = .None
+    document:Reading=Reading {}
+    answer:str="nothing"
+}
+
+@derive(std.Json)
+priv struct AskDetail {
+    unit:u64
+    zone:u64
+    span:AskSpan
+    author:Option<str> = .None
+    quote:Option<str> = .None
+    answer:str
+    tags:Option<AskTags> = .None
+    amount:Option<AskAmount> = .None
+    due:Option<AskDeadline> = .None
+    reference:Option<AskIdentity> = .None
+}
+
+@derive(std.Json)
+priv struct AskSummary {
+    message_id:str
+    policy_version:str=ASK_POLICY
+    input_fingerprint:str
+    pending_body:bool
+    units:Vec<AskDetail> = []
+    more_units:bool=false
+}
+
+@derive(std.Json)
+priv struct Asks {
+    id:str
+    account:str
+    hash:str
+    pending:bool
+    facts:AskFacts
+    units:Vec<AskUnit> = []
+    calendar:str="null"
+    html:str="null"
+    attachments:Vec<str> = []
+    verdict:str=""
+}
+
+priv fn ask_quote(asks:Asks,u:AskUnit) -> str {
+    let text=asks.facts.zones[u.zone].text
+    text[u.span.start..u.span.end].clone()
+}
+
+priv fn ask_detail(asks:Asks,i:u64) -> AskDetail {
+    let u=asks.units[i]
+    let result=AskDetail {unit:i,zone:u.zone,span:u.span.clone(),answer:u.answer.clone(),tags:u.tags.clone()}
+    if asks.facts.zones[u.zone].author is .Some(s) && s.len()<=320 { result.author=.Some(s.clone()) }
+    if u.span.end-u.span.start<=2048 { result.quote=.Some(ask_quote(asks,u)) }
+    if u.tags is .Some(t) {
+        if t.amount is .Some(n) { result.amount=.Some(asks.facts.amounts[n].clone()) }
+        if t.due is .Some(n) { result.due=.Some(asks.facts.dates[n].clone()) }
+        if t.reference is .Some(n) && asks.facts.references[n].value.len()<=256 { result.reference=.Some(asks.facts.references[n].clone()) }
+    }
+    move result
+}
+
+priv fn ask_summary(asks:Asks) -> AskSummary {
+    let result=AskSummary {message_id:asks.id.clone(),input_fingerprint:asks.hash.clone(),pending_body:asks.pending}
+    for i in 0..asks.units.len() {
+        if asks.units[i].answer=="nothing" { continue }
+        if result.units.len()>=8 { result.more_units=true; break }
+        result.units.push(ask_detail(asks,i))
+    }
+    move result
+}

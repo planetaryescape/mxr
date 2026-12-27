@@ -1,0 +1,35 @@
+namespace mxr
+
+priv fn parcel_document(d:Shipment,m:Envelope) -> DocumentEntry needs { Platform } {
+    let issuer=if d.merchant.is_empty() { record_issuer(m) } else { d.merchant.clone() }
+    let doc=DocumentEntry {kind:"order",stage:"delivered",origin:"delivery",reason:"a delivered parcel",issuer:issuer.clone(),reference:d.order.clone()}
+    record_fact(mut doc,"issuer",issuer,"delivery",issuer,false)
+    record_fact(mut doc,"reference",d.order,"delivery",d.order,false)
+    if !d.items.is_empty() {
+        let title=d.items[0].name.clone()
+        if d.items.len()>1 { title.push(" and ${d.items.len()-1} more") }
+        record_fact(mut doc,"title",title,"delivery",title,false)
+    }
+    record_fact(mut doc,"delivered_at",format_date(d.delivered,0),"delivery","the delivery tracker",d.source=="schema")
+    doc
+}
+
+priv fn record_deliveries(db:Store,rows:Vec<str>,mut changed:Vec<str>,now:i64) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    for raw in rows {
+        let d=std.json.decode<Shipment>(raw) ?? return .Err("Invalid parcel record")
+        let messages=db.envelopes("SELECT envelope FROM mail_facts f JOIN delivery_messages dm ON dm.message=f.id WHERE dm.delivery=? ORDER BY ts DESC,id DESC",[d.id.clone()])?
+        if messages.is_empty() { continue }
+        let doc=parcel_document(d,messages[0])
+        let key=if d.order.is_empty() { "delivery|${d.id}" } else { "" }
+        let filed=save_record(db,messages[0],doc,"delivery",key,now)?
+        if !changed.contains(d.account) { changed.push(d.account.clone()) }
+        for i in 1..messages.len() {
+            db.exec("INSERT INTO record_messages VALUES(?,?,'shipped','delivery') ON CONFLICT(record,message) DO UPDATE SET stage='shipped'",[filed.id.clone(),messages[i].id.clone()])?
+        }
+    }
+    .Ok(())
+}
+
+priv fn pending_record_deliveries(db:Store) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT d.data FROM deliveries d WHERE d.delivered>0 AND d.dismissed=0 AND NOT EXISTS (SELECT 1 FROM record_values f JOIN delivery_messages dm ON f.message=dm.message WHERE dm.delivery=d.id AND f.source='delivery' AND f.field='delivered_at' AND unixepoch(f.value)=d.delivered) AND NOT EXISTS (SELECT 1 FROM record_messages rm JOIN delivery_messages dm ON rm.message=dm.message JOIN records r ON r.id=rm.record WHERE dm.delivery=d.id AND r.dismissed IS NOT NULL) ORDER BY d.delivered LIMIT 32",[])
+}

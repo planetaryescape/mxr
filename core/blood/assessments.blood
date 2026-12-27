@@ -1,0 +1,166 @@
+namespace mxr
+
+priv const CLASSIFIER_VERSION:str = "r4-1"
+
+priv fn assessment_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS sender_choices(account TEXT NOT NULL,sender TEXT NOT NULL COLLATE NOCASE,choice TEXT NOT NULL,decided INTEGER NOT NULL,PRIMARY KEY(account,sender))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mail_moves(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,mode TEXT NOT NULL,changed INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS assessments(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,home TEXT NOT NULL,also TEXT,entry TEXT NOT NULL,asks INTEGER NOT NULL,task INTEGER NOT NULL,record INTEGER NOT NULL,purpose TEXT NOT NULL,odds TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS assessed_mode ON assessments(account,home)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS classify_pending(account TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS prior_assessments(message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,version TEXT NOT NULL,entry TEXT NOT NULL,PRIMARY KEY(message,version))",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS mode_mail AS SELECT f.*,a.home,a.also,a.entry,a.asks,a.task,a.record,a.purpose,a.odds,json_extract(a.entry,'$.deciding.reason') AS reason,json_extract(a.entry,'$.deciding.rule') AS rule,lower(f.sender) AS email FROM mail_facts f JOIN assessments a ON a.message=f.id",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS new_classification AFTER INSERT ON messages BEGIN INSERT INTO classify_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS dropped_classification AFTER DELETE ON messages BEGIN INSERT INTO classify_pending VALUES(old.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS changed_classification AFTER UPDATE OF envelope,thread,digest ON messages WHEN old.digest!=new.digest OR old.thread!=new.thread OR (json_extract(old.envelope,'$.flags') & 60)!=(json_extract(new.envelope,'$.flags') & 60) BEGIN INSERT INTO classify_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("INSERT INTO classify_pending SELECT DISTINCT m.account FROM messages m LEFT JOIN assessments a ON a.message=m.id WHERE a.message IS NULL OR json_extract(a.entry,'$.policy_version')!=? ON CONFLICT DO NOTHING",[CLASSIFIER_VERSION])
+}
+
+priv fn invalidate_assessments(db:Store,account:str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR IGNORE INTO classify_pending VALUES(?)",[account.clone()])
+}
+
+priv fn home_kind(home:str) -> str {
+    match home {
+        "messages" => "people"
+        "updates" => "paper_trail"
+        "reading" => "reading"
+        _ => "screened_out"
+    }
+}
+
+priv fn kind_home(kind:str) -> str {
+    match kind {
+        "people" | "allow" | "person" => "messages"
+        "paper_trail" | "notices" | "automated" => "updates"
+        "reading" | "feed" | "list" => "reading"
+        "screened_out" | "deny" => "screened_out"
+        _ => ""
+    }
+}
+
+priv fn mode_who(mode:str) -> str {
+    match mode {
+        "messages" => "person"
+        "reading" => "list"
+        "updates" => "machine"
+        _ => "screened_out"
+    }
+}
+
+priv fn sender_reason(mode:str) -> str {
+    match mode {
+        "messages" => "you marked this sender as a person"
+        "updates" => "you moved this sender to Notices"
+        "reading" => "you moved this sender to Newsletters"
+        _ => "you screened this sender out"
+    }
+}
+
+priv struct SenderHistory {
+    written:Set<str> = Set.new()
+    repeating:Set<str> = Set.new()
+    decision:Map<str,str> = Map.new()
+}
+
+priv fn sender_history(db:Store,account:str) -> Result<SenderHistory,str> needs { Platform } {
+    let h=SenderHistory {}
+    let written=db.query("SELECT DISTINCT lower(json_extract(r.value,'$.email')) FROM mail_facts f JOIN json_each(f.recipients) r WHERE account=? AND outbound=1 AND draft=0 AND json_extract(r.value,'$.email') IS NOT NULL",[account.clone()])?
+    for email in written { let _=h.written.insert(email.clone()) }
+    let templates=db.query("SELECT json_array(email,json_group_array(subject)) FROM (SELECT lower(sender) AS email,subject,row_number() OVER(PARTITION BY lower(sender) ORDER BY date DESC,id) AS n FROM mail_facts WHERE account=? AND outbound=0) WHERE n<=30 GROUP BY email HAVING count(*)>=5",[account.clone()])?
+    for row in templates {
+        let c=std.json.Cursor.new(row)
+        let email=c.index(0) ?? return .Err("Missing sender")
+        let subjects=c.index(1) ?? return .Err("Missing subject history")
+        let list=subjects.decode<Vec<str>>() ?? return .Err("Invalid subject history")
+        let unique:Set<str> = Set.new()
+        for s in list { let _=unique.insert(subject_template(s)) }
+        if unique.len()*2<=list.len() { let _=h.repeating.insert(email.as_str() ?? return .Err("Invalid sender")) }
+    }
+    for raw in db.query("SELECT json_object('sender',lower(sender),'choice',choice) FROM sender_choices WHERE account=?",[account.clone()])? {
+        let row=std.json.Cursor.new(raw)
+        h.decision.insert(arg(row,"sender"),arg(row,"choice"))
+    }
+    .Ok(move h)
+}
+
+priv struct Assessment {
+    home:str=""
+    rule:str=""
+    reason:str=""
+    second:str=""
+    other:str=""
+    facts:str="{}"
+    sure:bool=true
+    asks:bool=false
+    addressed:bool=false
+    copied:bool=false
+    written:bool=false
+    empty:bool=false
+    outbound:bool=false
+    recipients:u64=0
+    scores:[f32;5]=[0.0;5]
+    purpose:str=""
+}
+
+priv fn observed_facts(m:Envelope,h:JudgeHeaders,you:Relationship,cached:bool) -> str {
+    let (local,domain)=pair(lower(m.author.email),"@")
+    let shape=if contains_any(local,judge_no_reply_local_parts()) { "no-reply address" }
+        else if role_address(local) { "role address" }
+        else if address_hint(local,domain)!=0 { "notifying or list address" } else { "person-like address" }
+    object([field("sender_shape",shape),"\"has_list_id\":${h.list}","\"has_unsubscribe\":${h.unsubscribe}","\"auto_generated\":${h.generated}","\"bulk\":${h.bulk}","\"templated_sender\":${you.repeating}",
+        "\"written_to\":${you.written}","\"body_cached\":$cached","\"recipients\":${you.recipients}","\"addressed\":${you.addressed}"])
+}
+
+priv fn preliminary(e:Engine,a:Account,m:Envelope,history:SenderHistory,conversation:bool) -> Result<Assessment,str> needs { Platform } {
+    let mail=e.db.mail(m.id)?
+    let headers=judge_headers(mail)?
+    if m.unsubscribe.kind!="None" { headers.unsubscribe=true }
+    let t=judge_text(e.vocabulary,mail)?
+    let email=lower(m.author.email)
+    let you=judge_relationship(a,m,t,headers,history.written.contains(email),history.repeating.contains(email),conversation)
+    let cached=!mail.plain.is_empty() || !mail.html_text.is_empty()
+    let result=Assessment {facts:observed_facts(m,headers,you,cached),empty:!cached,asks:you.asks,addressed:you.addressed,copied:you.copied,written:you.written,
+        recipients:you.recipients,outbound:m.flags&8!=0 || owned_address(a,email)}
+    let signals=observe(e.vocabulary,m,headers,t,you)?
+    let judged=judge_verdict(signals,3,0.0)
+    result.scores=judged.odds
+    if t.billing { result.purpose="billing" }
+    else if t.informs { result.purpose="informational" }
+    else if signals.counts[5]>0 { result.purpose="reply" }
+    let choice=history.decision.lookup(email) ?? ""
+    let moved=e.db.one("SELECT mode FROM mail_moves WHERE message=?",[m.id.clone()])? ?? ""
+    let treatment=e.db.one("SELECT json_object('mode',mode,'name',rule_name) FROM rule_treatments WHERE message=?",[m.id.clone()])? ?? ""
+    if choice=="screened_out" || (!choice.is_empty() && moved.is_empty()) {
+        result.home=choice.clone()
+        result.rule="decision"
+        result.reason=sender_reason(choice)
+    } else if !moved.is_empty() {
+        result.home=moved.clone()
+        result.rule="moved"
+        result.reason="you moved this email"
+    } else if !treatment.is_empty() {
+        let row=std.json.Cursor.new(treatment)
+        result.home=arg(row,"mode")
+        result.rule="custom_rule"
+        result.reason="sorted by rule: ${arg(row,"name")}"
+    } else if e.cfg.deliveries && e.db.scalar("SELECT count(*) FROM delivery_messages m JOIN deliveries d ON d.id=m.delivery WHERE m.message=? AND d.dismissed=0",[m.id.clone()])?>0 {
+        result.home="updates"
+        result.rule="delivery"
+        result.reason="delivery update"
+    } else if mail.calendar is .Some {
+        result.home="updates"
+        result.rule="invite"
+        result.reason="calendar invite"
+    } else {
+        result.home=judge_mode(judged.winner)
+        result.rule=judge_rule(judged.reason)
+        result.reason=judge_reason(judged.reason,headers,you.written)
+        result.sure=judged.sure
+        if judged.second<3 && (judged.second!=0 || you.addressed && (you.recipients<=e.cfg.large_thread || you.asks)) {
+            result.second=judge_mode(judged.second)
+            result.other=object([field("home",result.second),field("rule",judge_rule(judged.secondary)),field("reason",judge_reason(judged.secondary,headers,you.written))])
+        }
+    }
+    .Ok(move result)
+}

@@ -1,0 +1,56 @@
+namespace mxr
+
+priv fn print_record_answer(r:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if field_json(r,"list")!="null" {
+        let list=child_json(r,"list")
+        output(terminal_text(arg(list,"header")))?
+        let start=cycle_day(datetime_seconds(arg(list,"first"))?)?
+        let end=cycle_day(datetime_seconds(arg(list,"last"))?)?
+        output("${charge_date(start)} to ${charge_date(end)}")?
+        let issuer=terminal_text(arg(list,"issuer"))
+        if !issuer.is_empty() { output("Issuer page: mxr records list --issuer \"$issuer\"")? }
+        output("Best match: ${arg(list,"top_record_id")}")?
+        return print_record_rows(list,"list")
+    }
+    let answer=child_json(r,"answer")
+    if field_json(r,"answer")=="null" {
+        let fallback=child_json(r,"fallback")
+        output(terminal_text(arg(fallback,"note")))?
+        let found=child_json(fallback,"answer")
+        if !arg(found,"text").is_empty() { output("\n${terminal_text(arg(found,"text"))}")? }
+        for raw in optional_items(found,"citations")? {
+            let c=std.json.Cursor.new(raw)
+            output("  ${record_day_cli(arg(c,"date"))?}  ${brief_cell(arg(c,"subject"),60)}  ${arg(c,"message_id")}")?
+        }
+        if !arg(fallback,"error").is_empty() { output("Searching all mail failed: ${terminal_text(arg(fallback,"error"))}")? }
+        return .Ok(())
+    }
+    output("${arg(answer,"label")}  ${terminal_text(arg(answer,"value"))}")?
+    let card=child_json(answer,"record")
+    let parts:Vec<str> = []
+    for key in ["issuer","title"] {
+        if !arg(card,key).is_empty() { parts.push(terminal_text(arg(card,key))) }
+    }
+    parts.push(charge_date(cycle_day(datetime_seconds(arg(card,"date"))?)?))
+    output(std.text.join(parts," · "))?
+    print_record_group(card)?
+    let p=child_json(answer,"provenance")
+    if !arg(p,"source_label").is_empty() {
+        let checked=if opt(p,"checked") { "checked" } else { "unchecked" }
+        output("from ${arg(p,"source_label")} · $checked")?
+    }
+    let pdf=arg(child_json(card,"pdf"),"filename")
+    if !pdf.is_empty() { output("PDF: ${terminal_text(pdf)}")? }
+    output("Record ${arg(card,"id")}")?
+    let alternatives:Vec<str> = []
+    for row in optional_items(r,"also")? {
+        let c=std.json.Cursor.new(row)
+        let name=first_text([arg(c,"title"),arg(c,"issuer")])
+        if !arg(c,"reference").is_empty() { name.push(" (${arg(c,"reference")})") }
+        alternatives.push(terminal_text(name))
+    }
+    if !alternatives.is_empty() { output("Also matching: ${std.text.join(alternatives,", ")}")? }
+    let n=numeric(r,"matching",0)
+    if n>1 { output("All $n matches: mxr records ask --all \"${terminal_text(arg(r,"query"))}\"")? }
+    .Ok(())
+}

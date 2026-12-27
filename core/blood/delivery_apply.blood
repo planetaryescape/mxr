@@ -1,0 +1,52 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DeliverySummary {
+    scanned:u64=0
+    created:u64=0
+    updated:u64=0
+    shortlisted:u64=0
+    model_calls:u64=0
+    dry_run:bool=false
+}
+
+priv fn save_shipment(db:Store,m:Envelope,s:DeliverySignal,mut totals:DeliverySummary) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let now=Platform.seconds()
+    let at=std.num.min(now,Platform.date(m.date))
+    let row=Shipment {}
+    if lookup_shipment(db,m.account_id,s,m.thread_id,at)? is .Some(found) {
+        if found.dismissed>0 { return .Ok(()) }
+        totals.updated+=1
+        if totals.dry_run { return .Ok(()) }
+        row=found.clone()
+    } else {
+        let key=s.key.clone()
+        if key.is_empty() {
+            if m.thread_id.is_empty() { return .Ok(()) }
+            key="thread:${m.thread_id}"
+        } else if shipment_by_key(db,m.account_id,key)? is .Some {
+            let tag=item_fingerprint(s.items)
+            if !tag.is_empty() { key.push("|items:$tag") }
+        }
+        totals.created+=1
+        if totals.dry_run { return .Ok(()) }
+        row=Shipment {id:new_id()?,account:m.account_id.clone(),key:move key,created:now,last:at}
+    }
+    merge_shipment(mut row,s,m.thread_id,at,now)
+    store_delivery(db,row)?
+    let kind=if s.stage.is_empty() { "in_transit" } else { s.stage.clone() }
+    db.exec("INSERT INTO delivery_messages VALUES(?,?,?,?) ON CONFLICT(delivery,message) DO UPDATE SET stage=excluded.stage,detected=excluded.detected",[row.id.clone(),m.id.clone(),move kind,"$now"])?
+    invalidate_assessments(db,m.account_id)
+}
+
+
+priv fn shipment_ids(db:Store,id:str) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT message FROM delivery_messages WHERE delivery=? ORDER BY detected,rowid",[id.clone()])
+}
+
+priv fn quiet_at(row:Shipment) -> i64 needs { Platform } {
+    if row.delivered!=0 { return LAST_SECOND }
+    if row.status=="cancelled" { return row.last+86400 }
+    if row.eta_until.is_empty() { return row.last+14*86400 }
+    std.num.max(Platform.date(row.eta_until),row.last)+7*86400
+}

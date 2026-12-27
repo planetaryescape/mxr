@@ -1,0 +1,138 @@
+namespace mxr
+
+priv fn rule_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS rule_treatments(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,rule TEXT NOT NULL,rule_name TEXT NOT NULL,revision TEXT NOT NULL,mode TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS rule_history ON named(json_extract(entry,'$.rule_id')) WHERE collection='rule_logs'",[])
+}
+
+priv fn sorting_action(r:std.json.Cursor) -> Result<str,str> {
+    let actions=r.field("actions") ?? return .Err("Missing rule actions")
+    while (actions.next_elem() ?? return .Err("Invalid actions")) is .Some(a) {
+        if arg(a,"type")=="set_treatment" { return treatment_name(arg(a,"treatment")) }
+    }
+    .Ok("")
+}
+
+priv fn remember_treatment(db:Store,message:str,r:std.json.Cursor,mode:str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR REPLACE INTO rule_treatments(message,rule,rule_name,revision,mode) VALUES(?,?,?,?,?)",[message.clone(),arg(r,"id"),arg(r,"name"),arg(r,"updated_at"),mode.clone()])
+}
+
+priv fn hook_input(db:Store,m:Envelope) -> Result<str,str> needs { Platform } {
+    let mail=db.mail(m.id)?
+    let parts:Vec<str> = []
+    for p in mail.attachments {
+        parts.push(object([field("filename",p.filename),"\"size_bytes\":${p.size_bytes}","\"local_path\":null"]))
+    }
+    .Ok(object([field("id",m.id),"\"from\":${std.json.encode(m.author)}",field("subject",m.subject),field("date",m.date.replace("Z","+00:00")),"\"body_text\":${optional_string(mail.plain)}","\"attachments\":${array(parts)}"]))
+}
+
+priv fn shell_hook(command:str,payload:str) -> Result<(),str> needs {std.sys.Process,std.sys.Clock} {
+    let cmd=std.sys.argv_command(["/bin/sh","-c",command.clone()])
+    let limit=30000000000u64
+    std.sys.timeout(mut cmd,limit)
+    let started=std.sys.Clock.now()
+    let options=std.sys.SpawnOptions {stdin:.Pipe,stdout:.Null,stderr:.Null,own_group:true,reset_sigpipe:true}
+    let child=std.sys.spawn_io(cmd,options) ?? return .Err("Could not launch shell hook")
+    try { child.write_all(payload)? } catch {
+        error => if !(error.kind is .BrokenPipe) { child.abort(); return .Err("Shell hook input failed") }
+    }
+    child.close_stdin()
+    let elapsed=std.sys.Clock.now()-started
+    if elapsed>=limit { child.abort(); return .Err("Shell hook timed out") }
+    let status=child.wait_within(limit-elapsed) ?? { child.abort(); return .Err("Could not wait for shell hook") }
+    if status is .None { child.abort(); return .Err("Shell hook timed out") }
+    let exit=child.wait() ?? return .Err("Shell hook process failed")
+    match exit {
+        .Code {code:0u8} => .Ok(())
+        .Code {code} => .Err("Shell hook returned status $code")
+        _ => .Err("Shell hook was interrupted")
+    }
+}
+
+priv fn rule_action_name(a:std.json.Cursor) -> str {
+    match arg(a,"type") {
+        "mark_read" => "MarkRead"
+        "mark_unread" => "MarkUnread"
+        "archive" => "Archive"
+        "star" => "Star"
+        "trash" => "Trash"
+        "spam" => "Spam"
+        "move" => "Move { label: ${field_json(a,"label")} }"
+        "add_label" => "AddLabel { label: ${field_json(a,"label")} }"
+        "remove_label" => "RemoveLabel { label: ${field_json(a,"label")} }"
+        "shell_hook" => "ShellHook { command: ${field_json(a,"command")} }"
+        _ => "Snooze"
+    }
+}
+
+priv fn run_action(mut e:Engine,m:Envelope,a:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let key=arg(a,"type")
+    let action=match key {
+        "mark_read" => "read"
+        "mark_unread" => "unread"
+        "add_label" => "label"
+        "remove_label" => "unlabel"
+        "star" | "spam" | "trash" | "move" | "archive" => key.clone()
+        "shell_hook" => return shell_hook(arg(a,"command"),hook_input(e.db,m)?)
+        "snooze" => {
+            let req=object([field("cmd","Snooze"),field("message_id",m.id),field("wake_at",format_date(rule_wait(a)?,0))])
+            let _=snooze_request(mut e,std.json.Cursor.new(req),m.account_id)?
+            return .Ok(())
+        }
+        _ => return .Err("Unsupported action")
+    }
+    let change=Change {action:move action,folder:arg(a,"label")}
+    let _=apply_change(mut e,m.account_id,[m.id.clone()],change,false,0)?
+    .Ok(())
+}
+
+priv fn run_rules(mut e:Engine,m:Envelope,rules:Vec<str>) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let matched:Vec<str> = []
+    let actions:Vec<str> = []
+    for text in rules {
+        let r=std.json.Cursor.new(text)
+        let account=arg(r,"account_id")
+        if !opt(r,"enabled") || (!account.is_empty() && account!=m.account_id) { continue }
+        if !rule_test(e.db,r.field("conditions") ?? return .Err("Missing rule condition"),m,0)? { continue }
+        matched.push(text.clone())
+        for raw in json_items(field_json(r,"actions"))? {
+            let a=std.json.Cursor.new(raw)
+            if action_class(arg(a,"type"))=="mail" { actions.push(raw.clone()) }
+        }
+        if has_rule_class(r,"category")? { category_source(e.db,r,[m.id.clone()],false)? }
+    }
+    let winner=sorting_winner(e.db,m,matched)?
+    if !winner.is_empty() {
+        let r=std.json.Cursor.new(winner)
+        remember_treatment(e.db,m.id,r,sorting_action(r)?)?
+    }
+    if actions.is_empty() { return .Ok(()) }
+    let applied:Vec<str> = []
+    let failure=""
+    for raw in actions {
+        let a=std.json.Cursor.new(raw)
+        applied.push(rule_action_name(a))
+        if run_action(mut e,m,a) is .Err(why) { failure=move why; break }
+    }
+    let success=failure.is_empty()
+    let timestamp=format_date(Platform.seconds(),0).replace("Z","+00:00")
+    for text in matched {
+        let r=std.json.Cursor.new(text)
+        let entry=object([field("rule_id",arg(r,"id")),field("rule_name",arg(r,"name")),field("message_id",m.id),"\"actions_applied\":${std.json.encode(applied)}",
+            field("timestamp",timestamp),"\"success\":$success","\"error\":${optional_string(failure)}"])
+        e.db.define("rule_logs",new_id()?,entry)?
+        diagnostic(e.db,Diagnostic {category:"rule",level:if success { "info" } else { "error" },message:m.id.clone(),rule:arg(r,"id"),account:m.account_id.clone(),summary:if success { "Rule applied" } else { "Rule failed" }})?
+    }
+    .Ok(())
+}
+
+priv fn process_rules(mut e:Engine,account:str,row:str) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let rules=rule_list(e.db)?
+    if rules.is_empty() { return .Ok(()) }
+    let ids=e.db.query("SELECT id FROM messages WHERE account=? AND rowid>? ORDER BY rowid",[account.clone(),row.clone()])?
+    for id in ids {
+        let m=e.db.message(id)?
+        run_rules(mut e,m,rules)?
+    }
+    .Ok(())
+}

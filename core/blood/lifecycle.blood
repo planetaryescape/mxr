@@ -1,0 +1,213 @@
+namespace mxr
+
+priv struct Paths {
+    config:str
+    data:str
+    socket:str
+    instance:str
+    marker:str
+    demo:u64=0
+    explicit:bool=false
+}
+
+priv fn profile_paths(demo: bool) -> Result<Paths,str> needs { std.sys.Env,std.sys.Fs } {
+    let home=std.sys.Env.var_non_empty("HOME") ?? "."
+    let instance=std.sys.Env.var_non_empty("MXR_INSTANCE") ?? "mxr-blood"
+    if instance=="." || instance==".." || instance.contains("/") || !header_safe(instance) { return .Err("Invalid MXR_INSTANCE") }
+    let mac=std.os.target() is .MacOs
+    let base=if mac { std.path.join(home,"Library/Application Support") } else { std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(home,".config") }
+    let files=if mac { base.clone() } else { std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? std.path.join(home,".local/share") }
+    let config=std.sys.Env.var_non_empty("MXR_CONFIG_DIR") ?? std.path.join(base,instance)
+    let data=std.sys.Env.var_non_empty("MXR_DATA_DIR") ?? std.path.join(files,instance)
+    let marker=std.path.join(config,"blood-demo-active")
+    let active=profile_file(marker)?.trim()
+    let addr=std.sys.Env.var_non_empty("MXR_DAEMON_ADDR") ?? ""
+    let socket=std.sys.Env.var_non_empty("MXR_SOCKET_PATH") ?? ""
+    if addr.starts_with("unix://") { socket=addr[7..addr.len()].clone() }
+    else if !addr.is_empty() { return .Err("Expected a unix:// daemon address") }
+    let explicit=!socket.is_empty()
+    let messages:u64=0
+    if demo || !active.is_empty() && !explicit {
+        instance="mxr-blood-demo"
+        config=std.path.join(config,"blood-demo")
+        data=std.path.join(data,"blood-demo")
+        messages=std.num.parse_u64(active) ?? 50000
+        socket=""
+    }
+    if socket.is_empty() {
+        let runtime=if mac { data.clone() } else { std.path.join(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp",instance) }
+        socket=std.path.join(runtime,"mxr.sock")
+    }
+    .Ok(Paths { config:move config,data:move data,socket:move socket,instance:move instance,marker:move marker,demo:messages,explicit })
+}
+
+priv fn bridge_secret(dir: str) -> Result<str,str> needs { std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    let path=std.sys.Env.var_non_empty("MXR_BRIDGE_TOKEN_PATH") ?? std.path.join(dir,"bridge-token")
+    let current=profile_file(path)?.trim()
+    if !current.is_empty() { return .Ok(move current) }
+    std.sys.Fs.make_dir_all(dir) ?? return .Err("Could not create the configuration directory")
+    let buf=std.sys.Random.bytes(32) ?? return .Err("Could not create a bridge token")
+    let token=std.enc.hex_str(buf.view_of())
+    write_new(path,token)?
+    .Ok(move token)
+}
+
+priv fn serve_stdio(mut e: Engine,models:std.sync.Channel<ModelTask>,results:std.sync.Channel<ModelReply>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    let peers:Vec<Peer> = [Peer { socket:Stream {fd:-2} }]
+    let fds:[i64;1]=[-2]
+    while Platform.stopped()==0 && !e.shutdown {
+        tick_activity(mut e)?
+        tick_models(mut e,models,results)?
+        tick_signins(mut e)
+        tick_sync(mut e)?
+        tick_job(mut e)?
+        tick_timers(mut e)?
+        broadcast(mut peers,e)
+        if peers.is_empty() { break }
+        if peers[0].socket.offset>=peers[0].socket.buffer.len() {
+            let ready=Platform.wait(fds[0..1],250)
+            if ready == -2 { return .Err("Cannot poll stdin") }
+            if ready<0 { continue }
+        }
+        if exchange(mut e,mut peers[0]) is .Err { break }
+    }
+    .Ok(())
+}
+
+priv fn dial_stdio(path: str) -> Result<(),str> needs { Platform } {
+    let fd=Platform.local(path,0)
+    if fd<0 { return .Err("Cannot open the daemon socket") }
+    defer Platform.close(fd,0)
+    let fds:Vec<i64> = [fd,-2]
+    let buf=std.bytes.Bytes.zeroed(65536)
+    while Platform.stopped()==0 {
+        let ready=Platform.wait(fds.view_of(),250)
+        if ready == -2 { return .Err("Socket poll failed") }
+        if ready<0 { continue }
+        let n=Platform.read(fds[ready.to_u64()],0,mut buf.slice_mut(0,65536))
+        if n<0 { return .Err("Failed to read daemon stream") }
+        if n==0 {
+            if ready==0 { break }
+            let _=Platform.finish_send(fd)
+            fds=[fd]
+            continue
+        }
+        if Platform.send(if ready==0 { -2 } else { fd },0,buf.view_of()[0..n.to_u64()])!=0 { return .Err("Failed to write daemon stream") }
+    }
+    .Ok(())
+}
+
+priv fn running(path: str) -> bool needs { Platform } {
+    let fd=Platform.local(path,0)
+    if fd<0 { return false }
+    Platform.close(fd,0)
+    true
+}
+
+priv fn stop_daemon(paths: Paths) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Fs } {
+    let path=paths.socket
+    let lock=std.path.join(paths.data,"mxr-blood.lock")
+    let fd=Platform.local(path,0)
+    if fd<0 { return .Ok(()) }
+    let s=Stream {fd}
+    defer s.close()
+    let _=invoke(mut s,"DeclareClient",[field("kind","cli"),"\"protocol_version\":$PROTOCOL"])?
+    let identity=invoke(mut s,"GetDaemonIdentity",[])?
+    if arg(std.json.Cursor.new(identity),"daemon_build_id")!="blood" { return .Err("The selected socket belongs to a different mxr build") }
+    let _=invoke(mut s,"Shutdown",[])?
+    for _ in 0..500 {
+        if !running(path) {
+            if !(std.sys.Fs.exists(lock) ?? return .Err("Cannot check the daemon lock")) { return .Ok(()) }
+            let fd=Platform.lock(lock)
+            if fd>=0 { Platform.close(fd,0); return .Ok(()) }
+        }
+        std.time.sleep(std.time.millis(20))
+    }
+    .Err("Timed out stopping mxr")
+}
+
+priv fn start_daemon(paths: Paths,flags: Vec<str>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock } {
+    if running(paths.socket) { return .Ok(()) }
+    std.sys.Fs.make_dir_all(paths.data) ?? return .Err("Cannot create profile data directory")
+    let exe=std.sys.Process.self_path() ?? return .Err("Cannot resolve the daemon executable")
+    let log=std.path.join(paths.data,"daemon.log")
+    let cmd=std.sys.command(exe)
+    cmd.args=["daemon","--foreground"]
+    for flag in flags { cmd.args.push(flag.clone()) }
+    let env:Vec<str> = []
+    for (k,v) in std.sys.Env.vars() {
+        match k {
+            "MXR_DAEMON_ADDR" | "MXR_CONFIG_DIR" | "MXR_DATA_DIR" | "MXR_SOCKET_PATH" => continue
+            "MXR_INSTANCE" | "MXR_FAKE_DATASET" | "MXR_FAKE_MESSAGE_COUNT" | "MXR_FAKE_SPOOL_DIR" | "MXR_SECRETS_PATH" | "MXR_BRIDGE_TOKEN_PATH" => if paths.demo>0 { continue }
+            _ => ()
+        }
+        env.push("$k=$v")
+    }
+    env.push("MXR_CONFIG_DIR=${paths.config}")
+    env.push("MXR_DATA_DIR=${paths.data}")
+    env.push("MXR_SOCKET_PATH=${paths.socket}")
+    if paths.demo>0 {
+        env.push("MXR_INSTANCE=${paths.instance}")
+        env.push("MXR_FAKE_DATASET=demo")
+        env.push("MXR_FAKE_MESSAGE_COUNT=${paths.demo}")
+    }
+    cmd.env=.Some(move env)
+    let opts=std.sys.SpawnOptions {stdin:.Null,stdout:.Null,stderr:.File { path:log.clone(),append:true },own_group:true,detached:true,reset_sigpipe:true}
+    let child=std.sys.spawn_io(cmd,opts) ?? return .Err("Could not start the daemon")
+    let max=if paths.demo>0 { 18000u64 } else { 1500u64 }
+    for _ in 0..max {
+        if running(paths.socket) { break }
+        if Platform.stopped()!=0 {
+            std.sys.IoChild.abort(move child)
+            return .Err("Interrupted while waiting for the daemon")
+        }
+        match try child.try_wait() {
+            .Ok(.None) => ()
+            _ => {
+                let _=try std.sys.IoChild.close_exit(move child)
+                if running(paths.socket) { return .Ok(()) }
+                return .Err("Daemon exited during startup. See $log")
+            }
+        }
+        std.time.sleep(std.time.millis(20))
+    }
+    if !running(paths.socket) {
+        std.sys.IoChild.abort(move child)
+        return .Err("Timed out waiting for the daemon socket. See $log")
+    }
+    let detached=std.sys.IoChild.detach(move child)
+    let pid=match move detached {
+        .Ok(n) => n
+        .Err(std.sys.IoDetachError {child:retry,error:_}) => {
+            std.sys.IoChild.abort(move retry)
+            return .Err("Could not detach the daemon process")
+        }
+    }
+    if pid==0 { return .Err("Invalid daemon pid") }
+    .Ok(())
+}
+
+priv fn daemon_command(paths: Paths,args: Vec<str>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Random,std.sys.Stdio,std.tasks.Tasks } {
+    let options=parse_args(args)?
+    let action=options.word(1)
+    if action=="dial-stdio" { return dial_stdio(paths.socket) }
+    if action=="stop" {
+        if options.flags.contains("--dry-run") { return output(if running(paths.socket) { "Would stop the daemon" } else { "The daemon is stopped" }) }
+        if !options.flags.contains("--confirm") { return .Err("Use daemon stop --dry-run or --confirm") }
+        stop_daemon(paths)?
+        return output("Stopped mxr")
+    }
+    if !action.is_empty() { return .Err("Unknown daemon action '$action'") }
+    let stdio=options.flags.contains("--stdio")
+    let foreground=options.flags.contains("--foreground")
+    if foreground && stdio { return .Err("Choose --foreground or --stdio") }
+    let port=if options.values.contains("--bridge-port") { std.num.parse_u64(options.get("--bridge-port")) ?? return .Err("Invalid bridge port") } else { 0u64 }
+    if port>65535 { return .Err("Invalid bridge port") }
+    if !foreground && !stdio {
+        let flags: Vec<str> = []
+        if options.flags.contains("--no-bridge") { flags.push("--no-bridge") }
+        if port>0 { flags.push("--bridge-port=$port") }
+        return start_daemon(paths,flags)
+    }
+    serve(paths.config,paths.data,if stdio { "" } else { paths.socket.clone() },!options.flags.contains("--no-bridge"),port.to_u16())
+}

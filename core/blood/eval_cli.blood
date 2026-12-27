@@ -1,0 +1,178 @@
+namespace mxr
+
+priv fn eval_rate(row:std.json.Cursor,key:str) -> str {
+    let n=row.f64_or(key,-1.0) ?? -1.0
+    if n<0.0 { return "-" }
+    "${std.text.fmt_f64_fixed(n,1)}%"
+}
+
+priv fn accuracy_table(rows:Vec<str>) -> Result<(),str> needs { std.sys.Stdio } {
+    output("question evaluated  correct  accuracy")?
+    for raw in rows {
+        let c=std.json.Cursor.new(raw)
+        output("${pad_column(arg(c,"question"),8)} ${align_number(field_json(c,"evaluated"),9)} ${align_number(field_json(c,"correct"),8)} ${align_number(eval_rate(c,"accuracy_percent"),9)}")?
+    }
+    .Ok(())
+}
+
+priv fn eval_totals(label:str,c:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    let line=pad_column(label,28)
+    for (key,n) in [("expected",8u64),("found",6u64),("true_positives",5u64),("false_positives",5u64),("false_negatives",5u64)] {
+        line.push(" ${align_number(field_json(c,key),n)}")
+    }
+    output("$line ${align_number(eval_rate(c,"precision_percent"),9)} ${align_number(eval_rate(c,"recall_percent"),7)}")
+}
+
+priv fn eval_ask_table(a:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output("\nWhat emails ask of you (${numeric(a,"emails",0)} emails; a to-do row is found when it matches an expected item by kind)")?
+    output("${pad_column("kind",28)} expected  found    tp    fp    fn precision  recall")?
+    for row in optional_items(a,"kinds")? {
+        let c=std.json.Cursor.new(row)
+        let label=arg(c,"kind")
+        if arg(c,"direction")=="you_promised" { label="you promised: $label" }
+        eval_totals(label,child_json(c,"counts"))?
+    }
+    eval_totals("all kinds",child_json(a,"total"))?
+    output("\nFields of matched items (exact match; a missing value on both sides matches)")?
+    for row in optional_items(a,"fields")? {
+        let c=std.json.Cursor.new(row)
+        output("${pad_column(arg(c,"field"),14)} ${align_number(field_json(c,"pairs"),5)} matched, ${align_number(field_json(c,"exact"),5)} exact (${eval_rate(c,"exact_percent")}): ${numeric(c,"missing",0)} missing, ${numeric(c,"wrong",0)} wrong, ${numeric(c,"spurious",0)} spurious")?
+    }
+    let t=child_json(a,"twins")
+    output("\nDuplicates (two rows for one expected item): ${numeric(a,"duplicates",0)}. Merges (one row for two accounts of one sender): ${numeric(a,"merges",0)}.")?
+    output("Twin pairs, both members right: ${numeric(t,"both_right",0)} of ${numeric(t,"pairs",0)}; of the ${numeric(t,"differing_pairs",0)} pairs that ask different things, ${numeric(t,"differing_both_right",0)}.")?
+    let r=child_json(a,"reply_owed")
+    output("\nReply owed (${numeric(r,"emails",0)} emails; ${arg(r,"projection")})")?
+    eval_totals("reply owed",child_json(r,"counts"))?
+    output("\nSlices")?
+    for row in optional_items(a,"slices")? {
+        let c=std.json.Cursor.new(row)
+        eval_totals("${arg(c,"dimension")} ${arg(c,"value")} (${numeric(c,"emails",0)})",child_json(c,"counts"))?
+    }
+    .Ok(())
+}
+
+priv struct EvalGroup {
+    key:str
+    count:u64=0
+    held:u64=0
+    raw:str
+}
+
+priv fn eval_group_order(a:EvalGroup,b:EvalGroup) -> std.Ordering {
+    if a.count!=b.count { return if a.count>b.count { .Less } else { .Greater } }
+    std.text.cmp(a.key,b.key)
+}
+
+priv fn eval_failures(rows:Vec<str>,full:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    if rows.is_empty() { return output("\nNo mismatches.") }
+    let groups:Vec<EvalGroup> = []
+    let index:Map<str,u64> = Map.new()
+    let widths=[0u64,0u64,0u64,0u64]
+    let names=["scenario","provider_id","expected","actual"]
+    for raw in rows {
+        let c=std.json.Cursor.new(raw)
+        let key=std.text.join([arg(c,"scenario"),arg(c,"question"),arg(c,"expected"),arg(c,"actual")],"\u{0}")
+        let i=groups.len()
+        if full && index.lookup(key) is .Some(slot) { i=slot }
+        else {
+            if full { index.insert(key.clone(),i) }
+            else { for j in 0..4u64 { widths[j]=std.num.max(widths[j],arg(c,names[j]).char_count()) } }
+            groups.push(EvalGroup {key:move key,raw:raw.clone()})
+        }
+        groups[i].count+=1
+        if opt(c,"held_out") { groups[i].held+=1 }
+    }
+    let shown=groups.len()
+    if full {
+        groups.sort_by(eval_group_order)
+        shown=std.num.min(shown,25u64)
+        output("\n${rows.len()} mismatches in ${groups.len()} clusters (same scenario, question, expected and actual answer); the largest $shown:")?
+    } else { output("\n${rows.len()} mismatches")? }
+    for i in 0..shown {
+        let g=groups[i]
+        let c=std.json.Cursor.new(g.raw)
+        let id=terminal_text(arg(c,"provider_id"))
+        let question=arg(c,"question")
+        let line=if full { "${align_number("${g.count}",6)}  ${terminal_text(arg(c,"scenario"))}  $question  expected ${terminal_text(arg(c,"expected"))}  got ${terminal_text(arg(c,"actual"))}" }
+            else { "${pad_column(arg(c,"scenario"),widths[0])}  ${pad_column(id,widths[1])}  ${pad_column(question,6)}  expected ${pad_column(arg(c,"expected"),widths[2])}  got ${pad_column(arg(c,"actual"),widths[3])}" }
+        if full && g.held>0 { line.push("  (${g.held} held out)") }
+        if !arg(c,"reason").is_empty() { line.push("  (${terminal_text(arg(c,"reason"))})") }
+        if !arg(c,"label_review").is_empty() { line.push("  [label is a judgement call]") }
+        if full { line.push("  e.g. $id") }
+        output(line)?
+    }
+    if full { output("Use --format json for every mismatch.")? }
+    .Ok(())
+}
+
+priv fn eval_table(c:std.json.Cursor,rows:Vec<str>) -> Result<(),str> needs { std.sys.Stdio } {
+    if !arg(c,"message").is_empty() { return output(arg(c,"message")) }
+    let set=arg(c,"set")
+    output("Classifier eval, $set set (label schema v${numeric(c,"label_schema_version",0)})")?
+    output("home = ${arg(c,"home_projection")}\n")?
+    accuracy_table(optional_items(c,"questions")?)?
+    if field_json(c,"asks")!="null" { eval_ask_table(child_json(c,"asks"))? }
+    let held=optional_items(c,"held_out_questions")?
+    if !held.is_empty() {
+        output("\nHeld-out phrasings (${numeric(c,"held_out_present",0)} emails; a judge that learned the generator scores lower here)")?
+        accuracy_table(held)?
+    }
+    let n=numeric(c,"present",0)
+    let total=numeric(c,"labelled_in_set",0)
+    output("\n$n of $total labelled emails are in this mailbox; ${numeric(c,"unlabelled",0)} stored emails have no label.")?
+    let pending=numeric(c,"not_placed",0)
+    if pending>0 { output("$pending have no current stored assessment and are not graded on who or home.")? }
+    if n<total && set=="quick" { output("The rest are near-miss twins that are not part of the demo mailbox; the daemon test grades them.")? }
+    eval_failures(rows,set=="full")
+}
+
+priv fn eval_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let format=o.get("--format")
+    let compare=o.get("--compare")
+    if !compare.is_empty() && (format=="csv" || format=="ids") { return .Err("--compare supports table, json and jsonl output") }
+    let set=first_text([o.get("--classify-set"),"quick"])
+    let args:Vec<str> = [field("set",set)]
+    add_text(mut args,"account_id",o.get("--account"))
+    let c=std.json.Cursor.new(invoke(mut s,"ClassifyEval",args)?)
+    let summary=field_json(c,"summary")
+    let mismatches=field_json(c,"mismatches")
+    let fields:Vec<str> = ["\"summary\":$summary","\"mismatches\":$mismatches"]
+    let comparison=""
+    if !compare.is_empty() {
+        let query:Vec<str> = [field("policy_version",compare),"\"limit\":10000"]
+        add_text(mut query,"account_id",o.get("--account"))
+        comparison=field_json(std.json.Cursor.new(invoke(mut s,"ClassifyCompare",query)?),"comparison")
+        fields.push("\"comparison\":$comparison")
+    }
+    if format=="json" { return output(object(fields)) }
+    let rows=json_items(mismatches)?
+    if format=="csv" {
+        output("scenario,provider_id,question,expected,actual,reason")?
+        for row in rows {
+            let r=std.json.Cursor.new(row)
+            let values:Vec<str> = []
+            for key in ["scenario","provider_id","question","expected","actual","reason"] { values.push(csv_cell(arg(r,key))) }
+            output(std.text.join(values,","))?
+        }
+    } else if format=="ids" {
+        let prior=""
+        for row in rows {
+            let id=arg(std.json.Cursor.new(row),"provider_id")
+            if id!=prior { output(id)?; prior=move id }
+        }
+    } else if format=="jsonl" {
+        for row in rows { output(row)? }
+        output(object([fields[0].clone()]))?
+        if !compare.is_empty() { output(object([fields[2].clone()]))? }
+    } else {
+        eval_table(std.json.Cursor.new(summary),rows)?
+        if !compare.is_empty() {
+            let r=std.json.Cursor.new(comparison)
+            if opt(r,"available") {
+                output("${optional_items(r,"changes")?.len()} changed homes among ${numeric(r,"compared",0)} compared against $compare; ${numeric(r,"missing_previous_assessments",0)} have no previous answer; ${numeric(r,"pending_assessments",0)} current assessments pending")?
+            } else { output("Policy ${terminal_text(compare)} is unavailable; retained versions: ${std.text.join(strings(r,"available_versions"),", ")}. Pre-R2 source snapshots are not runtime history.")? }
+        }
+    }
+    .Ok(())
+}

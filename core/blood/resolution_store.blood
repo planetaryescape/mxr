@@ -1,0 +1,73 @@
+namespace mxr
+
+priv fn resolution_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS task_resolutions(todo TEXT NOT NULL REFERENCES todos(id) ON DELETE CASCADE,message TEXT NOT NULL,received INTEGER NOT NULL,offer TEXT NOT NULL,expected TEXT NOT NULL,prior TEXT NOT NULL DEFAULT '',PRIMARY KEY(todo,message))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS resolution_order ON task_resolutions(todo,received DESC,message DESC)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS resolution_queue(todo TEXT NOT NULL REFERENCES todos(id) ON DELETE CASCADE,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,hash TEXT NOT NULL,attempts INTEGER NOT NULL,retry INTEGER NOT NULL,PRIMARY KEY(todo,message))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS due_resolution_jobs ON resolution_queue(retry) WHERE attempts<5",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS open_tasks ON todos(account,state,source)",[])
+}
+
+priv fn current_resolution(db:Store,todo:str) -> Result<str,str> needs { Platform } {
+    .Ok(db.one("SELECT offer FROM task_resolutions WHERE todo=? ORDER BY received DESC,message DESC LIMIT 1",[todo.clone()])? ?? "")
+}
+
+priv fn resolution_version(t:Todo) -> Result<str,str> needs { Platform } {
+    let copy=t.clone()
+    copy.resolution=""
+    copy.surfaced_at=""
+    copy.source_filed_at=""
+    copy.source_unread=.None
+    sha256(std.json.encode(copy))
+}
+
+priv fn resolution_body(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    let mail=db.mail(id)?
+    let text=if mail.plain.trim().is_empty() { visible_page(mail.html,1048576).text } else { mail.plain.clone() }
+    .Ok(read_letter(text,[],true)?.text)
+}
+
+priv fn save_resolution(db:Store,t:Todo,m:Envelope,at:i64,location:str,quote:str,method:str,due:str,words:str) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    if location.is_empty() { return .Ok(()) }
+    let args:Vec<str> = [t.id.clone(),"$at",m.id.clone()]
+    if db.scalar("SELECT EXISTS(SELECT 1 FROM task_resolutions WHERE todo=?1 AND (received,message)>=(CAST(?2 AS INTEGER),?3))",args)?>0 { return .Ok(()) }
+    let offer=""
+    if location!="contradiction" {
+        if quote.is_empty() || quote.char_count()>500 { return .Err("A resolution must include a short source quote") }
+        let id="todo_resolution_${new_id()?.replace("-","")}"
+        let action=if due.is_empty() { "complete" } else { "revise_date" }
+        let fields:Vec<str> = [field("id",id),field("message_id",m.id),field("thread_id",m.thread_id),field("source_date",m.date),field("quote",quote),field("quote_location",location),field("source_method",method),field("action",action),field("status","pending")]
+        if !due.is_empty() {
+            if words.trim().is_empty() || datetime_seconds(due)?<=at { return .Err("The proposal requires evidence of a later due date") }
+            fields.push(field("proposed_due_at",due))
+            fields.push(field("proposed_due_words",words))
+        }
+        offer=object(fields)
+    }
+    db.exec("UPDATE task_resolutions SET offer=json_set(offer,'$.status','superseded') WHERE todo=? AND offer!='' AND json_extract(offer,'$.status')='pending'",[t.id.clone()])?
+    db.exec("INSERT INTO task_resolutions(todo,message,received,offer,expected) VALUES(?,?,?,?,?)",[t.id.clone(),m.id.clone(),"$at",move offer,resolution_version(t)?])
+}
+
+priv fn scan_resolutions(mut e:Engine,account:str) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let db=e.db.clone()
+    let tasks=db.query("SELECT data FROM todos WHERE account=? AND state='open' AND source IS NOT NULL",[account.clone()])?
+    for raw in tasks {
+        let t=decode_todo(raw)?
+        if t.source_date.is_empty() { continue }
+        let time=datetime_seconds(t.source_date)?
+        let sql="WITH possible AS (SELECT id FROM messages WHERE thread=?1 UNION SELECT id FROM mail_catalog WHERE lower(sender)=(SELECT lower(sender) FROM mail_catalog WHERE id=?2) AND ts>=?3) SELECT json_object('id',f.id,'sent',f.outbound) FROM possible p JOIN mail_facts f ON f.id=p.id WHERE f.account=?4 AND f.id!=?2 AND (f.thread=?1 OR f.outbound=0) AND f.flags&48=0 AND f.draft=0 AND (f.ts,f.id)>(CAST(?3 AS INTEGER),?2) AND (f.id IN (SELECT message FROM todo_pending WHERE account=?4) OR ?2 IN (SELECT message FROM todo_pending WHERE account=?4)) ORDER BY f.ts DESC,f.id DESC LIMIT 40"
+        let matches=db.query(sql,[t.thread_id.clone(),t.source_message_id.clone(),"$time",account.clone()])?
+        for row in matches {
+            let c=std.json.Cursor.new(row)
+            let m=db.message(arg(c,"id"))?
+            let sent=field_json(c,"sent")=="1"
+            let at=datetime_seconds(m.date)?
+            let body=resolution_body(db,m.id)?
+            let (where_,quote)=outcome_evidence(t,m.subject,body,at,sent)?
+            if where_.is_empty() { queue_resolution(mut e,t,m.id)?; continue }
+            save_resolution(db,t,m,at,where_,quote,"rule","","")?
+            break
+        }
+    }
+    .Ok(())
+}

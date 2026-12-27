@@ -1,0 +1,204 @@
+namespace mxr
+
+priv fn setting(doc: toml.Value,path: str) -> Option<toml.Value> {
+    let value=doc.clone()
+    for part in path.split(".") { value=value.get(part) ?? return .None }
+    .Some(move value)
+}
+
+priv fn sensitive_setting(key: str) -> bool {
+    match lower(key) {
+        "password" | "secret" | "client_secret" | "token" | "authorization" | "bearer_token" | "api_key" | "refresh_token" | "access_token" => true
+        _ => false
+    }
+}
+
+priv fn merge_settings(base: toml.Value,over: toml.Value) -> toml.Value {
+    let empty:toml.Value = .Table { entries:[] }
+    match over {
+        .Table(entries) => {
+            let merged:Vec<toml.Entry> = []
+            if base is .Table(defaults) {
+                for row in defaults { if over.get(row.key) is .None { merged.push(row.clone()) } }
+            }
+            for row in entries {
+                let key=row.key.clone()
+                let value:toml.Value=if sensitive_setting(key) {
+                    .Str { v:"[redacted]" }
+                } else { merge_settings(base.get(key) ?? empty.clone(),row.value) }
+                merged.push(toml.Entry { key:move key,value:move value })
+            }
+            .Table { entries:move merged }
+        }
+        .Array(items) => {
+            let values:Vec<toml.Value> = []
+            for item in items { values.push(merge_settings(empty,item)) }
+            .Array { items:move values }
+        }
+        _ => over.clone()
+    }
+}
+
+priv fn inline_value(value:toml.Value) -> str {
+    match value {
+        .Str(v) => toml.format_toml_string(v)
+        .DateTime {raw,kind:_} => raw.clone()
+        .Table(rows) => {
+            let fields: Vec<str> = []
+            for row in rows { fields.push("${toml.format_toml_string(row.key)} = ${inline_value(row.value)}") }
+            "{${std.text.join(fields,", ")}}"
+        }
+        .Array(items) => {
+            let fields: Vec<str> = []
+            for item in items { fields.push(inline_value(item)) }
+            "[${std.text.join(fields,", ")}]"
+        }
+        _ => toml.encode_json(value,false)
+    }
+}
+
+priv fn config_toml(doc:toml.Value) -> str {
+    let lines:Vec<str> = []
+    if doc is .Table(entries) {
+        for row in entries { if !(row.value is .Table) { lines.push("${toml.format_toml_string(row.key)} = ${inline_value(row.value)}") } }
+        for row in entries {
+            if row.value is .Table(values) {
+                lines.push("[${toml.format_toml_string(row.key)}]")
+                for v in values { lines.push("${toml.format_toml_string(v.key)} = ${inline_value(v.value)}") }
+                lines.push("")
+            }
+        }
+    }
+    std.text.join(lines,"\n")
+}
+
+priv fn resolve_settings(doc: toml.Value,data_dir: str) -> Result<toml.Value,str> needs { std.sys.Env } {
+    let home=std.sys.Env.var_non_empty("HOME") ?? "."
+    let defaults=toml.parse(DEFAULT_SETTINGS) ?? return .Err("Invalid default configuration")
+    let edits:Vec<toml.EditOp> = []
+    if setting(doc,"general.attachment_dir") is .None { edits.push(config_text("general.attachment_dir",std.path.join(data_dir,"attachments"))) }
+    if setting(doc,"general.download_dir") is .None { edits.push(config_text("general.download_dir",std.path.join(home,"Downloads"))) }
+    for key in ["editor","default_account","download_dir","attachment_dir","safety_policy"] {
+        if std.sys.Env.var("MXR_${std.text.ascii_upper_str(key)}") is .Some(value) { edits.push(config_text("general.$key",value)) }
+    }
+    if std.sys.Env.var_non_empty("MXR_SYNC_INTERVAL") is .Some(interval) {
+        let value=std.num.parse_u64(interval) ?? return .Err("Invalid MXR_SYNC_INTERVAL")
+        edits.push(config_value("general.sync_interval","$value"))
+    }
+    let env=toml.parse(edited_profile("",edits)?) ?? return .Err("Invalid environment override")
+    .Ok(merge_settings(merge_settings(defaults,doc),env))
+}
+
+priv fn setting_key(key: str) -> str {
+    match key {
+        "todos.enabled" => "todo.enabled"
+        "notices.enabled" => "updates.enabled"
+        "newsletters.enabled" => "reading.enabled"
+        _ => key.clone()
+    }
+}
+
+priv fn bool_flag(value:str) -> Result<bool,str> {
+    match lower(value) {
+        "yes" | "on" | "true" | "1" => .Ok(true)
+        "no" | "off" | "false" | "0" => .Ok(false)
+        _ => .Err("Expected yes or no")
+    }
+}
+
+priv fn setting_edit(key: str,value: str,resolved: toml.Value) -> Result<toml.EditOp,str> {
+    if key=="llm.models" {
+        let doc=toml.parse("models = $value") ?? return .Err("Expected a TOML array of model IDs")
+        let models=doc.get_array("models") ?? return .Err("Expected a TOML array of model IDs")
+        let names:Vec<str> = []
+        for item in models {
+            if item is .Str(name) && !name.trim().is_empty() { names.push(name.clone()) } else { return .Err("Expected non-empty model IDs") }
+        }
+        if setting(resolved,"llm.compose.model") is .Some(.Str(compose)) && !names.contains(compose) { return .Err("Keep the compose model in llm.models or clear it first") }
+        return .Ok(config_value(key,std.json.encode(names)))
+    }
+    if key=="llm.compose.model" || key=="llm.fallback.model" {
+        if value.trim().is_empty() { return .Ok(drop_setting(key)) }
+        if key=="llm.compose.model" && setting(resolved,"llm.models") is .Some(models) {
+            let names=std.json.decode<Vec<str>>(toml.encode_json(models,false)) ?? return .Err("Invalid llm.models")
+            if !names.contains(value) { return .Err("Choose one of the configured models") }
+        }
+        return .Ok(config_text(key,value.trim()))
+    }
+    if key=="general.default_account" || key=="general.editor" || key=="render.html_command" { return .Ok(config_text(key,value)) }
+    let defaults=toml.parse(DEFAULT_SETTINGS) ?? return .Err("Invalid configuration defaults")
+    let kind=setting(defaults,key) ?? return .Err("Unknown config key '$key'")
+    match kind {
+        .Str(_) => .Ok(config_text(key,value))
+        .Int(_) => {
+            let integer=std.num.parse_u64(value) ?? return .Err("Expected a non-negative integer")
+            if integer>9223372036854775807 { return .Err("Value too large") }
+            .Ok(config_value(key,"$integer"))
+        }
+        .Bool(_) => .Ok(config_value(key,"${bool_flag(value)?}"))
+        _ => .Err("Use config edit to change $key")
+    }
+}
+
+priv fn config_cli(dir: str,data: str,o: Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Random,std.sys.Clock } {
+    let path=std.path.join(dir,"config.toml")
+    let action=o.word(1)
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    if action=="path" { return output(if json { quote(path) } else { path.clone() }) }
+    let before=profile_file(path)?
+    let doc=toml.parse(before) ?? return .Err("Cannot parse config.toml")
+    let resolved=resolve_settings(doc,data)?
+    if action.is_empty() || action=="show" { return output(if json { toml.encode_json(resolved,false) } else { config_toml(resolved) }) }
+    let key=setting_key(o.word(2))
+    if action=="get" {
+        if setting(resolved,key) is .Some(value) {
+            if !json && value is .Str(v) { return output(v) }
+            return output(toml.encode_json(value,false))
+        }
+        match key {
+            "general.editor" | "general.default_account" | "render.html_command" | "llm.compose.model" | "llm.fallback.model" => return output(if json { "null" } else { "(not set)" })
+            "llm.models" => return output("[]")
+            _ => return .Err("Unknown config key '$key'")
+        }
+    }
+    if action!="edit" && action!="set" { return .Err("Unknown configuration command") }
+    if action=="set" && o.words.len()!=4 { return .Err("Use config set KEY VALUE") }
+    let dry=o.flags.contains("--dry-run")
+    if !dry { std.sys.Fs.make_dir_all(dir) ?? return .Err("Cannot create the profile directory") }
+    let updated=if action=="edit" {
+        if dry { return .Err("Use config show to inspect current settings") }
+        let temp=std.path.join(dir,"config-${new_id()?}.toml")
+        write_new(temp,before)?
+        run_editor(temp,1)?
+        let edited=profile_file(temp)?
+        let _=toml.parse(edited) ?? return .Err("Invalid TOML. Edits kept at $temp")
+        std.sys.Fs.remove(temp) ?? return .Err("Cannot remove the temporary profile")
+        move edited
+    } else {
+        let change=setting_edit(key,o.word(3),resolved)?
+        edited_profile(before,[move change])?
+    }
+    let instance=std.sys.Env.var("MXR_INSTANCE") ?? "mxr"
+    let _=parse_config(dir,instance,updated,profile_file(credential_file(dir))?)?
+    if !dry {
+        write_profile(path,before,updated)?
+        if key.starts_with("llm.") || action=="edit" {
+            if notify_language_settings() is .Err(reason) { std.sys.Stdio.eprintln("Saved. Restart to apply model settings: $reason") }
+        }
+    }
+    if json { return output(object([field("path",path),field("key",key),"\"dry_run\":$dry","\"changed\":${before!=updated}"])) }
+    if action=="edit" { return .Ok(()) }
+    output(if dry { "Would set $key = ${o.word(3)}" } else { "Set $key = ${o.word(3)}" })
+}
+
+test "configuration overlay preserves nested defaults, hides secrets and round trips" {
+    let defaults=toml.parse(DEFAULT_SETTINGS)?
+    let actual=toml.parse("[general]\nsync_interval=90\n[accounts.work.send]\ntype='smtp'\npassword='secret-value'\n")?
+    let merged=merge_settings(defaults,actual)
+    let text=config_toml(merged)
+    assert !text.contains("secret-value")
+    let parsed=toml.parse(text)?
+    assert setting(parsed,"general.sync_interval") is .Some(.Int(90))
+    assert setting(parsed,"general.hook_timeout") is .Some(.Int(30))
+    assert setting(parsed,"accounts.work.send.type") is .Some(.Str("smtp"))
+}

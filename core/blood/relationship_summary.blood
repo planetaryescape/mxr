@@ -1,0 +1,127 @@
+namespace mxr
+
+priv const PROFILE_TASK:str="Build an inspectable relationship profile from these email excerpts. Ground only in the excerpts. Do not infer facts, familiarity, meetings, or topics not present. Return strict JSON: {\"text\":\"<=200 token summary using tends-to phrasing\",\"known_topics\":[\"topic\"]}."
+priv const PROFILE_CUT:str="\n[...truncated...]\n"
+priv const SUMMARY_SAMPLES:str="SELECT * FROM ($CONTACT_SAMPLE) LIMIT 40"
+
+priv struct RelationshipInput {
+    account:str
+    email:str
+    hash:str
+    sources:Vec<str> = []
+    prompt:str=""
+}
+
+priv struct SummaryRun {
+    sent:bool=false
+    failed:bool=false
+}
+
+@derive(std.Json)
+priv struct RelationshipResponse {
+    text:str
+    known_topics:Vec<str> = []
+}
+
+priv fn backfill_hold(mut e:Engine,job:str,id:str) {
+    let key="$job:$id"
+    if e.held.contains(key) { return }
+    e.held.insert(move key)
+    let count=e.language.backfill.lookup(job) ?? 0
+    e.language.backfill.insert(job.clone(),count+1)
+}
+
+priv fn relationship_due(db:Store,account:str,email:str,hash:str) -> Result<bool,str> needs { Platform } {
+    if hash.is_empty() { return .Ok(false) }
+    let raw=db.one("SELECT summary FROM relationship_summaries WHERE account=? AND email=?",[account.clone(),email.clone()])? ?? return .Ok(true)
+    let last=std.json.Cursor.new(raw)
+    if arg(last,"source_hash")==hash { return .Ok(false) }
+    .Ok(db.scalar("SELECT count(*) FROM ($SUMMARY_SAMPLES) WHERE list_id IS NULL AND ts>unixepoch(?3)",[account.clone(),email.clone(),arg(last,"computed_at")])?>=3)
+}
+
+priv fn relationship_input(db:Store,account:str,email:str,hash:str) -> Result<RelationshipInput,str> needs { Platform } {
+    let overhead=MAIL_GUARD.len()+PROFILE_TASK.len()+MAIL_START.len()+MAIL_END.len()+PROFILE_CUT.len()+6
+    let limit=12000-overhead
+    let input=RelationshipInput { account:account.clone(),email:email.clone(),hash:hash.clone() }
+    let excerpts=""
+    for raw in db.query("SELECT json_object('id',id,'ts',ts,'sender',sender) FROM ($SUMMARY_SAMPLES) WHERE list_id IS NULL LIMIT 10",[account.clone(),email.clone()])? {
+        let c=std.json.Cursor.new(raw)
+        let id=arg(c,"id")
+        let direction=if lower(arg(c,"sender"))==lower(email) { "them_to_user" } else { "user_to_them" }
+        let date=format_date(c.i64_or("ts",0) ?? 0,0).replace("T"," ").replace("Z"," UTC")
+        excerpts.push("Message $id ($direction, $date):\n${style_body(db,id)?.trim()}\n\n")
+        input.sources.push(move id)
+        if excerpts.len()>limit {
+            let cut=limit
+            while cut>0 && excerpts.byte(cut)&192==128 { cut-=1 }
+            excerpts="${excerpts[..cut]}$PROFILE_CUT"
+            break
+        }
+    }
+    input.prompt="$MAIL_GUARD\n\n$PROFILE_TASK\n\n${mail_block(excerpts)}"
+    .Ok(move input)
+}
+
+priv fn relationship_prompt(input:RelationshipInput) -> ModelInput {
+    ModelInput { user:input.prompt.clone(),max_tokens:300,temperature:"0.2",background:true }
+}
+
+priv fn strip_model_fence(raw:str) -> str {
+    let t=raw.trim()
+    if t.len()<6 || !t.starts_with("\u{60}\u{60}\u{60}") || !t.ends_with("\u{60}\u{60}\u{60}") { return t.clone() }
+    let start=if t.starts_with("\u{60}\u{60}\u{60}json") { 7u64 } else { 3u64 }
+    t[start..t.len()-3].trim().clone()
+}
+
+priv fn save_relationship(db:Store,input:RelationshipInput,result:ModelAnswer) -> Result<(),str> needs { Platform } {
+    let response=std.json.decode<RelationshipResponse>(strip_model_fence(result.text)) ?? RelationshipResponse { text:result.text.trim().clone() }
+    let text=response.text.trim()
+    if text.is_empty() { return .Ok(()) }
+    let topics:Vec<str> = []
+    for topic in response.known_topics {
+        if topic.trim().is_empty() { continue }
+        topics.push(topic.trim().clone())
+        if topics.len()==12 { break }
+    }
+    let summary=object([field("text",text),field("model",result.model),"\"known_topics\":${std.json.encode(topics)}",field("computed_at",format_date(Platform.seconds(),0)),field("source_hash",input.hash)])
+    db.exec("INSERT OR REPLACE INTO relationship_summaries SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM contact_styles WHERE account=?1 AND email=?2 AND json_extract(style,'$.source_hash')=?4) AND NOT EXISTS(SELECT 1 FROM json_each(?5) AS source WHERE NOT EXISTS(SELECT 1 FROM messages WHERE id=source.value AND account=?1 AND (json_extract(envelope,'$.flags')&48)=0))",[input.account.clone(),input.email.clone(),move summary,input.hash.clone(),std.json.encode(input.sources)])
+}
+
+priv fn rebuild_relationship(mut e:Engine,account:str,email:str,now:i64,plan:ModelPlan,dry:bool) -> Result<SummaryRun,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let hash=rebuild_style(e.db,account,email,now,false,dry)?
+    if !plan.primary.enabled || !plan.blocked.is_empty() || !relationship_due(e.db,account,email,hash)? { return .Ok(SummaryRun {}) }
+    if dry { return .Ok(SummaryRun { sent:true }) }
+    let input=relationship_input(e.db,account,email,hash)?
+    match complete(mut e,plan,relationship_prompt(input)) {
+        .Ok(result)=>.Ok(SummaryRun { sent:true,failed:save_relationship(e.db,input,result) is .Err })
+        .Err(reason)=>{
+            let paused=reason.starts_with("background LLM calls paused")
+            .Ok(SummaryRun { sent:!paused,failed:!paused })
+        }
+    }
+}
+
+priv fn queue_relationship(mut e:Engine,queue:std.sync.Channel<ModelTask>,account:str,email:str,hash:str) -> Result<bool,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let plan=model_plan(e.cfg,"relationship_summary")
+    if !plan.primary.enabled || !plan.blocked.is_empty() || !relationship_due(e.db,account,email,hash)? { return .Ok(true) }
+    let key="$account:${lower(email)}"
+    if e.db.one("SELECT f.id FROM live_arrivals l JOIN mail_facts f ON l.id=f.id WHERE $CONTACT_MAIL LIMIT 1",[account.clone(),email.clone()])? is .None {
+        backfill_hold(mut e,"relationship_summary",key)
+        return .Ok(true)
+    }
+    if !e.relationships.is_empty() { return .Ok(false) }
+    let input=relationship_input(e.db,account,email,hash)?
+    let task=model_task(e,"relationship",key,hash,plan,relationship_prompt(input))?
+    if std.sync.Channel.try_send(queue,move task) is .Err { return .Ok(false) }
+    e.relationships.insert(move key,move input)
+    .Ok(true)
+}
+
+priv fn accept_relationship(mut e:Engine,reply:ModelReply) -> Result<(),str> needs { Platform } {
+    let input=e.relationships.remove(reply.id) ?? return .Ok(())
+    let plan=model_plan(e.cfg,"relationship_summary")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(()) }
+    observe_worker(mut e,reply)
+    if reply.answer is .Ok(answer) { save_relationship(e.db,input,answer)? }
+    .Ok(())
+}

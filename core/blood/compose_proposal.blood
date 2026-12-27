@@ -1,0 +1,228 @@
+namespace mxr
+
+priv const PROPOSAL_EXPIRED:str="That proposal expired or was never made. Ask for writing help again."
+priv const PROPOSAL_ACCOUNT:str="That proposal was made for another account."
+priv const PROPOSAL_DRAFT:str="That proposal was made for a different draft."
+priv const PROPOSAL_RECIPIENT:str="Writing help needs a recipient to write to."
+priv const PROPOSAL_STALE:str="The draft's text has changed since this proposal was made; nothing was written. Ask for writing help again."
+
+priv struct StoredProposal {
+    id:str
+    account:str
+    draft:str
+    created:i64
+    base:str
+    text:str
+    history:bool
+    grounded:Vec<str>
+}
+
+priv fn find_proposal(e:Engine,id:str,draft:str) -> Result<u64,str> needs { Platform } {
+    for i in 0..e.proposals.len() {
+        let p=e.proposals[i]
+        if p.id!=id || p.created+1800<=Platform.seconds() { continue }
+        if !p.draft.is_empty() && !draft.is_empty() && draft!=p.draft { return .Err(PROPOSAL_DRAFT) }
+        return .Ok(i)
+    }
+    .Err(PROPOSAL_EXPIRED)
+}
+
+priv fn apply_proposal(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let draft=arg(req,"draft_id")
+    let index=find_proposal(e,arg(req,"proposal_id"),draft)?
+    let p=e.proposals[index].clone()
+    if e.db.one("SELECT id FROM drafts WHERE id=?",[draft.clone()])? is .None { return .Err("Draft $draft not found") }
+    let d=draft_from_store(e.db,draft)?
+    if d.account_id!=p.account { return .Err(PROPOSAL_ACCOUNT) }
+    if d.html is .Some { return .Err("Writing help can't change an HTML draft.") }
+    let regions=body_regions(d.body)
+    if proposal_hash(regions.text)?!=p.base { return .Err(PROPOSAL_STALE) }
+    let gap=if regions.gap.is_empty() && !regions.rest.is_empty() { "\n\n" } else { regions.gap.clone() }
+    d.body="${regions.lead}${p.text.trim()}$gap${regions.rest}"
+    d.updated_at=format_date(Platform.seconds(),0)
+    let sender=e.cfg.accounts[e.cfg.index(d.account_id)?].clone()
+    let hash=proposal_hash(p.text)?
+    if !opt(req,"dry_run") {
+        let revision=d.revision
+        d.revision+=1
+        e.db.exec("UPDATE drafts SET data=?,revision=revision+1 WHERE id=? AND json_extract(data,'$.revision')=CAST(? AS INTEGER)",[std.json.encode(d),draft.clone(),"$revision"])?
+        if e.db.scalar("SELECT changes()",[])?!=1 { return .Err(PROPOSAL_STALE) }
+        queue_draft(mut e,sender,d)?
+        let removed=e.proposals.remove(index) ?? return .Err(PROPOSAL_EXPIRED)
+    }
+    .Ok(data("ComposeApplied","${field("draft_id",draft)},${field("text_hash",hash)}"))
+}
+
+priv fn proposal_request(req:std.json.Cursor) -> Result<DraftRequest,str> {
+    let r=DraftRequest { text:arg(req,"text"),action:arg(req,"action"),instruction:arg(req,"instruction").trim().clone(),assist:true }
+    if r.instruction.len()>4000 { return .Err("the instruction is ${r.instruction.len()} bytes, over the 4000 byte limit; shorten it") }
+    let size=r.text.len()
+    if size>12000 { return .Err("the text is $size bytes, over the 12000 byte limit writing help takes; shorten it or work on part of it") }
+    if field_json(req,"selection")!="null" {
+        let selection=child_json(req,"selection")
+        let start=numeric(selection,"start",0)
+        let end=numeric(selection,"end",0)
+        if start>end { return .Err("the selection $start..$end ends before it starts") }
+        if end>size { return .Err("the selection $start..$end runs past the end of the text, which is $size bytes") }
+        for offset in [start,end] {
+            if offset<size && (r.text.byte(offset)&192)==128 { return .Err("the selection offset $offset falls inside a character; selections are byte offsets that sit between whole characters") }
+        }
+        r.selected=r.text[start..end].clone()
+        r.start=start
+        r.end=end
+    }
+    let typed=!r.text.trim().is_empty()
+    let selected=!r.selected.trim().is_empty()
+    if r.action.is_empty() { r.action=if !typed { "write" } else if selected { "edit_selection" } else { "finish" } }
+    if r.action=="edit_selection" && !selected { return .Err("select the part to change first, or pick another action") }
+    if r.action=="finish" || r.action=="polish" {
+        if !typed { return .Err("there is no text to ${r.action}; type something first, or ask for the whole message to be written") }
+    } else if r.action!="write" && r.action!="edit_selection" { return .Err("Unknown writing action") }
+    let adjust=child_json(req,"adjust")
+    if opt(adjust,"more_formal") { r.register="formal" }
+    r.adjust=draft_adjustments(adjust,false)
+    .Ok(move r)
+}
+
+priv fn proposal_scene(e:Engine,target:std.json.Cursor) -> Result<DraftScene,str> needs { Platform } {
+    let kind=arg(target,"kind")
+    let source=arg(target,"message_id")
+    let sender=arg(target,"account_id")
+    let recipient=first_recipient(target)?
+    let subject=arg(target,"subject")
+    let forward=kind=="forward"
+    if kind=="stored" {
+        let raw=stored_draft_json(e.db,arg(target,"draft_id"))?
+        let d=std.json.Cursor.new(raw)
+        sender=arg(d,"account_id")
+        subject=arg(d,"subject")
+        recipient=first_recipient(d)?
+        let parent=arg(child_json(d,"reply_headers"),"in_reply_to")
+        if !parent.is_empty() {
+            source=e.db.one("SELECT id FROM messages WHERE account=? AND trim(json_extract(envelope,'$.message_id_header'),'<>')=trim(?,'<>') ORDER BY date DESC LIMIT 1",[sender.clone(),parent.clone()])? ?? ""
+        }
+        forward=arg(d,"intent")=="forward"
+    }
+    if forward || kind=="new" || (kind=="stored" && source.is_empty()) {
+        if recipient.email.is_empty() { return .Err(PROPOSAL_RECIPIENT) }
+    }
+    if kind=="new" || (kind=="stored" && source.is_empty()) {
+        let scene=writing_identity(e.db,e.cfg.accounts[e.cfg.index(sender)?])?
+        scene.person=recipient.clone()
+        scene.person.email=lower(recipient.email)
+        scene.subject=subject.trim().clone()
+        return .Ok(move scene)
+    }
+    if !forward { recipient=Address { email:"" } }
+    let thread=e.db.one("SELECT thread FROM messages WHERE id=?",[source.clone()])? ?? return .Err("Message $source isn't synced here, so there is no conversation to write into.")
+    draft_conversation(e,sender,thread,source,recipient,forward)
+}
+
+priv fn proposal_plan(cfg:Config,feature:str,model:str) -> Result<ModelPlan,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let selected=first_text([model.trim().clone(),cfg.language.compose_model.clone()])
+    if selected.is_empty() { return .Ok(model_plan(cfg,feature)) }
+    if !cfg.language.models.contains(selected) { return .Err("\u{60}$selected\u{60} is not in the configured model catalogue") }
+    let raw=model_choice(cfg,key_inventory(cfg)?,selected,true)
+    let choice=std.json.Cursor.new(raw)
+    if !opt(choice,"available") { return .Err(first_text([arg(choice,"unavailable_reason"),"That model is unavailable."])) }
+    let config=cfg.clone()
+    config.language.compose_model=selected.clone()
+    .Ok(model_plan(config,feature))
+}
+
+priv fn proposal_progress(mut e:Engine,id:str,account:str,n:u64,message:str) {
+    publish(mut e.journal,"OperationProgress",std.text.join([field("operation_id",id),field("operation","compose-assist"),"\"account_id\":${optional_string(account)}","\"current\":$n","\"total\":3",field("message",message)],","))
+}
+
+priv struct CheckedProposal {
+    text:str
+    changes:str
+    report:WritingReport
+    grounded:Vec<str>
+    changed:Vec<u64>
+}
+
+priv fn check_proposal(r:DraftRequest,output:str,known:str) -> Result<CheckedProposal,str> needs { Platform } {
+    let text=body_regions(output).text
+    let selection=r.action=="edit_selection"
+    let start=0u64
+    let end=text.len()
+    if selection {
+        text=restrict_selection(r.text,text,r.start,r.end)?
+        start=r.start
+        end=text.len()-(r.text.len()-r.end)
+    }
+    let grounded:Vec<str> = []
+    text=check_figures(text,"${r.text}\n$known",start,end,mut grounded)?
+    let typed=if selection { r.text.clone() } else { r.text.trim_end().clone() }
+    let changes=edit_script(typed,text,false,0,0)?
+    let changed=changed_sentences(r.text,text)
+    let report=writing_report(text)
+    .Ok(CheckedProposal { text:move text,changes:move changes,report:move report,grounded:move grounded,changed:move changed })
+}
+
+priv fn compose_assist(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env } {
+    let r=proposal_request(req)?
+    let operation=new_id()?
+    proposal_progress(mut e,operation,"",1,"Reading the conversation")
+    let target=child_json(req,"draft")
+    let scene=proposal_scene(e,target)?
+    let draft=arg(target,"draft_id")
+    let account=scene.account.clone()
+    let revise=arg(req,"revise")
+    let feature=if !revise.is_empty() { "draft_refine" } else if scene.mode=="new" { "draft_new" } else { "draft_assist" }
+    let plan=proposal_plan(e.cfg,feature,arg(req,"model"))?
+    if !plan.primary.enabled && !plan.demo { return .Err("No AI model is set up. Choose one in Settings, or run \u{60}mxr config set llm.model\u{60}, then try again.") }
+    if !plan.blocked.is_empty() { return .Err(plan.blocked.clone()) }
+    let share=!plan.cloud || e.cfg.language.allow_cloud
+    let history=r.action!="write" && !r.text.trim().is_empty() && !history_sources(e.db,account,r.text)?.is_empty()
+    if history && !share { return .Err(HISTORY_REFUSAL) }
+    let known=""
+    if !revise.is_empty() {
+        let old=e.proposals[find_proposal(e,revise,draft)?]
+        if old.account!=account { return .Err(PROPOSAL_ACCOUNT) }
+        if old.history && !share { return .Err(HISTORY_REFUSAL) }
+        history=history || old.history
+        known=std.text.join(old.grounded,"\n")
+        r.revise=old.text.clone()
+    }
+    let v=DraftVoice {}
+    if share { load_examples(e.db,scene,253402300800,mut v)? }
+    voice_context(e.db,scene,r.instruction,r.register,"",share,mut v)?
+    let base=desired_words("",v)
+    let typed=r.text.split_whitespace().len()+20
+    let words=match r.action {
+        "write"=>base
+        "finish"=>std.num.max(base,typed)
+        _=>typed
+    }
+    if opt(child_json(req,"adjust"),"shorter") { words=std.num.max(words/2,10u64) }
+    let tokens=draft_tokens(words)
+    let p=drafting_prompt(scene,r,v,drafting_budget(plan,tokens),words,share)
+    proposal_progress(mut e,operation,account,2,"Writing with ${plan.primary.model}")
+    let answer=draft_complete(mut e,plan,p,tokens,"0.5",false)?
+    let cleaned=draft_answer(answer.text,scene.name)
+    if cleaned.trim().is_empty() { return .Err("The model sent back nothing. Try again, or pick another model.") }
+    proposal_progress(mut e,operation,account,3,"Checking")
+    for turn in scene.turns {
+        if p.messages.contains(turn.source) { known.push("\n${turn.text}") }
+    }
+    let today=format_date(Platform.seconds(),16).replace("  "," ")
+    known.push("\n${r.instruction}\n$today\n${scene.subject}")
+    let checked=check_proposal(r,cleaned,known)?
+    if e.cfg.language.humanize_auto && checked.report.score<100 && checked.changed.is_empty() {
+        if repair_proposal(mut e,plan,r,known,mut checked)? { answer.local=false }
+    }
+    history=history || !p.samples.is_empty() || !v.habits.is_empty() || p.background || (share && v.history)
+    if history { record_history_text(e.db,account,checked.text)? }
+    let provenance=draft_provenance(answer,p,history,"")
+    let id=new_id()?
+    let hash=proposal_hash(r.text)?
+    let now=Platform.seconds()
+    while !e.proposals.is_empty() && (e.proposals.len()>=64 || e.proposals[0].created+1800<=now) {
+        let expired=e.proposals.remove(0) ?? break
+    }
+    e.proposals.push(StoredProposal { id:id.clone(),account:account.clone(),draft:draft.clone(),created:now,base:hash.clone(),text:checked.text.clone(),history,grounded:checked.grounded.clone() })
+    let fields:Vec<str> = [field("proposal_id",id),field("action",r.action),field("base",hash),field("text",checked.text),"\"changes\":${checked.changes}","\"gaps\":${draft_gap_json(checked.text)}","\"provenance\":$provenance","\"yours_changed\":${std.json.encode(checked.changed)}",field("composer_version","c1"),"\"style_marks\":${proposal_marks(checked.text,checked.report)}","\"style_score\":${checked.report.score}",field("style_version","3.1.0+mxr.1")]
+    .Ok(payload("ComposeProposal","proposal",object(fields)))
+}

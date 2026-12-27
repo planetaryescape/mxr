@@ -1,0 +1,93 @@
+namespace mxr
+
+priv fn signature_for(db: Store, name: str, kind: str, account: str, sender: str) -> Result<str,str> needs { Platform } {
+    if !name.trim().is_empty() {
+        let entry = db.named("signatures",name.trim())? ?? return .Err("Signature not found: $name")
+        return .Ok(move entry)
+    }
+    if account.is_empty() && !sender.trim().is_empty() { return .Err("Specify an account with a From address") }
+    let sql = "SELECT n.entry FROM signature_defaults d JOIN named n ON n.collection='signatures' AND n.name=d.name WHERE d.context=? AND (d.account='' OR d.account=?) AND (d.sender='' OR d.sender=?) ORDER BY (d.sender!='') DESC,(d.account!='') DESC LIMIT 1"
+    .Ok(db.one(sql,[kind.clone(),account.clone(),lower(sender.trim())])? ?? "null")
+}
+
+priv fn signature_defaults(db: Store, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform } {
+    let cmd = arg(req,"cmd")
+    if cmd == "ListSignatureDefaults" {
+        let sql = "SELECT json_object('kind',d.context,'account_id',nullif(d.account,''),'from_email',nullif(d.sender,''),'signature',json(n.entry),'created_at',d.created,'updated_at',d.updated) FROM signature_defaults d JOIN named n ON n.collection='signatures' AND n.name=d.name ORDER BY d.account,d.sender,d.context"
+        return .Ok(payload("SignatureDefaults","defaults",array(db.query(sql,[])?)))
+    }
+    let sender = lower(arg(req,"from_email").trim())
+    let kind = arg(req,"kind")
+    let name = arg(req,"name")
+    if kind != "new" && kind != "reply" && kind != "all" { return .Err("Specify new or reply for the signature context") }
+    if cmd == "ResolveSignature" { return .Ok(payload("ResolvedSignature","signature",signature_for(db,name,kind,account,sender)?)) }
+    if !sender.is_empty() && (account.is_empty() || !mailbox_address(sender)) { return .Err("A From address needs its account") }
+    let clearing = cmd == "ClearSignatureDefault"
+    let entry = if clearing { "" } else { required_signature(db,name)? }
+    let now = format_date(Platform.seconds(),0)
+    if !opt(req,"dry_run") {
+        if clearing {
+            db.exec("DELETE FROM signature_defaults WHERE (context=? OR ?='all') AND account=? AND sender=?",[kind.clone(),kind.clone(),account.clone(),sender.clone()])?
+        } else {
+            let sql = "INSERT INTO signature_defaults(context,account,sender,name,created,updated) SELECT value,?,?,?,?,? FROM json_each('[\"new\",\"reply\"]') WHERE value=? OR ?='all' ON CONFLICT(context,account,sender) DO UPDATE SET name=excluded.name,updated=excluded.updated"
+            db.exec(sql,[account.clone(),sender.clone(),name.clone(),now.clone(),now.clone(),kind.clone(),kind.clone()])?
+        }
+    }
+    if clearing { return .Ok(data("Ack","")) }
+    .Ok(payload("SignatureData","signature",entry))
+}
+
+priv fn required_signature(db: Store,name: str) -> Result<str,str> needs { Platform } {
+    let row = db.named("signatures",name)? ?? return .Err("Signature not found: $name")
+    .Ok(move row)
+}
+
+priv fn templates(db: Store, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let cmd = arg(req,"cmd")
+    let snippet = cmd.ends_with("Snippet") || cmd == "ListSnippets"
+    let collection = if snippet { "snippets" } else { "signatures" }
+    match cmd {
+        "ListSnippets" | "ListSignatures" => {
+            let kind = if snippet { "Snippets" } else { "Signatures" }
+            return .Ok(payload(kind,collection,array(db.list_named(collection)?)))
+        }
+        "DeleteSnippet" | "DeleteSignature" => {
+            if !opt(req,"dry_run") { db.undefine(collection,arg(req,"name"))? }
+            return .Ok(data("Ack",""))
+        }
+        "SetSnippet" | "SetSignature" => ()
+        _ => return signature_defaults(db,req,account)
+    }
+    let name = arg(req,"name").trim()
+    let body = req.str_or("body","") ?? return .Err("Invalid template content")
+    if name.is_empty() || !header_safe(name) { return .Err("Invalid template name") }
+    if !snippet && body.trim().is_empty() { return .Err("Signature body cannot be empty") }
+    let existing = db.named(collection,name)? ?? "{}"
+    let prior = std.json.Cursor.new(existing)
+    let now = format_date(Platform.seconds(),0)
+    let created = optional_text(prior,"created_at",now)?
+    let fields: Vec<str> = [field("name",name),field("body",body),field("created_at",created),field("updated_at",now)]
+    if snippet {
+        let vars = array_strings(req,"vars")?
+        fields.push("\"vars\":${std.json.encode(vars)}")
+    } else {
+        let id = if existing == "{}" { new_id()? } else { arg(prior,"id") }
+        fields.push(field("id",id))
+    }
+    let entry = object(fields)
+    if !opt(req,"dry_run") { db.define(collection,name,entry)? }
+    if snippet { return .Ok(payload("SnippetData","snippet",entry)) }
+    .Ok(payload("SignatureData","signature",entry))
+}
+
+priv fn sign_message(db: Store, mut d: Outgoing, account: Account, req: std.json.Cursor) -> Result<(),str> needs { Platform } {
+    if opt(req,"no_signature") { return .Ok(()) }
+    let kind = if d.intent == "reply" || d.intent == "reply_all" { "reply" } else { "new" }
+    let raw = signature_for(db,arg(req,"signature"),kind,account.id,account.email)?
+    if raw == "null" { return .Ok(()) }
+    let sig = arg(std.json.Cursor.new(raw),"body")
+    if !d.body.ends_with("\n") { d.body.push("\n") }
+    if !sig.starts_with("-- \n") && !sig.starts_with("-- \r\n") { d.body.push("-- \n") }
+    d.body.push(sig)
+    .Ok(())
+}

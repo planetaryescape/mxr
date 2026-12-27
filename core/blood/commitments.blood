@@ -1,0 +1,77 @@
+namespace mxr
+
+priv fn promise_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS promises(id TEXT PRIMARY KEY,account TEXT NOT NULL,email TEXT NOT NULL,thread TEXT NOT NULL,evidence TEXT NOT NULL,direction TEXT NOT NULL,status TEXT NOT NULL,who TEXT NOT NULL,what TEXT NOT NULL,by_when INTEGER,source TEXT,extracted INTEGER NOT NULL,resolved INTEGER,revision INTEGER NOT NULL DEFAULT 1,UNIQUE(account,email,thread,direction,what,evidence))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS due_promises ON promises(account,status,by_when)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS promise_tasks(promise TEXT NOT NULL REFERENCES promises(id) ON DELETE CASCADE,todo TEXT UNIQUE NOT NULL REFERENCES todos(id) ON DELETE CASCADE,PRIMARY KEY(promise,todo))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS promise_priors(mutation TEXT NOT NULL REFERENCES undo(id) ON DELETE CASCADE,promise TEXT NOT NULL,expected INTEGER NOT NULL,PRIMARY KEY(mutation,promise))",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS mirror_promise AFTER UPDATE OF state ON todos WHEN old.state!=new.state AND new.state IN ('open','done') BEGIN UPDATE promises SET status=CASE new.state WHEN 'open' THEN 'open' ELSE 'resolved' END,resolved=CASE WHEN new.state='done' THEN new.changed END,revision=revision+1 WHERE id IN (SELECT promise FROM promise_tasks WHERE todo=new.id) AND status=CASE new.state WHEN 'open' THEN 'resolved' ELSE 'open' END; END",[])
+}
+
+@derive(std.Json)
+priv struct Commitment {
+    id:str
+    account_id:str
+    email:str
+    thread_id:str
+    direction:str="yours"
+    status:str="open"
+    who_owes:str
+    what:str
+    by_when:Option<str> = .None
+    date_unverified:bool=false
+    evidence_msg_id:str
+    extracted_at:str
+}
+
+priv fn commitment_data(p:Commitment) -> str {
+    let fields:Vec<str> = [field("id",p.id),field("account_id",p.account_id),field("email",p.email),field("thread_id",p.thread_id),field("direction",p.direction),field("status",p.status),field("who_owes",p.who_owes),field("what",p.what),"\"date_unverified\":${p.date_unverified}",field("evidence_msg_id",p.evidence_msg_id),field("extracted_at",p.extracted_at)]
+    if p.by_when is .Some(due) { fields.push(field("by_when",due)) }
+    object(fields)
+}
+
+priv fn commitments(db:Store,condition:str,params:Vec<str>) -> Result<Vec<Commitment>,str> needs { Platform } {
+    let rows:Vec<Commitment> = []
+    let sql="SELECT json_object('id',id,'account_id',account,'email',email,'thread_id',thread,'direction',direction,'status',status,'who_owes',who,'what',what,'by_when',strftime('%FT%TZ',by_when,'unixepoch'),'date_unverified',json(CASE WHEN source='model' AND by_when IS NOT NULL THEN 'true' ELSE 'false' END),'evidence_msg_id',evidence,'extracted_at',strftime('%FT%TZ',extracted,'unixepoch')) FROM promises WHERE $condition"
+    for raw in db.query(sql,params)? {
+        let row=std.json.decode<Commitment>(raw) ?? return .Err("Invalid commitment")
+        rows.push(move row)
+    }
+    .Ok(move rows)
+}
+
+priv fn list_commitments(db:Store,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let rows:Vec<str> = []
+    for p in commitments(db,"account=?1 AND (?2='' OR email=?2) AND (?3='' OR status=?3) ORDER BY extracted DESC,rowid DESC",[account.clone(),lower(arg(req,"email")),arg(req,"status")])? {
+        rows.push(commitment_data(p))
+    }
+    .Ok(payload("CommitmentList","commitments",array(rows)))
+}
+
+priv fn promise_state(db:Store,promise:str,reopen:bool,mutation:str,now:i64) -> Result<(),str> needs { Platform } {
+    let status=db.one("SELECT status FROM promises WHERE id=?",[promise.clone()])?
+    if status is .None {
+        if reopen || !mutation.is_empty() { return .Err("Promise ${promise} was not found") }
+        return .Ok(())
+    }
+    if reopen && status!=.Some("resolved") { return .Err("Promise ${promise} is not resolved, so there is nothing to reopen") }
+    if !mutation.is_empty() && status!=.Some("open") { return .Err("Promise changed while marking done") }
+    let from=if reopen { "done" } else { "open" }
+    let into=if reopen { "open" } else { "done" }
+    let stamp=format_date(now,0)
+    for task in db.query("SELECT id FROM todos JOIN promise_tasks p ON todos.id=p.todo WHERE promise=? AND state=?",[promise.clone(),from.clone()])? {
+        let expected=db.one("SELECT json_set(data,'$.state',?1,'$.updated_at',?2,'$.done_at',?3,'$.user_touched',json('true')) FROM todos WHERE id=?4",[into.clone(),stamp.clone(),if reopen { "" } else { stamp.clone() },task.clone()])? ?? return .Err("Task changed while updating promise")
+        if !mutation.is_empty() { db.exec("INSERT INTO todo_priors SELECT ?,id,data,changed,? FROM todos WHERE id=?",[mutation.clone(),expected.clone(),task.clone()])? }
+        db.exec("UPDATE todos SET state=?,data=?,changed=? WHERE id=?",[into.clone(),move expected,"$now",task.clone()])?
+    }
+    let new_status=if reopen { "open" } else { "resolved" }
+    db.exec("UPDATE promises SET status=?1,resolved=CASE WHEN ?1='resolved' THEN ?2 END,revision=revision+1 WHERE id=?3 AND status!=?1",[move new_status,"$now",promise.clone()])?
+    if !mutation.is_empty() { db.exec("INSERT INTO promise_priors SELECT ?,id,revision FROM promises WHERE id=?",[mutation.clone(),promise.clone()])? }
+    .Ok(())
+}
+
+priv fn change_commitment(db:Store,id:str,reopen:bool) -> Result<str,str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(promise_state(db,id,reopen,"",Platform.seconds()))?
+    .Ok(data("Ack",""))
+}

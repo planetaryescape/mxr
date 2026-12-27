@@ -1,0 +1,62 @@
+namespace mxr
+
+priv fn needs_workspace(cmd:str) -> bool {
+    match cmd {
+        "PreviewDraft" | "SaveDraft" | "UpdateDraft" | "EnsureReplyDraft" | "SetReplyDraftAudience"
+        | "SaveDraftToServer" | "RetryDraftSync" | "ResolveDraftConflict" | "ListDraftSyncStatuses"
+        | "GetDraftSyncStatus" | "DeleteDraft" | "GetDraft" | "GetSendOutcome" | "RecoverSendOutcome"
+        | "SuggestCollaborators" | "ExtractDraftCommitments" | "CheckDraftSafety" | "SendDraft"
+        | "SendStoredDraft" | "ScheduleSend" | "CancelScheduledSend" | "ResetOrphanedDraft"
+        | "PreviewDraftAttachment" | "BeginDraftAttachment" | "WriteDraftAttachmentChunk"
+        | "FinalizeDraftAttachment" | "ActivateRecovery" | "PrepareRecoveredDraft"=>true
+        _=>false
+    }
+}
+
+priv fn valid_owner_id(text:str) -> bool {
+    let _=std.Uuid.parse(text) ?? return false
+    true
+}
+
+priv fn verify_workspace(actual:str,cmd:str,expected:Option<std.json.Cursor>) -> Result<(),str> {
+    if expected is .Some(ws) {
+        if !(valid_owner_id(arg(ws,"workspace_id"))) { return .Err("workspace_owner_invalid") }
+        if !valid_owner_id(arg(ws,"recovery_generation")) { return .Err("workspace_owner_invalid") }
+        if !matches_workspace(actual,ws) { return .Err("workspace_conflict") }
+    } else if needs_workspace(cmd) { return .Err("workspace_owner_required") }
+    .Ok(())
+}
+
+priv fn workspace_error(reason:str) -> (str,str) {
+    match reason {
+        "workspace_owner_required"=>(reason.clone(),"This command has no reviewed workspace identity. Your private work is retained; explicitly reopen or preview it before continuing.")
+        "workspace_owner_invalid"=>(reason.clone(),"Workspace identity fields must be UUIDs; retain your private work and reopen the original workspace.")
+        "workspace_conflict"=>(reason.clone(),"Selected workspace or recovery generation changed. Your private work and pending outcomes remain retained; return to the original workspace to recover. This command was not applied.")
+        "protocol_mismatch"=>(reason.clone(),reason.clone())
+        _=>(ipc_error_kind(reason),reason.clone())
+    }
+}
+
+priv fn ipc_error_kind(reason:str) -> str {
+    let text=lower(reason)
+    if text.contains("not found") { return "not_found" }
+    if text.contains("rate limit") { return "rate_limited" }
+    if text.contains("auth") { return "auth" }
+    if text.contains("safety policy") { return "policy" }
+    if contains_any(text,["unsupported","not supported"]) { return "unsupported" }
+    if contains_any(text,["provider","imap","gmail"]) { return "provider" }
+    if contains_any(text,["sqlite","database","store"]) { return "store" }
+    if contains_any(text,["invalid","expected","got it"]) || starts_any(text,["already answered:","already acknowledged:"]) { return "invalid_request" }
+    "internal"
+}
+
+test "IPC failure codes and retry flags survive framing" {
+    let frame=std.json.Cursor.new(reply(9,.Err("Provider unavailable")))
+    let error=child_json(frame,"payload")
+    assert arg(error,"kind")=="provider"
+    assert arg(error,"code")=="provider"
+    assert opt(error,"retryable")
+    assert ipc_error_kind("Rate limit")=="rate_limited"
+    assert ipc_error_kind("invalid email")=="invalid_request"
+    assert ipc_error_kind("Draft not found")=="not_found"
+}

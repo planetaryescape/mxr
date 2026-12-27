@@ -1,0 +1,94 @@
+namespace mxr
+
+priv fn activity_duration(raw:str) -> Result<i64,str> {
+    let text=lower(raw.trim())
+    let n=text.len()
+    if n<2 || text.byte(n-1)>127 { return .Err("Expected a duration in seconds, minutes, hours, days or weeks") }
+    let factor=match text[n-1..n] {
+        "s" => 1000i64
+        "m" => 60000i64
+        "h" => 3600000i64
+        "d" => 86400000i64
+        "w" => 604800000i64
+        _ => return .Err("Expected a duration such as 2h or 7d")
+    }
+    let amount=std.num.parse_i64(text[0..n-1]) ?? return .Err("Invalid duration")
+    if amount<0 || amount>9223372036854775807i64/factor { return .Err("Duration out of range") }
+    .Ok(amount*factor)
+}
+
+priv fn activity_instant(text:str,now:i64) -> Result<i64,str> {
+    if activity_duration(text) is .Ok(ms) { return .Ok(now-ms) }
+    let date=if text.len()==10 { "${text}T00:00:00Z" } else { text.clone() }
+    let ts=std.time.parse_rfc3339(date) ?? return .Err("Expected a duration, ISO date or timestamp")
+    .Ok(ts.ns/1000000)
+}
+
+priv fn recall_span(text:str,now:i64,depth:u32) -> Result<(i64,i64),str> {
+    if depth>8 { return .Err("Time phrase is too complex") }
+    let phrase=lower(text.trim())
+    let day=86400000i64
+    let start=now-now%day
+    let (anchor,rest)=pair(phrase," ")
+    if anchor=="last" || anchor=="past" {
+        let words=std.text.split_whitespace(rest)
+        if words.is_empty() || words.len()>2 { return .Err("Expected a phrase such as 'last hour' or 'past 2 days'") }
+        let number=if words.len()==1 { "1" } else { words[0].clone() }
+        let unit=match words[words.len()-1] {
+            "second" | "seconds" => "s"
+            "minute" | "minutes" => "m"
+            "hour" | "hours" => "h"
+            "day" | "days" => "d"
+            "week" | "weeks" => "w"
+            _ => return .Err("Unknown time unit")
+        }
+        return .Ok((now-activity_duration("$number$unit")?,now))
+    }
+    if !rest.is_empty() {
+        match anchor {
+            "before" | "until" | "after" | "since" | "yesterday" => {
+                let (a,b)=recall_span(rest,now,depth+1)?
+                let bound=4611686018427387903i64
+                match anchor {
+                    "after" => return .Ok((b,bound))
+                    "since" => return .Ok((a,now))
+                    "yesterday" => {
+                        let minutes=match rest {
+                            "morning" | "afternoon" | "evening" | "night" => 360i64
+                            "lunch" => 90i64
+                            "breakfast" => 180i64
+                            _ => 240i64
+                        }
+                        if a< -bound { return .Err("Time phrase out of range") }
+                        return .Ok((a-day,a-day+minutes*60000))
+                    }
+                    _ => return .Ok((-bound-1,a))
+                }
+            }
+            _ => {}
+        }
+    }
+    let (a,b)=match phrase {
+        "yesterday" => (-1440i64,0i64)
+        "today" => (0i64,1440i64)
+        "tomorrow" => (1440i64,2880i64)
+        "morning" | "this morning" => (360i64,720i64)
+        "afternoon" | "this afternoon" => (720i64,1080i64)
+        "evening" | "this evening" => (1080i64,1380i64)
+        "lunch" => (720i64,810i64)
+        "breakfast" => (360i64,540i64)
+        "night" => (1320i64,1680i64)
+        _ => return .Err("Unknown phrase. Try 'today', 'yesterday morning', 'before lunch' or 'last hour'.")
+    }
+    .Ok((start+a*60000,start+b*60000))
+}
+
+test "Activity durations and anchored windows" {
+    assert (activity_duration("3w") is .Ok(1814400000))
+    assert (activity_duration("2Ω") is .Err)
+    assert (activity_duration("99999999999999999d") is .Err)
+    assert (activity_instant("1970-01-01",123) is .Ok(0))
+    assert (activity_instant("1970-01-01T01:00:00.123+01:00",123) is .Ok(123))
+    assert (recall_span("yesterday lunch",86400000,0) is .Ok((43200000,48600000)))
+    assert (recall_span("past 2 hours",86400000,0) is .Ok((79200000,86400000)))
+}

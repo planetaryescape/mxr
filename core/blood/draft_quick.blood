@@ -1,0 +1,133 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct QuickCase {
+    id:str
+    description:str
+    typed:str
+    start:u64
+    end:u64
+    instruction:str
+    gaps:Vec<str>
+    allowed:Vec<str>
+    low:u64
+    high:u64
+    messages:Vec<DraftTurn>
+    voice:u64
+    answers:Vec<AnswerRule>
+}
+
+priv struct QuickSummary {
+    model:str=""
+    done:u64=0
+    score:u64=0
+    passed:Vec<u64> = [0,0,0,0,0,0]
+}
+
+priv fn quick_material(sample:QuickCase,voices:Vec<str>) -> Result<DraftVoice,str> needs { Platform } {
+    let examples=std.json.decode<Vec<DraftExample>>(voices[sample.voice]) ?? return .Err("Invalid writing examples")
+    let bodies:Vec<str> = []
+    let email=""
+    for turn in sample.messages {
+        if !turn.target { continue }
+        let people=address_list(turn.who)
+        if !people.is_empty() { email=lower(people[0].email) }
+        break
+    }
+    let personal=0u64
+    for ex in examples {
+        bodies.push(ex.mine.clone())
+        if lower(ex.label)==email { personal+=1 }
+    }
+    let h=analyse_habits(bodies,[])?
+    let v=DraftVoice { examples:move examples }
+    if h.samples>=3 { v.median=h.median_words }
+    let lines=habit_lines(h)
+    if personal<3 && !lines.is_empty() { v.habits.push("(From my emails in general; I haven't written to this person much.)") }
+    for line in lines { v.habits.push(line.clone()) }
+    .Ok(move v)
+}
+
+priv fn quick_grade(sample:QuickCase,raw:str,text:str) -> Result<Vec<DraftGrade>,str> needs { Platform } {
+    let typed=sample.typed.clone()
+    if sample.end>sample.start { typed="${sample.typed[..sample.start]}${sample.typed[sample.end..]}" }
+    let lines:Vec<str> = []
+    for turn in sample.messages { lines.push(turn.text.clone()) }
+    let conversation=std.text.join(lines,"\n")
+    let known="$conversation\n$typed\n${sample.instruction}\n${std.text.join(sample.allowed," ")}"
+    let words=answer_words(text)
+    let n=text.split_whitespace().len()
+    .Ok([
+        grade_sentences(typed,text,words),
+        grade_responses(sample.answers,text,words),
+        grade_gaps(sample.gaps,text),
+        grade_figures(known,text)?,
+        DraftGrade { check:"length",pass:n>=sample.low && n<=sample.high,requirement:"${sample.low} to ${sample.high} words",detail:"$n words" },
+        grade_clean(conversation,raw,text)?
+    ])
+}
+
+priv fn quick_draft(mut e:Engine,plan:ModelPlan,sample:QuickCase,voices:Vec<str>,mut summary:QuickSummary) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let scene=DraftScene { mode:"reply",account:"",name:"Alex Demo",emails:["alex@demo.mxr.local"],turns:sample.messages.clone() }
+    let v=quick_material(sample,voices)?
+    let r=DraftRequest { instruction:sample.instruction.clone(),text:sample.typed.clone() }
+    let words=desired_words("",v)
+    v.median=0
+    if !r.text.trim().is_empty() {
+        let typed=r.text.split_whitespace().len()+20
+        if sample.end>sample.start {
+            r.action="edit_selection"
+            r.selected=sample.typed[sample.start..sample.end].clone()
+            words=typed
+        } else {
+            r.action="finish"
+            words=std.num.max(words,typed)
+        }
+    }
+    let prompt=drafting_prompt(scene,r,v,28000,words,true)
+    let fields:Vec<str> = [field("id",sample.id),field("description",sample.description)]
+    let text=""
+    let checks:Vec<DraftGrade> = []
+    let score=0u64
+    match draft_complete(mut e,plan,prompt,draft_tokens(words),"0.5",false) {
+        .Ok(answer)=>{
+            summary.model=answer.model.clone()
+            text=draft_answer(answer.text,scene.name)
+            checks=quick_grade(sample,answer.text,text)?
+            score=writing_report(text).score
+            summary.score+=score
+            summary.done+=1
+            for i in 0..checks.len() { if checks[i].pass { summary.passed[i]+=1 } }
+        }
+        .Err(error)=>fields.push(field("error",error))
+    }
+    fields.push(field("draft",text))
+    fields.push("\"words\":${text.split_whitespace().len()}")
+    fields.push("\"checks\":${std.json.encode(checks)}")
+    fields.push("\"style_score\":$score")
+    .Ok(object(fields))
+}
+
+priv fn quick_eval(mut e:Engine) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env } {
+    let plan=model_plan(e.cfg,"draft_assist")
+    if !plan.primary.enabled && !plan.demo { return .Err("Draft eval --set quick needs a model: no model is set up for drafting. Configure one under [llm], then run it again. \u{60}--set mine\u{60} also needs a model.") }
+    if !plan.blocked.is_empty() { return .Err("Draft eval --set quick is blocked by your privacy settings: ${plan.blocked}") }
+    let voices=quick_voices()
+    let cases=quick_cases()
+    let id=new_id()?
+    let totals=QuickSummary {}
+    let rows:Vec<str> = []
+    for row in cases {
+        let sample=std.json.decode<QuickCase>(row) ?? return .Err("Invalid draft evaluation case")
+        rows.push(quick_draft(mut e,plan,sample,voices,mut totals)?)
+        publish(mut e.journal,"OperationProgress",std.text.join([field("operation_id",id),field("operation","draft-eval-quick"),"\"account_id\":null","\"current\":${rows.len()}","\"total\":${cases.len()}",field("message",sample.id)],","))
+    }
+    let checks:Vec<str> = []
+    for key in ["kept","answers","gaps","invented","length","leftovers"] {
+        let passed=totals.passed[checks.len()]
+        checks.push(object([field("check",key),"\"passed\":$passed","\"evaluated\":${totals.done}"]))
+    }
+    let mean=totals.score.to_f64()/std.num.max(totals.done,1u64).to_f64()
+    let summary=object(["\"cases\":${rows.len()}","\"errors\":${rows.len()-totals.done}","\"checks\":${array(checks)}","\"style_mean\":$mean",field("model",totals.model)])
+    .Ok(data("DraftEvalQuick","\"cases\":${array(rows)},\"summary\":$summary"))
+}

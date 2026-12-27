@@ -1,0 +1,159 @@
+namespace mxr
+
+pub struct HttpRequest {
+    method: str
+    path: str
+    query: str
+    headers: Map<str,str> = Map.new()
+    body: str = "{}"
+}
+
+pub fn HttpRequest.param(r: HttpRequest, key: str) -> str {
+    std.url.query_param(r.query,key) ?? ""
+}
+
+pub fn HttpRequest.header(r: HttpRequest, key: str) -> str {
+    r.headers.lookup(key) ?? ""
+}
+
+priv fn read_http(mut s: Stream) -> Result<HttpRequest,str> needs { Platform } {
+    let line = s.line()?
+    let words = line.split(" ")
+    if line.len() > 16384 || words.len() != 3 || words[2] != "HTTP/1.1" || !words[1].starts_with("/") || words[1].starts_with("//") || !header_safe(line) {
+        return .Err("Invalid HTTP request line")
+    }
+    let (path,query) = pair(words[1],"?")
+    let r = HttpRequest { method: words[0].clone(),path: move path,query: move query }
+    let length: u64 = 0
+    loop {
+        let text = s.line()?
+        if text.is_empty() { break }
+        length += text.len()
+        if length > 65536 || r.headers.len() > 128 { return .Err("HTTP headers exceed the limit") }
+        let (raw,value) = pair(text,":")
+        if raw.is_empty() || !text.contains(":") || !header_safe(text) { return .Err("Invalid HTTP header") }
+        let name = lower(raw)
+        for i in 0..name.len() {
+            if !std.text.is_ascii_alnum(name.byte(i)) && name.byte(i) != '-' && name.byte(i) != '_' { return .Err("Invalid HTTP header name") }
+        }
+        if r.headers.contains(name) { return .Err("Duplicate HTTP header") }
+        r.headers.insert(move name,value.trim())
+    }
+    if r.headers.contains("transfer-encoding") || r.headers.contains("expect") { return .Err("Unsupported HTTP transfer encoding") }
+    let len = std.num.parse_u64(r.headers.lookup("content-length") ?? "0") ?? return .Err("Invalid Content-Length")
+    if len > FRAME_LIMIT { return .Err("HTTP request too large") }
+    if len > 0 {
+        if !lower(r.header("content-type")).starts_with("application/json") { return .Err("Expected a JSON request") }
+        let bytes = s.exact(len)?
+        r.body = std.text.from_utf8_slice(bytes.view_of()) ?? return .Err("Invalid request encoding")
+        let cursor = std.json.Cursor.new(r.body)
+        if (cursor.kind() ?? return .Err("Invalid JSON")) != .Object { return .Err("Expected a JSON object") }
+        cursor.skip_value() ?? return .Err("Invalid JSON")
+        if !cursor.at_end() { return .Err("Unexpected bytes after JSON") }
+    }
+    .Ok(move r)
+}
+
+priv fn http_response(s: Stream, status: str, workspace: str, body: str) -> Result<(),str> needs { Platform } {
+    let headers = "HTTP/1.1 $status\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: ${body.len()}\r\n"
+    if !workspace.is_empty() { headers.push("X-Mxr-Workspace: $workspace\r\n") }
+    headers.push("\r\n")
+    s.send(headers)?
+    s.send(body)
+}
+
+priv fn bridge_error(s: Stream, status: str, workspace: str, code: str, message: str) -> Result<(),str> needs { Platform } {
+    let body = object([field("code",code),field("error",message),field("message",message),"\"retryable\":false"])
+    http_response(s,status,workspace,body)
+}
+
+priv fn nonce_valid(nonce: str) -> bool {
+    if nonce.len() < 16 || nonce.len() > 128 { return false }
+    for i in 0..nonce.len() {
+        let c = nonce.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' { return false }
+    }
+    true
+}
+
+priv fn health(token: str, nonce: str) -> str {
+    let fields: Vec<str> = [
+        field("status","ok"),field("service","mxr-bridge"),field("build_id","blood"),
+        "\"protocol_version\":$PROTOCOL","\"min_protocol_version\":$MIN_PROTOCOL"
+    ]
+    if nonce_valid(nonce) {
+        let proof = std.crypto.hmac_sha256(token,nonce)
+        fields.push(field("proof",std.enc.hex_str(proof[0..32])))
+    }
+    object(fields)
+}
+
+priv fn bridge_call(mut e: Engine, cmd: str, fields: Vec<str>) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let args: Vec<str> = [field("cmd",cmd),field("type","Request")]
+    args.append_cloned(fields)
+    let raw = object(args)
+    dispatch_as(mut e,std.json.Cursor.new(raw),"web")
+}
+
+priv fn bridge_post(mut e: Engine, req: HttpRequest, cmd: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let input = std.json.Cursor.new(req.body)
+    let fields: Vec<str> = []
+    let keys: Set<str> = Set.new()
+    while (input.next_field() ?? return .Err("Malformed request")) is .Some(item) {
+        let key = item.key_str() ?? return .Err("Invalid request key")
+        if key == "cmd" || key == "type" || !keys.insert(key.clone()) { return .Err("Invalid request field") }
+        fields.push("${quote(key)}:${json_text(item.value)?}")
+    }
+    bridge_call(mut e,cmd,fields)
+}
+
+priv fn bridge_request(mut e: Engine, mut peer: Peer, req: HttpRequest) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let s = peer.socket
+    let port = e.cfg.bridge_port
+    let host = lower(req.header("host"))
+    if host != "127.0.0.1:$port" && host != "localhost:$port" { return bridge_error(s,"403 Forbidden","","invalid_host","Invalid bridge host") }
+    if req.path == "/api/v1/health" && req.method == "GET" {
+        return http_response(s,"200 OK","",health(e.cfg.bridge_token,req.param("nonce")))
+    }
+    let token = e.cfg.bridge_token.clone()
+    let expected = "Bearer $token"
+    if token.is_empty() || !std.crypto.ct_eq(req.header("authorization"),expected) {
+        return bridge_error(s,"401 Unauthorized","","unauthorized","Invalid bridge token")
+    }
+    let protocol = req.header("x-mxr-protocol")
+    if !protocol.is_empty() && (number(protocol) < MIN_PROTOCOL || number(protocol) > PROTOCOL) {
+        return bridge_error(s,"409 Conflict","","protocol_mismatch","Unsupported client version")
+    }
+    let owner = req.header("x-mxr-workspace")
+    if !owner.is_empty() && !matches_workspace(e.workspace,std.json.Cursor.new(owner)) {
+        return bridge_error(s,"409 Conflict",e.workspace,"workspace_conflict","Workspace changed")
+    }
+    if req.method == "GET" && req.path == "/api/v1/events/stream" { return open_events(mut peer,e.journal,req) }
+    let result = bridge_route(mut e,req)
+    match result {
+        .Ok(body) => http_response(s,"200 OK",e.workspace,body)
+        .Err(reason) => {
+            if reason == "not_found" { return bridge_error(s,"404 Not Found",e.workspace,"not_found","Unknown bridge endpoint") }
+            if reason == "workspace_conflict" { return bridge_error(s,"409 Conflict",e.workspace,reason,"Workspace changed") }
+            bridge_error(s,"400 Bad Request",e.workspace,"invalid_request",clean(reason))
+        }
+    }
+}
+
+priv fn bridge_exchange(mut e: Engine, mut peer: Peer) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    match read_http(mut peer.socket) {
+        .Ok(req) => bridge_request(mut e,mut peer,req)
+        .Err(reason) => bridge_error(peer.socket,"400 Bad Request","","invalid_request",reason)
+    }
+}
+
+test "HTTP does not accept ambiguous framing or a second authorization field" {
+    provide { Platform } {
+        let a = Stream { fd: -1 }
+        a.buffer.push_str("POST / HTTP/1.1\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n")
+        assert read_http(mut a) is .Err
+        let b = Stream { fd: -1 }
+        b.buffer.push_str("GET / HTTP/1.1\r\nAuthorization: a\r\nauthorization: b\r\n\r\n")
+        assert read_http(mut b) is .Err
+    }
+}

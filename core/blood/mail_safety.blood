@@ -1,0 +1,155 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Authentication {
+    dmarc: Option<str> = .None
+    dkim: Option<str> = .None
+    spf: Option<str> = .None
+    trusted: bool = false
+}
+
+priv fn parse_auth(raw: str) -> Option<Authentication> {
+    let (host,results) = pair(raw,";")
+    if host.trim().is_empty() || results.is_empty() { return .None }
+    let auth = Authentication {}
+    for entry in split_fields(lower(results),';') {
+        let (name,params) = pair(entry,"=")
+        let token = params.split_whitespace().get_cloned(0) ?? continue
+        match token {
+            "none" | "pass" | "fail" | "policy" | "neutral" | "softfail" | "temperror" | "permerror" => ()
+            _ => continue
+        }
+        match name.trim() {
+            "dmarc" => if auth.dmarc is .None { auth.dmarc = .Some(move token) }
+            "dkim" => if auth.dkim is .None { auth.dkim = .Some(move token) }
+            "spf" => if auth.spf is .None { auth.spf = .Some(move token) }
+            _ => ()
+        }
+    }
+    .Some(move auth)
+}
+
+priv fn header_data(headers: Vec<Header>) -> str {
+    let pairs: Vec<Vec<str>> = []
+    let auth: Option<Authentication> = .None
+    let boundary = false
+    for item in headers {
+        let name = lower(item.name)
+        if name == "received" { boundary = true }
+        if name == "authentication-results" {
+            if boundary { continue }
+            if auth is .None { auth = parse_auth(item.value) }
+        }
+        pairs.push([item.name.clone(),item.value.clone()])
+    }
+    data("Headers","\"headers\":${std.json.encode(pairs)},\"auth_results\":${std.json.encode(auth)}")
+}
+
+@derive(std.Json,Eq)
+pub struct Unsubscribe {
+    kind: str = "None"
+    address: str = ""
+    subject: str = ""
+    url: str = ""
+}
+
+pub fn Unsubscribe.json(u: Unsubscribe) -> str {
+    if u.kind == "None" { return quote(u.kind) }
+    let subject = if u.subject.is_empty() { "null" } else { quote(u.subject) }
+    let body = if u.kind == "Mailto" {
+        object([field("address",u.address),"\"subject\":$subject"])
+    } else { object([field("url",u.url)]) }
+    "{${quote(u.kind)}:$body}"
+}
+
+priv fn unsubscribe_url(raw: str, allow_local: bool) -> Option<str> {
+    let .Ok(u) = http_target(raw) else { return .None }
+    if u.scheme != "https" { return .None }
+    if localhost(u.host) {
+        if allow_local { return .Some(u.href()) }
+        return .None
+    }
+    if !u.host.contains(".") || u.host.ends_with(".local") || u.host.ends_with(".localhost") || u.host.contains(":") { return .None }
+    let labels = u.host.split(".")
+    let end = labels[labels.len()-1]
+    if end.is_empty() || std.text.is_ascii_digit(end.byte(0)) { return .None }
+    .Some(u.href())
+}
+
+priv fn unsubscribe_method(headers: Vec<Header>, allow_local: bool) -> Unsubscribe {
+    let list = ""
+    let post = ""
+    for item in headers {
+        let name = lower(item.name)
+        if name == "list-unsubscribe" {
+            if !list.is_empty() { return Unsubscribe {} }
+            list = item.value.clone()
+        }
+        if name == "list-unsubscribe-post" {
+            if !post.is_empty() { return Unsubscribe {} }
+            post = item.value.trim()
+        }
+    }
+    let one = lower(post) == "list-unsubscribe=one-click"
+    let fallback = Unsubscribe {}
+    let pos: u64 = 0
+    while pos < list.len() {
+        let i = list.find_from("<",pos) ?? break
+        let j = list.find_from(">",i+1) ?? break
+        let raw = list[i+1..j].trim()
+        pos = j+1
+        if lower(raw).starts_with("mailto:") && fallback.kind == "None" {
+            let (mailbox,params) = pair(raw[7..raw.len()].clone(),"?")
+            let addr = ""
+            std.url.decode_component(mailbox,mut addr) ?? continue
+            if !mailbox_address(addr) { continue }
+            let subject = std.url.query_param(params,"subject") ?? ""
+            if !header_safe(subject) { continue }
+            fallback = Unsubscribe { kind: "Mailto", address: move addr, subject: move subject }
+        } else if unsubscribe_url(raw,allow_local) is .Some(link) {
+            if one { return Unsubscribe { kind: "OneClick", url: link.clone() } }
+            if fallback.kind == "None" { fallback = Unsubscribe { kind: "HttpLink", url: link.clone() } }
+        }
+    }
+    move fallback
+}
+
+priv fn perform_unsubscribe(e: Engine, message_id: str, method: Unsubscribe) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    if method.kind == "Mailto" {
+        let envelope = e.db.message(message_id)?
+        let account = e.cfg.accounts[e.cfg.index(envelope.account_id)?]
+        let subject = if method.subject.is_empty() { "Unsubscribe" } else { method.subject.clone() }
+        let d = Outgoing {
+            id: new_id()?
+            account_id: account.id.clone()
+            to: [method.address.clone()]
+            subject: move subject
+            body: "Unsubscribe"
+        }
+        return dispatch_send(e.db,account,d,d.to,wire_message(account,d,false)?,false,SendIdentity { operation_id:"${d.id}:${d.revision}",expected_revision:d.revision },send_command(d)?)
+    }
+    let target = http_target(method.url)?
+    let http = Http {
+        url: method.url.clone()
+        media_type: "application/x-www-form-urlencoded"
+        ca: if localhost(target.host) { e.cfg.ca_file.clone() } else { "" }
+        public_only: true
+        limit: 1048576
+    }
+    let _ = http.request("List-Unsubscribe=One-Click")?
+    .Ok(data("Ack",""))
+}
+
+test "unsubscribe has no fallback to local targets or injected mail headers" {
+    let (headers,_) = parse_headers("List-Unsubscribe: <http://x.test/>,<https://127.0.0.1/>,<mailto:a@b.test?subject=stop&bcc=c@d.test>\r\n\r\n")
+    let method = unsubscribe_method(headers,false)
+    assert method.kind == "Mailto" && method.address == "a@b.test" && method.subject == "stop"
+    assert !method.json().contains("c@d.test")
+}
+
+test "auth results beneath Received cannot replace the boundary result" {
+    let (headers,_) = parse_headers("Authentication-Results: mx.example; dmarc=fail\r\nReceived: from test\r\nAuthentication-Results: fake; dmarc=pass\r\n\r\n")
+    let result = header_data(headers)
+    assert result.contains("\"dmarc\":\"fail\"")
+    assert !result.contains("pass")
+}

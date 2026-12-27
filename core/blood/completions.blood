@@ -1,0 +1,50 @@
+namespace mxr
+
+priv fn shell_completion(shell:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let script=match shell {
+        "bash" => r#"_mxr_complete() {
+    local candidate
+    COMPREPLY=()
+    while IFS= read -r candidate; do
+        COMPREPLY+=("$candidate")
+    done < <(mxr __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
+}
+complete -o default -F _mxr_complete mxr"#
+        "zsh" => r#"#compdef mxr
+_mxr_complete() {
+    local -a choices
+    choices=("${(@f)$(mxr __complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
+    if [[ -n $choices[1] ]]; then
+        compadd -- "$choices[@]"
+    else
+        _files
+    fi
+}
+if [[ $funcstack[1] = _mxr ]]; then
+    _mxr_complete "$@"
+else
+    compdef _mxr_complete mxr
+fi"#
+        "fish" => r#"function __mxr_choices
+    set -l parts (commandline -opc)
+    set -e parts[1]
+    set -l fragment (commandline -ct)
+    command mxr __complete $parts "$fragment" 2>/dev/null
+end
+complete -c mxr -a '(__mxr_choices)'"#
+        "powershell" => r#"Register-ArgumentCompleter -Native -CommandName mxr -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+    $parts = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text })
+    if ([string]::IsNullOrEmpty($wordToComplete)) { $parts += '' }
+    mxr __complete @parts 2>$null | ForEach-Object {
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }
+}"#
+        "elvish" => r#"use edit
+set edit:completion:arg-completer[mxr] = {|@args|
+    e:mxr __complete $@args[1..]
+}"#
+        _ => return .Err("Unknown shell '$shell'. Supported: bash, zsh, fish, powershell, elvish")
+    }
+    output(script)
+}

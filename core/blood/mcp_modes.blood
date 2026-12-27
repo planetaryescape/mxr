@@ -1,0 +1,135 @@
+namespace mxr
+
+priv fn tool_todo(name:str,input:std.json.Cursor) -> Result<ToolStep,str> {
+    let dry="\"dry_run\":${!opt(input,"confirm")}"
+    match name {
+        "todo_list" => {
+            let state=first_text([arg(input,"state"),"open"])
+            tool_rpc("ListTodos",input,"account_id",[field("state",state),"\"limit\":${numeric(input,"limit",100)}"])
+        }
+        "todo_get" => tool_rpc("GetTodo",input,"todo_id",[])
+        "todo_microsoft" => match arg(input,"action") {
+            "status" => tool_rpc("GetMicrosoftTodoStatus",input,"",[])
+            "link" => {
+                if arg(input,"todo_id").is_empty() { return .Err("link requires todo_id") }
+                tool_rpc("SendTodoToMicrosoft",input,"account_id todo_id fingerprint",[move dry])
+            }
+            "sync" => tool_rpc("SyncMicrosoftTodos",input,"account_id todo_id",[move dry])
+            _ => .Err("action must be status, link or sync")
+        }
+        "todo_set_state" => tool_rpc("SetTodoState",input,"todo_ids action",[move dry])
+        "todo_correct" => {
+            let reasons:Vec<str> = ["not_a_todo","not_mine","already_done","wrong_details"]
+            if !reasons.contains(arg(input,"reason")) { return .Err("Unknown correction reason") }
+            let edits=array(optional_items(input,"edits")?)
+            tool_rpc("CorrectTodo",input,"todo_id reason",["\"edits\":$edits",move dry])
+        }
+        "todo_undo_correction" => tool_rpc("UndoTodoCorrection",input,"todo_id correction_id",[move dry])
+        "todo_resolve" => tool_rpc("ResolveTodoSuggestion",input,"todo_id suggestion_id action",[move dry])
+        _ => .Err("Unknown to-do tool")
+    }
+}
+
+priv fn tool_records(name:str,input:std.json.Cursor) -> Result<ToolStep,str> {
+    if name=="records_subscriptions" { return tool_rpc("ListRecordSubscriptions",input,"account_id",[]) }
+    if name=="records_ask" {
+        let fallback=input.bool_or("fallback",true) ?? true
+        return tool_rpc("AnswerFromRecords",input,"account_id query",["\"fallback\":$fallback","\"limit\":4","\"list\":${opt(input,"list")}","\"offset\":${numeric(input,"offset",0)}","\"list_limit\":${numeric(input,"limit",50)}"])
+    }
+    let kinds=strings(input,"kinds")
+    for kind in kinds { if !record_kinds().contains(kind) { return .Err("unknown record kind $kind") } }
+    let filter=object(tool_parameters(input,"issuer year has_pdf checked",["\"kinds\":${std.json.encode(kinds)}"]))
+    let fields:Vec<str> = ["\"filter\":$filter"]
+    if name=="records_export_preview" {
+        fields.push("\"dry_run\":true")
+        return tool_rpc("ExportRecords",input,"account_id",fields)
+    }
+    fields.append_cloned(tool_page(input,50,4294967295))
+    tool_rpc("ListRecords",input,"account_id",fields)
+}
+
+priv fn tool_reading(name:str,input:std.json.Cursor) -> Result<ToolStep,str> {
+    let dry="\"dry_run\":${!opt(input,"confirm")}"
+    let action=arg(input,"action")
+    match name {
+        "reading_edition" => tool_rpc("GetReadingEdition",input,"account_id",["\"mark_visit\":false"])
+        "reading_item" => {
+            if !opt(input,"fetch_article") { return tool_rpc("GetReadingItem",input,"item_key",[]) }
+            if !opt(input,"confirm") { return tool_block("fetching the article tells its site the user clicked; pass confirm=true to fetch") }
+            tool_rpc("FetchArticle",input,"item_key",["\"refresh\":false"])
+        }
+        "reading_later" => tool_rpc("SetReadingLater",input,"item_keys",["\"later\":${input.bool_or("later",true) ?? true}","\"dry_run\":${opt(input,"dry_run")}"])
+        "reading_highlights" => tool_rpc("ExportReadingHighlights",input,"account_id",[])
+        "reading_highlight" => match action {
+            "note" => {
+                if field_json(input,"note")=="null" { return .Err("note needs note (\"\" clears it)") }
+                tool_rpc("UpdateHighlight",input,"highlight_id note",[move dry])
+            }
+            "remove" => tool_rpc("RemoveHighlight",input,"highlight_id",[move dry])
+            _ => .Err("action is note or remove, not ${quote(action)}")
+        }
+        "reading_marginalia" => match action {
+            "status" => tool_rpc("GetMarginaliaStatus",input,"",[])
+            "send" => {
+                if arg(input,"item_key").is_empty() { return .Err("send needs item_key") }
+                tool_rpc("SendReadingToMarginalia",input,"item_key",[move dry])
+            }
+            "sync" => tool_rpc("SyncMarginaliaHighlights",input,"item_key",[])
+            _ => .Err("action is status, send or sync, not ${quote(action)}")
+        }
+        _ => .Err("Unknown reading tool")
+    }
+}
+
+priv fn tool_modes(name:str,input:std.json.Cursor) -> Result<ToolStep,str> needs { Platform } {
+    let dry="\"dry_run\":${!opt(input,"confirm")}"
+    match name {
+        "messages" => {
+            let filter=object(tool_parameters(input,"turn unread past_pace",[]))
+            tool_rpc("ListMessages",input,"account_id",["\"filter\":$filter","\"limit\":${std.num.min(numeric(input,"limit",50),200u64)}"])
+        }
+        "list_place" => {
+            let fields=tool_page(input,50,4294967295)
+            fields.push("\"messages_per_bundle\":${numeric(input,"messages_per_bundle",5)}")
+            fields.push("\"message_offset\":0")
+            tool_rpc("ListPlace",input,"place account_id sender_email",fields)
+        }
+        "person" => {
+            if field_json(input,"topic")!="null" { valid_tool_id(arg(input,"topic"))? }
+            tool_rpc("GetPerson",input,"account_id person topic",["\"conversation\":true"])
+        }
+        "got_it" => {
+            if opt(input,"confirm") && (field_json(input,"expect_text")=="null" || field_json(input,"preview_token")=="null") {
+                return tool_block("preview first, then send with confirm=true, the previewed text as expect_text and its preview_token")
+            }
+            tool_rpc("AckMessage",input,"thread_id expect_text preview_token",[move dry])
+        }
+        "updates_digest" => tool_rpc("GetUpdatesDigest",input,"account_id",["\"mark_seen\":false","\"expired\":${opt(input,"expired")}"])
+        "updates_let_go_preview" => tool_rpc("LetGoDigest",input,"account_id source_key",["\"dry_run\":true"])
+        "sweep_preview" => tool_rpc("SweepPlace",input,"account_id sender_email place",["\"dry_run\":true"])
+        "classify_report" => tool_rpc("ClassifyReport",input,"account_id",["\"limit\":1000"])
+        "arrivals" => tool_rpc("GetArrivals",input,"account_id",["\"mark_seen\":false"])
+        "arrivals_list" => {
+            let bucket=arg(input,"bucket")
+            if !bucket.is_empty() && !arrival_buckets().contains(bucket) { return .Err("unknown bucket \u{60}$bucket\u{60}") }
+            for k in ["since","until"] {
+                let value=arg(input,k)
+                if !value.is_empty() { let _=datetime_seconds(value)? }
+            }
+            tool_rpc("ListArrivals",input,"account_id bucket since until",["\"limit\":${std.num.min(numeric(input,"limit",100),1000u64)}"])
+        }
+        "move" => {
+            let mode=guide_mode(arg(input,"mode"))
+            let valid:Vec<str> = ["messages","todo","updates","reading","archive"]
+            if !valid.contains(mode) { return .Err("unknown mode \u{60}${arg(input,"mode")}\u{60}; use messages, todo, updates, reading or archive") }
+            tool_rpc("MoveMessage",input,"message_id",[field("mode",mode),"\"sender\":${opt(input,"sender")}",move dry])
+        }
+        "corrections" => tool_rpc("ListCorrections",input,"account_id",["\"limit\":${std.num.min(numeric(input,"limit",50),1000u64)}"])
+        "mode_row_seen" => {
+            let mode=guide_mode(arg(input,"mode"))
+            if mode!="todo" && mode!="updates" { return .Err("mode must be todo or updates") }
+            tool_rpc("SetModeRowSeen",input,"account_id row_id revision",[field("mode",mode),move dry])
+        }
+        _ => .Err("Unknown tool")
+    }
+}

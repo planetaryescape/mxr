@@ -1,0 +1,141 @@
+namespace mxr
+
+priv struct BillingGroup {
+    issuer:str
+    company:str
+    account:str
+    product:str
+    stated:bool
+    currency:str
+    charges:Vec<Charge> = []
+}
+
+priv struct Subscription {
+    id:str
+    issuer:str
+    account:str
+    company:str
+    title:str
+    product:str
+    stated:bool
+    currency:str
+    charges:Vec<Charge>
+    cycle:Cycle
+    amount:Option<i64> = .None
+    amount_checked:bool=false
+    annual:Option<i64> = .None
+    status:str="active"
+    reason:str=""
+    expected:Option<i64> = .None
+    extra:u64=0
+}
+
+priv fn subscription_sort(a:Subscription,b:Subscription) -> std.Ordering {
+    if (a.status=="ended")!=(b.status=="ended") { return if a.status=="ended" { .Greater } else { .Less } }
+    let company=std.text.cmp(std.text.lower(a.issuer),std.text.lower(b.issuer))
+    if company!=.Equal { return company }
+    if a.product!=b.product { return std.text.cmp(a.product,b.product) }
+    std.text.cmp(a.id,b.id)
+}
+
+priv fn subscription_status(mut s:Subscription,today:i64) needs { Platform } {
+    let last=s.charges[s.charges.len()-1].day
+    let next=next_charge_day(s.cycle,last,1)
+    if next_charge_day(s.cycle,last,2)+s.cycle.grace<today {
+        s.status="ended"
+        s.reason="No charge since ${charge_date(last)}; 2 expected charges missed"
+        return
+    }
+    s.expected=.Some(next)
+    if next+s.cycle.grace<today {
+        s.status="overdue"
+        s.reason="Expected around ${charge_date(next)}; no charge since ${charge_date(last)}"
+        return
+    }
+    s.reason="${s.charges.len()} charges about ${s.cycle.interval} apart since ${charge_month(s.charges[0].day)}"
+}
+
+priv fn subscription_from_chain(g:BillingGroup,issuer:str,c:Chain,today:i64) -> Result<Subscription,str> needs { Platform } {
+    let key="subscription|${std.text.lower(issuer.trim())}|${std.text.lower(g.product)}|${g.currency}|${c.charges[0].ids[0]}"
+    let title=if g.product.is_empty() { issuer.clone() } else { "$issuer ${g.product}" }
+    let cycles=billing_cycles()
+    let s=Subscription {id:"sub_${fnv1a_hex(key)}",issuer:issuer.clone(),account:g.account.clone(),company:g.company.clone(),title:move title,product:g.product.clone(),stated:g.stated,currency:g.currency.clone(),charges:c.charges.clone(),cycle:cycles[c.cadence].clone()}
+    for charge in s.charges {
+        if charge.minor is .Some(m) {
+            s.amount=.Some(m)
+            s.amount_checked=charge.checked
+            s.annual=.Some(std.i64.checked_mul(m,s.cycle.yearly) ?? return .Err("Subscription total is too large"))
+        }
+    }
+    subscription_status(mut s,today)
+    .Ok(move s)
+}
+
+priv fn cancellations(db:Store,mut items:Vec<Subscription>,members:Map<str,Vec<str>>) -> Result<(),str> needs { Platform } {
+    let query="SELECT json_object('subject',f.subject,'date',f.date) FROM mail_facts f WHERE f.account=? AND f.sender IN (SELECT c.sender FROM record_messages rm JOIN mail_catalog c ON c.id=rm.message WHERE rm.record IN (SELECT value FROM json_each(?))) AND f.ts>=CAST(? AS INTEGER) AND (f.subject LIKE '%cancel%' OR f.subject LIKE '%ended%' OR f.subject LIKE '%terminated%' OR f.subject LIKE '%see you go%') ORDER BY f.date DESC,f.id DESC"
+    for i in 0..items.len() {
+        let s=items[i].clone()
+        let ids=members.lookup(s.company) ?? continue
+        let last=s.charges[s.charges.len()-1].day
+        let several=false
+        for other in items { if other.company==s.company && other.id!=s.id { several=true; break } }
+        for raw in db.query(query,[s.account.clone(),std.json.encode(ids),"${last*86400-43200}"])? {
+            let msg=std.json.Cursor.new(raw)
+            let subject=std.text.lower(arg(msg,"subject"))
+            if several && (s.product.is_empty() || !subject.contains(std.text.lower(s.product))) { continue }
+            let day=cycle_day(datetime_seconds(arg(msg,"date"))?)?
+            if day<last || !subscription_cancelled(subject)? { continue }
+            items[i].status="ended"
+            items[i].expected=.None
+            items[i].reason="Cancellation email on ${charge_date(day)}"
+            break
+        }
+    }
+    .Ok(())
+}
+
+priv fn find_subscriptions(db:Store,cards:Vec<Card>,today:i64) -> Result<Vec<Subscription>,str> needs { Platform } {
+    let groups:Map<str,BillingGroup> = Map.new()
+    let names:Map<str,str> = Map.new()
+    let counts:Map<str,u64> = Map.new()
+    let members:Map<str,Vec<str>> = Map.new()
+    let items:Vec<Subscription> = []
+    for c in cards {
+        if (c.kind!="receipt" && c.kind!="invoice") || c.issuer.trim().is_empty() { continue }
+        let day=cycle_day(c.stamp)?
+        let product=billing_product(c.title,c.issuer)?
+        let company=array([std.json.encode(c.account),std.json.encode(std.text.lower(c.issuer.trim()))])
+        if names.lookup(company) is .None { names.insert(company.clone(),c.issuer.clone()) }
+        counts.insert(company.clone(),(counts.lookup(company) ?? 0)+1)
+        let currency=""
+        let minor:Option<i64> = .None
+        if c.amount is .Some(m) { currency=m.currency.clone(); minor=.Some(m.minor) }
+        let key=array([company.clone(),std.json.encode(std.text.lower(product)),std.json.encode(currency)])
+        let group=groups.remove(key) ?? BillingGroup {issuer:c.issuer.clone(),company:company.clone(),account:c.account.clone(),product:product.clone(),stated:false,currency:currency.clone()}
+        if record_find(c.facts,"title") is .Some(fact) {
+            if !product.is_empty() && (fact.source=="schema" || fact.source=="user") { group.stated=true }
+        }
+        group.charges.push(Charge {ids:[c.id.clone()],day,minor,checked:c.unchecked.is_empty()})
+        groups.insert(key.clone(),move group)
+    }
+    for g in groups.values_view() {
+        if g.charges.len()<2 { continue }
+        let charges=g.charges.clone()
+        let issuer=names.lookup(g.company) ?? g.issuer.clone()
+        for chain in recurring_charges(mut charges,g.product.is_empty()) {
+            if !stable_cycle(chain,g.stated) { continue }
+            let ids=members.remove(g.company) ?? []
+            for charge in chain.charges { for id in charge.ids { ids.push(id.clone()) } }
+            members.insert(g.company.clone(),move ids)
+            items.push(subscription_from_chain(g,issuer,chain,today)?)
+        }
+    }
+    for i in 0..items.len() {
+        let key=items[i].company.clone()
+        let ids=members.lookup(key) ?? continue
+        items[i].extra=(counts.lookup(key) ?? ids.len())-ids.len()
+    }
+    cancellations(db,mut items,members)?
+    items.sort_by(subscription_sort)
+    .Ok(move items)
+}

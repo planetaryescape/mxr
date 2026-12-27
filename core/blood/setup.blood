@@ -1,0 +1,97 @@
+namespace mxr
+
+priv fn setup_account(paths: Paths,o: Options) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    let demo=o.flags.contains("--demo")
+    if !demo {
+        if !std.sys.Stdio.is_tty(0) { return output("Use mxr setup --demo for a sample inbox or mxr accounts add PROVIDER to connect a mailbox.") }
+        let choice=prompt_option("","Set up demo, gmail, imap-smtp, outlook or outlook-work","demo")?
+        if choice!="demo" { return cli(paths.socket,["accounts","add",choice.clone()]) }
+    }
+    let key=o.values.lookup("--key") ?? "demo"
+    let _=account_path(key)?
+    let cfg=load_config(paths.config)?
+    if configured(cfg,key) is .Some && !o.flags.contains("--force") { return .Err("Account '$key' already exists. Choose another key or pass --force.") }
+    let raw=object([field("key",key),field("name","Demo"),field("email","demo@example.com"),"\"enabled\":true","\"sync\":{\"type\":\"fake\"}"])
+    let dry=o.flags.contains("--dry-run")
+    if running(paths.socket) {
+        let s=Stream {fd:Platform.local(paths.socket,0)}
+        if s.fd<0 { return .Err("Could not connect to running daemon") }
+        defer s.close()
+        let _=invoke(mut s,"DeclareClient",[field("kind","cli"),"\"protocol_version\":$PROTOCOL"])?
+        let response=invoke(mut s,"UpsertAccountConfig",["\"account\":$raw","\"dry_run\":$dry"])?
+        let result=std.json.Cursor.new(response).field("result") ?? return .Err("No account operation result")
+        if !opt(result,"ok") { return .Err(arg(result,"summary")) }
+    } else {
+        let p=planned(cfg)?
+        upsert_plan(mut p,cfg,std.json.Cursor.new(raw))?
+        let updated=edited_profile(p.config,p.edits)?
+        let _=parse_config(cfg.directory,cfg.instance,updated,p.credentials)?
+        if !dry {
+            std.sys.Fs.make_dir_all(paths.config) ?? return .Err("Cannot create config directory")
+            write_profile(std.path.join(paths.config,"config.toml"),p.config,updated)?
+        }
+    }
+    if o.get("--format")=="json" { return output(object([field("key",key),"\"dry_run\":$dry"])) }
+    output(if dry { "Would save demo account '$key'" } else { "Saved demo account '$key'. Run mxr search is:unread to see unread mail." })
+}
+
+priv fn move_demo(dir: str,id: str) -> Result<(),str> needs { std.sys.Fs } {
+    if !dir.ends_with("/blood-demo") { return .Err("Unexpected demo directory") }
+    if std.sys.Fs.exists(dir) ?? return .Err("Cannot check the demo directory") {
+        std.sys.Fs.rename(dir,"$dir-$id") ?? return .Err("Cannot archive the previous demo directory")
+    }
+    .Ok(())
+}
+
+priv fn demo_settings(paths: Paths) -> Result<(),str> needs { std.sys.Env,std.sys.Fs,Platform } {
+    std.sys.Fs.make_dir_all(paths.config) ?? return .Err("Cannot create the demo profile")
+    std.sys.Fs.make_dir_all(paths.data) ?? return .Err("Cannot create the demo store")
+    let cfg=load_config(paths.config)?
+    let change=planned(cfg)?
+    for key in ["personal","work"] {
+        let name=if key=="work" { "Demo Work" } else { "Demo Personal" }
+        let email=if key=="work" { "alex@work.demo.mxr.local" } else { "alex@demo.mxr.local" }
+        let spec=object([field("key",key),field("email",email),field("name",name),"\"enabled\":true","\"sync\":{\"type\":\"fake\"}","\"send\":{\"type\":\"fake\"}"])
+        upsert_plan(mut change,cfg,std.json.Cursor.new(spec))?
+    }
+    change.edits.push(config_text("general.default_account","personal"))
+    change.edits.push(config_value("llm.enabled","true"))
+    change.edits.push(config_text("llm.model","mxr-demo-canned"))
+    change.edits.push(config_value("bridge.enabled","true"))
+    change.edits.push(config_value("bridge.port","42839"))
+    let next=edited_profile(change.config,change.edits)?
+    write_profile(std.path.join(paths.config,"config.toml"),change.config,next)
+}
+
+priv fn demo_cli(o: Options) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    let paths=profile_paths(true)?
+    let marker=profile_file(paths.marker)?
+    let active=!marker.trim().is_empty()
+    let count_path=std.path.join(paths.data,"demo-message-count")
+    let previous=number(profile_file(count_path)?.trim())
+    let count=if o.values.contains("--messages") { number(o.get("--messages")) } else if previous>0 { previous } else { 50000u64 }
+    if count==0 || count>200000 { return .Err("Use a demo size between 1 and 200000") }
+    paths.demo=count
+    let action=o.word(1)
+    let reset=action=="reset" || o.flags.contains("--reset") || previous!=0 && count!=previous && action.is_empty()
+    let dry=o.flags.contains("--dry-run")
+    let info=object(["\"active\":$active","\"messages\":$count",field("config",paths.config),field("data",paths.data),field("socket",paths.socket),"\"reset\":$reset","\"dry_run\":$dry"])
+    if action=="status" || dry { return output(info) }
+    if action!="" && action!="stop" && action!="reset" { return .Err("Expected demo status, stop or reset") }
+    if reset || action=="stop" {
+        stop_daemon(paths)?
+        if active { write_profile(paths.marker,marker,"")? }
+        if reset {
+            let id=new_id()?
+            move_demo(paths.config,id)?
+            if paths.data!=paths.config { move_demo(paths.data,id)? }
+        }
+        if !action.is_empty() { return output(if o.get("--format")=="json" { "{\"active\":false}" } else { "Demo stopped" }) }
+    }
+    demo_settings(paths)?
+    start_daemon(paths,[])?
+    write_profile(count_path,profile_file(count_path)?,"$count\n")?
+    write_profile(paths.marker,if reset { "" } else { marker.clone() },"$count\n")?
+    if o.get("--format")=="json" { return output(object(["\"active\":true","\"messages\":$count",field("data",paths.data)])) }
+    output("Demo ready with $count synthetic messages across two accounts. Run mxr demo stop to return to your other profile.")
+}

@@ -1,0 +1,129 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct RecordFact {
+    field:str
+    value:str
+    source:str="rule"
+    checked:bool=false
+    evidence:str=""
+    message:str=""
+}
+
+priv struct DocumentEntry {
+    kind:str
+    stage:str="other"
+    origin:str="rule"
+    reason:str=""
+    issuer:str=""
+    reference:str=""
+    facts:Vec<RecordFact> = []
+}
+
+priv fn canonical_kind(raw:str) -> str {
+    let kind=lower(raw.trim())
+    if kind.ends_with("s") { kind=kind[0..kind.len()-1].clone() }
+    if record_kinds().contains(kind) { kind.clone() } else { "" }
+}
+
+priv fn record_key(raw:str) -> str {
+    match lower(raw.trim()).replace("-","_").replace(" ","_") {
+        "kind" | "type"=>"kind"
+        "issuer" | "merchant" | "from"=>"issuer"
+        "title" | "what"=>"title"
+        "reference" | "ref" | "order" | "number"=>"reference"
+        "amount" | "total" | "price"=>"amount"
+        "issued_at" | "issued" | "date" | "issued_on"=>"issued_at"
+        "span_start" | "start" | "starts"=>"span_start"
+        "span_end" | "end" | "ends"=>"span_end"
+        "place" | "where" | "destination"=>"place"
+        "delivered_at" | "delivered"=>"delivered_at"
+        "return_by" | "return"=>"return_by"
+        "warranty_until" | "warranty"=>"warranty_until"
+        "valid_until" | "valid" | "expires"=>"valid_until"
+        _=>""
+    }
+}
+
+priv fn record_date_field(key:str) -> bool {
+    match key {
+        "issued_at" | "span_start" | "span_end" | "delivered_at" | "return_by" | "warranty_until" | "valid_until"=>true
+        _=>false
+    }
+}
+
+priv fn record_label(kind:str,key:str) -> str {
+    match key {
+        "kind"=>"Kind"
+        "issuer"=>"From"
+        "title"=>"What"
+        "reference"=>match kind {
+            "booking"=>"Booking ref"
+            "ticket"=>"Ticket ref"
+            "statement" | "account"=>"Account"
+            "order" | "invoice" | "receipt"=>capitalise(kind)
+            _=>"Reference"
+        }
+        "amount"=>match kind {
+            "receipt" | "order"=>"Paid"
+            "booking" | "ticket"=>"Price"
+            _=>"Amount"
+        }
+        "issued_at"=>"Date"
+        "span_start"=>"Starts"
+        "span_end"=>"Ends"
+        "place"=>"Where"
+        "delivered_at"=>"Delivered"
+        "return_by"=>"Return by"
+        "warranty_until"=>"Warranty to"
+        "valid_until"=>"Valid until"
+        _=>key.clone()
+    }
+}
+
+priv fn record_source_label(source:str) -> str {
+    match source {
+        "schema"=>"schema.org markup"
+        "delivery"=>"the delivery tracker"
+        "todo"=>"the to-do you ticked off"
+        "user"=>"you"
+        _=>"a pattern in the email"
+    }
+}
+
+priv fn record_find(facts:Vec<RecordFact>,key:str) -> Option<RecordFact> {
+    for f in facts { if f.field==key { return .Some(f.clone()) } }
+    .None
+}
+
+priv fn record_fact(mut e:DocumentEntry,key:str,value:str,source:str,evidence:str,checked:bool) {
+    if value.trim().is_empty() || record_find(e.facts,key) is .Some { return }
+    e.facts.push(RecordFact {field:key.clone(),value:value.clone(),source:source.clone(),checked,evidence:evidence.clone()})
+}
+
+priv fn record_date_label(at:i64,short:bool) -> Result<str,str> needs { Platform } {
+    let simple=at%86400==43200 || at%86400== -43200
+    let local=if simple { at } else { local_time(at)? }
+    let date=format_date(local,12).trim().clone()
+    if short { return .Ok(move date) }
+    let year=first_chars(format_date(local,11),4)
+    if simple { return .Ok("$date $year") }
+    .Ok("${format_date(local,13).replace("  "," ")} $year ${format_date(local,10)}")
+}
+
+priv fn record_field_data(kind:str,f:RecordFact) -> Result<str,str> needs { Platform } {
+    let value=f.value.clone()
+    let copy=value.clone()
+    if f.field=="amount" {
+        let amount=std.json.decode<Money>(f.value) ?? return .Err("Invalid stored amount")
+        value=format_money(amount.minor,amount.currency)
+        copy=format_money(amount.minor,"").replace(",","")
+    } else if record_date_field(f.field) {
+        value=record_date_label(datetime_seconds(f.value)?,false)?
+        copy=value.clone()
+    }
+    let fields:Vec<str> = [field("field",f.field),field("label",record_label(kind,f.field)),field("value",value),field("copy",copy),field("source",f.source),field("source_label",record_source_label(f.source)),"\"checked\":${f.checked}"]
+    add_text(mut fields,"evidence",f.evidence)
+    add_text(mut fields,"message_id",f.message)
+    .Ok(object(fields))
+}

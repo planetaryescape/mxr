@@ -1,0 +1,118 @@
+namespace mxr
+
+priv struct RecordInput {
+    m:Envelope
+    body:str
+    html:str=""
+    sent:i64
+    list:bool=false
+    issuer:str=""
+    always:str=""
+}
+
+priv fn record_issuer(m:Envelope) -> str needs { Platform } {
+    let raw=m.author.name.clone() ?? ""
+    let label=pair(pair(pair(raw," via ").0,"|").0,"<").0.trim().clone()
+    let start=0u64
+    let end=label.len()
+    while start<end && label.byte(start)=='"' { start+=1 }
+    while end>start && label.byte(end-1)=='"' { end-=1 }
+    let name=label[start..end].trim().clone()
+    let generic:Vec<str> = ["no-reply","noreply","no reply","do not reply","donotreply","notifications","info","orders","billing","support","receipts"]
+    if !name.is_empty() && !name.contains("@") && !generic.contains(lower(name)) { return move name }
+    let host=first_text([source_domain(m.author.email),m.author.email.clone()])
+    capitalise(pair(host,".").0)
+}
+
+priv fn record_title(subject:str) -> Result<str,str> needs { Platform } {
+    let stripped=substitute(RECORD_TITLE_NOISE,subject," ")?
+    let title=substitute(r"^[-,.\s]+|[-,.\s]+$",std.text.join(stripped.split_whitespace()," "),"")?
+    if match_ranges(r"[\p{L}\p{N}]",title,3)?.len()<3 { return .Ok("") }
+    .Ok(capitalise(first_chars(title,80)))
+}
+
+priv fn record_day(day:i64) -> str needs { Platform } {
+    format_date(day*86400+43200,0)
+}
+
+priv fn record_match_date(text:str,pattern:str,anchor:i64,past:bool,us:bool) -> Result<Option<(str,str)>,str> needs { Platform } {
+    for (start,pos) in match_ranges(pattern,text,text.len())? {
+        let phrase=text[pos..ceil_byte(text,pos+64)].clone()
+        let (_,length)=find_range(DUE_DATE,phrase,0)? ?? continue
+        let (day,_)=due_day(phrase[0..length].clone(),anchor,past,us)? ?? continue
+        return .Ok(.Some((record_day(day),text[start..pos+length].trim().clone())))
+    }
+    .Ok(.None)
+}
+
+priv fn record_warranty(mut doc:DocumentEntry,text:str,anchor:i64) -> Result<(),str> needs { Platform } {
+    if record_find(doc.facts,"warranty_until") is .Some { return .Ok(()) }
+    let years=captures(RECORD_WARRANTY_YEARS,text,0)?
+    if years.is_empty() { return .Ok(()) }
+    let n=due_count(lower(years[1]))
+    if n<=0 || n>25 { return .Ok(()) }
+    let date=std.time.civil_from_days(date_days(anchor))
+    let year=date.year+n.to_i32()
+    if year>9999 { return .Ok(()) }
+    let last=std.time.days_in_month(year,date.month)
+    let until=std.time.Date {year,month:date.month,day:if last==28 && date.day==29 { 28 } else { date.day }}
+    record_fact(mut doc,"warranty_until",record_day(std.time.days_from_civil(until)),"rule",years[0],false)
+    .Ok(())
+}
+
+priv fn record_dates(mut doc:DocumentEntry,input:RecordInput,text:str,full:bool) -> Result<(),str> needs { Platform } {
+    let day=date_days(local_time(input.sent)?)
+    let host=sender_host(input.m.author.email)
+    let us=host.ends_with(".us") || host.ends_with(".gov")
+    let at=input.sent
+    if full {
+        for (field,pattern) in [("issued_at",RECORD_ISSUED_TRIGGER),("return_by",RECORD_RETURN_TRIGGER),("warranty_until",RECORD_WARRANTY_TRIGGER),("valid_until",RECORD_VALID_TRIGGER),("span_start",RECORD_SPAN_START_TRIGGER),("span_end",RECORD_SPAN_END_TRIGGER)] {
+            let (value,words)=record_match_date(text,pattern,day,field=="issued_at",us)? ?? continue
+            if field=="valid_until" && record_find(doc.facts,"warranty_until") is .Some(w) && (w.evidence.contains(words) || words.contains(w.evidence)) { continue }
+            if field=="issued_at" { at=datetime_seconds(value)? }
+            record_fact(mut doc,field,value,"rule",words,false)
+        }
+        record_warranty(mut doc,text,at)?
+    }
+    record_fact(mut doc,"issued_at",record_day(day),"rule","the email's date",false)
+    .Ok(())
+}
+
+priv fn record_rule_match(subject:str) -> Result<Option<(str,str,str)>,str> needs { Platform } {
+    if matching(RECORD_NOT_A_RECORD,subject)? { return .Ok(.None) }
+    for (kind,stage,pattern) in record_patterns() {
+        let (a,b)=find_range(pattern,subject,0)? ?? continue
+        return .Ok(.Some((kind.clone(),stage.clone(),std.text.lower(subject[a..b].trim()))))
+    }
+    .Ok(.None)
+}
+
+priv fn record_detect_words(input:RecordInput,kind:str) -> Result<Option<DocumentEntry>,str> needs { Platform } {
+    let subject=input.m.subject.trim().clone()
+    let text="$subject\n${input.body}"
+    let forced=!kind.is_empty()
+    let doc=DocumentEntry {kind:kind.clone(),issuer:first_text([input.issuer.clone(),record_issuer(input.m)])}
+    if forced { doc.origin="sender"; doc.reason="you file everything from this sender" }
+    else {
+        let (category,stage,phrase)=record_rule_match(subject)? ?? return .Ok(.None)
+        doc.kind=move category
+        doc.stage=move stage
+        doc.reason="\"$phrase\" in the subject"
+    }
+    let (reference,words,account)=record_reference(text,doc.kind)?
+    let total=record_total(input.body)?
+    if !forced {
+        let needs_ref=doc.kind=="order" || doc.kind=="booking" || doc.kind=="ticket" || doc.kind=="account"
+        if reference.is_empty() && (needs_ref || total is .None) { return .Ok(.None) }
+        if input.list && (reference.is_empty() || total is .None) { return .Ok(.None) }
+    }
+    if !account { doc.reference=reference.clone() }
+    record_fact(mut doc,"reference",reference,"rule",words,false)
+    if total is .Some(money) { record_fact(mut doc,"amount",std.json.encode(money),"rule",money.text,false) }
+    record_dates(mut doc,input,text,!forced)?
+    let title=record_title(subject)?
+    record_fact(mut doc,"title",title,"rule",title,false)
+    let issuer=doc.issuer.clone()
+    record_fact(mut doc,"issuer",issuer,if input.issuer.is_empty() { "rule" } else { "user" },issuer,!input.issuer.is_empty())
+    .Ok(.Some(move doc))
+}

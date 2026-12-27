@@ -1,0 +1,82 @@
+namespace mxr
+
+priv struct ReaderPage {
+    url:str
+    hosts:Vec<str> = []
+    html:str
+}
+
+priv fn demo_newsletters() -> bool needs { std.sys.Env } {
+    (std.sys.Env.var("MXR_FAKE_DATASET") ?? "").trim()=="demo" || (std.sys.Env.var("MXR_INSTANCE") ?? "")=="demo"
+}
+
+priv fn article_destination(raw:str) -> Result<std.url.Url,str> {
+    if raw.len()>16384 || !header_safe(raw) || raw.contains("\\") || raw.contains(" ") { return .Err("only web links can be fetched") }
+    let cleaned=clean_reading_url(raw) ?? return .Err("only web links can be fetched")
+    let url=reading_http(pair(cleaned.url,"#").0) ?? return .Err("only web links can be fetched")
+    let host=lower(url.host)
+    if localhost(host) || host.ends_with(".local") || host.ends_with(".internal") || host.ends_with(".localhost") || host.ends_with(".") {
+        return .Err("$host is on this machine or a private network, so mxr won't fetch it")
+    }
+    .Ok(move url)
+}
+
+priv fn page_content(r:HttpReply,host:str) -> Result<str,str> needs { Platform } {
+    let declared=header(r.headers,"content-type")
+    let kind=lower(pair(declared,";").0.trim())
+    if !kind.is_empty() && kind!="text/html" && kind!="application/xhtml+xml" { return .Err("$host sent $kind, not a web page") }
+    let label=parameter(declared,"charset")
+    let html=if label.is_empty() { std.text.from_utf8_lossy(r.bytes.view_of()) } else { decode_charset(r.bytes.view_of(),label) }
+    if kind.is_empty() {
+        let start=lower(first_chars(html,90).replace("\u{feff}","").trim())
+        if !starts_any(start,["<!doctype html","<html","<head","<body","<!--","<p","<div","<article","<title"]) {
+            return .Err("$host sent no declared type, and not HTML, not a web page")
+        }
+    }
+    .Ok(move html)
+}
+
+priv fn fetch_public_page(raw:str) -> Result<ReaderPage,str> needs { Platform } {
+    let url=article_destination(raw)?
+    let hosts:Vec<str> = []
+    let headers="User-Agent: Mozilla/5.0 (compatible; mxr reader)\nAccept: text/html,application/xhtml+xml"
+    for hop in 0..6 {
+        let host=lower(url.host)
+        if !hosts.contains(host) { hosts.push(host.clone()) }
+        let handle=Platform.http(url.href(),"","","","","GET",headers,3,5242880,20000,0)
+        let reply=read_http_reply(handle)?
+        let status=reply.status
+        if status== -3 { return .Err("the page is larger than 5 MB") }
+        if status== -2 { return .Err("couldn't find $host") }
+        if status== -1 { return .Err("$host is on this machine or a private network, so mxr won't fetch it") }
+        if status<0 { return .Err("couldn't reach $host: HTTP transport failed") }
+        if status>=300 && status<400 {
+            let next=header(reply.headers,"location")
+            if next.is_empty() { return .Err("$host redirected without saying where") }
+            let target=url.resolve(next) ?? return .Err("$host redirected without saying where")
+            url=article_destination(target.href())?
+            continue
+        }
+        if status<200 || status>=300 { return .Err("$host answered $status") }
+        return .Ok(ReaderPage {url:url.href(),hosts:move hosts,html:page_content(reply,host)?})
+    }
+    .Err("${hosts[0]} redirected too many times")
+}
+
+priv fn fetch_page(n:Newsletter) -> Result<ReaderPage,str> needs { Platform,std.sys.Env } {
+    if !demo_newsletters() { return fetch_public_page(n.url) }
+    let html=demo_article(n.url) ?? return .Err("the demo has no copy of ${n.domain}; nothing was fetched")
+    .Ok(ReaderPage {url:n.url.clone(),html:move html})
+}
+
+test "article reader checks each destination and skips non-page content" {
+    provide { Platform } {
+        assert article_destination("file:///var/data") is .Err
+        assert article_destination("http://127.0.0.1/") is .Err
+        assert article_destination("https://example.com/?redirect=https%3A%2F%2Fintranet.internal") is .Err
+        assert article_destination("https://a.localhost/") is .Err
+        assert article_destination("http://example.org/") is .Ok
+        assert fetch_public_page("http://192.0.2.1:34000/") is .Err(reason) && reason.contains("private network")
+        assert page_content(HttpReply {status:200,headers:[Header {name:"content-type",value:"application/json"}],bytes:[]},"example.com") is .Err
+    }
+}

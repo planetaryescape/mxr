@@ -1,0 +1,230 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Owner {
+    workspace_id: str
+    recovery_generation: str
+}
+
+@derive(std.Json,Eq)
+priv struct ArchiveId {
+    operation_id: str
+    caller_id: str
+    workspace: Owner
+}
+
+@derive(std.Json,Eq)
+priv struct ArchiveItem {
+    message_id: str
+    account_id: str
+    provider_id: str
+    was_inbox: bool
+    prior_flags_bits: u32
+    prior_label_provider_ids: Vec<str>
+    state: str = "pending"
+    reason: Option<str> = .None
+}
+
+@derive(std.Json,Eq)
+priv struct ArchiveOperation {
+    identity: ArchiveId
+    review_id: str
+    mutation_id: str = ""
+    accepted: bool = false
+    undo_available: bool = false
+    running: bool = false
+    started_at: i64
+    items: Vec<ArchiveItem> = []
+}
+
+@derive(std.Json,Eq)
+priv struct ArchiveReview {
+    action: str
+    operation: ArchiveOperation
+    snapshots: Vec<PriorMessage> = []
+    undo_recorded: bool = false
+    source:str=""
+}
+
+priv fn operation_key(id: ArchiveId) -> Result<str,str> needs { Platform } {
+    for value in [id.caller_id.clone(),id.operation_id.clone(),id.workspace.workspace_id.clone(),id.workspace.recovery_generation.clone()] {
+        let _ = std.Uuid.parse(value) ?? return .Err("Archive identity fields must be UUIDs")
+    }
+    .Ok("archive:${sha256(std.json.encode(id))?}")
+}
+
+priv fn save_review(db: Store, key: str, review: ArchiveReview) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO operations(id,value,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value, updated=excluded.updated",
+        [key.clone(),std.json.encode(review),"${Platform.seconds()}"])
+}
+
+priv fn archive_item(message: Envelope) -> ArchiveItem {
+    ArchiveItem {
+        message_id: message.id.clone()
+        account_id: message.account_id.clone()
+        provider_id: message.provider_id.clone()
+        was_inbox: lower(message.folder) == "inbox"
+        prior_flags_bits: message.flags
+        prior_label_provider_ids: message.label_provider_ids.clone()
+    }
+}
+
+priv fn archive_plan(e: Engine, identity: ArchiveId, action: str, ids: Vec<str>) -> Result<ArchiveReview,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if ids.is_empty() { return .Err("No messages to archive") }
+    let snapshots: Vec<PriorMessage> = []
+    let op = ArchiveOperation { identity: identity.clone(), review_id: new_id()?, mutation_id:new_id()?,started_at: unix_ms() }
+    for id in ids {
+        let m = e.db.message(id)?
+        let _ = e.cfg.index(m.account_id)?
+        let after = changed(e,m,Change { action: action.clone() },e.db.folders(m.account_id)?)?
+        snapshots.push(undo_snapshot(m,after))
+        op.items.push(archive_item(m))
+    }
+    .Ok(ArchiveReview { action: action.clone(),operation: move op,snapshots: move snapshots })
+}
+
+priv fn dispatch_archive_item(mut e: Engine, mut review: ArchiveReview, key: str, i: u64) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let item = review.operation.items[i].clone()
+    if item.state != "pending" && item.state != "provider_succeeded" { return .Ok(()) }
+    let idx = e.cfg.index(item.account_id)?
+    let account = e.cfg.accounts[idx].clone()
+    if item.state == "pending" {
+        let result = e.db.message(item.message_id)
+        let .Ok(m) = move result else {
+            review.operation.items[i].state = "not_executed"
+            review.operation.items[i].reason = .Some("Message unavailable after review")
+            return save_review(e.db,key,review)
+        }
+        if archive_item(m) != item {
+            review.operation.items[i].state = "not_executed"
+            review.operation.items[i].reason = .Some("Message changed after review")
+            return save_review(e.db,key,review)
+        }
+        let change = Change { action: review.action.clone() }
+        let after = changed(e,m,change,e.db.folders(item.account_id)?)?
+        review.operation.items[i].state = "unknown"
+        save_review(e.db,key,review)?
+        if change_provider(e.db,account,m,after,change,review.operation.mutation_id) is .Err(reason) {
+            if reason.contains("rejected before acceptance") { review.operation.items[i].state = "not_executed" }
+            review.operation.items[i].reason = .Some(move reason)
+            return save_review(e.db,key,review)
+        }
+        review.operation.items[i].state = "provider_succeeded"
+        save_review(e.db,key,review)?
+    }
+    if account.sync.kind != "fake" {
+        if sync_one(mut e,idx) is .Err(why) {
+            review.operation.items[i].reason = .Some(move why)
+            return save_review(e.db,key,review)
+        }
+    }
+    publish(mut e.journal,"MailChanged","")
+    review.operation.items[i].state = "completed"
+    review.operation.items[i].reason = .None
+    save_review(e.db,key,review)
+}
+
+priv fn archive_pending(review:ArchiveReview) -> bool {
+    for item in review.operation.items { if item.state=="pending" { return true } }
+    false
+}
+
+priv fn enqueue_archive(mut e:Engine,mut review:ArchiveReview,key:str,source:str) -> Result<(),str> needs { Platform,std.sys.Clock } {
+    if !review.operation.accepted {
+        review.operation.accepted=true
+        review.source=source.clone()
+        save_review(e.db,key,review)?
+        let ids:Vec<str> = []
+        for item in review.operation.items { ids.push(item.message_id.clone()) }
+        let context=object(["\"count\":${ids.len()}","\"target_ids\":${std.json.encode(ids)}",field("operation_id",review.operation.identity.operation_id),field("phase","accepted")])
+        let activity=Action {name:"mail.archive",kind:"message",target:ids[0].clone(),detail:move context}
+        if e.activity.record(e.db,source,activity) is .Err { e.activity_errors+=1 }
+    }
+    if archive_pending(review) && !e.archive_queue.contains(key) { e.archive_queue.push(key.clone()) }
+    .Ok(())
+}
+
+priv fn tick_archive(mut e:Engine) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    if e.archive_queue.is_empty() { return .Ok(()) }
+    let key=e.archive_queue.remove(0) ?? return .Err("Missing archive identity")
+    let raw=e.db.one("SELECT value FROM operations WHERE id=?",[key.clone()])? ?? return .Err("Missing archive operation")
+    let review=std.json.decode<ArchiveReview>(raw) ?? return .Err("Invalid archive receipt")
+    let op=review.operation
+    if !op.accepted || operation_key(op.identity)?!=key || std.json.encode(op.identity.workspace)!=e.workspace { return .Err("Archive workspace changed") }
+    for i in 0..op.items.len() {
+        if op.items[i].state=="pending" {
+            dispatch_archive_item(mut e,mut review,key,i)?
+            break
+        }
+    }
+    if archive_pending(review) {
+        e.archive_queue.push(move key)
+        return .Ok(())
+    }
+    if !review.undo_recorded {
+        let snapshots: Vec<PriorMessage> = []
+        for i in 0..review.operation.items.len() {
+            let item = review.operation.items[i]
+            if !item.was_inbox || item.state == "not_executed" || item.state == "pending" { continue }
+            if review.snapshots.get_cloned(i) is .Some(snapshot) { snapshots.push(move snapshot) }
+        }
+        review.undo_recorded = true
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(save_archive_undo(e.db,key,review,snapshots))?
+        if review.source!="web" && e.cfg.chimes.enabled {
+            for item in review.operation.items {
+                if item.state=="completed" { notify_sound(mut e.chimes,e.cfg.chimes,"archived"); break }
+            }
+        }
+    }
+    .Ok(())
+}
+
+priv fn save_archive_undo(db: Store, key: str, review: ArchiveReview, snapshots: Vec<PriorMessage>) -> Result<(),str> needs { Platform } {
+    keep_undo(db,review.operation.mutation_id,review.action,snapshots,60)?
+    save_review(db,key,review)
+}
+
+priv fn archive_action(mut e: Engine, req: std.json.Cursor,source:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let cmd = arg(req,"cmd")
+    let id = std.json.decode<ArchiveId>(field_json(req,"identity")) ?? return .Err("Invalid archive identity")
+    let workspace = std.json.decode<Owner>(e.workspace) ?? return .Err("Workspace is unavailable")
+    if id.workspace != workspace { return .Err("workspace_conflict") }
+    let key = operation_key(id)?
+    let saved = e.db.one("SELECT value FROM operations WHERE id=?",[key.clone()])?
+    let action = ""
+    let ids: Vec<str> = []
+    if cmd != "GetArchiveOperation" {
+        let mutation = req.field("mutation") ?? return .Err("Missing archive mutation")
+        ids = array_strings(mutation,"message_ids")?
+        ids.sort()
+        ids.dedup()
+        action = match arg(mutation,"mutation") {
+            "Archive" => "archive"
+            _ => return .Err("Unknown archive action")
+        }
+    }
+    let review = if saved is .Some(raw) {
+        let prior = std.json.decode<ArchiveReview>(raw) ?? return .Err("Invalid archive review in store")
+        if prior.operation.identity != id { return .Err("Archive identity conflict") }
+        if cmd != "GetArchiveOperation" {
+            if prior.action != action || ids.len() != prior.operation.items.len() { return .Err("Archive selection changed") }
+            for i in 0..ids.len() {
+                if prior.operation.items[i].message_id != ids[i] { return .Err("Archive selection changed") }
+            }
+        }
+        move prior
+    } else {
+        if cmd != "PreviewArchive" { return .Err("Archive operation not found") }
+        let plan = archive_plan(e,id,action,ids)?
+        save_review(e.db,key,plan)?
+        move plan
+    }
+    if cmd == "SubmitArchive" {
+        if review.operation.review_id != arg(req,"review_id") { return .Err("Archive review ID does not match") }
+        enqueue_archive(mut e,mut review,key,source)?
+    }
+    review.operation.running=e.archive_queue.contains(key)
+    review.operation.undo_available = e.db.one("SELECT 1 FROM undo WHERE id=? AND expires>?",[review.operation.mutation_id.clone(),"${Platform.seconds()}"])? is .Some
+    .Ok(payload("ArchiveOperation","operation",std.json.encode(review.operation)))
+}

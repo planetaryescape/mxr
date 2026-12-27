@@ -1,0 +1,171 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct UsageRow {
+    label:str
+    detail:str
+}
+
+@derive(std.Json)
+priv struct UsageGroup {
+    title:str
+    rows:Vec<UsageRow>
+}
+
+@derive(std.Json)
+priv struct Usage {
+    about:str
+    usage:str
+    groups:Vec<UsageGroup>
+}
+
+priv fn command_catalog() -> Result<str,str> needs { Platform } {
+    let head:[u8;1]=[0]
+    let size=Platform.catalog(mut head[0..1])
+    let buf=std.bytes.Bytes.zeroed(size)
+    if Platform.catalog(mut buf.slice_mut(0,size))!=size { return .Err("Invalid command catalog") }
+    .Ok(std.text.from_utf8_slice(buf.view_of()) ?? return .Err("Invalid command description"))
+}
+
+priv fn command_usage(catalog:str,path:str) -> Result<Usage,str> {
+    let prefix="[${quote(path)},"
+    let start=catalog.find(prefix) ?? return .Err("Unknown command '$path'")
+    let end=catalog.find_from("\n",start) ?? catalog.len()
+    let line=catalog[start+prefix.len()..end-1].clone()
+    .Ok(std.json.decode<Usage>(line) ?? return .Err("Invalid help for $path"))
+}
+
+priv fn command_alias(path:str,word:str) -> str {
+    if path.is_empty() {
+        match word {
+            "reading" => return "newsletters"
+            "todo" => return "todos"
+            "updates" => return "notices"
+            "unsub" => return "unsubscribe"
+            "act" => return "activity"
+            _ => ()
+        }
+    }
+    word.clone()
+}
+
+priv fn child_path(path:str,word:str) -> str {
+    let name=command_alias(path,word)
+    if path.is_empty() { move name } else { "$path $name" }
+}
+
+priv fn render_usage(item:Usage,short:bool) -> str {
+    let text=if short { pair(item.about,"\n").0 } else { item.about.clone() }
+    if !text.is_empty() { text.push("\n\n") }
+    text.push("Usage: mxr ${item.usage}")
+    for group in item.groups {
+        text.push("\n\n${group.title}:")
+        let width=0u64
+        let multiline=false
+        for row in group.rows {
+            width=std.num.max(width,row.label.char_count())
+            if row.detail.contains("\n") && !short { multiline=true }
+        }
+        for row in group.rows {
+            let detail=if short { pair(row.detail,"\n").0 } else { row.detail.clone() }
+            text.push("\n  ${row.label}")
+            if detail.is_empty() { continue }
+            if multiline { text.push("\n          ${detail.replace("\n","\n          ")}") }
+            else {
+                for _ in row.label.char_count()..width+2 { text.push(" ") }
+                text.push(detail)
+            }
+        }
+    }
+    move text
+}
+
+priv fn option_spec(label:str,token:str) -> bool {
+    for word in label.split_whitespace() {
+        if word==token || word=="$token," { return true }
+    }
+    false
+}
+
+priv fn possible_values(row:UsageRow) -> Vec<str> {
+    let (_,tail)=pair(row.detail,"[possible values: ")
+    let values:Vec<str> = []
+    if !tail.is_empty() {
+        for option in pair(tail,"]").0.split(",") { values.push(option.trim()) }
+    } else {
+        for line in row.detail.split("\n") {
+            let value=line.trim().strip_prefix("- ") ?? continue
+            let label=pair(value,":").0.trim()
+            if !label.is_empty() && !label.contains(" ") { values.push(move label) }
+        }
+    }
+    move values
+}
+
+priv fn command_suggestions(usage:Usage,option:str,current:str) -> Vec<str> {
+    let items:Vec<str> = []
+    for group in usage.groups {
+        for row in group.rows {
+            if group.title=="Commands" {
+                if option.is_empty() { items.push(row.label.trim()) }
+                continue
+            }
+            if !option.is_empty() {
+                if option_spec(row.label,option) { return possible_values(row) }
+                continue
+            }
+            if group.title=="Arguments" {
+                items.append_cloned(possible_values(row))
+                continue
+            }
+            for word in row.label.split_whitespace() {
+                if word.starts_with("-") { items.push(pair(word,",").0.clone()) }
+            }
+        }
+    }
+    let matches:Vec<str> = []
+    for value in items {
+        if value.starts_with(current) && !matches.contains(value) { matches.push(value.clone()) }
+    }
+    move matches
+}
+
+priv fn cli_help(args:Vec<str>,complete:bool) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let catalog=command_catalog()?
+    let path=""
+    let usage=command_usage(catalog,"")?
+    let option=""
+    let n=if complete && args.len()>1 { args.len()-1 } else { args.len() }
+    let first=if complete || args.get_cloned(0)==.Some("help") { 1u64 } else { 0u64 }
+    for i in first..n {
+        let word=args[i]
+        if !option.is_empty() { option=""; continue }
+        if word=="-h" || word=="--help" { break }
+        if word.starts_with("-") {
+            for group in usage.groups {
+                for row in group.rows {
+                    if option_spec(row.label,word) && row.label.contains("<") { option=word.clone() }
+                }
+            }
+            continue
+        }
+        let key=child_path(path,word)
+        if command_usage(catalog,key) is .Ok(entry) {
+            path=move key
+            usage=move entry
+        } else if !complete && (path.is_empty() || first==1) { return .Err("Unknown command '$key'") }
+    }
+    if !complete { return output(render_usage(usage,args.contains("-h"))) }
+    let current=args.get_cloned(n) ?? ""
+    let prefix=""
+    if current.starts_with("--") && current.contains("=") {
+        let (name,value)=pair(current,"=")
+        option=name.clone()
+        prefix="$name="
+        current=move value
+    }
+    for candidate in command_suggestions(usage,option,current) {
+        if candidate.starts_with(current) { output("$prefix$candidate")? }
+    }
+    .Ok(())
+}

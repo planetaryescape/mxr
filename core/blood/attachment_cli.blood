@@ -1,0 +1,83 @@
+namespace mxr
+
+priv fn cli_messages(mut s: Stream,o: Options,id: str) -> Result<Vec<str>,str> needs { Platform } {
+    let account=o.get("--account")
+    let query=o.get("--search")
+    if query.is_empty() {
+        if id.is_empty() { return .Err("Specify a message or --search") }
+        if !account.is_empty() {
+            let _=rpc(mut s,5,object([field("type","Request"),field("cmd","GetEnvelope"),field("message_id",id),field("account_id",account)]))?
+        }
+        return .Ok([id.clone()])
+    }
+    if !id.is_empty() { return .Err("Choose --search or a message") }
+    if o.flags.contains("--first") && o.values.contains("--limit") { return .Err("Choose --first or --limit") }
+    let limit=if o.flags.contains("--first") { 1u64 } else { options_limit(o)? }
+    let raw=rpc(mut s,6,object([field("type","Request"),field("cmd","Search"),field("query",query),field("account_id",account),"\"limit\":$limit"]))?
+    let hits=std.json.Cursor.new(raw).field("results") ?? return .Err("Missing search hits")
+    let ids: Vec<str> = []
+    while (hits.next_elem() ?? return .Err("Invalid search hit")) is .Some(hit) { ids.push(arg(hit,"message_id")) }
+    if ids.is_empty() { return .Err("No messages matched") }
+    .Ok(move ids)
+}
+
+priv fn attachment_cli(mut s: Stream,o: Options) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Stdio } {
+    let action=o.word(1)
+    let messages=cli_messages(mut s,o,o.word(2))?
+    let format=o.get("--format")
+    if action=="inline-bytes" {
+        if messages.len()!=1 { return .Err("Select a single message") }
+        let length=std.num.parse_u64(o.values.lookup("--length") ?? "262144") ?? return .Err("Invalid length")
+        let offset=std.num.parse_u64(o.values.lookup("--offset") ?? "0") ?? return .Err("Invalid offset")
+        let raw=rpc(mut s,10,object([field("type","Request"),field("cmd","ReadInlineImage"),field("message_id",messages[0]),field("source",o.get("--source")),"\"offset\":$offset,\"length\":$length"]))?
+        return output(field_json(std.json.Cursor.new(raw),"chunk"))
+    }
+    let list=action=="list"
+    let open=action=="open-attachment" || action=="open"
+    if !(list || open || action=="download") { return .Err("Choose list, inline-bytes, download or open-attachment") }
+    if !list && messages.len()!=1 { return .Err("Select one message to download") }
+    let selected=if o.values.contains("--index") { number(o.get("--index")) } else { 0u64 }
+    if selected==0 && (open || o.values.contains("--index")) { return .Err("Specify --index starting at 1") }
+    let dir=o.values.lookup("--dir") ?? "."
+    let dry=o.flags.contains("--dry-run")
+    let rows: Vec<str> = []
+    let paths: Set<str> = Set.new()
+    for id in messages {
+        let body=rpc(mut s,8,object([field("type","Request"),field("cmd","GetBody"),field("message_id",id)]))?
+        let msg=std.json.Cursor.new(body).field("body") ?? return .Err("Missing body")
+        let attachments=msg.field("attachments") ?? return .Err("Missing attachment list")
+        let index:u64=0
+        while (attachments.next_elem() ?? return .Err("Invalid attachment list")) is .Some(item) {
+            index+=1
+            if selected!=0 && index!=selected { continue }
+            let key=arg(item,"id")
+            let name=basename(arg(item,"filename"))
+            let fields: Vec<str> = [field("message_id",id),field("attachment_id",key),field("filename",name)]
+            if list {
+                fields.push("\"index\":$index,\"size_bytes\":${numeric(item,"size_bytes",0)}")
+                for k in ["provider_id","mime_type","local_path"] { fields.push("${quote(k)}:${field_json(item,k)}") }
+            } else if open {
+                let result=rpc(mut s,9,object([field("type","Request"),field("cmd","OpenAttachment"),field("message_id",id),field("attachment_id",key),"\"dry_run\":$dry"]))?
+                return output(field_json(std.json.Cursor.new(result),"file"))
+            } else {
+                let path=std.path.join(dir,name)
+                if !paths.insert(path.clone()) { return .Err("Multiple attachments have the same filename. Select one with --index.") }
+                let bytes=fetch_attachment(mut s,id,key)?
+                if !dry {
+                    std.sys.Fs.make_dir_all(dir) ?? return .Err("Cannot create the download directory")
+                    write_new(path,bytes.view_of())?
+                }
+                fields.push(field("path",path))
+                fields.push(field("sha256",sha256(bytes.view_of())?))
+                fields.push("\"length_bytes\":${bytes.len()}")
+            }
+            if format=="ids" { output(key)? }
+            else if format=="jsonl" { output(object(fields))? }
+            else if format=="json" { rows.push(object(fields)) }
+            else { output("#$index $name  ${numeric(item,"size_bytes",0)} bytes")? }
+        }
+        if selected>index || !list && index==0 { return .Err("No matching attachment") }
+    }
+    if format=="json" { return output(array(rows)) }
+    .Ok(())
+}

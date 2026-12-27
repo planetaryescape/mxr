@@ -1,0 +1,126 @@
+namespace mxr
+
+pub fn Store.scalar(db:Store,sql:str,args:Vec<str>) -> Result<u64,str> needs { Platform } {
+    let raw=db.one(sql,args)? ?? return .Err("Missing numeric database result")
+    let n=std.num.parse_u64(raw) ?? return .Err("Invalid numeric database result")
+    .Ok(n)
+}
+
+priv fn operational_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS event_log(id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp INTEGER NOT NULL,level TEXT NOT NULL,category TEXT NOT NULL,account_id TEXT,message_id TEXT,rule_id TEXT,summary TEXT NOT NULL,details TEXT)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS event_time ON event_log(timestamp DESC,id DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS event_category ON event_log(category,timestamp DESC,id DESC)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS sync_log(id INTEGER PRIMARY KEY,account TEXT NOT NULL,started INTEGER NOT NULL,finished INTEGER,error TEXT,volume INTEGER)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS sync_time ON sync_log(account,started DESC,id DESC)",[])
+}
+
+priv struct Diagnostic {
+    category:str
+    level:str="info"
+    account:str=""
+    summary:str
+    details:str=""
+    message:str=""
+    rule:str=""
+}
+
+priv fn diagnostic(db:Store,item:Diagnostic) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO event_log(timestamp,level,category,account_id,message_id,rule_id,summary,details) VALUES(unixepoch(),?,?,nullif(?,''),nullif(?,''),nullif(?,''),?,nullif(?,''))",
+        [item.level.clone(),item.category.clone(),item.account.clone(),item.message.clone(),item.rule.clone(),item.summary.clone(),item.details.clone()])
+}
+
+priv fn begin_sync(db:Store,account:str,start:i64) -> Result<u64,str> needs { Platform } {
+    db.scalar("INSERT INTO sync_log(account,started) VALUES(?,?) RETURNING id",[account.clone(),"$start"])
+}
+
+priv fn end_sync(db:Store,id:u64,account:str,h:SyncHistory) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE sync_log SET finished=unixepoch(),error=nullif(?,''),volume=? WHERE id=?",[h.error.clone(),"${h.count}","$id"])?
+    if h.error.is_empty() {
+        return diagnostic(db,Diagnostic {category:"sync",account:account.clone(),summary:"Sync completed for $account",details:"messages_synced=${h.count}; cursor=synced"})
+    }
+    diagnostic(db,Diagnostic {category:"sync",level:"error",account:account.clone(),summary:"Sync failed for $account",details:h.error.clone()})
+}
+
+priv fn purge_history(e:Engine,dry:bool) -> Result<str,str> needs { Platform } {
+    let days=e.cfg.retention_days
+    let cutoff=Platform.seconds()-days*86400
+    let events=0u64
+    let syncs=0u64
+    if days>0 {
+        let expired="timestamp<?"
+        let past="started<? AND id IN (SELECT id FROM (SELECT id,row_number() OVER (PARTITION BY account ORDER BY started DESC,id DESC) AS rn FROM sync_log) WHERE rn>50)"
+        events=e.db.scalar("SELECT count(*) FROM event_log WHERE $expired",["$cutoff"])?
+        syncs=e.db.scalar("SELECT count(*) FROM sync_log WHERE $past",["$cutoff"])?
+        if !dry && (events>0 || syncs>0) {
+            e.db.exec("BEGIN IMMEDIATE",[])?
+            let result=e.db.exec("DELETE FROM event_log WHERE $expired",["$cutoff"])
+            if result is .Ok { result=e.db.exec("DELETE FROM sync_log WHERE $past",["$cutoff"]) }
+            e.db.finish(result)?
+        }
+    }
+    .Ok(data("LogPurge","\"dry_run\":$dry,\"retention_days\":$days,\"purged_event_rows\":$events,\"purged_sync_log_rows\":$syncs,\"selected_log_files\":[],\"purged_log_files\":0,\"event_cutoff\":${quote(format_date(cutoff,0))}"))
+}
+
+priv fn event_predicate(req:std.json.Cursor) -> Result<Filter,str> {
+    let f=Filter {expression:"1"}
+    for key in ["level","category","category_prefix","search","since","until","after"] {
+        if (req.opt_field(key) ?? return .Err("Invalid event filter")) is .Some(value) {
+            if key=="since" || key=="until" || key=="after" {
+                let time=value.as_i64() ?? return .Err("Invalid event boundary")
+                f.expression.push(match key { "since" => " AND timestamp>=?", "until" => " AND timestamp<?", _ => " AND id>?" })
+                f.args.push("$time")
+            } else {
+                let text=value.as_str() ?? return .Err("Invalid event filter")
+                if key=="category_prefix" {
+                    f.expression.push(" AND category LIKE ?")
+                    f.args.push("$text%")
+                } else if key=="search" {
+                    f.expression.push(" AND (summary LIKE ? OR details LIKE ?)")
+                    f.args.push("%$text%")
+                    f.args.push("%$text%")
+                } else {
+                    f.expression.push(" AND $key=?")
+                    f.args.push(if key=="level" { lower(text) } else { text.clone() })
+                }
+            }
+        }
+    }
+    .Ok(move f)
+}
+
+priv fn event_rows(db:Store,f:Filter,limit:u64,offset:u64) -> Result<Vec<str>,str> needs { Platform } {
+    let fields="'timestamp',timestamp,'level',level,'category',category,'account_id',account_id,'message_id',message_id,'rule_id',rule_id,'summary',summary,'details',details"
+    db.query("SELECT json_object($fields) FROM event_log WHERE ${f.expression} ORDER BY timestamp DESC,id DESC LIMIT $limit OFFSET $offset",f.args)
+}
+
+priv fn log_rows(db:Store,f:Filter,limit:u64,following:bool) -> Result<Vec<str>,str> needs { Platform } {
+    let order=if following { "ASC" } else { "DESC" }
+    let fields="'id',id,'timestamp',strftime('%Y-%m-%dT%H:%M:%SZ',timestamp,'unixepoch'),'level',upper(level),'target','mxr.'||category,'fields',json_object('message',summary,'detail',details)"
+    let lines=db.query("SELECT json_object($fields) FROM event_log WHERE ${f.expression} ORDER BY id $order LIMIT $limit",f.args)?
+    if !following { lines.reverse() }
+    .Ok(move lines)
+}
+
+priv fn event_request(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let cmd=arg(req,"cmd")
+    let limit=std.num.min(10000u64,numeric(req,"limit",100))
+    let offset=std.num.min(4294967295u64,numeric(req,"offset",0))
+    let f=event_predicate(req)?
+    match cmd {
+        "ListEvents" => .Ok(payload("EventLogEntries","entries",array(event_rows(e.db,f,limit,offset)?)))
+        "ListEventCategories" => {
+            let rows=e.db.query("SELECT category FROM event_log GROUP BY category ORDER BY max(timestamp) DESC,max(id) DESC LIMIT 100",[])?
+            .Ok(payload("EventCategories","categories",std.json.encode(rows)))
+        }
+        "GetLogs" => {
+            let lines=log_rows(e.db,f,limit,field_json(req,"after")!="null")?
+            .Ok(payload("LogLines","lines",std.json.encode(lines)))
+        }
+        "CountEvents" => {
+            let count=e.db.scalar("SELECT count(*) FROM event_log WHERE ${f.expression}",f.args)?
+            .Ok(payload("EventLogCount","count","$count"))
+        }
+        "PurgeHistory" => purge_history(e,req.bool_or("dry_run",true) ?? return .Err("Invalid preview flag"))
+        _ => .Err("Unknown history query")
+    }
+}

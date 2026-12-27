@@ -1,0 +1,86 @@
+namespace mxr
+
+priv struct RecordFacet {
+    key:str
+    label:str
+    count:u64
+}
+
+priv fn record_facet_order(a:RecordFacet,b:RecordFacet) -> std.Ordering {
+    if a.count!=b.count { return if a.count>b.count { .Less } else { .Greater } }
+    std.text.cmp(a.label,b.label)
+}
+
+priv fn record_facets_for(cards:Vec<Card>,months:Map<str,str>,group:str) -> str {
+    let labels:Map<str,str> = Map.new()
+    let counts:Map<str,u64> = Map.new()
+    let keys:Vec<str> = []
+    for c in cards {
+        let label=match group {
+            "issuer"=>c.issuer.clone()
+            "year"=>first_chars(months.lookup(c.id) ?? "",4)
+            _=>capitalise(c.kind)
+        }
+        if label.is_empty() { continue }
+        let key=std.text.lower(label.trim())
+        let n=counts.lookup(key) ?? 0
+        if n==0 { keys.push(key.clone()); labels.insert(key.clone(),label.clone()) }
+        counts.insert(key.clone(),n+1)
+    }
+    keys.sort()
+    let rows:Vec<RecordFacet> = []
+    for i in 0..keys.len() {
+        let key=keys[if group=="year" { keys.len()-1-i } else { i }]
+        rows.push(RecordFacet {key:key.clone(),label:labels.lookup(key) ?? "",count:counts.lookup(key) ?? 0})
+    }
+    if group=="issuer" { rows.sort_by(record_facet_order) }
+    let out:Vec<str> = []
+    for f in rows {
+        if group=="issuer" && out.len()>=30 { break }
+        out.push(object([field("value",f.key),field("label",f.label),"\"count\":${f.count}"]))
+    }
+    array(out)
+}
+
+priv fn record_facets(all:Ledger) -> str {
+    let checked=0u64
+    for c in all.cards { if c.unchecked.is_empty() { checked+=1 } }
+    object(["\"kinds\":${record_facets_for(all.cards,all.months,"kind")}","\"issuers\":${record_facets_for(all.cards,all.months,"issuer")}","\"years\":${record_facets_for(all.cards,all.months,"year")}","\"has_pdf\":${all.files.len()},\"checked\":$checked,\"unchecked\":${all.cards.len()-checked}"])
+}
+
+priv fn total_order(a:Money,b:Money) -> std.Ordering {
+    if a.minor!=b.minor { return if a.minor>b.minor { .Less } else { .Greater } }
+    std.text.cmp(a.currency,b.currency)
+}
+
+priv fn record_totals(cards:Vec<Card>) -> Result<str,str> {
+    let sums:Map<str,i64> = Map.new()
+    for c in cards {
+        if c.amount is .Some(m) {
+            let value=sums.lookup(m.currency) ?? 0
+            sums.insert(m.currency.clone(),std.i64.checked_add(value,m.minor) ?? return .Err("Record total is too large"))
+        }
+    }
+    let values:Vec<Money> = []
+    for key in sums.keys_view() { values.push(Money {currency:key.clone(),minor:sums.lookup(key) ?? 0,text:""}) }
+    values.sort_by(total_order)
+    let out:Vec<str> = []
+    for m in values { out.push(money_data(m.minor,m.currency)) }
+    .Ok(array(out))
+}
+
+priv fn record_months(all:Ledger,cards:Vec<Card>) -> Result<str,str> needs { Platform } {
+    let out:Vec<str> = []
+    let i=0u64
+    while i<cards.len() {
+        let month=all.months.lookup(cards[i].id) ?? return .Err("Missing ledger month")
+        let label="${first_chars(month,4)} · ${ledger_month(local_time(cards[i].stamp)?,false)}"
+        let members:Vec<Card> = []
+        while i<cards.len() && (all.months.lookup(cards[i].id) ?? "")==month {
+            members.push(cards[i].clone())
+            i+=1
+        }
+        out.push(object([field("month",month),field("label",label),"\"count\":${members.len()},\"totals\":${record_totals(members)?}"]))
+    }
+    .Ok(array(out))
+}

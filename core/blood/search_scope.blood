@@ -1,0 +1,78 @@
+namespace mxr
+
+priv struct QueryScope {
+    any:u32
+    common:u32
+    alternatives:Vec<Vec<u64>> = []
+}
+
+priv fn query_scope(steps:Vec<SearchStep>,index:u64) -> QueryScope {
+    let s=steps[index]
+    if s.kind!="AND" && s.kind!="OR" { return QueryScope {any:s.hidden,common:s.hidden,alternatives:[[index]]} }
+    let l=query_scope(steps,s.left)
+    let r=query_scope(steps,s.right)
+    let either=s.kind=="OR"
+    let out=QueryScope {any:l.any|r.any,common:if either { l.common&r.common } else { l.common|r.common }}
+    if l.alternatives.is_empty() || r.alternatives.is_empty() { return move out }
+    if either {
+        if l.alternatives.len()+r.alternatives.len()>32 { return move out }
+        out.alternatives=move l.alternatives
+        out.alternatives.append_cloned(r.alternatives)
+    } else if l.alternatives.len()*r.alternatives.len()<=32 {
+        for a in l.alternatives {
+            for b in r.alternatives {
+                let items=a.clone()
+                items.append_cloned(b)
+                out.alternatives.push(move items)
+            }
+        }
+    }
+    move out
+}
+
+priv fn apply_scope(mut p:SearchParser,part:Predicate,mask:u32) -> Predicate {
+    let scoped=part.clone()
+    for place in [1u32,2u32] {
+        if (place&mask)!=0 { continue }
+        let flag=if place==1 { 16u32 } else { 32u32 }
+        let label=if place==1 { "TRASH" } else { "SPAM" }
+        let test_label="id IN (SELECT message FROM message_labels WHERE label='$label')"
+        let sql="NOT ((json_extract(envelope,'$.flags') & $flag)!=0 OR $test_label)"
+        let guard=single_predicate(mut p,SearchStep {kind:"hidden",sql})
+        scoped=joined_predicate(mut p,"AND",scoped,guard)
+    }
+    move scoped
+}
+
+priv fn scoped_predicate(mut p:SearchParser,root:Predicate) -> Predicate {
+    let scopes=query_scope(p.clauses,root.step)
+    if scopes.alternatives.is_empty() || scopes.any==scopes.common { return apply_scope(mut p,root,scopes.common) }
+    let result:Option<Predicate> = .None
+    for branch in scopes.alternatives {
+        let mask=0u32
+        let term=Predicate {step:branch[0]}
+        for j in 0..branch.len() {
+            let i=branch[j]
+            mask=mask|p.clauses[i].hidden
+            if j>0 { term=joined_predicate(mut p,"AND",term,Predicate {step:i}) }
+        }
+        let scoped=apply_scope(mut p,term,mask)
+        if result is .Some(left) { scoped=joined_predicate(mut p,"OR",left,scoped) }
+        result=.Some(move scoped)
+    }
+    result ?? root.clone()
+}
+
+priv fn predicate_sql(steps:Vec<SearchStep>,index:u64,mut args:Vec<str>) -> str {
+    let q=steps[index]
+    if q.kind=="AND" || q.kind=="OR" {
+        let left=predicate_sql(steps,q.left,mut args)
+        let right=predicate_sql(steps,q.right,mut args)
+        return "($left ${q.kind} $right)"
+    }
+    if q.kind=="NOT" { return "NOT (${predicate_sql(steps,q.left,mut args)})" }
+    args.append_cloned(q.args)
+    if q.kind=="text" || q.kind=="field" { return "rowid IN (SELECT rowid FROM mail_index WHERE mail_index MATCH ?)" }
+    if q.kind=="near" { return "rowid IN (SELECT rowid FROM mail_index WHERE mail_index MATCH ? AND field_near(mail_index,${q.slop},0,3,2,1,0.5,0.75,2,1,1,1,1,1,1)>0)" }
+    "(${q.sql})"
+}

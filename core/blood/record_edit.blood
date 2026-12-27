@@ -1,0 +1,89 @@
+namespace mxr
+
+priv fn record_edit_value(c:Card,key:str,value:str,hours:Hours,now:i64) -> Result<str,str> needs { Platform } {
+    let raw=value.trim().clone()
+    if raw.is_empty() { return .Err("Give a value for ${lower(record_label("",key))}.") }
+    if key=="kind" {
+        let kind=canonical_kind(raw)
+        if kind.is_empty() { return .Err("$raw is not a kind of record; use receipt, order, booking, invoice, statement, ticket, contract, warranty or account.") }
+        return .Ok(move kind)
+    }
+    if key=="amount" {
+        for m in money_matches(raw)? { return .Ok(std.json.encode(m)) }
+        let old=c.amount.clone() ?? return .Err("Give the currency too, like \"£$raw\" or \"$raw EUR\".")
+        let minor=parse_minor(raw)? ?? return .Err("$raw is not an amount.")
+        return .Ok(std.json.encode(Money {currency:old.currency.clone(),minor,text:raw.clone()}))
+    }
+    if record_date_field(key) {
+        if record_iso_day(raw) is .Some(day) { return .Ok(record_day(day)) }
+        if key=="issued_at" || key=="delivered_at" || matching(r"\b[0-9]{4}\b",raw)? {
+            if due_day(raw,date_days(local_time(now)?),true,false)? is .Some(day) { return .Ok(record_day(day.0)) }
+        }
+        return .Ok(format_date(scheduled_time(raw,hours)?,0))
+    }
+    .Ok(move raw)
+}
+
+priv fn record_iso_day(raw:str) -> Option<i64> {
+    let day=std.time.parse_date(raw) ?? return .None
+    .Some(std.time.days_from_civil(day))
+}
+
+priv fn sender_record_ids(db:Store,account:str,sender:str) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT DISTINCT rm.record FROM record_messages rm JOIN mail_facts f ON f.id=rm.message WHERE f.account=? AND f.sender=? COLLATE NOCASE",[account.clone(),sender.clone()])
+}
+
+priv fn confirm_record(db:Store,id:str,keys:Vec<str>,unchecked:bool,now:i64) -> Result<(),str> needs { Platform } {
+    let c=load_card(db,id)?
+    for f in c.facts {
+        if !keys.contains(f.field) || (unchecked && f.checked) { continue }
+        let fact=RecordFact {field:f.field.clone(),source:"user",checked:true,evidence:"you confirmed",value:f.value.clone()}
+        save_record_fact(db,id,fact,"",now)?
+    }
+    .Ok(())
+}
+
+priv fn edit_record(e:Engine,req:std.json.Cursor,dry:bool,now:i64) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let id=resolve_record_id(db,arg(req,"record_id"))?
+    let c=load_card(db,id)?
+    let edit=child_json(req,"edit")
+    let op=arg(edit,"op")
+    let name=arg(edit,"field")
+    let key=record_key(name)
+    if key.is_empty() && op!="confirm_all" { return .Err("$name is not a record field; use issuer, title, reference, amount, date, kind, return_by, warranty_until or valid_until.") }
+    let label=lower(record_label("",key))
+    let value=if op=="set" { record_edit_value(c,key,arg(edit,"value"),e.cfg.hours,now)? } else { "" }
+    let message=match op {
+        "set"=>"Fixed $label. It stays as you set it."
+        "confirm"=>"Confirmed $label."
+        "confirm_all"=>"Marked checked."
+        "clear"=>"Back to the $label read from the email."
+        _=>return .Err("Invalid edit operation")
+    }
+    let undo:Vec<str> = match op {
+        "confirm_all"=>["amount","issued_at","span_start","span_end","delivered_at","return_by","warranty_until","valid_until"]
+        "clear"=>[]
+        _=>[key.clone()]
+    }
+    let ids:Vec<str> = [id.clone()]
+    if opt(req,"apply_to_sender") {
+        if op!="set" || key!="issuer" { return .Err("Only a new issuer name applies to a sender.") }
+        let sender=db.one("SELECT lower(f.sender) FROM mail_facts f JOIN record_messages rm ON f.id=rm.message WHERE rm.record=? ORDER BY f.date,f.id LIMIT 1",[id.clone()])? ?? return .Err("This record has no email left.")
+        for other in sender_record_ids(db,c.account,sender)? { if other!=id { ids.push(other.clone()) } }
+        db.exec("INSERT INTO record_senders(account,sender,issuer) VALUES(?,?,?) ON CONFLICT(account,sender) DO UPDATE SET issuer=excluded.issuer",[c.account.clone(),sender.clone(),value.clone()])?
+        message.push(" Applied to ${count_words(ids.len(),"record","records")} from $sender, now and later.")
+    }
+    let rows:Vec<str> = []
+    for target in ids {
+        match op {
+            "set"=>save_record_fact(db,target,RecordFact {field:key.clone(),source:"user",checked:true,evidence:"you",value:value.clone()},"",now)?
+            "clear"=>db.exec("DELETE FROM record_values WHERE record=? AND field=? AND source='user' AND message=''",[target.clone(),key.clone()])?
+            _=>confirm_record(db,target,undo,op=="confirm_all",now)?
+        }
+        rows.push(render_record(db,refresh_card(db,target)?,true,false,false,now)?)
+    }
+    regroup_records(db,c.account)?
+    if dry { message="Would do: $message" }
+    .Ok(record_change(dry,"set_field",rows,message,if undo.is_empty() { "" } else { "clear_fields" },ids,undo))
+}

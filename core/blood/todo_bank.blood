@@ -1,0 +1,144 @@
+namespace mxr
+
+priv const BANK_SECTION:str=r"(?i)^(?:(?:banking|bank|payment|eft|wire|bacs|transfer)\s+(?:details|information|info|instructions)\b|how\s+to\s+pay\b|pay(?:ments?)?\s+(?:in)?to\b)"
+priv const BANK_HIDDEN:str=r"(?i)(?:x{4,}|\*{3,}|ending\s+in\s+[0-9]{2,4}|last\s+[0-9]\s+digits)"
+priv const BANK_PREFIX:str=r"(?i)^(account number|account no\.?|acc number|acc no\.?|sort code|branch code|routing number|payment reference|beneficiary reference|deposit reference|use reference|account holder|account name|iban|swift/bic|swift|bic|bsb)[ #-][ #.\-]*(.+)$"
+
+priv fn transfer_label(raw:str,in_section:bool) -> str {
+    let key=lower(std.text.join(pay_trim_end(raw.trim(),".#").split_whitespace()," "))
+    match key {
+        "bank" | "bank name" | "financial institution"=>"Bank"
+        "account name" | "account holder" | "beneficiary" | "beneficiary name" | "payee" | "payee name"=>"Account name"
+        "account number" | "account no" | "acc no" | "acc number" | "acct no" | "acct number" | "bank account" | "bank account number"=>"Account"
+        "account"=>if in_section { "Account" } else { "" }
+        "sort code" | "sort-code"=>"Sort code"
+        "branch code" | "universal branch code" | "branch"=>"Branch code"
+        "iban"=>"IBAN"
+        "swift" | "swift code" | "bic" | "bic code" | "swift/bic" | "bic/swift"=>"SWIFT/BIC"
+        "routing number" | "routing no" | "aba" | "aba routing" | "aba routing number"=>"Routing"
+        "bsb" | "bsb number"=>"BSB"
+        "account type"=>if in_section { "Type" } else { "" }
+        "payment reference" | "beneficiary reference" | "deposit reference" | "use reference" | "transfer reference"=>"Ref"
+        "reference" | "your reference" | "ref"=>if in_section { "Ref" } else { "" }
+        _=>""
+    }
+}
+
+priv fn transfer_pair(raw:str,in_section:bool) -> Result<Option<(str,str)>,str> needs { Platform } {
+    let segment=raw.trim()
+    let (label,value)=pair(segment,":")
+    if !segment.contains(":") {
+        let pieces=captures(BANK_PREFIX,segment,0)?
+        if pieces.is_empty() { return .Ok(.None) }
+        label=pieces[1].clone()
+        value=pieces[2].clone()
+    }
+    let field=transfer_label(label,in_section)
+    if field.is_empty() { return .Ok(.None) }
+    let text=std.text.join(value.split_whitespace()," ")
+    let start=0u64
+    while start<text.len() && (text.byte(start)==34 || text.byte(start)==39 || text.byte(start)==46 || text.byte(start)==44 || text.byte(start)==59) { start+=1 }
+    let clean=pay_trim_end(text[start..].clone(),"\"'.,;").trim()
+    if clean.is_empty() || clean.char_count()>80 || matching(BANK_HIDDEN,clean)? || clean.contains("https://") || clean.contains("http://") { return .Ok(.None) }
+    let upper=std.text.ascii_upper_str(clean)
+    if field=="IBAN" {
+        if !matching(r"^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$",upper.replace(" ",""))? { return .Ok(.None) }
+    } else if field=="SWIFT/BIC" {
+        if !matching(r"\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b",upper)? { return .Ok(.None) }
+    } else if field!="Bank" && field!="Account name" && field!="Type" && field!="Ref" {
+        if pay_chars(clean,true).len()<4 || !matching(r"[0-9]{4,}|[A-Z]{2}[0-9]{2}[A-Z0-9]{8,}",clean.replace("-","").replace(" ",""))? { return .Ok(.None) }
+    }
+    .Ok(.Some((field.clone(),clean.clone())))
+}
+
+priv fn bank_segments(line:str,section:bool) -> Result<Vec<(str,str)>,str> needs { Platform } {
+    let fields:Vec<(str,str)> = []
+    for part in line.replace("·","|").replace(";","|").replace(",","|").split("|") {
+        if transfer_pair(part,section)? is .Some(row) { fields.push(row.clone()) }
+    }
+    if fields.len()<2 && transfer_pair(line,section)? is .Some(row) { return .Ok([row.clone()]) }
+    .Ok(move fields)
+}
+
+priv fn transfer_evidence(text:str) -> Result<str,str> needs { Platform } {
+    let section=false
+    let gap=0u64
+    let bank=false
+    let identifier=false
+    let seen:Set<str> = Set.new()
+    let result:Vec<str> = []
+    let full=false
+    for raw in bill_layout(text)?.split("\n") {
+        let line=raw.trim()
+        if find_range(r"^[-*•· ]+",line,0)? is .Some(span) { line=line[span.1..].clone() }
+        if line.is_empty() { section=false; gap=0; continue }
+        let heading=matching(BANK_SECTION,line)?
+        if heading {
+            section=true
+            gap=0
+            line=pair(line,":").1.trim().clone()
+            if line.is_empty() { continue }
+        }
+        let before=seen.len()
+        for (name,value) in bank_segments(line,section)? {
+            if !seen.insert(name.clone()) { continue }
+            if name!="Account" && name!="Ref" { bank=true }
+            if name!="Bank" && name!="Account name" && name!="Type" && name!="Ref" { identifier=true }
+            if full { continue }
+            let part="$name: $value"
+            if !result.is_empty() && std.text.join(result," · ").char_count()+3+part.char_count()>280 { full=true }
+            else { result.push(move part) }
+        }
+        if seen.len()>before { section=true; gap=0 }
+        else if section && !heading { gap+=1; if gap>=2 { section=false } }
+    }
+    if !bank || !identifier { return .Ok("") }
+    .Ok(std.text.join(result," · "))
+}
+
+priv fn bill_evidence(mut t:Todo,a:Asks,u:AskUnit,tags:AskTags,multiple:bool) -> Result<(),str> needs { Platform } {
+    let zones:Vec<u64> = [u.zone]
+    if tags.amount is .Some(i) { zones.push(a.facts.amounts[i].zone) }
+    if tags.due is .Some(i) { zones.push(a.facts.dates[i].zone) }
+    if tags.reference is .Some(i) { zones.push(a.facts.references[i].zone) }
+    let linked:Option<u64> = .None
+    for z in zones { if a.facts.zones[z].kind=="attachment" { linked=.Some(z); break } }
+    let details=""
+    let source="rule"
+    if t.kind=="bill" {
+        details=transfer_evidence(t.reason)?
+        if details.is_empty() && !multiple && a.facts.zones[u.zone].kind=="authored" { details=transfer_evidence(a.facts.zones[u.zone].text)? }
+        if details.is_empty() {
+            let files:Vec<u64> = []
+            if linked is .Some(z) { files.push(z) }
+            for file in a.attachments {
+                let z=numeric(std.json.Cursor.new(file),"zone",a.facts.zones.len())
+                if z<a.facts.zones.len() && !multiple && !files.contains(z) { files.push(z) }
+            }
+            for z in files {
+                details=transfer_evidence(a.facts.zones[z].text)?
+                if details.is_empty() { continue }
+                source="attachment"
+                if linked is .None { linked=.Some(z) }
+                break
+            }
+        }
+        if !details.is_empty() { set_todo_field(mut t,"payment_details",source,details,true) }
+    }
+    if linked is .Some(z) {
+        for file in a.attachments {
+            let c=std.json.Cursor.new(file)
+            if numeric(c,"zone",a.facts.zones.len())==z { set_todo_field(mut t,"attachment","attachment",arg(c,"filename"),true); break }
+        }
+    }
+    if t.kind!="bill" || !t.action_url.is_empty() { return .Ok(()) }
+    if find_range(TODO_BANK_DETAILS,t.reason,0)? is .Some(span) {
+        let value=t.reason[span.0..span.1].clone()
+        set_todo_field(mut t,"payment_method","rule",value,true)
+    } else if !details.is_empty() { set_todo_field(mut t,"payment_method",source,details,true) }
+    else if linked is .Some(z) && find_range(TODO_BANK_DETAILS,a.facts.zones[z].text,0)? is .Some(span) {
+        set_todo_field(mut t,"payment_method","attachment",a.facts.zones[z].text[span.0..span.1].clone(),true)
+    } else { return .Ok(()) }
+    t.document="bill_bank"
+    .Ok(())
+}

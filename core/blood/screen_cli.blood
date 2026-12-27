@@ -1,0 +1,82 @@
+namespace mxr
+
+priv fn screen_label(choice:str) -> str {
+    match choice {
+        "feed"=>"Newsletters"
+        "paper_trail"=>"Notices"
+        _=>choice.clone()
+    }
+}
+
+priv fn cli_account_id(mut s:Stream,selector:str) -> Result<str,str> needs { Platform } {
+    if selector.is_empty() { return .Ok("") }
+    let raw=invoke(mut s,"ListAccounts",[])?
+    let id=""
+    for item in optional_items(std.json.Cursor.new(raw),"accounts")? {
+        let a=std.json.Cursor.new(item)
+        if !opt(a,"enabled") { continue }
+        let actual=arg(a,"account_id")
+        if selector==actual || selector==arg(a,"key") { return .Ok(move actual) }
+        if lower(arg(a,"email"))==lower(selector) || arg(a,"name")==selector {
+            if !id.is_empty() && id!=actual { return .Err("Ambiguous account $selector") }
+            id=move actual
+        }
+    }
+    if id.is_empty() { return .Err("Unknown account $selector") }
+    .Ok(move id)
+}
+
+priv fn cli_owner(mut s:Stream,o:Options) -> Result<str,str> needs { Platform } {
+    if o.values.contains("--account") { return cli_account_id(mut s,o.get("--account")) }
+    let raw=invoke(mut s,"ListAccounts",[])?
+    let list=json_items(field_json(std.json.Cursor.new(raw),"accounts"))?
+    for item in list {
+        let a=std.json.Cursor.new(item)
+        if list.len()==1 || opt(a,"is_default") { return .Ok(arg(a,"account_id")) }
+    }
+    .Err("Choose an account with --account")
+}
+
+priv fn screen_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1).replace("-","_")
+    let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?)]
+    let decisions=action=="list"
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    if !decisions && !action.is_empty() && action!="queue" {
+        let sender=o.word(2)
+        if sender.is_empty() { return .Err("Specify a sender email") }
+        let dry=o.flags.contains("--dry-run")
+        let clear=action=="clear"
+        if !clear && (action=="unknown" || sender_disposition(kind_home(action))!=action) { return .Err("Choose allow, deny, feed, paper-trail or clear") }
+        fields.push(field("sender_email",sender))
+        fields.push("\"dry_run\":$dry")
+        if !clear { fields.push(field("disposition",action)); add_text(mut fields,"route_label",o.get("--label")) }
+        let _=invoke(mut s,if clear { "ClearScreenerDecision" } else { "SetScreenerDecision" },fields)?
+        if dry && json { return output(object(fields)) }
+        let message=if clear { "Cleared decision for $sender" } else { "Set $sender → ${screen_label(action)}" }
+        if dry { return output("Dry run. ${terminal_text(message)}") }
+        return output(terminal_text(message))
+    }
+    if !decisions {
+        fields.push("\"limit\":${option_number(o,"--limit",100,4294967295)?}")
+        fields.push("\"all_senders\":${o.flags.contains("--all-senders")}")
+    }
+    let raw=invoke(mut s,if decisions { "ListScreenerDecisions" } else { "ListScreenerQueue" },fields)?
+    let rows=field_json(std.json.Cursor.new(raw),if decisions { "decisions" } else { "entries" })
+    if json { return print_rows(rows,format) }
+    if rows=="[]" { return output(if decisions { "No screener decisions yet" } else { "No new senders waiting. Older ones: mxr screener queue --all-senders" }) }
+    for item in json_items(rows)? {
+        let row=std.json.Cursor.new(item)
+        let sender=arg(row,"sender_email")
+        if decisions {
+            let label=arg(row,"route_label")
+            let suffix=if label.is_empty() { "" } else { " → label `$label`" }
+            output(terminal_text("  $sender: ${screen_label(arg(row,"disposition"))}$suffix"))?
+        } else {
+            let name=first_text([arg(row,"display_name"),sender.clone()])
+            output(terminal_text("  $name <$sender>  (${numeric(row,"message_count",0)} msg) — ${arg(row,"latest_subject")}"))?
+        }
+    }
+    .Ok(())
+}

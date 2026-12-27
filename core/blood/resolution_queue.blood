@@ -1,0 +1,71 @@
+namespace mxr
+
+priv fn dequeue_resolution(db:Store,todo:str,id:str,hash:str) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM resolution_queue WHERE todo=? AND message=? AND hash=?",[todo.clone(),id.clone(),hash.clone()])
+}
+
+priv fn refresh_resolution(mut e:Engine,todo:str,id:str,hash:str) -> Result<Option<ResolutionContext>,str> needs { Platform } {
+    if e.db.one("SELECT data FROM todos WHERE id=? AND state='open'",[todo.clone()])? is .Some(raw) {
+        let t=decode_todo(raw)?
+        if e.cfg.index(t.account_id) is .Ok && resolution_context(e.db,t,id)? is .Some(value) {
+            if value.hash==hash { return .Ok(.Some(value.clone())) }
+            queue_resolution(mut e,t,id)?
+        }
+    }
+    dequeue_resolution(e.db,todo,id,hash)?
+    .Ok(.None)
+}
+
+priv fn dispatch_resolution(mut e:Engine,work:std.sync.Channel<ModelTask>) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env,std.sys.Process } {
+    let now=Platform.seconds()
+    if !e.cfg.todos || !e.resolution_watch.active.is_empty() || now<e.resolution_watch.next { return .Ok(()) }
+    e.resolution_watch.next=now+5
+    let plan=model_plan(e.cfg,"commitments")
+    if !plan.primary.enabled || !plan.blocked.is_empty() || e.language.pause_until>now { return .Ok(()) }
+    if now-e.resolution_watch.start>=8 {
+        e.resolution_watch.calls=0
+        e.resolution_watch.start=now
+        if e.db.one("SELECT account FROM ask_pending UNION ALL SELECT account FROM todo_pending LIMIT 1",[])? is .Some { ensure_todos(mut e,"")? }
+    }
+    if e.resolution_watch.calls>=4 { e.resolution_watch.next=e.resolution_watch.start+8; return .Ok(()) }
+    let sql="SELECT json_object('todo',todo,'id',message,'hash',hash,'tries',attempts) FROM resolution_queue WHERE retry<=$now AND attempts<5 ORDER BY retry,rowid LIMIT 32"
+    for row in e.db.query(sql,[])? {
+        let c=std.json.Cursor.new(row)
+        let task=arg(c,"todo")
+        let id=arg(c,"id")
+        let hash=arg(c,"hash")
+        let ctx=refresh_resolution(mut e,task,id,hash)? ?? continue
+        let prompt=later_prompt(e.db,ctx)?
+        let key="$task:$id"
+        let job=model_task(e,"resolution",key,hash,plan,prompt)?
+        job.timeout=std.num.min(job.timeout,8u64)
+        if std.sync.Channel.try_send(work,move job) is .Err { return .Ok(()) }
+        e.resolution_watch.active=key.clone()
+        e.resolution_watch.calls+=1
+        let waits:Vec<i64> = [1,4,16,24,24]
+        let retry=now+waits[std.num.min(4u64,numeric(c,"tries",0))]*3600
+        e.db.exec("UPDATE resolution_queue SET attempts=attempts+1,retry=$retry WHERE todo=? AND message=? AND hash=?",[task.clone(),id.clone(),hash.clone()])?
+        break
+    }
+    .Ok(())
+}
+
+priv fn accept_resolution(mut e:Engine,reply:ModelReply) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    e.resolution_watch.active=""
+    e.resolution_watch.next=0
+    let plan=model_plan(e.cfg,"commitments")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(()) }
+    let (task,id)=pair(reply.id,":")
+    if e.db.one("SELECT todo FROM resolution_queue WHERE todo=? AND message=? AND hash=?",[task.clone(),id.clone(),reply.hash.clone()])? is .None { return .Ok(()) }
+    let ctx=refresh_resolution(mut e,task,id,reply.hash)? ?? return .Ok(())
+    observe_worker(mut e,reply)
+    if reply.answer is .Ok(answer) {
+        if propose_resolution(e.db,ctx,answer.text,e.cfg.hours)? {
+            dequeue_resolution(e.db,task,id,reply.hash)?
+            publish(mut e.journal,"ModesChanged",field("account_id",ctx.todo.account_id))
+        }
+    } else {
+        e.db.exec("UPDATE resolution_queue SET attempts=max(0,attempts-1),retry=unixepoch()+300 WHERE todo=? AND message=? AND hash=?",[task.clone(),id.clone(),reply.hash.clone()])?
+    }
+    .Ok(())
+}

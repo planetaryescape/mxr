@@ -1,0 +1,147 @@
+namespace mxr
+
+priv fn gmail_system_label(name:str) -> bool {
+    match name {
+        "ARCHIVE" | "SENT" | "DRAFT" | "UNREAD" | "STARRED" | "TRASH" => true
+        _ => false
+    }
+}
+
+priv fn gmail_mutate(a:Account,before:Envelope,after:Envelope) -> Result<(),str> needs { Platform } {
+    let path="messages/${url_component(before.provider_id)}"
+    let add:Vec<str> = []
+    let remove:Vec<str> = []
+    for name in before.label_provider_ids {
+        if !gmail_system_label(name) && !after.label_provider_ids.contains(name) { remove.push(name.clone()) }
+    }
+    for name in after.label_provider_ids {
+        if !gmail_system_label(name) && !before.label_provider_ids.contains(name) { add.push(name.clone()) }
+    }
+    if (before.flags^after.flags)&1!=0 {
+        if after.flags&1!=0 { remove.push("UNREAD") } else { add.push("UNREAD") }
+    }
+    if (before.flags^after.flags)&2!=0 {
+        if after.flags&2!=0 { add.push("STARRED") } else { remove.push("STARRED") }
+    }
+    if (before.flags^after.flags)&16!=0 {
+        let op=if after.flags&16!=0 { "trash" } else { "untrash" }
+        let _=gmail_request(a,"POST","$path/$op","{}")?
+        if op=="trash" { return .Ok(()) }
+    }
+    if !add.is_empty() || !remove.is_empty() {
+        let body=object(["\"addLabelIds\":${std.json.encode(add)}","\"removeLabelIds\":${std.json.encode(remove)}"])
+        let _=gmail_request(a,"POST","$path/modify",body)?
+    }
+    .Ok(())
+}
+
+priv fn gmail_folder(db:Store,a:Account,cmd:str,name:str,target:str) -> Result<(),str> needs { Platform } {
+    if cmd=="CreateLabel" {
+        let _=gmail_request(a,"POST","labels",object([field("name",name)]))?
+        return .Ok(())
+    }
+    let id=""
+    for f in db.folders(a.id)? {
+        if f.name==name || f.title==name {
+            if f.role!="custom" { return .Err("Cannot change a system label") }
+            id=f.name.clone()
+            break
+        }
+    }
+    if id.is_empty() { return .Err("Unknown Gmail label") }
+    let path="labels/${url_component(id)}"
+    if cmd=="RenameLabel" {
+        let _=gmail_request(a,"PATCH",path,object([field("name",target)]))?
+    } else if cmd=="DeleteLabel" {
+        let _=gmail_request(a,"DELETE",path,"")?
+    } else { return .Err("Unknown label action") }
+    .Ok(())
+}
+
+priv fn gmail_payload(db:Store,a:Account,d:Outgoing,mime:str,submitting:bool) -> Result<str,str> needs { Platform } {
+    let with_bcc=if submitting && !d.bcc.is_empty() { "Bcc: ${std.text.join(d.bcc,", ")}\r\n$mime" } else { mime.clone() }
+    let fields:Vec<str> = [field("raw",std.enc.base64_str(with_bcc,.UrlNoPad))]
+    if !d.thread.is_empty() {
+        let id=db.one("SELECT json_extract(envelope,'$.native_thread') FROM messages WHERE account=? AND thread=? LIMIT 1",[a.id.clone(),d.thread.clone()])? ?? ""
+        if !id.is_empty() { fields.push(field("threadId",id)) }
+    }
+    .Ok(object(fields))
+}
+
+priv fn gmail_submit(db:Store,a:Account,d:Outgoing,mime:str) -> Result<Delivery,str> needs { Platform } {
+    let payload=gmail_payload(db,a,d,mime,true)?
+    let raw=gmail_request(a,"POST","messages/send",payload)?
+    let message=std.json.Cursor.new(raw)
+    let id=arg(message,"id")
+    if id.is_empty() { return .Err("Gmail omitted the submitted message ID. Check Sent.") }
+    .Ok(Delivery { id:move id,thread:arg(message,"threadId") })
+}
+
+priv fn gmail_remote(db:Store,a:Account,d:Outgoing,link:RemoteDraft) -> Result<(),str> needs { Platform } {
+    if link.uid.is_empty() {
+        if !link.pending.is_empty() { return .Err("Previous Gmail draft creation is uncertain. Check Drafts before retrying.") }
+        return .Ok(())
+    }
+    let path="drafts/${url_component(link.uid)}"
+    let raw=match gmail_request(a,"GET","$path?format=raw","") {
+        .Ok(text) => move text
+        .Err(why) => {
+            if why==GMAIL_MISSING { return .Err("The linked draft disappeared") }
+            return .Err(move why)
+        }
+    }
+    let draft=std.json.Cursor.new(raw)
+    if arg(draft,"id")!=link.uid { return .Err("Gmail returned the wrong draft") }
+    let message=draft.field("message") ?? return .Err("Missing Gmail draft message")
+    let revision=arg(message,"id")
+    if revision.is_empty() { return .Err("Missing Gmail draft revision") }
+    if link.remote_revision!=.Some(revision.clone()) {
+        let bytes=gmail_raw(message)?
+        let mail=parse_mail(bytes.view_of())
+        let item=Incoming {folder:"DRAFT",key:revision.clone(),uid:revision.clone(),raw:move bytes}
+        let e=envelope(a,item,mail)?
+        let conflict=DraftConflict { remote_revision:.Some(revision.clone()),detected_at:format_date(Platform.seconds(),0),subject:.Some(e.subject.clone()),
+            to:e.to.clone(),cc:e.cc.clone(),bcc:address_list(header(mail.headers,"bcc")),body_text:.Some(mail.plain.clone()),
+            body_html:if mail.html.is_empty() { .None } else { .Some(mail.html.clone()) },attachment_names:e.filenames.clone() }
+        db.exec("INSERT INTO conflicting_mail(id,revision,body) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,body=excluded.body",[d.id.clone(),revision.clone(),std.json.encode(mail)])?
+        let status=draft_status(db,d)?
+        status.state="conflicted"
+        status.conflict=.Some(move conflict)
+        status.sync_error=.Some("The remote draft changed")
+        db.exec("INSERT INTO draft_sync(id,entry,due) VALUES(?,?,0) ON CONFLICT(id) DO UPDATE SET entry=excluded.entry,due=0",[d.id.clone(),std.json.encode(status)])?
+        return .Err("The remote draft changed")
+    }
+    .Ok(())
+}
+
+priv fn gmail_store_draft(db:Store,a:Account,d:Outgoing,mime:str,remove:bool) -> Result<(),str> needs { Platform } {
+    let link=remote_draft(db,d.id)?
+    gmail_remote(db,a,d,link)?
+    let path="drafts/${url_component(link.uid)}"
+    if remove {
+        if link.uid.is_empty() { return .Ok(()) }
+        let _=gmail_request(a,"DELETE",path,"")?
+        return save_remote(db,d.id,RemoteDraft {})
+    }
+    if !link.uid.is_empty() && link.revision==d.revision { return .Ok(()) }
+    let body=object(["\"message\":${gmail_payload(db,a,d,mime,false)?}"])
+    let creating=link.uid.is_empty()
+    if creating {
+        link.pending=sha256(body)?
+        link.pending_revision=d.revision
+        save_remote(db,d.id,link)?
+    }
+    let response=if creating { gmail_request(a,"POST","drafts",body) } else { gmail_request(a,"PUT",path,body) }
+    let raw=match response {
+        .Ok(text) => move text
+        .Err(why) => {
+            if creating && (why.contains("rejection before submission") || why.contains("quota") || why.contains("authentication")) { save_remote(db,d.id,RemoteDraft {})? }
+            return .Err(move why)
+        }
+    }
+    let saved=std.json.Cursor.new(raw)
+    let id=arg(saved,"id")
+    let revision=arg(saved.field("message") ?? return .Err("Missing Gmail draft revision"),"id")
+    if id.is_empty() || revision.is_empty() || !creating && id!=link.uid { return .Err("Invalid Gmail draft identifier") }
+    save_remote(db,d.id,RemoteDraft { uid:move id,remote_revision:.Some(move revision),revision:d.revision })
+}

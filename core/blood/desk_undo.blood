@@ -1,0 +1,38 @@
+namespace mxr
+
+priv fn desk_saved(db:Store,account:str,thread:str) -> Result<str,str> needs { Platform } {
+    let ids="SELECT id FROM messages WHERE account=?1 AND thread=?2"
+    let mark="(SELECT json_array(ids,changed) FROM desk_dismissals WHERE account=?1 AND thread=?2)"
+    let later="(SELECT json_group_array(json_array(id,marked,due) ORDER BY id) FROM reply_later WHERE id IN ($ids))"
+    let back="(SELECT json_group_array(json_array(message,due,waiting) ORDER BY message) FROM returned_threads WHERE message IN ($ids))"
+    let reminders="(SELECT json_group_array(json_array(target,entry,due,state,attempt,outcome) ORDER BY target) FROM timers WHERE kind='reminder' AND target IN ($ids))"
+    let query="SELECT json_object('mark',json($mark),'later',json($later),'back',json($back),'reminders',json($reminders))"
+    .Ok(db.one(query,[account.clone(),thread.clone()])? ?? return .Err("Cannot read conversation history"))
+}
+
+priv fn desk_unchanged(db:Store,id:str) -> Result<bool,str> needs { Platform } {
+    let entries=db.query("SELECT json_object('a',account,'t',thread,'expected',expected) FROM desk_priors WHERE mutation=?",[id.clone()])?
+    for entry in entries {
+        let row=std.json.Cursor.new(entry)
+        if desk_saved(db,arg(row,"a"),arg(row,"t"))?!=arg(row,"expected") { return .Err("Conversation changed after this action") }
+    }
+    let _=check_done_undo(db,id)?
+    if db.scalar("SELECT count(*) FROM promise_priors p LEFT JOIN promises c ON c.id=p.promise WHERE p.mutation=? AND c.revision IS NOT p.expected",[id.clone()])?>0 { return .Err("Promise changed after this action") }
+    .Ok(!entries.is_empty())
+}
+
+priv fn restore_desk(db:Store,id:str) -> Result<(),str> needs { Platform } {
+    let _=desk_unchanged(db,id)?
+    let prior="SELECT * FROM desk_priors WHERE mutation=?"
+    let ids="SELECT id FROM messages JOIN ($prior) USING(account,thread)"
+    db.exec("DELETE FROM desk_dismissals WHERE (account,thread) IN (SELECT account,thread FROM ($prior))",[id.clone()])?
+    db.exec("INSERT INTO desk_dismissals SELECT account,thread,json_extract(prior,'$.mark[0]'),json_extract(prior,'$.mark[1]') FROM ($prior) WHERE json_type(prior,'$.mark')='array'",[id.clone()])?
+    db.exec("DELETE FROM reply_later WHERE id IN ($ids)",[id.clone()])?
+    db.exec("DELETE FROM returned_threads WHERE message IN ($ids)",[id.clone()])?
+    db.exec("DELETE FROM timers WHERE kind='reminder' AND target IN ($ids)",[id.clone()])?
+    db.exec("INSERT INTO reply_later SELECT value->>0,value->>1,value->>2 FROM ($prior) p JOIN json_each(p.prior,'$.later')",[id.clone()])?
+    db.exec("INSERT INTO returned_threads SELECT value->>0,value->>1,value->>2 FROM ($prior) p JOIN json_each(p.prior,'$.back')",[id.clone()])?
+    db.exec("INSERT INTO timers SELECT 'reminder',value->>0,account,value->>1,value->>2,value->>3,value->>4,value->>5 FROM ($prior) p JOIN json_each(p.prior,'$.reminders')",[id.clone()])?
+    db.exec("UPDATE promises SET status='open',resolved=NULL,revision=revision+1 WHERE id IN (SELECT promise FROM promise_priors WHERE mutation=?)",[id.clone()])?
+    restore_done(db,id)
+}

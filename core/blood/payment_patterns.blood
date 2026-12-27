@@ -1,0 +1,99 @@
+namespace mxr
+
+priv const PAY_IBAN:str=r###"(?i)\b([A-Z]{2}\d{2}(?:[\s-]?[A-Z0-9]){10,30})\b"###
+priv const PAY_BIC:str=r###"(?i)(?:\b(?:bic\s*/\s*swift|swift\s*/\s*bic|swift\s*code|bic\s*code|swift|bic)\b)\s*[:#\-]?\s*([A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b"###
+priv const PAY_SORT_CODE:str=r###"(?i)(?:\b(?:branch\s+)?sort[\s\-]?code\b|\bs/c\b)\s*[:#\-]?\s*(\d{2}[\s\-]?\d{2}[\s\-]?\d{2})\b"###
+priv const PAY_BSB:str=r###"(?i)\bbsb(?:\s*(?:code|number|no\.?|#))?\b\s*[:#\-]?\s*(\d{3}[\s\-]?\d{3})\b"###
+priv const PAY_ROUTING:str=r###"(?i)\b(?:(?:aba|ach|wire|bank|fedwire)\s+)?routing(?:\s*(?:number|no\.?|#))?\b\s*[:#\-]?\s*(\d{9})\b|\baba(?:\s*(?:number|no\.?|#))?\s*[:#\-]\s*(\d{9})\b"###
+priv const PAY_BRANCH_CODE:str=r###"(?i)\b(?:universal\s+)?(?:branch\s*code|clearing\s*code|branch\s*(?:no\.?|number|#)|biller\s*code|transit\s*(?:number|no\.?|#))\b\s*[:#\-]?\s*(\d{3}\s\d{3}|\d{5,8})\b"###
+priv const PAY_ACCOUNT_NUM:str=r###"(?i)\b(?:bank\s+account(?:\s*(?:number|no\.?|#))?|account\s*(?:number|no\.?|#)|acc(?:t)?\.?\s*(?:number|no\.?|#)|a/c\s*(?:number|no\.?|#)?|kontonummer|account\s*:)\s*[:#\-]?\s*([0-9][0-9\s\-]{5,19}[0-9])\b"###
+priv const PAY_MASKED_ACCOUNT:str=r###"(?i)(?:\*{2,}|x{2,}|ending\s+in)\s*\d{3,6}"###
+priv const PAY_BANK_NAME:str=r###"(?i)(?:\b(?:bank\s*name|banking\s*institution|financial\s*institution|kreditinstitut|bank)\s*[:\-]\s*([^\r\n|;]+)|\bbank\s+([A-Z][A-Za-z0-9&.'\- ]{1,32}?)\s+(?:branch\s*code|sort[\s\-]?code|account\s*(?:number|no\.?|#)|iban|routing|bsb)\b)"###
+priv const PAY_KNOWN_BANK_INLINE:str=r###"(?i)\b(First National Bank|Standard Bank|ABSA Bank|Nedbank|Capitec Bank|Investec Bank|Discovery Bank|TymeBank|Barclays Bank|HSBC|Lloyds Bank|NatWest|Santander|Monzo|Starling Bank|Deutsche Bank|Commerzbank|BNP Paribas|ING Bank|ABN AMRO|Rabobank|PostFinance|JPMorgan Chase|Bank of America|Wells Fargo|Citibank|Commonwealth Bank|ANZ Bank|Westpac|National Australia Bank|Royal Bank of Canada|TD Bank)\b"###
+priv const PAY_ENTITY_BEFORE_BANK:str=r###"(?i)\b([A-Z][A-Za-z0-9&.'\- ]{2,50}?\s+(?:\(PTY\)\s*LTD|PTY\s*LTD|LIMITED|LTD\.?|TRUST|LLP|LLC|INC\.?|GMBH|B\.V\.))\s+(?:First National Bank|Standard Bank|ABSA|Nedbank|Capitec|Investec|Barclays|HSBC|Lloyds|NatWest|Santander|Deutsche Bank|Commonwealth Bank)\b"###
+priv const PAY_PAYEE:str=r###"(?i)\b(?:account\s*(?:name|holder)|beneficiary(?:\s*name)?|payee(?:\s*name)?|payable\s+to|make\s+(?:cheques?|checks?|payments?)\s+payable\s+to|in\s+favou?r\s+of|kontoinhaber|empf(?:ä|ae)nger|titulaire(?:\s+du\s+compte)?|rekeninghouder|recipient\s*name)\s*[:\-]\s*([^\r\n|;]+)"###
+priv const PAY_REF_EXPLICIT:str=r###"(?i)\b(?:payment\s+ref(?:erence)?|beneficiary\s+ref(?:erence)?|eft\s+ref(?:erence)?|deposit\s+ref(?:erence)?|transfer\s+ref(?:erence)?|bank\s+ref(?:erence)?|levy\s+ref(?:erence)?|structured\s+ref(?:erence)?|customer\s+ref(?:erence)?(?:\s+number)?|crn|verwendungszweck|zahlungsreferenz|r(?:é|e)f(?:é|e)rence(?:\s+de\s+paiement)?|betalingskenmerk|account\s+ref(?:erence)?)\b(?:\s*(?:number|no\.?|#))?\s*[:\-]?\s*([^\r\n|;]+)"###
+priv const PAY_REF_PROSE:str=r###"(?i)(?:\b(?:using|use|quote|with|enter|include)\s+(?:the\s+|your\s+)?(?:payment\s+|beneficiary\s+|eft\s+|account\s+)?ref(?:erence)?\s*(?:number|no\.?|#)?\s*[:\-]?\s*([A-Za-z0-9+][A-Za-z0-9\-_/.+]{2,32})|\b(?:quote|use|enter|include)\s+([A-Za-z0-9][A-Za-z0-9\-_/.]{2,32})\s+as\s+(?:your\s+|the\s+)?(?:payment\s+|beneficiary\s+|eft\s+)?ref(?:erence)?\b|\(\s*([A-Za-z0-9][A-Za-z0-9\-_/.]{2,32})\s*\)\s+as\s+(?:your\s+|the\s+)?(?:payment\s+|beneficiary\s+|eft\s+)?ref(?:erence)?\b)"###
+priv const PAY_REF_GENERIC:str=r###"(?i)\b(?:your\s+ref(?:erence)?|ref(?:erence)?(?:\s*(?:number|no\.?|#))?|memo)\s*[:\-]\s*([^\r\n|;]+)"###
+priv const PAY_REF_INVOICE:str=r###"(?i)\b(?:invoice\s*(?:number|no\.?|#|ref(?:erence)?)|rechnungsnummer|statement\s*(?:number|no\.?|#))\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9\-_/.]{2,28})"###
+priv const PAY_AMOUNT_LABELLED:str=r###"(?i)\b(?:total\s+amount\s+due|amount\s+due|balance\s+due|total\s+due|amount\s+payable|total\s+payable|total\s+to\s+pay|totaal\s+te\s+betalen|te\s+betalen|montant\s+(?:à\s+payer|total)|payment\s+amount|invoice\s+total|grand\s+total|amount\s+owing|please\s+(?:pay|settle|transfer)|gesamtsumme|gesamtbetrag|rechnungsbetrag|betrag|total)\b(?:\s+(?:on|by|before)\s+[0-9A-Za-z./\-]{4,20})?[^0-9£€$A-Za-z]{0,12}(?:(ZAR|GBP|EUR|USD|AUD|CAD|CHF|NZD|R|£|€|\$)\s*([0-9]{1,3}(?:[,.\x{00A0}\x{202F} ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\b|\b([0-9]{1,3}(?:[,.\x{00A0}\x{202F} ][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(ZAR|GBP|EUR|USD|AUD|CAD|CHF|NZD|£|€|\$))"###
+priv const PAY_DUE_DATE:str=r###"(?i)\b(?:due\s+date|payment\s+due(?:\s+(?:on|by|date))?|(?:pay|settle)\s+(?:[^\r\n]{0,28}\s+)?(?:by|before|on)|due\s+(?:by|on)|f(?:ä|ae)llig\s+am|zahlbar\s+bis|vervaldatum|betaaldatum|date\s+d['’]?(?:é|e)ch(?:é|e)ance)\b\s*[:\-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{2,4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{2,4})"###
+priv const PAY_URL:str=r###"https?://[^\s<>()"'\]]+"###
+priv const PAY_AUTO_COLLECT:str=r###"(?i)\b(?:collected\s+automatically(?:\s+by\s+direct\s+debit)?|taken\s+automatically\s+by\s+direct\s+debit|will\s+be\s+debited\s+automatically|automatically\s+charged\s+to\s+your|do\s+not\s+(?:make\s+a\s+)?(?:manual\s+)?pay|no\s+action\s+(?:is\s+)?(?:needed|required).*direct\s+debit|direct\s+debit.*no\s+action\s+(?:is\s+)?(?:needed|required)|auto[\s\-]?pay\s+is\s+(?:enabled|active|scheduled)|paid\s+in\s+full|payment\s+has\s+already\s+been\s+received)\b"###
+priv const PAY_BEC_BANK_CHANGE:str=r###"(?i)\b(?:(?:our|my|the)\s+bank(?:ing)?\s+(?:details|account)\s+(?:have|has)\s+changed|changed\s+(?:our|my)\s+bank(?:ing)?\s+(?:details|account)|updated\s+(?:our|my)\s+bank(?:ing)?\s+(?:details|account)|use\s+this\s+new\s+bank\s+account|pay\s+into\s+(?:our|this)\s+new\s+account|new\s+bank\s+account\s+instead|disregard\s+(?:our\s+)?previous\s+bank)\b"###
+priv const PAY_INLINE_STOP:str=r###"(?i)(?:\s{2,}|\s*[·•|]\s*|\s+\b(?:total(?:\s+amount)?\s+(?:due|payable)|amount\s+(?:due|payable|owing)|balance\s+due|payment\s+(?:due|ref(?:erence)?|amount)|beneficiary(?:\s+(?:name|ref(?:erence)?))?|eft\s+ref(?:erence)?|branch\s+code|sort[\s\-]?code|routing\s+(?:number|no\.?|#)|bsb\s+(?:code|number)|account\s+(?:number|no\.?|#|name|holder|type|ref(?:erence)?)|acc\.?\s*no|iban|bic\s*code|swift\s*code|due\s+date|bank\s+name|payable\s+to)\b\s*[:#\-]?|\s+\b(?:branch|routing|bsb|account|bic|swift|ref(?:erence)?|amount|bank|payee|invoice|tel|phone|vat|reg(?:\s+no)?)\s*[:#\-])"###
+priv const PAY_PAYMENT_URL_CONTEXT:str=r###"(?i)\b(?:pay|payment|invoice|billing|statement|checkout|portal|settle|remit|online)\b"###
+priv const PAY_NON_PAYMENT_URL:str=r###"(?i)(?:unsubscribe|optout|opt-out|privacy|terms|cookie|youtube\.com|youtu\.be|twitter\.com|x\.com|facebook\.com|instagram\.com|linkedin\.com|mailto:|\.png$|\.jpg$|\.jpeg$|\.gif$|\.svg$)"###
+priv fn payment_shortener_hosts() -> Vec<str> { ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "rb.gy", "shorturl.at", "cutt.ly", "tiny.cc"] }
+priv fn payment_known_payment_hosts() -> Vec<str> { ["stripe.com", "gocardless.com", "paypal.com", "wise.com", "xero.com", "intuit.com", "quickbooks.com", "payfast.co.za", "peachpayments.com", "snapscan.co.za", "ozow.com", "yoco.com", "square.site", "squareup.com", "chargebee.com", "paddle.com", "bill.com", "gov.uk"] }
+priv fn payment_non_bank_words() -> Vec<str> { ["transfer", "details", "account", "statement", "card", "payment", "payments", "holidays", "holiday", "wire", "eft", "bacs", "sepa"] }
+priv fn payment_ref_stopwords() -> Vec<str> { ["the", "your", "this", "that", "attached", "below", "above", "number", "no", "code", "is", "as", "for", "please", "required", "when", "making", "payment", "details", "provided", "shown", "listed", "supplied", "indicated", "specified", "given", "stated", "printed", "quoted", "found", "included", "must", "will", "should"] }
+priv fn payment_labels() -> Vec<str> { ["bank", "bank name", "account name", "account holder", "beneficiary", "beneficiary name", "payee", "account number", "account no", "account no.", "acc no", "branch code", "universal branch code", "sort code", "routing number", "aba routing", "bsb", "iban", "bic", "bic code", "swift", "swift code", "bic/swift", "swift/bic", "reference", "payment reference", "payment ref", "beneficiary reference", "eft reference", "account reference", "verwendungszweck", "amount due", "total due", "total amount due", "balance due", "due date", "payment due"] }
+priv fn iban_length(country:str) -> u64 {
+    match country {
+        "AL"=>28
+        "AD"=>24
+        "AT"=>20
+        "BE"=>16
+        "BG"=>22
+        "CH"=>21
+        "CY"=>28
+        "CZ"=>24
+        "DE"=>22
+        "DK"=>18
+        "EE"=>20
+        "ES"=>24
+        "FI"=>18
+        "FR"=>27
+        "GB"=>22
+        "GR"=>27
+        "HR"=>21
+        "HU"=>28
+        "IE"=>22
+        "IS"=>26
+        "IT"=>27
+        "LI"=>21
+        "LT"=>20
+        "LU"=>20
+        "LV"=>21
+        "MT"=>31
+        "NL"=>18
+        "NO"=>15
+        "PL"=>28
+        "PT"=>25
+        "RO"=>24
+        "SE"=>24
+        "SI"=>19
+        "SK"=>24
+        _=>0
+    }
+}
+
+test "payment patterns compile for UTF-8 mail" {
+    provide { Platform } {
+        assert matching(PAY_IBAN,"mail") is .Ok
+        assert matching(PAY_BIC,"mail") is .Ok
+        assert matching(PAY_SORT_CODE,"mail") is .Ok
+        assert matching(PAY_BSB,"mail") is .Ok
+        assert matching(PAY_ROUTING,"mail") is .Ok
+        assert matching(PAY_BRANCH_CODE,"mail") is .Ok
+        assert matching(PAY_ACCOUNT_NUM,"mail") is .Ok
+        assert matching(PAY_MASKED_ACCOUNT,"mail") is .Ok
+        assert matching(PAY_BANK_NAME,"mail") is .Ok
+        assert matching(PAY_KNOWN_BANK_INLINE,"mail") is .Ok
+        assert matching(PAY_ENTITY_BEFORE_BANK,"mail") is .Ok
+        assert matching(PAY_PAYEE,"mail") is .Ok
+        assert matching(PAY_REF_EXPLICIT,"mail") is .Ok
+        assert matching(PAY_REF_PROSE,"mail") is .Ok
+        assert matching(PAY_REF_GENERIC,"mail") is .Ok
+        assert matching(PAY_REF_INVOICE,"mail") is .Ok
+        assert matching(PAY_AMOUNT_LABELLED,"mail") is .Ok
+        assert matching(PAY_DUE_DATE,"mail") is .Ok
+        assert matching(PAY_URL,"mail") is .Ok
+        assert matching(PAY_AUTO_COLLECT,"mail") is .Ok
+        assert matching(PAY_BEC_BANK_CHANGE,"mail") is .Ok
+        assert matching(PAY_INLINE_STOP,"mail") is .Ok
+        assert matching(PAY_PAYMENT_URL_CONTEXT,"mail") is .Ok
+        assert matching(PAY_NON_PAYMENT_URL,"mail") is .Ok
+    }
+}

@@ -1,0 +1,123 @@
+namespace mxr
+
+priv struct DeskPlan {
+    thread:str
+    account:str=""
+    lane:str=""
+    target:str=""
+    ids:Vec<str> = []
+    archive:Vec<str> = []
+    unread:Vec<str> = []
+    flags:Vec<str> = []
+    reminders:Vec<str> = []
+    promise:str=""
+    error:str=""
+}
+
+priv fn plan_defer(t:DeskThread,mut p:DeskPlan,now:i64) {
+    let best:Option<u64> = .None
+    let fallback:Option<u64> = .None
+    for i in 0..t.letters.len() {
+        let l=t.letters[i]
+        if l.m.flags&48!=0 || l.ts>now+86400 { continue }
+        if newer_letter(t,best,l.seq) && (l.out!=0 || answers_letter(l)) { best=.Some(i) }
+        if newer_letter(t,fallback,l.seq) { fallback=.Some(i) }
+    }
+    let index=best ?? fallback ?? { p.error="nothing in this conversation outside the trash"; return }
+    let target=t.letters[index]
+    p.lane=if target.out!=0 { "waiting" } else { "reply_later" }
+    p.target=target.m.id.clone()
+}
+
+priv fn plan_resolve(e:Engine,t:DeskThread,mut p:DeskPlan,item:std.json.Cursor) -> Result<(),str> needs { Platform } {
+    let promise=arg(item,"commitment_id")
+    if p.lane.is_empty() {
+        if !promise.is_empty() { p.lane="due" }
+        else if t.latest is .Some(i) && t.letters[i].out!=0 { p.lane="waiting" }
+        else { p.lane="owed" }
+    }
+    if p.lane=="due" && promise.is_empty() { return .Err("a promise under Due needs its commitment id") }
+    if !promise.is_empty() {
+        if p.lane!="due" { return .Err("a commitment id only goes with the Due lane") }
+        let record=e.db.one("SELECT status FROM promises WHERE id=? AND thread=? AND account=?",[promise.clone(),p.thread.clone(),p.account.clone()])?
+        if record is .None {
+            if e.db.scalar("SELECT count(*) FROM promises WHERE id=?",[promise.clone()])?>0 { return .Err("that promise belongs to another conversation") }
+            return .Err("promise not found: $promise")
+        }
+        if record==.Some("open") { p.promise=promise.clone() }
+    }
+    if !has_term([p.lane.clone()],["waiting","people_new","due","owed"]) { return .Err("unknown Desk lane") }
+    let archive=e.cfg.archive_on_done && (p.lane=="owed" || p.lane=="people_new")
+    if archive {
+        let held=e.db.scalar("SELECT EXISTS(SELECT 1 FROM open_modes WHERE account=?1 AND thread=?2 AND mode IN ('updates','reading')) OR EXISTS(SELECT 1 FROM todos WHERE account=?1 AND thread=?2 AND state='open')",[p.account.clone(),p.thread.clone()])?
+        archive=held==0
+    }
+    for l in t.letters {
+        if l.m.flags&48!=0 { continue }
+        if l.inbox!=0 && archive { p.archive.push(l.m.id.clone()) }
+        if l.m.flags&1==0 { p.unread.push(l.m.id.clone()) }
+    }
+    .Ok(())
+}
+
+priv fn plan_desk(e:Engine,items:Vec<str>,defer_time:bool,now:i64) -> Result<Vec<DeskPlan>,str> needs { Platform } {
+    let ids:Vec<str> = []
+    for item in items { ids.push(arg(std.json.Cursor.new(item),"thread_id")) }
+    let lookup:Map<str,u64> = Map.new()
+    let threads:Vec<DeskThread> = []
+    for a in e.cfg.accounts {
+        for t in desk_threads(e.db,a,std.json.encode(ids),now)? {
+            lookup.insert(t.id.clone(),threads.len())
+            threads.push(t.clone())
+        }
+    }
+    let seen:Set<str> = Set.new()
+    let plans:Vec<DeskPlan> = []
+    for i in 0..ids.len() {
+        let item=std.json.Cursor.new(items[i])
+        let thread=ids[i]
+        let lane=arg(item,"lane")
+        let p=DeskPlan {thread:thread.clone(),lane:lane.clone()}
+        let repeated=!seen.insert(thread.clone())
+        if lookup.lookup(thread) is .Some(index) {
+            let t=threads[index]
+            p.account=t.letters[0].m.account_id.clone()
+            if !repeated {
+                p.ids=t.ids.clone()
+                if defer_time { plan_defer(t,mut p,now) }
+                else if plan_resolve(e,t,mut p,item) is .Err(reason) { p.error=reason.clone() }
+                if p.error.is_empty() {
+                    let params:Vec<str> = [std.json.encode(p.ids)]
+                    p.flags=e.db.query("SELECT id FROM reply_later WHERE id IN (SELECT value FROM json_each(?))",params)?
+                    p.reminders=e.db.query("SELECT target FROM timers WHERE kind='reminder' AND state='ready' AND target IN (SELECT value FROM json_each(?))",params)?
+                }
+            }
+        } else { p.error="conversation not found" }
+        if repeated { p.error="this conversation is already in the request" }
+        if !defer_time && !p.error.is_empty() {
+            p.account=""
+            if lane.is_empty() { p.lane=if arg(item,"commitment_id").is_empty() { "owed" } else { "due" } }
+        }
+        plans.push(move p)
+    }
+    .Ok(move plans)
+}
+
+priv fn desk_outcome(p:DeskPlan,later:bool) -> str {
+    let fields:Vec<str> = [field("thread_id",p.thread)]
+    add_text(mut fields,"account_id",p.account)
+    if later {
+        add_text(mut fields,"kind",p.lane)
+        add_text(mut fields,"message_id",p.target)
+    } else {
+        fields.push(field("lane",p.lane))
+        fields.push("\"archived\":${p.archive.len()}")
+        fields.push("\"marked_read\":${p.unread.len()}")
+        fields.push("\"dismissed\":${!p.account.is_empty()}")
+        fields.push("\"reply_later_cleared\":${p.flags.len()}")
+        fields.push("\"reminders_cancelled\":${p.reminders.len()}")
+        add_text(mut fields,"resolved_commitment_id",p.promise)
+    }
+    add_text(mut fields,"error",p.error)
+    object(fields)
+}

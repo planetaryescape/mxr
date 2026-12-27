@@ -1,0 +1,200 @@
+namespace mxr
+
+priv fn invoke(mut s: Stream,cmd: str,items: Vec<str>) -> Result<str,str> needs { Platform } {
+    let fields:Vec<str> = [field("type","Request"),field("cmd",cmd)]
+    for item in items { fields.push(item.clone()) }
+    rpc(mut s,6,object(fields))
+}
+
+priv fn prompt_option(value: str,message: str,fallback: str) -> Result<str,str> needs { std.sys.Stdio,Platform } {
+    if !value.is_empty() { return .Ok(value.clone()) }
+    if !std.sys.Stdio.is_tty(0) {
+        if fallback.is_empty() { return .Err("Missing $message") }
+        return .Ok(fallback.clone())
+    }
+    let hint=if fallback.is_empty() { "" } else { " [$fallback]" }
+    std.sys.Stdio.write_err_bytes("$message$hint: ") ?? return .Err("Could not write prompt")
+    let buf=std.bytes.Bytes.zeroed(4096)
+    let n=Platform.prompt(mut buf.slice_mut(0,4096),0)
+    if n<=0 { return .Err("Cancelled") }
+    let text=std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) ?? return .Err("Invalid input")
+    let result=text.trim()
+    if result.is_empty() && fallback.is_empty() { return .Err("Missing $message") }
+    .Ok(if result.is_empty() { fallback.clone() } else { move result })
+}
+
+priv fn cli_password(o: Options,option: str,env: str,label: str) -> Result<str,str> needs { std.sys.Stdio,Platform,std.sys.Env } {
+    if o.values.contains(option) { return .Ok(o.get(option)) }
+    if std.sys.Env.var_non_empty(env) is .Some(secret) { return .Ok(move secret) }
+    if !std.sys.Stdio.is_tty(0) { return .Err("Supply $label in $env") }
+    request_password(label)
+}
+
+priv fn cli_endpoint(o: Options,kind: str,key: str,email: str,discovered: str) -> Result<str,str> needs { std.sys.Stdio,Platform,std.sys.Env } {
+    let default=if kind=="imap" { "993" } else { "587" }
+    let found=std.json.Cursor.new(discovered)
+    let host=prompt_option(o.get("--$kind-host"),"$kind host",arg(found,"host"))?
+    let fallback=if field_json(found,"port")!="null" { field_json(found,"port") } else { default.clone() }
+    let port=std.num.parse_u64(prompt_option(o.get("--$kind-port"),"$kind port",fallback)?) ?? return .Err("Invalid $kind port")
+    let auth=!o.flags.contains("--$kind-no-auth")
+    let tls=!o.flags.contains("--$kind-no-tls")
+    if !tls && !localhost(host) { return .Err("Plaintext mail requires a loopback address") }
+    let fields:Vec<str> = [field("type",kind),field("host",host),"\"port\":$port","\"auth_required\":$auth","\"use_tls\":$tls"]
+    if tls && numeric(found,"port",0)==port && host==arg(found,"host") { fields.push(field("tls_mode",arg(found,"tls_mode"))) }
+    if auth {
+        let username=prompt_option(o.get("--$kind-username"),"$kind username",found.str_or("username",email) ?? email.clone())?
+        let password=cli_password(o,"--$kind-password","MXR_${std.text.ascii_upper_str(kind)}_PASSWORD","$kind password")?
+        fields.push(field("username",username))
+        fields.push(field("password",password))
+        fields.push(field("password_ref","mxr/$key-$kind"))
+    } else {
+        fields.push(field("username",""))
+        fields.push(field("password_ref",""))
+    }
+    if kind=="imap" {
+        let limit=if o.values.contains("--imap-max-connections") { std.num.parse_u64(o.get("--imap-max-connections")) ?? return .Err("Invalid IMAP connection limit") } else { 4u64 }
+        fields.push("\"max_connections\":$limit")
+        if o.values.contains("--imap-tls-cert-sha256") { fields.push(field("tls_cert_sha256",o.get("--imap-tls-cert-sha256"))) }
+    }
+    .Ok(object(fields))
+}
+
+priv fn cli_saved_account(mut s: Stream,key: str) -> Result<str,str> needs { Platform } {
+    let raw=invoke(mut s,"ListAccountsConfig",[])?
+    let entries=std.json.Cursor.new(raw).field("accounts") ?? return .Err("Missing accounts")
+    while (entries.next_elem() ?? return .Err("Malformed account list")) is .Some(a) {
+        if arg(a,"key")==key {
+            let bytes=a.raw() ?? return .Err("Invalid account")
+            return .Ok(std.text.from_utf8_lossy(bytes))
+        }
+    }
+    .Ok("")
+}
+
+priv fn cli_add_account(mut s: Stream,o: Options) -> Result<str,str> needs { Platform,std.sys.Stdio,std.sys.Env } {
+    let provider=prompt_option(o.word(2),"Provider","")?
+    let key=prompt_option(o.get("--account-name"),"Account name","")?
+    let _=account_path(key)?
+    if !cli_saved_account(mut s,key)?.is_empty() { return .Err("An account named '$key' already exists") }
+    let email=prompt_option(o.get("--email"),"Email address","")?
+    if !mailbox_address(email) { return .Err("Invalid email address") }
+    let name=prompt_option(o.get("--display-name"),"Display name",key)?
+    let sync="null"
+    let send="null"
+    match provider {
+        "imap" | "smtp" | "imap-smtp" => {
+            let settings="{}"
+            if (provider!="smtp" && !o.values.contains("--imap-host")) || (provider!="imap" && !o.values.contains("--smtp-host")) {
+                let discovery=invoke(mut s,"DiscoverAccountSettings",[field("email",email)])?
+                settings=field_json(std.json.Cursor.new(discovery),"discovery")
+            }
+            let result=std.json.Cursor.new(settings)
+            if provider!="smtp" { sync=cli_endpoint(o,"imap",key,email,field_json(result,"imap"))? }
+            if provider!="imap" { send=cli_endpoint(o,"smtp",key,email,field_json(result,"smtp"))? }
+        }
+        "gmail" => {
+            let bundled=o.get("--gmail-bundled")!="false" && !o.values.contains("--gmail-client-id")
+            let source=if bundled { "bundled" } else { "custom" }
+            let id=if bundled { "" } else { prompt_option(o.get("--gmail-client-id"),"Gmail client ID","")? }
+            let secret=if bundled { "" } else { cli_password(o,"--gmail-client-secret","MXR_GMAIL_CLIENT_SECRET","Gmail client secret")? }
+            sync=object([field("type","gmail"),field("client_id",id),field("client_secret",secret),field("credential_source",source),field("token_ref","mxr/$key-gmail")])
+            send=object([field("type","gmail")])
+        }
+        "outlook" | "outlook-work" => {
+            let label=if provider=="outlook" { "outlook_personal" } else { "outlook_work" }
+            sync=object([field("type",label),field("token_ref","mxr/$key-outlook")])
+            send=sync.clone()
+        }
+        _ => return .Err("Unknown account provider '$provider'")
+    }
+    .Ok(object([field("key",key),field("name",name),field("email",email),"\"enabled\":true","\"is_default\":false","\"sync\":$sync","\"send\":$send"]))
+}
+
+priv fn account_cli(mut s: Stream,o: Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Env,std.sys.Clock } {
+    let action=o.word(1)
+    let key=o.word(2)
+    let dry=o.flags.contains("--dry-run")
+    let fields:Vec<str> = ["\"dry_run\":$dry"]
+    let cmd=match action {
+        "show" | "reauth" | "test" | "repair" | "add" => {
+            let account=if action=="add" { cli_add_account(mut s,o)? } else { cli_saved_account(mut s,key)? }
+            if account.is_empty() { return .Err("Account '$key' not found") }
+            if action=="show" { return output(account) }
+            let provider=arg(std.json.Cursor.new(field_json(std.json.Cursor.new(account),"sync")),"type")
+            if action=="reauth" || action=="add" && !dry && (provider=="gmail" || provider=="outlook_personal" || provider=="outlook_work") {
+                return authorize_cli(mut s,o,account,action=="reauth")
+            }
+            fields.push("\"account\":$account")
+            match action {
+                "test" => "TestAccountConfig"
+                "repair" => "RepairAccountConfig"
+                _ => "UpsertAccountConfig"
+            }
+        }
+        "discover" => { fields.push(field("email",key)); "DiscoverAccountSettings" }
+        "identity" => {
+            fields.push(field("key",key))
+            if o.values.contains("--tag") { fields.push(field("tag",o.get("--tag"))) }
+            if o.values.contains("--color") { fields.push(field("color",o.get("--color"))) }
+            "SetAccountIdentity"
+        }
+        "disable" => { fields.push(field("key",key)); "DisableAccountConfig" }
+        "default" => { fields.push(field("key",key)); "SetDefaultAccount" }
+        "remove" => {
+            if !dry && !o.flags.contains("--yes") { return .Err("Use --dry-run to preview or --yes to remove the account") }
+            fields.push(field("key",key))
+            fields.push("\"purge_local_data\":${o.flags.contains("--purge-local-data")}")
+            "RemoveAccountConfig"
+        }
+        _ => return .Err("Unknown account action '$action'")
+    }
+    let raw=invoke(mut s,cmd,fields)?
+    let result=std.json.Cursor.new(raw)
+    if action=="discover" { return output(field_json(result,"discovery")) }
+    let item=result.field("result") ?? return .Err("Missing account operation result")
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { output(field_json(result,"result"))? }
+    else if opt(item,"ok") { output(arg(item,"summary"))? }
+    if !opt(item,"ok") { return .Err(arg(item,"summary")) }
+    .Ok(())
+}
+
+priv fn authorize_cli(mut s:Stream,o:Options,account:str,reauthorize:bool) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Clock } {
+    let raw=invoke(mut s,"StartAuthSession",["\"account\":$account","\"reauthorize\":$reauthorize",field("flow","auto")])?
+    let status=field_json(std.json.Cursor.new(raw),"session")
+    let id=arg(std.json.Cursor.new(status),"session_id")
+    if id.is_empty() { return .Err("Missing authorization session") }
+    let printed=false
+    let completed=false
+    loop {
+        let item=std.json.Cursor.new(status)
+        match arg(item,"state") {
+            "authorized" => {
+                if completed {
+                    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(status) }
+                    return output(arg(item,"message"))
+                }
+                completed=true
+                raw=invoke(mut s,"CompleteAuthSession",[field("session_id",id),"\"save_account\":true"])?
+            }
+            "failed" => return .Err(arg(item,"error"))
+            "cancelled" => return .Err("Authorization cancelled")
+            "starting" | "waiting_for_user" => {
+                if !printed && !arg(item,"auth_url").is_empty() {
+                    std.sys.Stdio.eprintln("Open ${arg(item,"auth_url")}")
+                    printed=true
+                } else if !printed && !arg(item,"user_code").is_empty() {
+                    std.sys.Stdio.eprintln("Open ${arg(item,"verification_uri")} and enter ${arg(item,"user_code")}.")
+                    printed=true
+                }
+                std.time.sleep(std.time.millis(500))
+                if Platform.stopped()!=0 {
+                    let _=invoke(mut s,"CancelAuthSession",[field("session_id",id)])
+                    return .Err("Authorization interrupted")
+                }
+                raw=invoke(mut s,"GetAuthSession",[field("session_id",id)])?
+            }
+            _ => return .Err("Unknown authorization state")
+        }
+        status=field_json(std.json.Cursor.new(raw),"session")
+    }
+}

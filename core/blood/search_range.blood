@@ -1,0 +1,81 @@
+namespace mxr
+
+priv fn search_day_component(text:str) -> str {
+    if text.len()==1 { "0$text" } else { text.clone() }
+}
+
+priv fn search_absolute_day(value:str) -> Option<i64> {
+    let tokens=value.replace("/","-").split("-")
+    if tokens.len()!=3 { return .None }
+    let year=tokens[0].clone()
+    let month=tokens[1].clone()
+    let day=tokens[2].clone()
+    if value.contains("/") && day.len()==4 {
+        year=tokens[2].clone()
+        month=tokens[0].clone()
+        day=tokens[1].clone()
+    }
+    record_iso_day("$year-${search_day_component(month)}-${search_day_component(day)}")
+}
+
+priv fn search_day(value:str,relative:bool) -> Result<i64,str> needs { Platform } {
+    let today=date_days(local_time(Platform.seconds())?)
+    let day=lower(value)
+    let error="Invalid search query: invalid date: $value"
+    if !relative {
+        return match day {
+            "today"=>.Ok(today)
+            "yesterday"=>.Ok(today-1)
+            "this-week"=>.Ok(today-(today+3)%7)
+            "this-month"=>.Ok(today-std.time.civil_from_days(today).day.to_i64()+1)
+            _=>.Ok(search_absolute_day(day) ?? return .Err(error))
+        }
+    }
+    if day.len()<2 { return .Err(move error) }
+    let step=match day.byte(day.len()-1) {
+        'd'=>1i64
+        'w'=>7
+        'm'=>30
+        'y'=>365
+        _=>return .Err(error)
+    }
+    let n=std.num.parse_u64(day[0..day.len()-1]) ?? return .Err(error)
+    if n>4294967295 { return .Err(error) }
+    .Ok(today-step*n.to_i64())
+}
+
+priv fn search_date_condition(key:str,text:str) -> Result<SearchStep,str> needs { Platform } {
+    let day=search_day(text,has_term([key.clone()],["older","older_than","newer","newer_than"]))?
+    let first=day*86400
+    if key=="date" { return .Ok(SearchStep {kind:"range",sql:"unixepoch(date)>=CAST(? AS INTEGER) AND unixepoch(date)<CAST(? AS INTEGER)",args:["$first","${first+86400}"]}) }
+    let op=if key=="older" || key=="older_than" || key=="before" { "<" } else { ">=" }
+    .Ok(SearchStep {kind:"range",sql:"unixepoch(date)$op CAST(? AS INTEGER)",args:["$first"]})
+}
+
+priv fn search_size_condition(key:str,text:str) -> Result<SearchStep,str> {
+    let value=lower(text.trim())
+    let op="="
+    for prefix in [">=","<=",">","<","="] {
+        if value.starts_with(prefix) {
+            op=prefix.clone()
+            value=value[prefix.len()..value.len()].clone()
+            break
+        }
+    }
+    if key=="larger" { op=">" }
+    if key=="smaller" { op="<" }
+    let end=0u64
+    while end<value.len() && ((value.byte(end)>='0' && value.byte(end)<='9') || value.byte(end)=='.') { end+=1 }
+    let error="Invalid search query: invalid size: $text"
+    let n=std.num.parse_f64(value[0..end]) ?? return .Err(error)
+    let unit:f64=match value[end..value.len()] {
+        "" | "b"=>1.0
+        "k" | "kb"=>1024.0
+        "m" | "mb"=>1048576.0
+        "g" | "gb"=>1073741824.0
+        _=>return .Err(error)
+    }
+    if !std.f64.is_finite(n) || n*unit>=9223372036854775808.0 { return .Err(error) }
+    let size=(n*unit+0.5).to_u64()
+    .Ok(SearchStep {kind:"range",sql:"json_extract(envelope,'$.size_bytes') $op CAST(? AS INTEGER)",args:["$size"]})
+}

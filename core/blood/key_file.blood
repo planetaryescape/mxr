@@ -1,0 +1,130 @@
+namespace mxr
+
+priv fn wire_keys(map:Keymap) -> str {
+    let rows:Vec<str> = []
+    for a in map.actions {
+        let parts:Vec<str> = [field("id",a.id),field("label",a.label),field("group",a.group),"\"clients\":${std.json.encode(a.clients)}","\"scopes\":${std.json.encode(a.scopes)}","\"keys\":${std.json.encode(a.keys)}","\"mac_keys\":${std.json.encode(a.mac_keys)}","\"palette_only\":${a.palette_only}","\"tui\":${std.json.encode(a.tui)}"]
+        if a.description is .Some(desc) { parts.push(field("description",desc)) }
+        if a.note is .Some(note) { parts.push(field("note",note)) }
+        rows.push(object(parts))
+    }
+    object(["\"actions\":${array(rows)}","\"single_keys\":${map.single_keys}","\"remapped\":${std.json.encode(map.remapped)}","\"problems\":${std.json.encode(map.problems)}"])
+}
+
+priv fn override_keys(section:toml.Value,id:str) -> Result<Vec<str>,str> {
+    if section.get_str(id) is .Some(s) {
+        if s.is_empty() { return .Ok([]) }
+        return .Ok([s.clone()])
+    }
+    if section.get_array(id) is .Some(keys) {
+        let rows=key_list(section,id)
+        if keys.len()!=rows.len() { return .Err("every key must be a string") }
+        return .Ok(rows.clone())
+    }
+    .Err("give a key, a list of keys, or [] for none")
+}
+
+priv fn bind_action(mut map:Keymap,section:toml.Value,id:str,clashes:Vec<str>) {
+    let keys=match override_keys(section,id) {
+        .Err(reason)=>{ map.problems.push("[actions] $id: $reason"); return }
+        .Ok(rows)=>rows.clone()
+    }
+    let i=shortcut_index(map,id) ?? { map.problems.push("[actions] $id: no such action; `mxr keys` lists them"); return }
+    let problems=binding_problems(map.actions[i],keys)
+    for reason in problems { map.problems.push("[actions] $reason") }
+    if !problems.is_empty() { return }
+    let prev=map.actions[i].clone()
+    rebind(mut map.actions[i],keys)
+    let conflicts=false
+    for error in binding_clashes(map) {
+        if !clashes.contains(error) { map.problems.push("[actions] $id: $error"); conflicts=true }
+    }
+    if conflicts { map.actions[i]=move prev }
+    else { map.remapped.push(id.clone()) }
+}
+
+priv fn effective_keys(defaults:Keymap,raw:str) -> Keymap {
+    let map=defaults.clone()
+    if raw.is_empty() { return move map }
+    let doc=toml.parse(raw) ?? { map.problems.push("keys.toml is not valid TOML"); return move map }
+    if doc.get("single_keys") is .Some {
+        if doc.get_bool("single_keys") is .Some(on) { map.single_keys=on }
+        else { map.problems.push("`single_keys` must be true or false") }
+    }
+    mode_key_problems(mut map,doc)
+    if doc.get("actions") is .Some(section) {
+        if section is .Table(entries) {
+            let names:Vec<str> = []
+            for row in entries { names.push(row.key.clone()) }
+            names.sort()
+            let clashes=binding_clashes(map)
+            for name in names { bind_action(mut map,section,name,clashes) }
+        } else { map.problems.push("[actions] must be a table of \"action id\" = \"key\" or [\"key\", …]") }
+    }
+    move map
+}
+
+priv fn edit_keys(raw:str,change:std.json.Cursor) -> Result<str,str> {
+    let doc=toml.parse(raw) ?? return .Err("keys.toml is not valid TOML")
+    let id=arg(change,"id")
+    let path="actions.${toml.format_toml_string(id)}"
+    let ops:Vec<toml.EditOp> = []
+    match arg(change,"kind") {
+        "single_keys"=>if opt(change,"on") { ops.push(drop_setting("single_keys")) } else { ops.push(config_value("single_keys","false")) }
+        "set_action"=>{
+            let keys=std.json.decode<Vec<str>>(field_json(change,"keys")) ?? return .Err("Give a list of keys")
+            if keys.len()==1 { ops.push(config_text(path,keys[0])) }
+            else {
+                let encoded:Vec<str> = []
+                for key in keys { encoded.push(toml.format_toml_string(key)) }
+                ops.push(config_value(path,"[${std.text.join(encoded,", ")}]"))
+            }
+        }
+        "reset_action"=>{
+            let section=doc.get_table("actions") ?? return .Ok(raw.clone())
+            if section.get(id) is .None { return .Ok(raw.clone()) }
+            if section is .Table(rows) && rows.len()==1 { ops.push(drop_setting("actions")) }
+            else { ops.push(drop_setting(path)) }
+        }
+        _=>return .Err("Unknown key edit")
+    }
+    edited_profile(raw,ops)
+}
+
+priv fn key_request(cfg:Config,cmd:str,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let path=std.path.join(cfg.directory,"keys.toml")
+    let defaults=default_keys()?
+    if cmd=="GetKeymap" { return .Ok(payload("Keymap","keymap",wire_keys(effective_keys(defaults,profile_file(path)?)))) }
+    let lock=Platform.lock("$path.lock")
+    if lock<0 { return .Err("Cannot lock $path") }
+    defer Platform.close(lock,0)
+    let change=req.field("change") ?? return .Err("Specify a shortcut edit")
+    let before=profile_file(path)?
+    let after=edit_keys(before,change)?
+    let old=effective_keys(defaults,before)
+    let next=effective_keys(defaults,after)
+    let problems:Vec<str> = []
+    for error in next.problems { if !old.problems.contains(error) { problems.push(error.clone()) } }
+    let id=arg(change,"id")
+    if arg(change,"kind")=="set_action" && problems.is_empty() && !next.remapped.contains(id) { problems.push("$id: the change didn't apply") }
+    let saved=!opt(req,"dry_run") && problems.is_empty() && before!=after
+    if saved { write_profile(path,before,after)? }
+    .Ok(payload("KeysUpdate","update",object(["\"saved\":$saved",field("file",path),"\"problems\":${std.json.encode(problems)}","\"keymap\":${wire_keys(next)}"])))
+}
+
+test "shortcut edits preserve dotted ids and unrelated keys" {
+    let archive=r#"{"kind":"set_action","id":"mail.archive","keys":["%"]}"#
+    let off=r#"{"kind":"single_keys","on":false}"#
+    let reset=r#"{"kind":"reset_action","id":"mail.archive"}"#
+    let changed=edit_keys("# original\n",std.json.Cursor.new(archive))
+    assert changed is .Ok
+    if changed is .Ok(result) {
+        assert result.contains("# original")
+        assert result.contains("\"mail.archive\"")
+        let both=edit_keys(result,std.json.Cursor.new(off))
+        assert both is .Ok
+        if both is .Ok(two) {
+            assert edit_keys(two,std.json.Cursor.new(reset)) is .Ok(one) && !one.contains("mail.archive") && one.contains("single_keys")
+        }
+    }
+}

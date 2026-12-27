@@ -1,0 +1,65 @@
+namespace mxr
+
+priv struct UpdateSourceCount {
+    email:str
+    name:str
+    count:u64
+}
+
+priv fn source_rank(a:UpdateSourceCount,b:UpdateSourceCount) -> std.Ordering {
+    if a.count!=b.count { return if a.count>b.count { .Less } else { .Greater } }
+    std.text.cmp(a.email,b.email)
+}
+
+priv fn now_updates(db:Store,d:Digest,mut visible:Set<str>) -> Result<str,str> needs { Platform } {
+    let b=d.board
+    let count=b.shown.len()
+    let sources=b.sources.len()
+    let lines:Vec<str> = []
+    let ranked:Vec<UpdateSourceCount> = []
+    let positions:Map<str,u64> = Map.new()
+    let seen:Set<str> = Set.new()
+    let ids:Vec<str> = []
+    let routine=0u64
+    for section in [b.look.clone(),b.changed.clone(),b.routine.clone()] {
+        for line in section {
+            for id in line.threads {
+                let _=visible.insert(id.clone())
+                if seen.insert(id.clone()) { ids.push(id.clone()) }
+            }
+            let extra=std.json.Cursor.new(object(line.extras))
+            let thread=arg(extra,"latest_thread_id")
+            if !thread.is_empty() { let _=visible.insert(thread.clone()) }
+            let n=line.messages.len()
+            if line.section=="routine" { routine+=n }
+            else if lines.len()<3 { lines.push(line_json(db,line)?) }
+            let email=arg(extra,"sender_email")
+            if email.is_empty() { continue }
+            if positions.lookup(email) is .Some(i) { ranked[i].count+=n }
+            else {
+                positions.insert(email.clone(),ranked.len())
+                ranked.push(UpdateSourceCount {email:move email,name:line.name.clone(),count:n})
+            }
+        }
+    }
+    if count==0 && b.look.is_empty() || lines.is_empty() && routine==0 { return .Ok("") }
+    ranked.sort_by(source_rank)
+    let top:Vec<str> = []
+    let names:Vec<str> = []
+    for i in 0..std.num.min(3u64,ranked.len()) {
+        let source=ranked[i]
+        names.push(source.name.clone())
+        top.push(object([field("sender_email",source.email),field("sender_name",source.name),"\"count\":${source.count}"]))
+    }
+    let summary="${count_words(count,"update","updates")} from ${count_words(sources,"source","sources")}."
+    if sources>1 && !names.is_empty() { summary.push(" Most from ${join_and(names)}.") }
+    let fields:Vec<str> = ["\"message_count\":$count","\"source_count\":$sources","\"top_sources\":${array(top)}",field("line",summary),field("since",format_date(d.cut.at,0)),
+        "\"thread_ids\":${std.json.encode(ids)}","\"early\":false",field("title",d.cut.title),field("cut_label",d.cut.label),field("headline",digest_headline(b)),"\"lines\":${array(lines)}",field("selection_token",d.picked.token)]
+    let other=b.look.len()+b.changed.len()-lines.len()
+    let more:Vec<str> = []
+    if other!=0 { more.push("$other more") }
+    if routine!=0 { more.push("$routine routine") }
+    if !more.is_empty() { fields.push(field("more_line","+${std.text.join(more,", ")}")) }
+    if !d.picked.messages.is_empty() { fields.push(field("let_go_line",let_go_copy(d.picked))) }
+    .Ok(object(fields))
+}

@@ -1,0 +1,102 @@
+namespace mxr
+
+priv fn validate_task_kind(value:str) -> Result<str,str> {
+    let kinds:Vec<str> = ["bill","payment_failed","renewal","document","lease","return","rsvp","verify","sign","promise","other"]
+    if kinds.contains(value) { return .Ok(value.clone()) }
+    .Err("Unknown kind \"$value\". Use one of: ${std.text.join(kinds,", ")}.")
+}
+
+priv fn kind_verb(kind:str) -> str {
+    match kind {
+        "bill"=>"pay"
+        "payment_failed"=>"fix"
+        "renewal" | "document"=>"renew"
+        "lease"=>"give notice"
+        "promise"=>"send"
+        "other"=>"do"
+        _=>kind.clone()
+    }
+}
+
+priv fn task_time(value:str,zone:str,now:i64,h:Hours,end:bool) -> Result<str,str> needs { Platform } {
+    if value.trim().is_empty() { return .Ok("") }
+    let raw=resolve_time(value.trim(),zone,now,h)?
+    let doc=std.json.Cursor.new(raw)
+    if (doc.opt_field("error") ?? return .Err("Invalid time")) is .Some(err) { return .Err(arg(err,"message")) }
+    let resolution=doc.field("resolution") ?? return .Err("Missing time")
+    let at=datetime_seconds(arg(resolution,"at"))?
+    if end { at=local_candidate("",date_days(local_time(at)?)*86400+86399)?.at }
+    .Ok(format_date(at,0))
+}
+
+priv fn edit_amount(mut t:Todo,value:str) -> Result<(),str> needs { Platform } {
+    if value.is_empty() { t.amount_minor=.None; t.currency=""; return .Ok(()) }
+    for m in money_matches(value)? {
+        if m.minor>0 {
+            t.currency=m.currency.clone()
+            t.amount_minor=.Some(m.minor)
+            return .Ok(())
+        }
+    }
+    if t.currency.is_empty() { return .Err("Say the currency too, like £142.00.") }
+    let invalid="\"$value\" isn't an amount, like £142.00."
+    let n=std.num.parse_f64(value.replace(",","")) ?? return .Err(invalid)
+    if !(n>0.0 && n<92233720368547758.0) { return .Err(invalid) }
+    t.amount_minor=.Some((n*100.0+0.5).to_i64())
+    .Ok(())
+}
+
+priv fn edit_todo(mut t:Todo,req:std.json.Cursor,now:i64,h:Hours) -> Result<(),str> needs { Platform } {
+    let edits=json_items(field_json(req,"edits"))?
+    if edits.is_empty() { return .Err("Say what to change, like title=\"Pay council tax\" or due=\"fri 9 oct\".") }
+    let retime=false
+    for edit in edits {
+        let c=std.json.Cursor.new(edit)
+        let key=lower(arg(c,"field").trim())
+        let value=arg(c,"value").trim().clone()
+        match key {
+            "title"=>{
+                if value.is_empty() { return .Err("A to-do needs a title.") }
+                t.title=fact_clip(value,120)
+            }
+            "due" | "due_at"=>{
+                key="due_at"
+                t.due_at=task_time(value,arg(req,"time_zone"),now,h,true)?
+                t.due_words=""
+                retime=true
+            }
+            "amount"=>edit_amount(mut t,value)?
+            "counterparty" | "who"=>{ key="counterparty"; t.counterparty=fact_clip(value,60) }
+            "kind"=>{ t.kind=validate_task_kind(value)?; t.verb=kind_verb(t.kind); retime=true }
+            _=>return .Err("Can't edit \"$key\". Edit title, due, amount, counterparty or kind.")
+        }
+        set_todo_field(mut t,key,"user","you set it",true)
+    }
+    if retime { retime_todo(mut t,h.morning)? }
+    t.user_touched=true
+    t.updated_at=format_date(now,0)
+    .Ok(())
+}
+
+priv fn manual_todo(e:Engine,req:std.json.Cursor,now:i64) -> Result<Todo,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let title=arg(req,"title").trim().clone()
+    if title.is_empty() { return .Err("Say what to do, like --title \"Send the signed form\".") }
+    let kind=validate_task_kind(first_text([arg(req,"kind").trim().clone(),"other"]))?
+    let id=arg(req,"message_id")
+    let m=e.db.message(id)?
+    let person=m.author.name ?? m.author.email.clone()
+    if e.db.scalar("SELECT outbound FROM mail_facts WHERE id=?",[id.clone()])?>0 {
+        if m.to.is_empty() { person="" } else { person=m.to[0].name ?? m.to[0].email.clone() }
+    }
+    let due=task_time(arg(req,"due"),arg(req,"time_zone"),now,e.cfg.hours,true)?
+    let uid=new_todo_id()?
+    let verb=lower(title.split_whitespace()[0])
+    let t=Todo {id:uid.clone(),account_id:m.account_id.clone(),thread_id:m.thread_id.clone(),source_message_id:move id,source_date:m.date.clone(),kind:move kind,
+        title:fact_clip(title,120),verb:move verb,counterparty:person.clone(),sender_domain:source_domain(m.author.email),due_at:move due,origin:"manual",reason:"you added it",
+        user_touched:true,dedup:"manual|$uid",created_at:format_date(now,0),updated_at:format_date(now,0)}
+    set_todo_field(mut t,"title","user","you set it",true)
+    set_todo_field(mut t,"kind","user","you set it",true)
+    if !t.due_at.is_empty() { set_todo_field(mut t,"due_at","user","you set it",true) }
+    retime_todo(mut t,e.cfg.hours.morning)?
+    .Ok(move t)
+}

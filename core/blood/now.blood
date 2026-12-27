@@ -1,0 +1,88 @@
+namespace mxr
+
+priv fn day_part(local:i64) -> str needs { Platform } {
+    let hour=local%86400/3600
+    let part=if hour>=5 && hour<12 { "morning" } else if hour>=12 && hour<17 { "afternoon" } else if hour>=17 && hour<22 { "evening" } else { "night" }
+    "${pair(format_date(local,7)," ").0} $part"
+}
+
+priv fn now_headline(local:i64,people:u64,due:u64,urgent:u64) -> str needs { Platform } {
+    let counts:Vec<str> = []
+    if urgent!=0 { counts.push(count_words(urgent,"important email","important emails")) }
+    if people!=0 { counts.push("${count_words(people,"person","people")} waiting on you") }
+    if due!=0 { counts.push(count_words(due,"thing to act on","things to act on")) }
+    let day=day_part(local)
+    if counts.is_empty() { return "$day." }
+    "$day. ${std.text.join(counts,", ")}."
+}
+
+priv fn due_priority(t:Todo,now:i64) -> Result<i64,str> {
+    let target=first_text([t.act_by_at.clone(),t.due_at.clone()])
+    if target.is_empty() { return .Ok(9223372036854775807) }
+    let at=datetime_seconds(target)?
+    if !t.due_at.is_empty() && datetime_seconds(t.due_at)?<now { return .Ok(at-1000000000000) }
+    .Ok(at)
+}
+
+priv fn now_due(db:Store,due:Vec<Todo>,mut visible:Set<str>,now:i64) -> Result<str,str> needs { Platform } {
+    let ranks:Vec<(i64,u64)> = []
+    for i in 0..due.len() {
+        let t=due[i]
+        if !t.thread_id.is_empty() { let _=visible.insert(t.thread_id.clone()) }
+        ranks.push((due_priority(t,now)?,i))
+    }
+    ranks.sort()
+    let todos:Vec<str> = []
+    for (_,i) in ranks {
+        if todos.len()>=3 { break }
+        let t=due[i]
+        let raw=todo_data(db,t,now,true)?
+        todos.push(object(["\"todo\":$raw",field("why",arg(std.json.Cursor.new(raw),"when_label"))]))
+    }
+    let fields:Vec<str> = ["\"todos\":${array(todos)}","\"total\":${due.len()}"]
+    if due.len()>3 { fields.push(field("more_line","and ${due.len()-3} more in Todos")) }
+    .Ok(object(fields))
+}
+
+priv fn now_empty(first:str,next:str,guide:Guide) -> Result<str,str> needs { Platform } {
+    if !opt(std.json.Cursor.new(first),"complete") { return .Ok(guide.never_had_any.clone()) }
+    if next.is_empty() { return .Ok(guide.clear_for_now.clone()) }
+    let at=local_time(datetime_seconds(next)?)?
+    .Ok("${guide.clear_for_now} The next to-do surfaces ${todo_day(next)?} ${format_date(at,10)}.")
+}
+
+priv fn now_request(mut e:Engine,account:str,rail:bool) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let now=Platform.seconds()
+    ensure_todos(mut e,account)?
+    refresh_released(e,account)?
+    let d=compose_desk(mut e,account,now)?
+    let b=runway_bands(e.db,account,now)?
+    let due:Vec<Todo> = []
+    for t in b.current {
+        if t.relevant_until.is_empty() || datetime_seconds(t.relevant_until)?>=now { due.push(t.clone()) }
+    }
+    let digest=prepare_digest(mut e,account,"","",false)?
+    if rail { return get_rail(e.db,account,d,due.len(),digest.board.shown.len()+digest.board.arriving,now) }
+    let guide=guide_catalog()[0]
+    let local=local_time(now)?
+    let visible:Set<str> = Set.new()
+    let people=now_people(e.db,d,mut visible,now)?
+    let (urgent,important)=important_now(e.db,account,people,mut visible,now,judge_ready(e))?
+    let tasks=now_due(e.db,due,mut visible,now)?
+    let card=now_updates(e.db,digest,mut visible)?
+    let evening=local%86400/3600>=17
+    let (reading,recent)=now_reading(reading_inbox(e.db,account)?,mut visible,now,evening)?
+    let first=todo_first_run(e,account)?
+    let next=arg(std.json.Cursor.new(next_todo(b)?),"at")
+    let count=urgent.len()+std.num.min(d.turns.len(),3u64)+std.num.min(due.len(),3u64)
+    let fields:Vec<str> = [field("generated_at",format_date(now,0)),field("header",guide.header),field("headline",now_headline(local,d.turns.len(),due.len(),important)),
+        "\"people\":$people","\"due_soon\":$tasks","\"first_run\":$first","\"breakthrough_total\":$important","\"unaccounted\":${unaccounted_inbox(e.db,account,visible)?}"]
+    if !urgent.is_empty() { fields.push("\"breakthroughs\":${array(urgent)}") }
+    add_text(mut fields,"next_at",next)
+    if !card.is_empty() { fields.push("\"updates\":$card"); count+=1 }
+    if !reading.is_empty() { fields.push("\"reading\":$reading"); count+=1 }
+    if !evening && recent!=0 { fields.push(field("not_now","Not now: Newsletters $recent this week")) }
+    if count==0 { fields.push(field("empty_state",now_empty(first,next,guide)?)) }
+    fields.push("\"item_count\":$count")
+    .Ok(payload("Now","now",object(fields)))
+}

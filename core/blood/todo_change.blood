@@ -1,0 +1,148 @@
+namespace mxr
+
+priv struct TodoChange {
+    dry:bool
+    action:str
+    word:str
+    changed:Vec<Todo> = []
+    unchanged:Vec<str> = []
+    undo:str=""
+}
+
+priv fn todo_change_data(db:Store,change:TodoChange,now:i64) -> Result<str,str> needs { Platform } {
+    let todos:Vec<str> = []
+    for t in change.changed { todos.push(todo_data(db,t,now,true)?) }
+    let things=count_words(todos.len(),"to-do","to-dos")
+    let word=change.word
+    let action=lower(word)
+    if action.ends_with(":") { action=action[0..action.len()-1].clone() }
+    let summary=if change.dry { "Would change $things ($action). Nothing changed yet." } else { "$word $things." }
+    let fields:Vec<str> = ["\"dry_run\":${change.dry}",field("action",change.action),"\"changed\":${array(todos)}","\"unchanged\":${std.json.encode(change.unchanged)}",field("summary",summary)]
+    if !change.undo.is_empty() { fields.push(field("correction_undo",change.undo)) }
+    .Ok(payload("TodoChange","change",object(fields)))
+}
+
+priv fn todo_changes(db:Store,items:Vec<Todo>) -> Result<(),str> needs { Platform } {
+    for t in items { save_todo(db,t)? }
+    .Ok(())
+}
+
+priv fn change_todo_state(mut t:Todo,action:str,stamp:str) -> bool {
+    match action {
+        "done"=>{
+            if t.state!="open" { return false }
+            t.state="done"
+            t.done_at=stamp.clone()
+        }
+        "undo"=>{
+            if t.state=="open" { return false }
+            t.state="open"
+            t.done_at=""
+            t.dismissed_at=""
+            t.expired_at=""
+            t.expired_at_birth=false
+            t.user_touched=true
+            if t.catchup=="let_go" || t.catchup=="overflow" { t.catchup="kept" }
+        }
+        "dismiss"=>{
+            if t.state=="dismissed" { return false }
+            t.state="dismissed"
+            t.dismissed_at=stamp.clone()
+        }
+        "keep"=>{
+            if t.state!="open" || t.catchup!="pending" { return false }
+            t.catchup="kept"
+            t.user_touched=true
+        }
+        "let_go"=>{
+            if t.state!="open" || t.catchup!="pending" { return false }
+            t.state="expired"
+            t.expired_at=stamp.clone()
+            t.catchup="let_go"
+        }
+        "undecide"=>{
+            if !(t.state=="open" && t.catchup=="kept" || t.state=="expired" && t.catchup=="let_go") { return false }
+            t.catchup="pending"
+            t.state="open"
+            t.expired_at=""
+        }
+        _=>return false
+    }
+    t.updated_at=stamp.clone()
+    true
+}
+
+priv fn catchup_ids(db:Store,account:str) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT id FROM todos WHERE (?1='' OR account=?1) AND state='open' AND json_extract(data,'$.catchup')='pending' ORDER BY json_extract(data,'$.act_by_at')='',json_extract(data,'$.act_by_at'),json_extract(data,'$.source_date') DESC,id",[account.clone()])
+}
+
+priv fn change_many(db:Store,req:std.json.Cursor,account:str,now:i64) -> Result<TodoChange,str> needs { Platform } {
+    let catching=arg(req,"cmd")=="SetTodoCatchup"
+    let args=if catching { req.field("decision") ?? return .Err("Give a catch-up decision.") } else { req }
+    let action=arg(args,if catching { "decision" } else { "action" })
+    let all=catching && action=="let_go_all"
+    let ids=if all { catchup_ids(db,account)? } else { array_strings(args,"todo_ids")? }
+    if ids.is_empty() && !all { return .Err("Give at least one to-do id.") }
+    if all { action="let_go" }
+    let word=if catching {
+        match action {
+            "keep"=>"Kept"
+            "let_go"=>"Let go of"
+            "undecide"=>"Back in the catch-up:"
+            _=>return .Err("Invalid catch-up decision")
+        }
+    } else {
+        match action {
+            "done"=>"Ticked off"
+            "undo"=>"Reopened"
+            "dismiss"=>"Marked not a to-do:"
+            _=>return .Err("Unknown to-do action")
+        }
+    }
+    let change=TodoChange {dry:opt(req,"dry_run"),action:action.clone(),word}
+    let seen:Set<str> = Set.new()
+    let stamp=format_date(now,0)
+    for id in ids {
+        let t=resolve_todo(db,id)?
+        if !seen.insert(t.id.clone()) { continue }
+        if (!account.is_empty() && t.account_id!=account) || !change_todo_state(mut t,action,stamp) { change.unchanged.push(t.id.clone()) }
+        else { change.changed.push(move t) }
+    }
+    .Ok(move change)
+}
+
+priv fn change_one(e:Engine,req:std.json.Cursor,now:i64) -> Result<TodoChange,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let dry=opt(req,"dry_run")
+    let cmd=arg(req,"cmd")
+    if cmd=="CreateTodo" {
+        let t=manual_todo(e,req,now)?
+        return .Ok(TodoChange {dry,action:"create",word:"Added",changed:[move t]})
+    }
+    let t=resolve_todo(e.db,arg(req,"todo_id"))?
+    if cmd=="UpdateTodo" {
+        edit_todo(mut t,req,now,e.cfg.hours)?
+        return .Ok(TodoChange {dry,action:"edit",word:"Changed",changed:[move t]})
+    }
+    if cmd!="ScheduleTodo" { return .Err("Unknown to-do action") }
+    let at=task_time(arg(req,"when"),arg(req,"time_zone"),now,e.cfg.hours,false)?
+    let change=TodoChange {dry,action:"schedule",word:if at.is_empty() { "Cleared the date on" } else { "Scheduled" }}
+    if t.state=="open" {
+        t.scheduled_for=move at
+        t.surfaced_at=""
+        t.updated_at=format_date(now,0)
+        change.changed.push(move t)
+    } else { change.unchanged.push(t.id.clone()) }
+    .Ok(move change)
+}
+
+priv fn change_request(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let now=Platform.seconds()
+    let cmd=arg(req,"cmd")
+    let result=if cmd=="SetTodoState" || cmd=="SetTodoCatchup" { change_many(e.db,req,account,now)? } else { change_one(e,req,now)? }
+    let response=todo_change_data(e.db,result,now)?
+    if !result.dry {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(todo_changes(e.db,result.changed))?
+    }
+    .Ok(move response)
+}

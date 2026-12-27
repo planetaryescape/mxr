@@ -1,0 +1,81 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct KeyBinding {
+    name:str
+    keys:Vec<str>
+    contexts:Vec<str>
+}
+
+@derive(std.Json)
+priv struct KeyAction {
+    id:str
+    label:str
+    description:Option<str> = .None
+    group:str
+    clients:Vec<str>
+    scopes:Vec<str>
+    keys:Vec<str>
+    mac_keys:Vec<str>
+    palette_only:bool
+    note:Option<str> = .None
+    tui:Vec<KeyBinding> = []
+}
+
+@derive(std.Json)
+priv struct Keymap {
+    actions:Vec<KeyAction> = []
+    single_keys:bool=true
+    remapped:Vec<str> = []
+    problems:Vec<str> = []
+}
+
+priv fn tui_contexts() -> Vec<str> {
+    ["list","reader","sidebar","screener","todo","catchup","expired","now","messages","archive","reading","reading-reader","updates","focus"]
+}
+
+priv fn key_list(row:toml.Value,key:str) -> Vec<str> {
+    let values=row.get_array(key) ?? return []
+    let result:Vec<str> = []
+    for v in values { if v is .Str(s) { result.push(s.clone()) } }
+    move result
+}
+
+priv fn default_keys() -> Result<Keymap,str> needs { Platform } {
+    let head: [u8;1]=[0]
+    let size=Platform.keymap(mut head[0..1])
+    let buf=std.bytes.Bytes.zeroed(size)
+    if Platform.keymap(mut buf.slice_mut(0,size))!=size { return .Err("Invalid shortcut definitions") }
+    let text=std.text.from_utf8_slice(buf.view_of()) ?? return .Err("Invalid shortcut text")
+    let doc=toml.parse(text) ?? return .Err("Invalid shortcut file")
+    let actions=doc.get_array("action") ?? return .Err("Missing shortcuts")
+    let map=Keymap {}
+    for row in actions {
+        let clients=key_list(row,"clients")
+        if clients.is_empty() { clients=["tui","web"] }
+        let scopes=key_list(row,"scopes")
+        if !clients.contains("web") { scopes=[] } else if scopes.is_empty() { scopes=["global"] }
+        let a=KeyAction {id:row.get_str("id") ?? return .Err("Missing action id"),label:row.get_str("label") ?? "",group:row.get_str("group") ?? "",description:row.get_str("description"),clients:move clients,scopes:move scopes,keys:key_list(row,"keys"),mac_keys:key_list(row,"mac_keys"),palette_only:row.get_bool("palette_only") ?? false,note:row.get_str("note")}
+        if row.get_array("tui") is .Some(bindings) {
+            for b in bindings {
+                let contexts=if b.get_str("contexts")==.Some("all") { tui_contexts() } else { key_list(b,"contexts") }
+                a.tui.push(KeyBinding {name:b.get_str("name") ?? "",contexts:move contexts,keys:key_list(b,"keys")})
+            }
+        }
+        map.actions.push(move a)
+    }
+    .Ok(move map)
+}
+
+priv fn shortcut_index(map:Keymap,id:str) -> Option<u64> {
+    for i in 0..map.actions.len() { if map.actions[i].id==id { return .Some(i) } }
+    .None
+}
+
+priv fn guide_shortcut(map:Keymap,id:str) -> str {
+    let i=shortcut_index(map,id) ?? return ""
+    let a=map.actions[i]
+    for key in a.keys { for b in a.tui { if b.keys.contains(key) { return key.clone() } } }
+    for b in a.tui { if !b.keys.is_empty() { return b.keys[0].clone() } }
+    if a.keys.is_empty() { "" } else { a.keys[0].clone() }
+}

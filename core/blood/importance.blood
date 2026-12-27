@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn urgent_subject(raw:str,home:str) -> Result<str,str> needs { Platform } {
+    if home=="reading" { return .Ok("") }
+    let subject=lower(raw)
+    if matching(r"(?<![a-z0-9])(?:flight|train)(?![a-z0-9])",subject)? && matching(r"(?<![a-z0-9])cancell?ed(?![a-z0-9])",subject)? {
+        return .Ok("Your flight or train was cancelled.")
+    }
+    if contains_any(subject,["account suspended","account has been suspended","account locked","account has been locked","account compromised","security breach"]) { return .Ok("Your account is locked, suspended, or compromised.") }
+    if contains_any(subject,["fraud alert","suspicious charge","payment failed","payment declined","card declined","direct debit failed","standing order failed","final notice","disconnection notice","eviction notice"]) { return .Ok("A payment failed or your bank flagged a problem.") }
+    if contains_any(subject,["school closed","school closure","nursery closed","gas leak"]) { return .Ok("Emergency or closure notice.") }
+    if contains_any(subject,["court summons","subpoena","jury summons"]) { return .Ok("Legal notice.") }
+    .Ok("")
+}
+
+priv fn rule_importance(id:str,home:str,subject:str) -> Result<(bool,str),str> needs { Platform } {
+    let why=urgent_subject(subject,home)?
+    let urgent=!why.is_empty()
+    let level=if urgent { "urgent" } else if home=="reading" { "low" } else { "normal" }
+    let reason=if urgent { why.clone() } else { "No high-stakes subject found." }
+    .Ok((urgent,object([field("message_id",id),field("level",level),"\"breakthrough\":$urgent",field("reason",reason),field("source","rule")])))
+}
+
+priv fn judge_ready(e:Engine) -> bool needs { Platform } {
+    let plan=model_plan(e.cfg,"commitments")
+    plan.primary.enabled && plan.blocked.is_empty()
+}
+
+priv fn importance_scan(db:Store,account:str,now:i64,all:bool) -> Result<(),str> needs { Platform } {
+    let allowed="(?1='' OR f.account=?1) AND f.inbox=1 AND f.outbound=0 AND f.flags&60=0 AND f.snoozed=0 AND f.ts>=$now-2592000 AND NOT EXISTS(SELECT 1 FROM sender_choices s WHERE s.account=f.account AND s.sender=f.email AND s.choice='screened_out')"
+    let limit=if all { "LIMIT 256" } else { "AND f.flags&1=0 AND f.ts>=$now-604800" }
+    let sql="SELECT json_object('id',id,'subject',subject,'home',home) FROM visible_mail f WHERE $allowed AND NOT EXISTS(SELECT 1 FROM mail_importance WHERE message=f.id) $limit"
+    let candidates=db.query(sql,[account.clone()])?
+    let rows:Vec<str> = []
+    for raw in candidates {
+        let item=std.json.Cursor.new(raw)
+        let (urgent,detail)=rule_importance(arg(item,"id"),arg(item,"home"),arg(item,"subject"))?
+        if all || urgent { rows.push(move detail) }
+    }
+    if !rows.is_empty() {
+        db.exec("INSERT OR IGNORE INTO mail_importance SELECT json_extract(value,'$.message_id'),json_extract(value,'$.breakthrough'),value,NULL FROM json_each(?)",[array(rows)])?
+    }
+    .Ok(())
+}
+
+priv fn thread_importance(db:Store,thread:str,now:i64,judge:bool) -> Result<str,str> needs { Platform } {
+    let recent="NOT EXISTS (SELECT 1 FROM mail_facts newer JOIN mail_importance flag ON flag.message=newer.id WHERE flag.breakthrough=1 AND newer.account=f.account AND newer.sender=f.sender AND newer.subject=f.subject AND (newer.ts,newer.id)>(f.ts,f.id))"
+    let active="i.breakthrough=1 AND i.dismissed IS NULL AND $recent AND CASE WHEN act IS NULL THEN f.flags&1=0 AND f.ts>=$now-604800 ELSE act BETWEEN $now AND $now+1209600 END"
+    let level="CASE WHEN act IS NULL OR i.breakthrough=0 THEN json_extract(detail,'$.level') WHEN act<=$now+172800 THEN 'urgent' ELSE 'important' END"
+    let source="SELECT *,json_extract(detail,'$.act_by_at') AS act FROM mail_importance"
+    let sql="SELECT json_set(json_remove(detail,'$.act_by_at'),'$.level',$level,'$.breakthrough',json(CASE WHEN $active THEN 'true' ELSE 'false' END)) AS row FROM ($source) i JOIN mail_facts f ON f.id=i.message WHERE f.thread=? AND i.dismissed IS NULL ORDER BY json_extract(row,'$.breakthrough') DESC,CASE json_extract(row,'$.level') WHEN 'urgent' THEN 3 WHEN 'important' THEN 2 WHEN 'normal' THEN 1 ELSE 0 END DESC,f.ts DESC LIMIT 1"
+    let stored=db.one(sql,[thread.clone()])? ?? ""
+    if judge { return .Ok(move stored) }
+    if !stored.is_empty() && opt(std.json.Cursor.new(stored),"breakthrough") { return .Ok(move stored) }
+    let sql="SELECT json_object('id',id,'subject',subject,'home',home) FROM visible_mail f WHERE thread=? AND inbox=1 AND outbound=0 AND snoozed=0 AND flags&1=0 AND ts>=$now-604800 AND id NOT IN (SELECT message FROM mail_importance) ORDER BY ts DESC,seq DESC LIMIT 1"
+    if db.one(sql,[thread.clone()])? is .Some(raw) {
+        let c=std.json.Cursor.new(raw)
+        let (urgent,data)=rule_importance(arg(c,"id"),arg(c,"home"),arg(c,"subject"))?
+        if urgent { return .Ok(move data) }
+    }
+    .Ok(move stored)
+}
+
+priv fn important_now(db:Store,account:str,people:str,mut visible:Set<str>,now:i64,judge:bool) -> Result<(Vec<str>,u64),str> needs { Platform } {
+    if !judge { importance_scan(db,account,now,false)? }
+    let shown:Set<str> = Set.new()
+    for item in json_items(field_json(std.json.Cursor.new(people),"rows"))? {
+        let row=std.json.Cursor.new(field_json(std.json.Cursor.new(item),"row"))
+        let _=shown.insert(arg(row,"thread_id"))
+    }
+    let where="(?1='' OR f.account=?1) AND f.inbox=1 AND f.snoozed=0 AND f.breakthrough=1 AND f.flags&60=0 AND f.outbound=0 AND NOT EXISTS(SELECT 1 FROM sender_choices s WHERE s.account=f.account AND s.sender=f.email AND s.choice='screened_out')"
+    let other="NOT EXISTS(SELECT 1 FROM mail_facts m JOIN mail_importance i ON i.message=m.id WHERE m.account=f.account AND i.breakthrough=1 AND m.sender=f.sender AND m.subject=f.subject AND (m.ts,m.id)>(f.ts,f.id)) AND NOT EXISTS(SELECT 1 FROM mail_facts m WHERE m.thread=f.thread AND m.account=f.account AND m.outbound=1 AND m.ts>f.ts AND m.flags&52=0)"
+    let active="CASE WHEN d.act IS NULL THEN f.flags&1=0 AND f.ts>=$now-604800 ELSE d.act BETWEEN $now AND $now+1209600 END"
+    let source="SELECT message,detail,json_extract(detail,'$.act_by_at') AS act FROM mail_importance WHERE breakthrough=1 AND dismissed IS NULL"
+    let ranked="SELECT f.*,d.detail,CASE WHEN d.act IS NULL THEN json_extract(detail,'$.level') WHEN d.act<=$now+172800 THEN 'urgent' ELSE 'important' END AS tier FROM visible_mail f JOIN ($source) d ON d.message=f.id WHERE $where AND $other AND $active"
+    let select="json_object('account_id',account,'message_id',id,'thread_id',thread,'sender_email',sender,'subject',subject,'date',date,'home',home,'level',tier,'why',json_extract(detail,'$.reason'),'source',json_extract(detail,'$.source'),'unread',json(CASE WHEN flags&1=0 THEN 'true' ELSE 'false' END))"
+    let sql="SELECT json_patch($select,json_object('sender_name',display,'model',json_extract(detail,'$.model'))) FROM ($ranked) ORDER BY flags&1,tier='urgent' DESC,ts DESC,id DESC"
+    let rows:Vec<str> = []
+    let seen:Set<str> = Set.new()
+    let total=0u64
+    for raw in db.query(sql,[account.clone()])? {
+        let thread=arg(std.json.Cursor.new(raw),"thread_id")
+        if !seen.insert(thread.clone()) || shown.contains(thread) { continue }
+        total+=1
+        if seen.len()<=10 { rows.push(raw.clone()); let _=visible.insert(thread.clone()) }
+    }
+    .Ok((move rows,total))
+}
+
+priv fn dismiss_importance(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let messages=std.json.encode(strings(req,"message_ids"))
+    let threads=std.json.encode(strings(req,"thread_ids"))
+    let affected="SELECT id FROM messages WHERE id IN (SELECT value FROM json_each(?1)) OR thread IN (SELECT value FROM json_each(?2))"
+    let params:Vec<str> = [messages.clone(),threads.clone()]
+    let now=Platform.seconds()
+    for account in e.db.query("SELECT DISTINCT account FROM messages WHERE id IN ($affected)",params)? {
+        ensure_assessed(mut e,account)?
+        if !judge_ready(e) { importance_scan(e.db,account,now,false)? }
+    }
+    e.db.exec("UPDATE mail_importance SET dismissed=$now WHERE dismissed IS NULL AND message IN ($affected)",params)?
+    publish(mut e.journal,"ModesChanged","\"account_id\":null")
+    .Ok(data("Ack",""))
+}

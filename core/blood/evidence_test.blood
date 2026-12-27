@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn evidence_engine(db:Store) -> Engine needs { Platform } {
+    let a=Account { id:"190b5fb4-5733-5322-8aa6-5f775e603573",name:"A Reader",key:"local",email:"reader@example.com",sync:Endpoint { kind:"fake" },send:Endpoint { kind:"fake" } }
+    Engine { db:db.clone(),cfg:Config { accounts:[move a] },workspace:"",started:Platform.seconds() }
+}
+
+priv fn incoming_evidence(mut e:Engine,key:str,subject:str,content:str,outgoing:bool) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let from=if outgoing { "reader@example.com" } else { "events@example.com" }
+    let to=if outgoing { "events@example.com" } else { "reader@example.com" }
+    let folder=if outgoing { "SENT" } else { "INBOX" }
+    let raw="Message-ID: <$key@example.com>\r\nDate: ${format_date(Platform.seconds(),0)}\r\nFrom: $from\r\nTo: $to\r\nSubject: $subject\r\nMIME-Version: 1.0\r\n$content"
+    let mail=Incoming { key:key.clone(),uid:key.clone(),folder:folder.clone(),flags:if outgoing { 8u32 } else { 0u32 },labels:[folder.clone()],raw:std.bytes.of_str(raw) }
+    let snapshot=Snapshot { folders:[Folder { name:"INBOX",role:"inbox" },Folder { name:"SENT",role:"sent" }],items:[move mail],partial:true }
+    e.db.apply(e.cfg.accounts[0],snapshot)?
+    ensure_todos(mut e,"")
+}
+
+priv fn meeting_revision(mut e:Engine,method:str,sequence:u64,occurrence:str) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let reply=method=="REPLY"
+    let state=if reply { "ACCEPTED" } else { "NEEDS-ACTION" }
+    let key="$method-$sequence-$occurrence"
+    let r=if occurrence.is_empty() { "" } else { "RECURRENCE-ID:$occurrence\r\n" }
+    let ics="Content-Type: text/calendar; method=$method; charset=utf-8\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:$method\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:planning@example.test\r\n${r}SUMMARY:Quarter $sequence\r\nDTSTART:20301205T110000Z\r\nORGANIZER;CN=Events:mailto:events@example.com\r\nSEQUENCE:$sequence\r\nATTENDEE;PARTSTAT=$state;RSVP=TRUE:mailto:reader@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    incoming_evidence(mut e,key,"Team meeting",ics,reply)
+}
+
+test "an invitation tracks only the newest revision and replies to that occurrence" {
+    provide { Platform,std.sys.Host } {
+        let .Ok(db)=Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.migrate() is .Ok
+        let e=evidence_engine(db)
+        assert meeting_revision(mut e,"REQUEST",2,"") is .Ok
+        let title="SELECT json_extract(data,'$.title') FROM todos WHERE state='open' AND json_extract(data,'$.origin')='ics'"
+        assert db.one(title,[]) is .Ok(.Some(name)) && name=="RSVP to Quarter 2"
+        assert meeting_revision(mut e,"REQUEST",1,"") is .Ok
+        assert db.one(title,[]) is .Ok(.Some(name)) && name=="RSVP to Quarter 2"
+        assert meeting_revision(mut e,"REPLY",2,"20301210T110000Z") is .Ok
+        assert db.one(title,[]) is .Ok(.Some(name)) && name=="RSVP to Quarter 2"
+        assert meeting_revision(mut e,"REPLY",2,"") is .Ok
+        assert db.one(title,[]) is .Ok(.None)
+        assert db.scalar("SELECT count(*) FROM todos WHERE state='done' AND json_extract(data,'$.origin')='ics'",[]) is .Ok(n) && n==1
+    }
+}
+
+test "ambiguous attendees need a choice and a cancellation closes only the right invitation" {
+    provide { Platform,std.sys.Host } {
+        let .Ok(db)=Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.migrate() is .Ok
+        let e=evidence_engine(db)
+        let c=Calendar { method:"REQUEST",rsvp:true,attendees:[Attendee {email:"reader@example.com"},Attendee {email:"READER@example.com"}] }
+        viewer_match(mut c,e.cfg.accounts[0])
+        assert viewer_status(c)==""
+        assert meeting_revision(mut e,"REQUEST",1,"") is .Ok
+        assert meeting_revision(mut e,"REQUEST",2,"") is .Ok
+        assert meeting_revision(mut e,"CANCEL",1,"") is .Ok
+        let sql="SELECT count(*) FROM todos WHERE state='open' AND json_extract(data,'$.origin')='ics'"
+        assert db.scalar(sql,[]) is .Ok(n) && n==1
+        assert meeting_revision(mut e,"CANCEL",2,"") is .Ok
+        assert db.scalar(sql,[]) is .Ok(n) && n==0
+    }
+}
+
+priv fn invoice_evidence(mut e:Engine,body:str,raw:str) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let mail="Content-Type: multipart/mixed; boundary=invoice\r\n\r\n--invoice\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n$body\r\n--invoice\r\nContent-Type: text/markdown; charset=utf-8\r\nContent-Disposition: attachment; filename=invoice-4402.md\r\n\r\n$raw\r\n--invoice--\r\n"
+    incoming_evidence(mut e,"account","Your monthly account",mail,false)
+}
+
+test "a municipal invoice uses its labelled total and distinguishes transfer details from a customer number" {
+    provide { Platform,std.sys.Host } {
+        let .Ok(db)=Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.migrate() is .Ok
+        let e=evidence_engine(db)
+        let invoice="# Tax Invoice\n| **Invoice No** | INV-4402 |\n| **Due Date** | 25 December 2030 |\n| **Water** | R 612.40 |\n| **Electricity** | R 1 038.15 |\n| **Total Due** | R 2 372.15 |\n\n## Banking Details\n| **Bank** | First National Bank |\n| **Account Number** | 6200123456 |\n| **Branch Code** | 250655 |\n| **Payment Reference** | 40018873 |"
+        assert invoice_evidence(mut e,"Please find your December invoice attached.",invoice) is .Ok
+        let .Ok(.Some(raw))=db.one("SELECT data FROM todos WHERE json_extract(data,'$.kind')='bill'",[]) else { assert false; return }
+        let .Ok(t)=decode_todo(raw) else { assert false; return }
+        assert t.amount_minor==.Some(237215i64) && t.currency=="ZAR"
+        assert t.document=="bill_bank" && !t.due_at.is_empty()
+        assert todo_evidence(t,"attachment")=="invoice-4402.md"
+        let details=todo_evidence(t,"payment_details")
+        assert details.contains("6200123456") && details.contains("First National Bank") && details.contains("250655") && details.contains("40018873")
+        assert db.scalar("SELECT count(*) FROM todos",[]) is .Ok(n) && n==1
+        assert transfer_evidence("Account number: 12345678\nReference: ABCD") is .Ok(v) && v.is_empty()
+        assert transfer_evidence("Bank: Example\nAccount number: XXXX1234") is .Ok(v) && v.is_empty()
+    }
+}
+
+test "settled invoices and ambiguous or zero totals do not add a bill" {
+    provide { Platform,std.sys.Host } {
+        for text in ["Amount due: £0.00","£10 and £20","Total due: £145.00\nPaid in full","Total due: £145.00\nCredit note","Amount due: £0.00\nGrand total: £129.00"] {
+            let .Ok(db)=Store.open(":memory:") else { assert false; return }
+            defer db.close()
+            assert db.migrate() is .Ok
+            let e=evidence_engine(db)
+            assert invoice_evidence(mut e,"Hi Alex, please see attached.","Invoice #8841\n$text\nDue date: 19 December 2030") is .Ok
+            assert db.scalar("SELECT count(*) FROM todos",[]) is .Ok(n) && n==0
+        }
+    }
+}

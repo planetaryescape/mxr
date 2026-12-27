@@ -1,0 +1,86 @@
+namespace mxr
+
+priv fn imap_remove(mut s: Imap, uid: str) -> Result<(),str> needs { Platform } {
+    if number(uid) == 0 { return .Err("Invalid IMAP UID") }
+    if !s.caps.contains("UIDPLUS") {
+        let pending = s.command("UID SEARCH DELETED")?
+        for row in pending {
+            if row.line.starts_with("* SEARCH ") && !row.line[9..row.line.len()].trim().is_empty() {
+                return .Err("Another message is pending expunge")
+            }
+        }
+    }
+    let _ = s.command("UID STORE $uid +FLAGS.SILENT (\\Deleted)")?
+    if s.caps.contains("UIDPLUS") { let _ = s.command("UID EXPUNGE $uid")? }
+    else { let _ = s.command("EXPUNGE")? }
+    .Ok(())
+}
+
+priv fn imap_label_targets(before: Envelope,after: Envelope,change: Change) -> Result<Vec<str>,str> {
+    let targets: Vec<str> = []
+    if change.action=="unlabel" { return .Err("Use move to remove an IMAP folder assignment") }
+    if change.action!="labels" && change.action!="route" && change.action!="label" { return .Ok(move targets) }
+    for name in before.label_provider_ids {
+        if !after.label_provider_ids.contains(name) && name!=before.folder { return .Err("Cannot remove an unrelated IMAP mailbox copy") }
+    }
+    for name in after.label_provider_ids {
+        if name!=after.folder && !before.label_provider_ids.contains(name) { targets.push(name.clone()) }
+    }
+    if targets.len()>1 { return .Err("Copy to one IMAP mailbox at a time") }
+    .Ok(move targets)
+}
+
+priv fn imap_mutate(account: Account, before: Envelope, after: Envelope, change: Change) -> Result<(),str> needs { Platform } {
+    let uid = before.uid.clone()
+    if number(uid) == 0 { return .Err("Invalid IMAP UID") }
+    let s = Imap.open(account.sync)?
+    defer s.close()
+    let (validity,_,_) = s.select(before.folder)?
+    if before.provider_id != "${before.folder}:$validity:$uid" { return .Err("Mailbox changed. Sync and preview again.") }
+    for bit in [1u32,2u32] {
+        if (before.flags & bit) == (after.flags & bit) { continue }
+        let symbol = if (after.flags & bit) == 0 { "-" } else { "+" }
+        let flag = if bit == 1 { "\\Seen" } else { "\\Flagged" }
+        let _ = s.command("UID STORE $uid ${symbol}FLAGS.SILENT ($flag)")?
+    }
+    if change.action == "keywords" {
+        let removed: Vec<str> = []
+        let added: Vec<str> = []
+        for k in before.keywords {
+            if !keyword_allowed(k) { return .Err("Cannot change an invalid remote keyword") }
+            if !after.keywords.contains(k) { removed.push(k.clone()) }
+        }
+        for k in after.keywords { if !before.keywords.contains(k) { added.push(k.clone()) } }
+        if !removed.is_empty() { let _ = s.command("UID STORE $uid -FLAGS.SILENT (${std.text.join(removed," ")})")? }
+        if !added.is_empty() { let _ = s.command("UID STORE $uid +FLAGS.SILENT (${std.text.join(added," ")})")? }
+    }
+    for target in imap_label_targets(before,after,change)? {
+        let label = s.name(target)
+        let _ = s.command("UID COPY $uid $label")?
+    }
+    if before.folder != after.folder {
+        let target = s.name(after.folder)
+        if s.caps.contains("MOVE") {
+            let _ = s.command("UID MOVE $uid $target")?
+        } else {
+            let _ = s.command("UID COPY $uid $target")?
+            imap_remove(mut s,uid)?
+        }
+    }
+    .Ok(())
+}
+
+priv fn imap_folder(account: Account, cmd: str, name: str, new_name: str) -> Result<(),str> needs { Platform } {
+    let s = Imap.open(account.sync)?
+    defer s.close()
+    let old = s.name(name)
+    let next = s.name(new_name)
+    let wire = match cmd {
+        "CreateLabel" => "CREATE $old"
+        "RenameLabel" => "RENAME $old $next"
+        "DeleteLabel" => "DELETE $old"
+        _ => return .Err("Unsupported folder operation")
+    }
+    let _ = s.command(wire)?
+    .Ok(())
+}

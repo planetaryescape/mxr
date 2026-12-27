@@ -1,0 +1,46 @@
+namespace mxr
+
+priv fn grade_parcels(rows:str,details:bool) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let books=parcel_books()
+    let totals:[u64;5]=[0;5]
+    let correct:[u64;5]=[0;5]
+    let floors:[u64;5]=[88,90,80,90,90]
+    for line in rows.split("\n") {
+        if line.trim().is_empty() { continue }
+        let item=std.json.Cursor.new(line)
+        let parcel=assess_parcel(books,arg(item,"sender"),arg(item,"subject"),[arg(item,"text")])?
+        if details { std.sys.Stdio.eprintln("parcel ${arg(item,"id")} ${std.json.encode(parcel)}") }
+        let real=arg(item,"kind")=="p"
+        let found=parcel.kind_odds[0]>=0.7
+        if real { totals[0]+=1 }
+        if found { totals[1]+=1 }
+        if !real || !found { continue }
+        correct[0]+=1
+        correct[1]+=1
+        totals[2]+=1
+        if parcel.stage==arg(item,"stage") { correct[2]+=1 }
+        for i in 3..5 {
+            let number=arg(item,if i==3 { "tracking" } else { "order" })
+            if number.is_empty() { continue }
+            totals[i]+=1
+            if bare_number(number)==bare_number(if i==3 { parcel.tracking.clone() } else { parcel.order.clone() }) { correct[i]+=1 }
+        }
+    }
+    let names=["parcels found","right when shown","stage","tracking number","order number"]
+    for i in 0..5 {
+        let label=names[i]
+        let share="${correct[i]}/${totals[i]}"
+        if details { std.sys.Stdio.eprintln("$label $share") }
+        if totals[i]==0 || correct[i]*100<totals[i]*floors[i] { return .Err("$label $share is below ${floors[i]}%") }
+    }
+    .Ok(())
+}
+
+test "Parcel detection clears all five thresholds on the held-out mail" {
+    provide { std.sys.Host,Platform } {
+        let rows=std.sys.Fs.read_text("packages/mail-parcels/tests/held-out.jsonl") ?? ""
+        let grade=grade_parcels(rows,std.sys.Env.var("MXR_TEST_PARCELS").is_some())
+        if grade is .Err(reason) { std.sys.Stdio.eprintln(reason) }
+        assert grade is .Ok(_)
+    }
+}

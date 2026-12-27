@@ -1,0 +1,91 @@
+namespace mxr
+
+priv fn contact_reply_rows(db:Store,account:str,email:str,direction:str,label:str,mut fields:Vec<str>) -> Result<(),str> needs { Platform } {
+    let query="SELECT latency FROM reply_pairs WHERE account=?1 AND direction=?2 AND email=?3 COLLATE NOCASE"
+    let args:Vec<str> = [account.clone(),direction.clone(),email.clone()]
+    let count=db.scalar("SELECT count(*) FROM ($query)",args)?
+    fields.push("\"${label}_reply_samples\":$count")
+    if count>0 {
+        let p50=db.scalar("$query ORDER BY latency LIMIT 1 OFFSET ${count/2}",args)?
+        fields.push("\"${label}_reply_p50_seconds\":${std.num.min(p50,4294967295u64)}")
+    }
+    .Ok(())
+}
+
+priv fn thread_party(db:Store,a:Account,rows:Vec<Envelope>) -> Result<Option<str>,str> needs { Platform } {
+    let other:Option<Address> = .None
+    let owned:Vec<str> = [lower(a.email)]
+    for addr in a.aliases { owned.push(lower(addr)) }
+    for i in 0..rows.len() {
+        let m=rows[rows.len()-i-1]
+        let sent=db.scalar("SELECT outbound FROM correspondence WHERE id=?",[m.id.clone()])?>0
+        other=ask_person(m,owned,sent)
+        if other is .Some { break }
+    }
+    let person=other ?? return .Ok(.None)
+    let email=lower(person.email.trim())
+    if email.is_empty() { return .Ok(.None) }
+    let args:Vec<str> = [a.id.clone(),email.clone(),rows[0].thread_id.clone()]
+    let where="FROM contact_mail c JOIN messages m ON m.id=c.id WHERE c.account=?1 AND c.email=?2"
+    let q="SELECT json_object('from',coalesce(sum(1-c.outbound),0),'to',coalesce(sum(c.outbound),0),'list',coalesce(max(c.list_id IS NOT NULL),0),'elsewhere',max(c.ts) FILTER(WHERE m.thread!=?3)) $where"
+    let stats=db.one(q,args)? ?? return .Err("Cannot read thread contact history")
+    let c=std.json.Cursor.new(stats)
+    let list=numeric(c,"list",0)>0
+    for m in rows { if lower(m.author.email)==email && m.unsubscribe.kind!="None" { list=true } }
+    let fields:Vec<str> = [field("email",email),"\"messages_from_them\":${numeric(c,"from",0)}","\"messages_from_you\":${numeric(c,"to",0)}","\"bulk_sender\":$list"]
+    if person.name is .Some(name) { add_text(mut fields,"display_name",name.trim()) }
+    if field_json(c,"elsewhere")!="null" { fields.push(field("last_contact_elsewhere_at",format_date(c.i64_or("elsewhere",0) ?? 0,0))) }
+    contact_reply_rows(db,a.id,email,"i_replied","your",mut fields)?
+    contact_reply_rows(db,a.id,email,"they_replied","their",mut fields)?
+    .Ok(.Some(object(fields)))
+}
+
+priv fn commitment_owner(p:Commitment,rows:Vec<Envelope>,a:Account) -> str {
+    let who=p.who_owes.trim()
+    if p.direction=="yours" || who.contains("@") && owned_address(a,who) { return "you" }
+    if !who.is_empty() && !who.contains("@") { return who.clone() }
+    let email=first_text([who.clone(),p.email.clone()])
+    for m in rows {
+        let people:Vec<Address> = [m.author.clone()]
+        for addr in m.to { people.push(addr.clone()) }
+        for addr in m.cc { people.push(addr.clone()) }
+        for person in people {
+            if lower(person.email)==lower(email) { return first_text([(person.name.clone() ?? "").trim(),email.clone()]) }
+        }
+    }
+    move email
+}
+
+priv fn context_owed(d:Desk,thread:str) -> Option<str> needs { Platform } {
+    for rows in [d.owed.clone(),d.fresh.clone(),d.waiting.clone()] {
+        for r in rows {
+            if r.thread!=thread || r.lane=="waiting" && r.back==0 { continue }
+            return .Some(object([field("message_id",r.id),field("since",format_date(r.since,0))]))
+        }
+    }
+    .None
+}
+
+priv fn thread_context(mut e:Engine,thread:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let rows=e.db.envelopes("SELECT envelope FROM messages WHERE thread=? ORDER BY date,rowid",[thread.clone()])?
+    if rows.is_empty() { return .Err("thread $thread not found") }
+    let account=rows[0].account_id.clone()
+    let a=e.cfg.accounts[e.cfg.index(account)?].clone()
+    let fields:Vec<str> = [field("thread_id",thread),field("account_id",account)]
+    if thread_party(e.db,a,rows)? is .Some(person) { fields.push("\"counterparty\":$person") }
+    let now=Platform.seconds()
+    ensure_asks(mut e,account)?
+    let ids:Vec<str> = [thread.clone()]
+    for t in desk_threads(e.db,a,std.json.encode(ids),now)? {
+        let r=desk_turn(e.db,a,t,now)? ?? continue
+        if r.lane=="waiting" && r.back==0 { continue }
+        let desk=compose_desk(mut e,account,now)?
+        if context_owed(desk,thread) is .Some(detail) { fields.push("\"owed_reply\":$detail") }
+    }
+    let open:Vec<str> = []
+    for p in commitments(e.db,"account=? AND thread=? AND status='open' ORDER BY by_when IS NULL,by_when,extracted DESC",[account,thread.clone()])? {
+        open.push(object([field("owner",commitment_owner(p,rows,a)),"\"commitment\":${commitment_data(p)}"]))
+    }
+    fields.push("\"promises\":${array(open)}")
+    .Ok(payload("ThreadContext","context",object(fields)))
+}

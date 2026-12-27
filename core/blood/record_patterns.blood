@@ -1,0 +1,34 @@
+namespace mxr
+
+priv const RECORD_NOT_A_RECORD:str=r"(?i)[0-9]+\s?% off|\bsale\b|\bdeals?\b|\boffers?\b|\bcomplete your (?:order|purchase|booking)\b|\bin your (?:cart|basket)\b|\bforgot something\b|\brate your\b|\breview your\b|\bhow was\b|\bwebinar\b|\bnewsletter\b|\blast chance\b|\bdon'?t miss\b|\bsave [0-9]|\bfree shipping\b|\bdiscount\b|\bwin\b|\bsurvey\b|\bcan'?t process\b|\bcould(?:n'?t| not)\b|\bfailed\b|\bdeclined\b|\bunsuccessful\b|\bproblem with your payment\b|\bupdate your payment\b|\baction required\b"
+priv const RECORD_REFERENCE_PREFIX:str=r"(?aW:\b)(?i:order|booking|confirmation|reservation|invoice|receipt|document|reference|ref|account|policy|ticket|transaction|customer|membership|itinerary|pnr)\.?\s*(?:(?i:number|no\.?|num|nr|code|id|ref(?:erence)?)\s*)?(?:(?i:is)\s*)?[:#\-]?\s*#?\s*"
+priv const RECORD_TOTAL_STRONG:str=r"(?i)(grand total|order total|total paid|amount paid|total charged|amount charged|you paid|payment of|total amount|total due|amount due|balance due|total to pay|total \(inc|total incl|total:)"
+priv const RECORD_NOT_TOTAL:str=r"(?i)\b(sub-?total|tax|vat|shipping|delivery|postage|discount|saving|saved|previous|balance brought|credit limit|minimum payment)\b"
+priv const RECORD_ISSUED_TRIGGER:str=r"(?i)(?aW:\b)(?:order date|order placed|ordered on|date of purchase|purchase date|invoice date|date issued|issue date|issued on|transaction date|payment date|booking date|booked on|statement date)(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_RETURN_TRIGGER:str=r"(?i)(?aW:\b)(?:return by|return before|returns? accepted until|return (?:it )?(?:until|by)|return window (?:closes|ends)(?: on)?|eligible for return until)(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_WARRANTY_TRIGGER:str=r"(?i)(?aW:\b)warranty (?:valid )?(?:until|expires(?: on)?|ends(?: on)?|to)(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_WARRANTY_YEARS:str=r"(?i)(?aW:\b)(?P<n>[0-9]{1,2}|one|two|three|five)[- ]year(?:s)?(?: limited| manufacturer'?s?)? (?:warranty|guarantee)(?aW:\b)"
+priv const RECORD_VALID_TRIGGER:str=r"(?i)(?aW:\b)(?:valid until|valid through|valid to|expires on|expiry date|expiration date)(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_SPAN_START_TRIGGER:str=r"(?i)(?aW:\b)(?:check-in|check in|arrival|departs?|departure|pick-?up)(?: date)?(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_SPAN_END_TRIGGER:str=r"(?i)(?aW:\b)(?:check-out|check out|checkout|drop-?off)(?: date)?(?:\s*(?:on|is|:|-))*\s*"
+priv const RECORD_TITLE_NOISE:str=r"(?i)^(?:re|fwd?|fw):\s*|\b(?:your|thanks for your|thank you for your)\b|\b(?:order|booking|reservation) (?:confirmation|confirmed|details)\b|\b(?:has been|has|was) (?:shipped|dispatched|delivered)\b|\breceipt (?:for|from)\b|#\s*[A-Za-z0-9\-]+|\b(?:no\.?|number)\s*[A-Za-z0-9\-]+|[!:|]+"
+priv const RECORD_WORTH_READING:str=r"(?i)(order|receipt|invoice|statement|\bbill\b|payment|paid|booking|reservation|itinerary|ticket|e-ticket|boarding|confirm|shipped|dispatched|delivered|refund|return|warranty|contract|agreement|signed|lease|tenancy|policy|account (?:created|number|details)|purchase)"
+
+priv fn record_patterns() -> Vec<(str,str,str)> {
+    [
+        ("order","refund",r"(?i)\brefund(?:ed)?\b"),
+        ("order","return",r"(?i)\breturn (?:received|confirmed|label|request)|\byour return\b"),
+        ("order","delivered",r"(?i)\b(?:has been|was|been) delivered\b|\bdelivered:|\byour (?:order|parcel|package) (?:has )?arrived\b"),
+        ("order","shipped",r"(?i)\bhas (?:been )?(?:shipped|dispatched)\b|\b(?:shipped|dispatched):|\bis on (?:its|the) way\b|\bout for delivery\b"),
+        ("booking","cancellation",r"(?i)\b(?:booking|reservation) (?:cancelled|canceled)\b"),
+        ("booking","booking",r"(?i)\b(?:booking|reservation) (?:confirmation|confirmed|details)\b|\byour (?:booking|reservation|stay|trip|flight|itinerary)\b|\bitinerary\b|\be-?ticket\b|\bboarding pass\b|\bcheck-in (?:is )?open\b"),
+        ("ticket","booking",r"(?i)\byour tickets?\b|\btickets? for\b|\btickets? confirmed\b"),
+        ("order","confirmation",r"(?i)\border (?:confirmation|confirmed|received|placed)\b|\b(?:thanks|thank you) for (?:your )?(?:order|purchase)\b|\border #|\border no\b|\byour [\p{L}\p{N}_' ]{0,30}order\b"),
+        ("invoice","invoice",r"(?i)\binvoice\b"),
+        ("receipt","receipt",r"(?i)\breceipt\b|\bpayment (?:received|confirmation|confirmed|successful)\b|\b(?:thanks|thank you) for your payment\b|\byou(?:'ve)? paid\b|\byour payment\b"),
+        ("statement","statement",r"(?i)\bstatement\b|\byour (?:new |latest |monthly )?bill\b|\bbill is (?:ready|available)\b"),
+        ("contract","other",r"(?i)^completed:|\b(?:fully )?executed\b|\ball parties have signed\b|\bsigned copy of\b"),
+        ("warranty","other",r"(?i)\bwarranty\b|\bguarantee (?:registration|certificate)\b|\bproduct registration\b"),
+        ("account","other",r"(?i)\baccount (?:created|opened|number|details)\b|\byour new account\b|\bpolicy (?:documents|schedule)\b"),
+    ]
+}

@@ -1,0 +1,123 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DraftGrade {
+    check:str
+    pass:bool
+    requirement:str
+    detail:str
+}
+
+priv fn grade_sentences(typed:str,text:str,words:Vec<str>) -> DraftGrade {
+    let input=writing_sentences(typed)
+    let output=writing_sentences(text)
+    let sentences:Vec<str> = []
+    let problems:Vec<str> = []
+    for sentence in input {
+        sentences.push("\"$sentence\"")
+        if output.contains(sentence) { continue }
+        let tokens=answer_words(sentence)
+        let matches=0u64
+        for token in tokens { if words.contains(token) { matches+=1 } }
+        let reason=if matches*5>=std.num.max(1u64,tokens.len())*4 { "changed" } else { "missing" }
+        problems.push("$reason: \"$sentence\"")
+    }
+    let requirement=if input.is_empty() { "nothing typed to keep" } else { "keep each typed sentence: ${std.text.join(sentences,", ")}" }
+    let detail=if input.is_empty() { "no typed text" } else if problems.is_empty() { "all ${input.len()} kept" } else { std.text.join(problems,"; ") }
+    DraftGrade { check:"kept",pass:problems.is_empty(),requirement:move requirement,detail:move detail }
+}
+
+priv fn grade_responses(rules:Vec<AnswerRule>,text:str,words:Vec<str>) -> DraftGrade {
+    let clauses=answer_clauses(text)
+    let subjects:Vec<str> = []
+    let questions:Vec<str> = []
+    for rule in rules {
+        for item in rule.subject { subjects.push(item.clone()) }
+        questions.push("answer \"${rule.question}\" (any of: ${std.text.join(rule.terms,", ")})")
+    }
+    let missing:Vec<str> = []
+    for rule in rules {
+        if !addresses_answer(rule,words,clauses,subjects) { missing.push(rule.question.clone()) }
+    }
+    let requirement=if questions.is_empty() { "no question to answer" } else { std.text.join(questions,"; ") }
+    let detail=if questions.is_empty() { "nothing to check" } else if missing.is_empty() { "all ${questions.len()} answered" } else { "not addressed: ${std.text.join(missing,", ")}" }
+    DraftGrade { check:"answers",pass:missing.is_empty(),requirement:move requirement,detail:move detail }
+}
+
+priv fn grade_gaps(facts:Vec<str>,text:str) -> DraftGrade {
+    let gaps:Vec<Vec<str>> = []
+    let parts=text.split("[[?:")
+    for i in 1..parts.len() {
+        let end=parts[i].find("]]") ?? continue
+        gaps.push(answer_words(parts[i][..end]))
+    }
+    let missing:Vec<str> = []
+    for fact in facts {
+        let contains=false
+        for words in gaps { if answer_mentions(words,[fact.clone()]) { contains=true; break } }
+        if !contains { missing.push(fact.clone()) }
+    }
+    let requirement=if facts.is_empty() { "no missing fact to leave open" } else { "leave a [[?: …]] gap for: ${std.text.join(facts,", ")}" }
+    let detail=if facts.is_empty() { "${gaps.len()} gap(s) written" } else if missing.is_empty() { "gap written for all ${facts.len()}" } else { "no gap for: ${std.text.join(missing,", ")}" }
+    DraftGrade { check:"gaps",pass:missing.is_empty(),requirement:move requirement,detail:move detail }
+}
+
+priv fn grade_figures(known:str,text:str) -> Result<DraftGrade,str> needs { Platform } {
+    let keys=supported_figures(known)?
+    let invented:Vec<str> = []
+    for span in draft_figures(text)? {
+        if keys.insert(figure_key(span.label)) { invented.push(span.label.clone()) }
+    }
+    let detail=if invented.is_empty() { "no number outside the conversation, typed text or instruction" } else { "not in any input: ${std.text.join(invented,", ")}" }
+    .Ok(DraftGrade { check:"invented",pass:invented.is_empty(),requirement:"no number, date or amount that no input carries",detail:move detail })
+}
+
+priv fn draft_preamble(line:str) -> Result<bool,str> needs { Platform } {
+    let text=std.text.lower(line).replace("’","'")
+    if !(matching(r"^(?:sure|here|certainly|of course|okay|ok|absolutely|below|alright)(?:\s|[!-/:-@\[-\x60{-~]|$)",text)?) { return .Ok(false) }
+    for phrase in ["here's ","here is ","below is "] {
+        let i=text.find(phrase) ?? continue
+        if starts_any(text[i+phrase.len()..],["a draft","the draft","your draft","my draft","a reply","the reply","your reply","my reply","a version","your version","my version"]) { return .Ok(true) }
+    }
+    .Ok(contains_any(text,["draft reply","draft of your reply","draft:","reply:","your version:"]))
+}
+
+priv fn grade_clean(conversation:str,raw:str,text:str) -> Result<DraftGrade,str> needs { Platform } {
+    let problems:Vec<str> = []
+    let lines:Set<str> = Set.new()
+    for line in text.split("\n") { lines.insert(line.trim().clone()) }
+    let removed:Vec<str> = []
+    let tail:Vec<str> = []
+    let subject=""
+    let preamble=""
+    for part in raw.split("\n") {
+        let line=part.trim()
+        if line.is_empty() { continue }
+        if subject.is_empty() && lower(line).starts_with("subject:") { subject=line.clone() }
+        if preamble.is_empty() && draft_preamble(line)? { preamble=line.clone() }
+        if !lines.contains(line) { removed.push("\"$line\"") }
+        tail.push(line.clone())
+    }
+    if !subject.is_empty() { problems.push("subject line: \"$subject\"") }
+    if !preamble.is_empty() { problems.push("preamble: \"$preamble\"") }
+    if !removed.is_empty() { problems.push("clean-up removed: ${std.text.join(removed,", ")}") }
+    tail.reverse()
+    let count=std.num.min(4u64,tail.len())
+    for i in 0..count {
+        if tail[i].split_whitespace().len()>3 { continue }
+        let same=false
+        for j in (i+1)..count { if tail[i]==tail[j] { same=true; break } }
+        if same { problems.push("sign-off repeated: \"${tail[i]}\""); break }
+    }
+    let source=answer_words(conversation)
+    let words=answer_words(raw)
+    if source.len()>=8 && words.len()>=8 {
+        for i in 0..(words.len()-7) {
+            let run:Vec<str> = []
+            for j in i..(i+8) { run.push(words[j].clone()) }
+            if phrase_position(source,run) is .Some { problems.push("copies the thread back: \"${std.text.join(run," ")}\""); break }
+        }
+    }
+    let detail=if problems.is_empty() { "clean" } else { std.text.join(problems,"; ") }
+    .Ok(DraftGrade { check:"leftovers",pass:problems.is_empty(),requirement:"no subject line, preamble, fence or placeholder, no repeated sign-off, and no run of 8 words copied from the thread",detail:move detail })
+}

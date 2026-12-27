@@ -1,0 +1,108 @@
+namespace mxr
+
+priv fn ledger_csv(text:str) -> str {
+    if starts_any(text,["=","+","-","@","\t","\r"]) { return csv_cell("'$text") }
+    csv_cell(text)
+}
+
+priv fn record_csv_line(c:Card,date:str,pdf:str,source:str) -> str {
+    let amount=""
+    let currency=""
+    if c.amount is .Some(m) {
+        amount=format_money(m.minor,"")
+        currency=m.currency.clone()
+    }
+    let row:Vec<str> = [date.clone(),ledger_csv(c.kind),ledger_csv(c.issuer),ledger_csv(c.title),amount.clone(),ledger_csv(currency),ledger_csv(c.reference),if c.unchecked.is_empty() { "yes" } else { "no" },ledger_csv(std.text.join(c.unchecked," ")),ledger_csv(pdf),ledger_csv(c.id),ledger_csv(source)]
+    "${std.text.join(row,",")}\n"
+}
+
+priv fn copy_record_file(db:Store,c:Card,date:str,document:str,dir:str) -> Result<(),str> needs { Platform,std.sys.Fs } {
+    let doc=std.json.Cursor.new(document)
+    let id=arg(doc,"message_id")
+    let mail=db.mail(id)?
+    for i in 0..mail.attachments.len() {
+        let p=mail.attachments[i]
+        let key=if p.id.is_empty() { stable_id(id,"$i")? } else { p.id.clone() }
+        if key!=arg(doc,"attachment_id") { continue }
+        let data=unbase64(p.data)?
+        if data.len()!=p.size_bytes { return .Err("Attachment size does not match its metadata") }
+        let safe=r"[^\p{L}\p{N} ._-]"
+        let issuer=substitute(safe,c.issuer,"_")?.trim().clone()
+        let filename=substitute(safe,p.filename,"_")?.trim().clone()
+        let name="$date $issuer $filename".trim().clone()
+        let stem=if name.ends_with(".pdf") { name[0..name.len()-4].clone() } else { name.clone() }
+        let path="$dir/$name"
+        let n=2u64
+        while std.sys.Fs.exists(path) ?? return .Err("Cannot check $path") {
+            path="$dir/$stem ($n).pdf"
+            n+=1
+        }
+        return write_new(path,data.view_of())
+    }
+    .Err("Missing PDF attachment")
+}
+
+priv fn export_summary(n:u64,totals:str,unchecked:u64,missing:u64) -> Result<str,str> {
+    let amounts:Vec<str> = []
+    for row in json_items(totals)? { amounts.push(arg(std.json.Cursor.new(row),"display")) }
+    let sum=if amounts.is_empty() { "" } else { ", ${join_and(amounts)}" }
+    let checks=if unchecked==1 { "1 has" } else { "$unchecked have" }
+    let pdf=if missing==1 { "1 has" } else { "$missing have" }
+    .Ok("${count_words(n,"record","records")}$sum. $checks an unchecked amount or date; $pdf no PDF.")
+}
+
+priv fn export_records(db:Store,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let dry=opt(req,"dry_run")
+    let all=records_for(db,account)?
+    let cards=filter_records(all,child_json(req,"filter"))?
+    let totals=record_totals(cards)?
+    let dir=arg(req,"attachments_dir")
+    let copy=field_json(req,"attachments_dir")!="null"
+    if copy && !dry {
+        if !dir.starts_with("/") { return .Err("The folder for PDFs must be an absolute path.") }
+        std.sys.Fs.make_dir_all(dir) ?? return .Err("Can't create $dir")
+    }
+    let unchecked=0u64
+    let missing=0u64
+    let copied=0u64
+    let errors:Vec<str> = []
+    let csv="date,kind,issuer,what,amount,currency,reference,checked,unchecked_fields,pdf,record_id,source_message_id\n"
+    for c in cards {
+        if !c.unchecked.is_empty() { unchecked+=1 }
+        if !all.files.contains(c.id) { missing+=1 }
+        if dry { continue }
+        let date=format_date(local_time(c.stamp)?,11)
+        let title=""
+        if all.files.contains(c.id) {
+            for file in record_files(db,c.id)? {
+                let doc=std.json.Cursor.new(file)
+                if !opt(doc,"is_pdf") { continue }
+                title=arg(doc,"filename")
+                if copy {
+                    match copy_record_file(db,c,date,file,dir) {
+                        .Ok(_)=>copied+=1
+                        .Err(reason)=>errors.push("$title: $reason")
+                    }
+                }
+                break
+            }
+        }
+        let source=db.one("SELECT m.id FROM record_messages rm JOIN messages m ON m.id=rm.message WHERE record=? ORDER BY m.date DESC,m.id DESC LIMIT 1",[c.id.clone()])? ?? ""
+        csv.push(record_csv_line(c,date,title,source))
+    }
+    let summary=export_summary(cards.len(),totals,unchecked,missing)?
+    let fields:Vec<str> = ["\"dry_run\":$dry,\"rows\":${cards.len()},\"totals\":$totals","\"unchecked\":$unchecked,\"missing_pdfs\":$missing,\"by_kind\":${record_facets_for(cards,all.months,"kind")}",field("summary",summary),"\"pdfs_copied\":$copied"]
+    if !errors.is_empty() { fields.push("\"pdf_errors\":${std.json.encode(errors)}") }
+    if copy { fields.push(field("attachments_dir",dir)) }
+    if !dry { fields.push(field("csv",csv)) }
+    .Ok(payload("RecordExport","export",object(fields)))
+}
+
+test "the ledger protects spreadsheet cells and keeps negative amounts numeric" {
+    assert(ledger_csv("-2+3")=="'-2+3")
+    assert(ledger_csv("\tREF")=="'\tREF")
+    assert(ledger_csv("=cmd(a,b)")=="\"'=cmd(a,b)\"")
+    assert(ledger_csv("Dell, \"Inc.\"")=="\"Dell, \"\"Inc.\"\"\"")
+    let c=Card {id:"sale",account:"shop",kind:"order",stamp:0,reason:"",origin:"rule",amount:.Some(Money {minor: -50i64,currency:"GBP",text:""})}
+    assert(record_csv_line(c,"2026-11-15","","").contains(",-0.50,GBP,"))
+}

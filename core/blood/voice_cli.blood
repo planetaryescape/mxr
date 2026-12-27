@@ -1,0 +1,73 @@
+namespace mxr
+
+priv fn style_number(c:std.json.Cursor,key:str,precision:u64) -> str {
+    std.text.fmt_f64_fixed_ties_even(c.f64_or(key,0.0) ?? 0.0,precision)
+}
+
+priv fn show_style(c:std.json.Cursor) -> str {
+    "formality ${style_number(c,"formality_score",2)}, avg sentence ${style_number(c,"avg_sentence_len",1)}"
+}
+
+priv fn show_voice(c:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output("voice: ${show_style(c)}, messages ${numeric(c,"msg_count_used",0)}")?
+    for raw in optional_items(c,"register_modes")? {
+        let mode=std.json.Cursor.new(raw)
+        output("  ${capitalise(arg(mode,"register"))}: ${show_style(mode)}")?
+    }
+    .Ok(())
+}
+
+priv fn show_contact_style(p:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output(terminal_text(arg(p,"email")))?
+    if field_json(p,"style")!="null" {
+        let c=child_json(p,"style")
+        output("  voice: yours formality ${style_number(c,"formality_score",2)}, theirs ${style_number(c,"formality_score_theirs",2)}; avg sentence ${style_number(c,"avg_sentence_len",1)}/${style_number(c,"avg_sentence_len_theirs",1)}")?
+    }
+    if field_json(p,"summary")!="null" {
+        let c=child_json(p,"summary")
+        output("  relationship: ${terminal_text(arg(c,"text"))}")?
+        let topics=strings(c,"known_topics")
+        if !topics.is_empty() { output("  topics: ${terminal_text(std.text.join(topics,", "))}")? }
+    }
+    let open=optional_items(p,"open_commitments")?
+    if !open.is_empty() { output("  commitments:")? }
+    for raw in open {
+        let c=std.json.Cursor.new(raw)
+        output("    ${arg(c,"id")} ${capitalise(arg(c,"direction"))}: ${terminal_text(arg(c,"what"))}")?
+    }
+    .Ok(())
+}
+
+priv fn relationship_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let cmd=o.word(0)
+    let op=o.word(1)
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    if cmd=="relationships" {
+        if op!="rebuild" { return .Err("Expected relationships rebuild") }
+        let days=option_number(o,"--since",30,4294967295)?
+        let dry=o.flags.contains("--dry-run")
+        let args:Vec<str> = ["\"since_days\":$days","\"dry_run\":$dry"]
+        add_text(mut args,"account_id",o.get("--account"))
+        let result=field_json(std.json.Cursor.new(invoke(mut s,"RebuildRelationshipProfiles",args)?),"summary")
+        if json { return output(result) }
+        let c=std.json.Cursor.new(result)
+        let summary="${numeric(c,"contacts",0)} contacts with mail in the last $days days; ${numeric(c,"model_calls",0)} model calls"
+        if dry { return output("[dry-run] $summary") }
+        output("rebuilt $summary, ${numeric(c,"errors",0)} errors")
+    } else {
+        let args:Vec<str> = [field("account_id",cli_owner(mut s,o)?)]
+        let request=if cmd=="voice" {
+            if !op.is_empty() && op!="show" && op!="rebuild" { return .Err("Expected voice show or voice rebuild") }
+            if op=="rebuild" { "RebuildUserVoice" } else { "GetUserVoice" }
+        } else {
+            if op.is_empty() { return .Err("Expected a contact email") }
+            args.push(field("email",op))
+            if o.flags.contains("--rebuild") { "RebuildRelationshipProfile" } else { "GetRelationshipProfile" }
+        }
+        let profile=field_json(std.json.Cursor.new(invoke(mut s,request,args)?),"profile")
+        if json { return output(profile) }
+        if profile=="null" { return output(if cmd=="voice" { "No user voice profile yet" } else { "No relationship profile for ${terminal_text(op)}" }) }
+        if cmd=="voice" { show_voice(std.json.Cursor.new(profile)) } else { show_contact_style(std.json.Cursor.new(profile)) }
+    }
+}

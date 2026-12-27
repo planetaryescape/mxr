@@ -1,0 +1,70 @@
+namespace mxr
+
+priv fn unaccounted_inbox(db:Store,account:str,visible:Set<str>) -> Result<str,str> needs { Platform } {
+    let ids:Vec<str> = []
+    for id in visible.items_view() { ids.push(id.clone()) }
+    let unread="SELECT thread,display,sender,subject,max(ts) AS at FROM visible_mail WHERE (?1='' OR account=?1) AND inbox=1 AND outbound=0 AND draft=0 AND flags&1=0 AND snoozed=0 GROUP BY thread"
+    let hidden="SELECT * FROM ($unread) WHERE thread NOT IN (SELECT value FROM json_each(?2))"
+    let total=db.scalar("SELECT count(*) FROM ($unread)",[account.clone()])?
+    let params:Vec<str> = [account.clone(),std.json.encode(ids)]
+    let count=db.scalar("SELECT count(*) FROM ($hidden)",params)?
+    let senders:Vec<str> = []
+    let subjects:Vec<str> = []
+    let names:Set<str> = Set.new()
+    if count>0 {
+        let rows=db.query("SELECT json_object('sender',coalesce(nullif(trim(display),''),sender),'subject',trim(subject)) FROM ($hidden) ORDER BY at DESC LIMIT 12",params)?
+        for raw in rows {
+            let item=std.json.Cursor.new(raw)
+            let sender=arg(item,"sender")
+            if senders.len()<3 && names.insert(lower(sender)) { senders.push(move sender) }
+            let subject=arg(item,"subject")
+            if subjects.len()<3 && !subject.is_empty() { subjects.push(move subject) }
+        }
+    }
+    let fields:Vec<str> = ["\"unread_count\":$count","\"inbox_unread_total\":$total"]
+    if !senders.is_empty() { fields.push("\"sample_senders\":${std.json.encode(senders)}") }
+    if !subjects.is_empty() { fields.push("\"sample_subjects\":${std.json.encode(subjects)}") }
+    .Ok(object(fields))
+}
+
+priv fn turn_since(at:i64,now:i64) -> Result<str,str> needs { Platform } {
+    let local=local_time(at)?
+    let days=date_days(local_time(now)?)-date_days(local)
+    if days<=0 { return .Ok("earlier today") }
+    if days==1 { return .Ok("yesterday") }
+    if days<7 { return .Ok(pair(format_date(local,7)," ").0) }
+    .Ok(format_date(local,12).trim())
+}
+
+priv fn turn_why(r:DeskRow,new:bool,now:i64) -> Result<str,str> needs { Platform } {
+    if new { return .Ok("a new sender, not placed yet") }
+    let who=first_text([r.name.clone(),r.email.clone()])
+    let since=turn_since(r.since,now)?
+    .Ok(match r.lane {
+        "waiting"=>"waiting on $who since $since"
+        "people_new"=>"new from $who since $since"
+        _=>"your turn since $since"
+    })
+}
+
+priv fn now_people(db:Store,d:Desk,mut visible:Set<str>,now:i64) -> Result<str,str> needs { Platform } {
+    let total=d.turns.len()
+    let rows:Vec<str> = []
+    for row in d.turns {
+        let _=visible.insert(row.thread.clone())
+        if rows.len()>=3 { continue }
+        let sender=new_sender(db,row.account,row.thread,now)?
+        let fields:Vec<str> = ["\"row\":${desk_data(row)}",field("why",turn_why(row,!sender.is_empty(),now)?)]
+        if !sender.is_empty() { fields.push("\"new_sender\":$sender") }
+        rows.push(object(fields))
+    }
+    let fields:Vec<str> = ["\"rows\":${array(rows)}","\"total\":$total","\"split\":${desk_split(d)}"]
+    if total>3 { fields.push(field("more_line","and ${total-3} more in Messages")) }
+    if total>5 {
+        let overload=if d.others==0 { "$total people waiting on you. Start with the three below, furthest past your usual pace." }
+        else if d.write_with==0 { "$total others wrote to you and are waiting. Start with the three below." }
+        else { "$total people waiting on you: ${d.write_with} you write with, ${d.others} others. Start with the three below." }
+        fields.push(field("overload_line",overload))
+    }
+    .Ok(object(fields))
+}

@@ -1,0 +1,91 @@
+namespace mxr
+
+priv fn pay_fixture_string(pattern:str,text:str) -> Result<str,str> needs { Platform } {
+    let hit=captures(pattern,text,0)?
+    if hit.is_empty() { return .Ok("") }
+    .Ok(hit[1].replace(r"\n","\n").replace(r"\u{00A0}","\u{a0}"))
+}
+
+priv fn pay_fixture_kind(name:str) -> str {
+    let out=""
+    for c in name.chars() {
+        if c>=65 && c<=90 && !out.is_empty() { out.push("_") }
+        std.text.push_char(mut out,c)
+    }
+    lower(out)
+}
+
+priv fn pay_fixture_case(text:str) -> Result<u64,str> needs { Platform } {
+    let address=pay_fixture_string(r#"sender_email: Some\("([^"]*)""#,text)?
+    let compare=pay_fixture_string(r#"todo_amount_display: Some\("([^"]*)""#,text)?
+    let scan=PaymentScan {sender_domain:source_domain(address),todo_amount_display:move compare}
+    if text.contains("email_doc(") {
+        let mail=pay_fixture_string(r#"email_doc\(\s*"([^"]*)""#,text)?
+        payment_source(mut scan,"email_body","Email body",0,[move mail],"")?
+    }
+    for file in all_captures(r#"(?s)pdf_doc\(\s*(\d+),\s*"([^"]+)",\s*&\[(.*?)\]\s*,?\s*\)"#,text,16)? {
+        let index=std.num.parse_u64(file[1]) ?? return .Err("Bad PDF index")
+        let pages:Vec<str> = []
+        for page in all_captures(r#""([^"]*)""#,file[3],128)? { pages.push(page[1].replace(r"\n","\n")) }
+        payment_source(mut scan,"attachment_pdf",file[2],index,pages,"")?
+    }
+    if text.contains("PaymentSourceDoc {") {
+        let label=pay_fixture_string(r#"label: "([^"]+)""#,text)?
+        let kind=if text.contains("PaymentSourceKind::AttachmentPdf") { "attachment_pdf" } else { "attachment_unsupported" }
+        let error=pay_fixture_string(r#"unreadable_reason: Some\("([^"]+)""#,text)?
+        payment_source(mut scan,kind,label,1,[],error)?
+    }
+    let fields=payment_review(mut scan)
+    let found:Vec<u64> = []
+    let pattern=r#"ExpectedField\s*\{\s*kind:\s*PaymentFieldKind::(\w+),\s*value:\s*"([^"]+)",\s*source_contains:\s*"([^"]+)",\s*page:\s*(?:None|Some\((\d+)\))"#
+    let expected=all_captures(pattern,text,128)?
+    for item in expected {
+        let kind=pay_fixture_kind(item[1])
+        let page=std.num.parse_u64(item[4]) ?? 0
+        let ok=false
+        for i in 0..fields.len() {
+            let row=std.json.Cursor.new(fields[i])
+            if found.contains(i) || arg(row,"kind")!=kind || arg(row,"value")!=item[2] { continue }
+            if !arg(row,"source_label").contains(item[3]) || numeric(row,"page",0)!=page || arg(row,"quote").trim().is_empty() {
+                return .Err("Missing source or quote for ${item[2]}")
+            }
+            found.push(i)
+            ok=true
+            break
+        }
+        if !ok { return .Err("Missing $kind ${item[2]} in ${array(fields)}") }
+    }
+    if found.len()!=fields.len() { return .Err("Extra fields in ${array(fields)}") }
+    let forbidden=pay_fixture_string(r"(?s)forbidden_kinds:\s*vec!\[(.*?)\]",text)?
+    for entry in all_captures(r"PaymentFieldKind::(\w+)",forbidden,128)? {
+        let kind=pay_fixture_kind(entry[1])
+        for raw in fields { if arg(std.json.Cursor.new(raw),"kind")==kind { return .Err("Forbidden field $kind") } }
+    }
+    if scan.conflict!=text.contains("expect_conflicts: true") { return .Err("Conflict flag differs") }
+    if scan.auto_collect!=text.contains("expect_auto_collected: true") { return .Err("Auto-collection flag differs") }
+    let warning=pay_fixture_string(r#"expect_warning_contains: Some\("([^"]+)""#,text)?
+    if !warning.is_empty() && !std.text.join(scan.warnings,"\n").contains(warning) { return .Err("Missing warning $warning") }
+    .Ok(found.len())
+}
+
+test "payment extraction matches the original field, source, quote, warning and conflict fixtures" {
+    provide { std.sys.Host,Platform } {
+        let corpus=std.sys.Fs.read_text("core/todo/tests/payment_details_bench.rs") ?? ""
+        let cases=0u64
+        let fields=0u64
+        let failures=0u64
+        for part in corpus.split("BenchCase {") {
+            let id=pay_fixture_string(r#"id: "([^"]+)""#,part)
+            if id is .Ok(name) && !name.is_empty() {
+                cases+=1
+                match pay_fixture_case(part) {
+                    .Ok(n)=>fields+=n
+                    .Err(error)=>{ failures+=1; std.sys.Stdio.eprintln("$name $error") }
+                }
+            }
+        }
+        assert failures==0
+        assert cases==56
+        assert fields==217
+    }
+}

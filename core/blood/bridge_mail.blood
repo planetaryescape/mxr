@@ -1,0 +1,112 @@
+namespace mxr
+
+priv fn row_view(m: Envelope) -> str needs { Platform } {
+    let name = m.author.name.clone() ?? m.author.email.clone()
+    let detail = if name == m.author.email { "null" } else { quote(m.author.email) }
+    let stamp = Platform.date(m.date)
+    let age = std.num.max(Platform.seconds()-stamp,0i64)
+    let age_label = if age < 60 { "now" } else if age < 3600 { "${age/60}m" } else if age < 86400 { "${age/3600}h" } else { "${age/86400}d" }
+    object([
+        field("kind","message"),field("id",m.id),field("account_id",m.account_id),field("provider_id",m.provider_id),
+        field("thread_id",m.thread_id),field("sender",name),"\"sender_detail\":$detail",field("subject",m.subject),
+        field("snippet",m.snippet),field("date",m.date),field("date_label",format_date(stamp,5)),
+        field("date_full",format_date(stamp,4)),field("date_relative",age_label),
+        "\"to\":${std.json.encode(m.to)}","\"cc\":${std.json.encode(m.cc)}","\"bcc\":${std.json.encode(m.bcc)}",
+        "\"unread\":${(m.flags & 1) == 0}","\"starred\":${(m.flags & 2) != 0}","\"has_attachments\":${m.has_attachments}"
+    ])
+}
+
+priv fn bridge_search(e: Engine, req: HttpRequest) -> Result<str,str> needs { Platform } {
+    let q = req.param("q")
+    let limit = std.num.parse_u64(req.param("limit")) ?? 50
+    let offset = std.num.parse_u64(req.param("offset")) ?? 0
+    let account = resolve_account(e,req.param("account_id"))?
+    let messages = e.db.search(q,account,limit,offset)?
+    let total = e.db.count(q,account)?
+    let end = offset + messages.len()
+    let more = end < total
+    let next = if more { "$end" } else { "null" }
+    let rows: Vec<str> = []
+    for m in messages { rows.push(row_view(m)) }
+    let groups = if rows.is_empty() { "[]" } else { "[{\"id\":\"results\",\"label\":\"Results\",\"rows\":${array(rows)}}]" }
+    .Ok(object([
+        field("scope","all"),field("sort","date_desc"),field("mode","lexical"),"\"total\":$total",
+        "\"groups\":$groups","\"has_more\":$more","\"next_offset\":$next"
+    ]))
+}
+
+priv fn bridge_thread(e: Engine, id: str) -> Result<str,str> needs { Platform } {
+    let messages = e.db.thread(id)?
+    let summary = summarize(messages)?
+    let rows: Vec<str> = []
+    let bodies: Vec<str> = []
+    for m in messages {
+        rows.push(row_view(m))
+        let body = body_data(e.db,m.id)?
+        bodies.push(field_json(std.json.Cursor.new(body),"body"))
+    }
+    .Ok(object([
+        "\"thread\":${std.json.encode(summary)}","\"messages\":${array(rows)}","\"bodies\":${array(bodies)}",
+        "\"summary\":null","\"body_failures\":[]",field("reader_mode","clean"),
+        "\"right_rail\":{\"title\":\"Participants\",\"items\":[]}","\"total_messages\":${rows.len()}",
+        "\"has_earlier\":false","\"has_later\":false","\"earlier_before\":null","\"later_after\":null"
+    ]))
+}
+
+priv fn bridge_route(mut e: Engine, req: HttpRequest) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let route = "${req.method} ${req.path}"
+    match route {
+        "GET /api/v1/changes" => {
+            let since = req.param("since").trim()
+            let cursor: Option<str> = if since.is_empty() { .None } else { .Some(move since) }
+            .Ok(changes(e.journal,cursor,std.num.parse_u64(req.param("limit")) ?? 256,false))
+        }
+        "GET /api/v1/mail/time/resolve" => bridge_call(mut e,"ResolveTime",[field("input",req.param("input")),field("now",req.param("now")),field("time_zone",req.param("time_zone"))])
+        "GET /api/v1/mail/freshness" => freshness(e,resolve_account(e,req.param("account_id"))?,std.num.parse_u64(req.param("limit")) ?? 5)
+        "GET /api/v1/admin/status" => status_data(e)
+        "GET /api/v1/platform/notifications/chimes" => chime_http(mut e,req,false)
+        "POST /api/v1/platform/notifications/chimes" => chime_http(mut e,req,true)
+        "GET /api/v1/platform/accounts" => .Ok(account_list(e.cfg))
+        "GET /api/v1/mail/labels" | "GET /api/v1/platform/labels" => labels(e,resolve_account(e,req.param("account_id"))?)
+        "GET /api/v1/mail/archive-operations/workspace" => bridge_call(mut e,"GetArchiveWorkspace",[])
+        "POST /api/v1/mail/archive-operations/preview" => bridge_post(mut e,req,"PreviewArchive")
+        "POST /api/v1/mail/archive-operations/submit" => bridge_post(mut e,req,"SubmitArchive")
+        "POST /api/v1/mail/archive-operations/query" => bridge_post(mut e,req,"GetArchiveOperation")
+        "POST /api/v1/mail/sync/all" => bridge_call(mut e,"SyncAll",[])
+        "POST /api/v1/mail/sync" => bridge_post(mut e,req,"SyncNow")
+        "GET /api/v1/mail/count" => bridge_call(mut e,"Count",[field("query",req.param("query")),field("account_id",req.param("account_id"))])
+        "GET /api/v1/mail/search" => bridge_search(e,req)
+        "GET /api/v1/mail/drafts" => draft_list(e.db,resolve_account(e,req.param("account_id"))?)
+        "POST /api/v1/mail/labels/create" => bridge_post(mut e,req,"CreateLabel")
+        "POST /api/v1/mail/labels/rename" => bridge_post(mut e,req,"RenameLabel")
+        "POST /api/v1/mail/labels/delete" => bridge_post(mut e,req,"DeleteLabel")
+        "POST /api/v1/mail/actions/unsubscribe" => bridge_post(mut e,req,"Unsubscribe")
+        "POST /api/v1/mail/attachments/transfer/metadata" => {
+            let raw = bridge_post(mut e,req,"GetAttachmentTransferMetadata")?
+            .Ok(field_json(std.json.Cursor.new(raw),"metadata"))
+        }
+        "GET /api/v1/mail/attachments/transfer/chunk" => {
+            let n = std.num.parse_u64(req.param("length")) ?? return .Err("Invalid attachment length")
+            let offset = std.num.parse_u64(req.param("offset")) ?? return .Err("Invalid attachment position")
+            let raw = bridge_call(mut e,"ReadAttachmentChunk",[
+                field("message_id",req.param("message_id")),field("attachment_id",req.param("attachment_id")),
+                "\"offset\":$offset","\"length\":$n"
+            ])?
+            .Ok(field_json(std.json.Cursor.new(raw),"chunk"))
+        }
+        _ => {
+            let parts = req.path.split("/")
+            if req.method == "GET" && req.path.starts_with("/api/v1/mail/threads/") && parts.len() == 6 { return bridge_thread(e,parts[5]) }
+            if req.method == "GET" && req.path.starts_with("/api/v1/mail/messages/") && parts.len() == 7 {
+                let cmd = match parts[6] {
+                    "body" => "GetBody"
+                    "headers" => "GetHeaders"
+                    "envelope" => "GetEnvelope"
+                    _ => return .Err("not_found")
+                }
+                return bridge_call(mut e,cmd,[field("message_id",parts[5])])
+            }
+            .Err("not_found")
+        }
+    }
+}

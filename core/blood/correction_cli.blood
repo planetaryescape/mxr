@@ -1,0 +1,95 @@
+namespace mxr
+
+priv fn move_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let mode=arrival_mode(o.word(2))?
+    if mode_name(mode).is_empty() { return .Err("Choose messages, todos, notices, newsletters or records") }
+    let fields:Vec<str> = [field("message_id",o.word(1)),field("mode",mode),"\"dry_run\":${o.flags.contains("--dry-run")}","\"sender\":${o.flags.contains("--for-sender")}"]
+    if o.flags.contains("--not-sure") { fields.push(field("source","not_sure")) }
+    let item=field_json(std.json.Cursor.new(invoke(mut s,"MoveMessage",fields)?),"outcome")
+    if fmt=="json" || fmt=="jsonl" { return output(item) }
+    let c=std.json.Cursor.new(item)
+    let id=field_json(c,"correction_id")
+    if id=="null" { id="" }
+    if fmt=="ids" {
+        if !id.is_empty() { output(id)? }
+        return .Ok(())
+    }
+    if fmt=="csv" { return output("message_id,from,to,sender,correction_id\n${arg(c,"message_id")},${arg(c,"from")},${arg(c,"to")},${opt(c,"sender")},$id") }
+    output(arg(c,"copy"))?
+    if !id.is_empty() { output("Undo: mxr corrections undo $id")? }
+    if !arg(c,"ask_sender").is_empty() { output("Always for this sender: mxr reclassify ${arg(c,"message_id")} ${lower(mode_name(mode))} --sender")? }
+    .Ok(())
+}
+
+priv fn correction_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    if o.word(1)=="undo" {
+        let id=std.num.parse_i64(o.word(2)) ?? return .Err("Give a correction ID")
+        let row=std.json.Cursor.new(invoke(mut s,"UndoMove",["\"correction_id\":$id"])?)
+        let copy=arg(row,"copy")
+        return output(if fmt=="json" || fmt=="jsonl" { object([field("copy",copy),"\"correction_id\":$id"]) } else { copy.clone() })
+    }
+    if !o.word(1).is_empty() { return .Err("Unknown corrections action") }
+    let fields:Vec<str> = ["\"limit\":${option_number(o,"--limit",50,4294967295)?}"]
+    add_text(mut fields,"account_id",o.get("--account"))
+    let raw=field_json(std.json.Cursor.new(invoke(mut s,"ListCorrections",fields)?),"corrections")
+    if fmt=="json" || fmt=="jsonl" { return print_rows(raw,fmt) }
+    if fmt=="csv" { output("id,created_at,scope,message_id,sender,from,to,rule,source,undone")? }
+    let rows=json_items(raw)?
+    if rows.is_empty() && fmt!="csv" && fmt!="ids" { return output("No corrections yet.") }
+    for row in rows {
+        let c=std.json.Cursor.new(row)
+        let id=field_json(c,"id")
+        let stamp=arg(c,"created_at")
+        let scope=arg(c,"scope")
+        let sender=arg(c,"sender_email")
+        let from=arg(c,"from_mode")
+        let to=arg(c,"to_mode")
+        let undone=!arg(c,"undone_at").is_empty()
+        match fmt {
+            "ids"=>output(id)?
+            "csv"=>output("$id,${stamp.replace("Z","+00:00")},$scope,${arg(c,"message_id")},${csv_cell(sender)},$from,$to,${arg(c,"rule")},${arg(c,"source")},$undone")?
+            _=>{
+                let mark=if undone { "  (undone)" } else { "" }
+                output("$id  $stamp  $scope  $sender  $from → $to$mark")?
+            }
+        }
+    }
+    .Ok(())
+}
+
+priv fn sender_kind_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let requested=o.word(3).replace("-","_")
+    let kind=match requested {
+        "newsletters" | "reading"=>"reading"
+        "notices" | "paper_trail" | "updates"=>"paper_trail"
+        "people" | "screened_out"=>requested.clone()
+        "auto"=>""
+        _=>return .Err("Choose people, newsletters, notices, screened-out or auto")
+    }
+    let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?),field("sender_email",o.word(2))]
+    add_text(mut fields,"kind",kind)
+    let raw=invoke(mut s,"SetSenderKind",fields)?
+    let fmt=o.get("--format")
+    if fmt=="json" || fmt=="jsonl" { return output(raw) }
+    let sender=arg(std.json.Cursor.new(raw),"sender_email")
+    output("$sender: $requested")
+}
+
+priv fn why_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let raw=invoke(mut s,"GetMessageKind",[field("message_id",o.word(1))])?
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(raw) }
+    let row=std.json.Cursor.new(raw)
+    let kind=std.json.Cursor.new(field_json(row,"mail_kind"))
+    let name=match arg(kind,"kind") {
+        "paper_trail"=>"notices"
+        "reading"=>"newsletters"
+        "screened_out"=>"screened out"
+        _=>"people"
+    }
+    output("${arg(row,"sender_email")}: $name (${arg(kind,"reason")})")?
+    let also=std.json.Cursor.new(field_json(std.json.Cursor.new(field_json(row,"assessment")),"also"))
+    if !arg(also,"home").is_empty() { output("also in ${mode_name(arg(also,"home"))} (${arg(also,"reason")})")? }
+    .Ok(())
+}

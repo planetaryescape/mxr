@@ -1,0 +1,219 @@
+namespace mxr
+
+priv struct ModelHealth {
+    state:str="ok"
+    reason:str=""
+    retry:i64=0
+    failures:u64=0
+}
+
+priv struct ModelRuntime {
+    providers:Map<str,ModelHealth> = Map.new()
+    health:Map<str,ModelHealth> = Map.new()
+    observations:Vec<str> = []
+    backfill:Map<str,u64> = Map.new()
+    pause_until:i64=0
+    background_failures:u64=0
+}
+
+priv struct ModelDestination {
+    provider:str=""
+    model:str
+    base_url:str=""
+    api_key_env:str=""
+    context_window:u64
+}
+
+priv struct ModelPlan {
+    primary:ModelService
+    feature:str
+    routes:Vec<ModelDestination> = []
+    routed:bool=false
+    blocked:str=""
+    cloud:bool=false
+    chain:bool=false
+    withheld:bool=false
+    demo:bool=false
+}
+
+priv fn model_local(url:str) -> bool needs { Platform } {
+    let parsed=std.url.parse(url.trim()) ?? return false
+    if !parsed.userinfo.is_empty() || (parsed.scheme!="http" && parsed.scheme!="https") || url.contains("\\") || url.contains("@") { return false }
+    let host=lower(parsed.host)
+    if host=="localhost" { return true }
+    if host.starts_with("[") && host.ends_with("]") {
+        return Platform.loopback_ip(host[1..host.len()-1].clone())!=0
+    }
+    Platform.loopback_ip(host)!=0
+}
+
+priv fn claude_slug(id:str) -> str {
+    let parts=id.split("-")
+    let previous=false
+    let slug="anthropic/"
+    for i in 0..parts.len() {
+        let part=parts[i].clone()
+        if part.is_empty() { return "" }
+        let numeric=decimal_digits(part)
+        if i==parts.len()-1 && (part=="latest" || (part.len()==8 && numeric)) { break }
+        if i>0 {
+            if previous && numeric { std.text.push(mut slug,".") } else { std.text.push(mut slug,"-") }
+        }
+        std.text.push(mut slug,part)
+        previous=numeric
+    }
+    move slug
+}
+
+priv fn model_vendors() -> Vec<str> {
+    ["openai","google","meta-llama","mistralai","deepseek","x-ai","qwen","cohere","perplexity","amazon","nvidia","microsoft"]
+}
+
+priv fn hosted_routes(id:str,url:str,window:u64) -> Vec<ModelDestination> needs { Platform } {
+    let routes:Vec<ModelDestination> = []
+    let name=id.trim().clone()
+    let default_url=url.is_empty() || url==MODEL_URL
+    let own=true
+    for i in 0..name.len() {
+        let b=name.byte(i)
+        if !((b>=97 && b<=122) || (b>=48 && b<=57) || b==45 || b==46) { own=false; break }
+    }
+    let slug=""
+    if own && name.starts_with("claude-") && name.len()>7 {
+        slug=claude_slug(name)
+        if !slug.is_empty() { routes.push(ModelDestination { provider:"anthropic",model:name.clone(),context_window:window }) }
+    } else if own && name.starts_with("gpt-") && name.len()>4 && name.byte(4)>=48 && name.byte(4)<=57 && (default_url || model_local(url)) {
+        routes.push(ModelDestination { provider:"openai",model:name.clone(),context_window:window })
+        slug="openai/$name"
+    } else {
+        let (vendor,model)=pair(name,"/")
+        if !model.is_empty() && (vendor=="anthropic" || (default_url && model_vendors().contains(vendor))) { slug=name.clone() }
+    }
+    if !slug.is_empty() { routes.push(ModelDestination { provider:"openrouter",model:move slug,context_window:window }) }
+    move routes
+}
+
+priv fn model_endpoint(service:ModelService,window:u64) -> ModelDestination {
+    ModelDestination { model:service.model.clone(),base_url:service.base_url.clone(),api_key_env:service.api_key_env.clone(),context_window:if service.context_window==0 { window } else { service.context_window } }
+}
+
+priv fn model_feature_name(key:str) -> str {
+    let label=""
+    for part in key.split("_") {
+        if part.is_empty() { continue }
+        std.text.push(mut label,std.text.ascii_upper_str(part[0..1].clone()))
+        std.text.push(mut label,part[1..part.len()].clone())
+    }
+    move label
+}
+
+priv fn uses_history(feature:str) -> bool {
+    match feature {
+        "relationship_summary" | "commitments" | "asks" | "answer_coverage" | "archive_ask" | "decision_log" | "briefing" | "assistant"=>true
+        _=>false
+    }
+}
+
+priv fn fallback_issue(cfg:LanguageConfig) -> str needs { Platform } {
+    if !cfg.has_fallback { return "" }
+    for i in 0..cfg.endpoints.len() {
+        let endpoint=cfg.endpoints[i].clone()
+        let url=endpoint.base_url.clone()
+        if url.is_empty() { return "llm.fallback.endpoints[$i].base_url is empty; set an endpoint URL or remove the entry" }
+        if !url.starts_with("http://") && !url.starts_with("https://") { return "llm.fallback.endpoints[$i].base_url `$url` must start with http:// or https://" }
+        if endpoint.model.is_empty() { return "llm.fallback.endpoints[$i].model is empty; name a model served by $url or remove the entry" }
+        if endpoint.context_window>4294967295 { return "llm.fallback.endpoints[$i].context_window is 0; set the model's window or remove the key" }
+    }
+    if cfg.fallback.is_empty() {
+        if cfg.endpoints.is_empty() { return "llm.fallback.model is empty; name a hosted model such as gpt-6-luna or remove [llm.fallback]" }
+    } else if hosted_routes(cfg.fallback,MODEL_URL,0).is_empty() {
+        return "llm.fallback.model `${cfg.fallback}` is not a hosted model mxr can route: use an OpenAI id (gpt-6-luna), an Anthropic id (claude-haiku-5-5) or an OpenRouter vendor/model id, or remove [llm.fallback]"
+    }
+    if cfg.fallback_window>4294967295 { return "llm.fallback.context_window is 0; set the fallback model's window or remove the key" }
+    ""
+}
+
+priv fn model_plan(cfg:Config,feature:str) -> ModelPlan needs { Platform } {
+    let service=model_for(cfg.language,feature)
+    let plan=ModelPlan { primary:service.clone(),feature:feature.clone(),demo:model_demo(cfg) }
+    if plan.demo {
+        plan.primary.enabled=true
+        plan.primary.model="mxr-demo-canned"
+        plan.primary.context_window=128000
+        return move plan
+    }
+    if !service.enabled { return move plan }
+    plan.routes=hosted_routes(service.model,service.base_url,service.context_window)
+    plan.routed=!plan.routes.is_empty()
+    plan.cloud=plan.routed || !model_local(service.base_url)
+    let restricted=uses_history(feature) && !cfg.language.allow_cloud
+    if restricted && plan.cloud {
+        let target=if plan.routed { "hosted provider (model ${service.model})" } else { "endpoint ${service.base_url}" }
+        plan.blocked="${model_feature_name(feature)} points at non-local $target; set llm.allow_cloud_relationship_data=true to permit relationship data"
+    }
+    if !plan.routed { plan.routes.push(model_endpoint(service,service.context_window)) }
+    if !cfg.language.has_fallback || !fallback_issue(cfg.language).is_empty() || !plan.blocked.is_empty() || (plan.routed && cfg.language.endpoints.is_empty()) { return move plan }
+    plan.chain=true
+    if !plan.routed && !cfg.language.fallback.is_empty() {
+        if restricted { plan.withheld=true }
+        else {
+            let window=if cfg.language.fallback_window==0 { service.context_window } else { cfg.language.fallback_window }
+            for route in hosted_routes(cfg.language.fallback,MODEL_URL,window) { plan.routes.push(route.clone()) }
+            plan.cloud=true
+        }
+    }
+    for endpoint in cfg.language.endpoints {
+        if !model_local(endpoint.base_url) {
+            if restricted { plan.withheld=true; continue }
+            plan.cloud=true
+        }
+        plan.routes.push(model_endpoint(endpoint,service.context_window))
+    }
+    move plan
+}
+
+priv fn route_key(d:ModelDestination) -> str {
+    if d.provider.is_empty() { return "${d.base_url}\n${d.model}\n${d.api_key_env}" }
+    "${d.provider}/${d.model}"
+}
+
+priv fn route_health(runtime:ModelRuntime,d:ModelDestination,keys:ModelKeys,now:i64) -> ModelHealth {
+    if !d.provider.is_empty() && !keys.tokens.contains(d.provider) { return ModelHealth { state:"no_key" } }
+    let health=runtime.health.lookup(route_key(d)) ?? ModelHealth {}
+    if runtime.providers.lookup(d.provider) is .Some(shared) && shared.retry>health.retry { health=shared.clone() }
+    if health.retry>0 && now>=health.retry { health.state="recovering" }
+    move health
+}
+
+priv fn feature_status(plan:ModelPlan,runtime:ModelRuntime,keys:ModelKeys,now:i64) -> str needs { Platform } {
+    let fields:Vec<str> = [field("feature",plan.feature),"\"enabled\":${plan.primary.enabled}",field("model",plan.primary.model),"\"routed\":${plan.routed}","\"cloud\":${plan.cloud}"]
+    if plan.primary.enabled && !plan.routed && !plan.demo { fields.push(field("base_url",plan.primary.base_url)) }
+    if !plan.blocked.is_empty() { fields.push(field("blocked",plan.blocked)) }
+    let routes:Vec<str> = []
+    let fallback:Vec<str> = []
+    let endpoints:Vec<str> = []
+    let next=true
+    for i in 0..plan.routes.len() {
+        let route=plan.routes[i].clone()
+        let health=route_health(runtime,route,keys,now)
+        let go=next && (health.state=="ok" || health.state=="recovering")
+        if go { next=false }
+        let row:Vec<str> = [field("model",route.model),field("state",health.state),"\"next\":$go"]
+        if health.retry>now { row.push(field("retry_at",format_date(health.retry,0))) }
+        if !health.reason.is_empty() { row.push(field("reason",health.reason)) }
+        if route.provider.is_empty() {
+            row.push(field("base_url",route.base_url))
+            if i==0 {
+                if plan.chain { fields.push("\"endpoint\":${object(row)}") }
+            } else { endpoints.push(object(row)) }
+        } else {
+            row.push(field("provider",route.provider))
+            if plan.routed { routes.push(object(row)) } else { fallback.push(object(row)) }
+        }
+    }
+    fields.push("\"routes\":${array(routes)}")
+    if !fallback.is_empty() { fields.push("\"fallback\":${array(fallback)}") }
+    if !endpoints.is_empty() { fields.push("\"fallback_endpoints\":${array(endpoints)}") }
+    if plan.withheld { fields.push(field("fallback_withheld","relationship data stays off the cloud fallback; set llm.allow_cloud_relationship_data=true to permit it")) }
+    object(fields)
+}

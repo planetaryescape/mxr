@@ -1,0 +1,81 @@
+namespace mxr
+
+priv fn link_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS task_links(todo TEXT PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,link TEXT NOT NULL,checked INTEGER NOT NULL)",[])
+}
+
+priv fn task_link(raw:str) -> Result<TaskLink,str> {
+    .Ok(std.json.decode<TaskLink>(raw) ?? return .Err("Invalid Microsoft task link"))
+}
+
+priv fn save_link(db:Store,link:TaskLink) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE task_links SET link=?,checked=? WHERE todo=?",[std.json.encode(link),"${Platform.seconds()}",link.todo_id.clone()])
+}
+
+priv fn microsoft_status() -> str needs { std.sys.Env,std.sys.Fs } {
+    let found=!microsoft_program().is_empty()
+    payload("MicrosoftTodoStatus","status",object(["\"installed\":$found",field("install_url",MICROSOFT_URL),field("hint",MICROSOFT_INSTALL)]))
+}
+
+priv fn link_reply(todo:str,preview:MicrosoftPayload,dry:bool,fingerprint:str,state:str,task:str,summary:str) -> str {
+    let fields:Vec<str> = ["\"dry_run\":$dry",field("todo_id",todo),field("title",preview.fields.title),"\"due\":${std.json.encode(preview.fields.due)}","\"scheduled\":${std.json.encode(preview.fields.scheduled)}",field("notes",preview.notes),field("fingerprint",fingerprint),field("state",state),"\"task_id\":${optional_string(task)}",field("summary",summary)]
+    payload("MicrosoftTodoSend","result",object(fields))
+}
+
+priv fn microsoft_add(program:str,t:Todo,p:MicrosoftPayload) -> Result<(str,str),str> needs { std.sys.Process,std.sys.Clock } {
+    let args:Vec<str> = ["tasks","add","--no-parse","--body-file","-","--idempotency-key","mxr:todo:${t.account_id}:${t.id}"]
+    if p.fields.due is .Some(day) { args.push("--due=$day") }
+    if p.fields.scheduled is .Some(day) { args.push("--defer=$day") }
+    args.push("--")
+    args.push(p.fields.title.clone())
+    microsoft_write(program,args,p.notes)
+}
+
+priv fn link_microsoft(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Process,std.sys.Clock,std.sys.Env,std.sys.Fs } {
+    let t=resolve_todo(e.db,arg(req,"todo_id"))?
+    if !account.is_empty() && t.account_id!=account { return .Err("This to-do does not belong to the selected account.") }
+    let p=microsoft_payload(t)?
+    let dry=opt(req,"dry_run")
+    let fingerprint=sha256(std.json.encode(p))?
+    if e.db.one("SELECT link FROM task_links WHERE todo=?",[t.id.clone()])? is .Some(raw) {
+        let link=task_link(raw)?
+        let state=if link.baseline is .None { "unknown" } else if link.error.is_empty() { "linked" } else { "attention" }
+        let summary=if link.baseline is .Some { "Linked to Microsoft To Do. Shared fields sync both ways." } else { "The handoff is unconfirmed. Check `ms-todo outbox list --format json`; do not create another task." }
+        return .Ok(link_reply(t.id,p,dry,fingerprint,state,link.task_id,first_text([link.error.clone(),move summary])))
+    }
+    if t.state!="open" { return .Err("Reopen this to-do before linking it.") }
+    if dry {
+        return .Ok(link_reply(t.id,p,true,fingerprint,"preview","","Link this task with Microsoft To Do. Title, due date, schedule and completion will sync both ways. Microsoft-only fields are preserved."))
+    }
+    let program=microsoft_program()
+    if program.is_empty() { return .Err(MICROSOFT_INSTALL) }
+    if arg(req,"fingerprint")!=fingerprint { return .Err("Preview this exact task again before linking: its fields may have changed.") }
+    microsoft_compatible(program)?
+    let link=TaskLink {todo_id:t.id.clone(),sent:p.clone()}
+    e.db.exec("INSERT INTO task_links(todo,link,checked) VALUES(?,?,?)",[t.id.clone(),std.json.encode(link),"${Platform.seconds()}"])?
+    let state="unknown"
+    let summary=""
+    match microsoft_add(program,t,p) {
+        .Ok((op,raw))=>{
+            link.task_id=arg(std.json.Cursor.new(raw),"id")
+            link.operation_id=op.clone()
+            if microsoft_fields(raw) is .Ok(actual) && actual==p.fields {
+                state="linked"
+                link.baseline=.Some(p.fields.clone())
+                summary="Linked. Changes sync both ways; ms-todo queues Microsoft updates while offline."
+            } else {
+                summary="ms-todo returned a different task shape. Check its outbox before linking again."
+                link.error=summary.clone()
+            }
+        }
+        .Err(reason)=>{
+            if microsoft_safe_retry(reason) {
+                e.db.exec("DELETE FROM task_links WHERE todo=?",[t.id.clone()])?
+                return .Err(reason.clone())
+            }
+            summary=reason.clone()
+        }
+    }
+    save_link(e.db,link)?
+    .Ok(link_reply(t.id,p,false,fingerprint,state,link.task_id,summary))
+}

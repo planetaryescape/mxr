@@ -1,0 +1,127 @@
+namespace mxr
+
+priv fn earlier_weekday(day:i64,count:i64) -> i64 {
+    let n=count
+    let at=day
+    while n>0 {
+        at-=1
+        if day_of_week(at)<5 { n-=1 }
+    }
+    at
+}
+
+priv fn subtract_local(at:i64,count:i64,unit:str) -> Result<i64,str> needs { Platform } {
+    let local=at+zone_offset("",at)?
+    let day=date_days(local)
+    let new_day=day-count
+    if unit=="months" {
+        let previous=std.time.add_months_checked(std.time.civil_from_days(day),-count) ?? return .Ok(at)
+        new_day=std.time.days_from_civil(previous)
+    } else if unit=="working" { new_day=earlier_weekday(day,count) }
+    .Ok(local_candidate("",local+(new_day-day)*86400)?.at)
+}
+
+priv fn todo_window(kind:str,due:str,event:str,arrived:i64) -> Result<(str,str),str> needs { Platform } {
+    let time=if due.is_empty() { arrived } else { datetime_seconds(due)? }
+    if kind=="verify" {
+        if !due.is_empty() { return .Ok((due.clone(),"the link's stated expiry")) }
+        return .Ok((format_date(arrived+259200,0),"3 days, the usual life of a verify link"))
+    }
+    if kind=="rsvp" {
+        if !due.is_empty() { return .Ok((due.clone(),"the reply-by date")) }
+        if !event.is_empty() { return .Ok((event.clone(),"the event's start")) }
+    }
+    if kind=="payment_failed" { return .Ok((format_date(time+1209600,0),"14 days after it failed or fell due")) }
+    if due.is_empty() { return .Ok(("","")) }
+    let (days,rule)=match kind {
+        "bill"=>(14i64,"due plus 14 days")
+        "renewal"=>(3i64,"renewal date plus 3 days")
+        "document" | "lease"=>(14i64,"the date plus 14 days")
+        _=>(7i64,"the date plus 7 days")
+    }
+    .Ok((format_date(time+days*86400,0),rule))
+}
+
+priv fn todo_lead(kind:str,passport:bool) -> (i64,str) {
+    match kind {
+        "bill"=>(3,"3 days before act-by")
+        "renewal"=>(14,"14 days before act-by")
+        "document"=>if passport { (70,"10 weeks before act-by") } else { (56,"8 weeks before act-by") }
+        "lease"=>(28,"4 weeks before act-by")
+        "return"=>(4,"4 days before act-by")
+        "promise"=>(1,"1 working day before act-by")
+        _=>(2,"2 days before act-by")
+    }
+}
+
+priv fn todo_timing(t:Todo,arrived:i64,morning:i64) -> Result<(str,str,str,str),str> needs { Platform } {
+    if t.kind=="payment_failed" || t.kind=="verify" {
+        let rule=if t.kind=="verify" { "the link's expiry" } else { "now" }
+        return .Ok((first_text([t.due_at.clone(),format_date(arrived,0)]),rule,format_date(arrived,0),"at once"))
+    }
+    let passport=t.document=="passport" || t.document=="visa"
+    let act=0i64
+    let rule="the due date"
+    if t.due_at.is_empty() {
+        if t.kind!="rsvp" || t.event_start.is_empty() { return .Ok(("","","","")) }
+        act=subtract_local(datetime_seconds(t.event_start)?,2,"days")?
+        rule="2 days before the event"
+    } else {
+        act=datetime_seconds(t.due_at)?
+        if t.kind=="bill" && t.document=="bill_bank" { act=subtract_local(act,3,"working")?; rule="due minus 3 working days for a bank transfer" }
+        else if t.kind=="document" && passport { act=subtract_local(act,6,"months")?; rule="expiry minus 6 months" }
+        else if t.kind=="lease" { act=subtract_local(act,2,"months")?; rule="end minus 2 months' notice" }
+    }
+    let (lead,label)=todo_lead(t.kind,passport)
+    let day=date_days(act+zone_offset("",act)?)
+    let on=if t.kind=="promise" { earlier_weekday(day,lead) } else { day-lead }
+    let surface=std.num.max(local_candidate("",on*86400+morning*3600)?.at,arrived)
+    .Ok((format_date(act,0),rule,format_date(surface,0),label))
+}
+
+priv fn retime_todo(mut t:Todo,morning:i64) -> Result<(),str> needs { Platform } {
+    let arrived=datetime_seconds(first_text([t.source_date.clone(),t.created_at.clone()]))?
+    let (act,rule,surface,label)=todo_timing(t,arrived,morning)?
+    let (until,reason)=todo_window(t.kind,t.due_at,t.event_start,arrived)?
+    t.act_by_at=move act
+    t.surface_at=move surface
+    t.relevant_until=move until
+    for (key,value) in [("act_by_at",rule.clone()),("surface_at",label.clone()),("relevant_until",reason.clone())] {
+        if value.is_empty() { clear_todo_field(mut t,key) }
+        else { set_todo_field(mut t,key,"table",value,true) }
+    }
+    .Ok(())
+}
+
+priv fn place_todo(mut t:Todo,now:i64,days:i64,catching_up:bool) -> Result<(),str> needs { Platform } {
+    let expired=if t.relevant_until.is_empty() { datetime_seconds(t.source_date)?<now-days*86400 } else { datetime_seconds(t.relevant_until)?<now }
+    if expired {
+        t.state="expired"
+        t.expired_at=format_date(now,0)
+        t.expired_at_birth=true
+    } else if catching_up && (t.relevant_until.is_empty() || (!t.due_at.is_empty() && datetime_seconds(t.due_at)?<now)) { t.catchup="pending" }
+    .Ok(())
+}
+
+priv fn todo_dedup(t:Todo,key:str) -> Result<str,str> needs { Platform } {
+    if t.kind=="bill" || t.kind=="payment_failed" || t.kind=="renewal" || t.kind=="document" {
+        let at=datetime_seconds(first_text([t.due_at.clone(),t.source_date.clone()]))?
+        let date=format_date(at+zone_offset("",at)?,11)
+        let bucket=if t.due_at.is_empty() { "sent:${date[0..7]}" } else { "due:$date" }
+        let who=first_text([t.sender_domain.clone(),t.thread_id.clone()])
+        return .Ok("${t.kind}|$who|$key|$bucket")
+    }
+    .Ok("${t.kind}|${t.thread_id}|$key")
+}
+
+test "lead time separates bank working days, calendar days and expiry" {
+    provide { Platform } {
+        let t=Todo {kind:"bill",document:"bill_bank",source_date:"2026-01-01T12:00:00Z",due_at:"2026-01-12T12:00:00Z"}
+        assert retime_todo(mut t,9) is .Ok
+        assert t.act_by_at=="2026-01-07T12:00:00Z"
+        assert t.surface_at.starts_with("2026-01-04")
+        assert t.relevant_until=="2026-01-26T12:00:00Z"
+        assert place_todo(mut t,1768392000,14,true) is .Ok && t.catchup=="pending"
+        assert place_todo(mut t,1769601600,14,true) is .Ok && t.state=="expired"
+    }
+}

@@ -1,0 +1,140 @@
+namespace mxr
+
+priv fn display_columns(word:str) -> u64 needs { Platform } {
+    let i=0u64
+    let width=0u64
+    while i<word.len() {
+        let n=if word.byte(i)<128 { 1i32 } else { Platform.charwidth(std.text.scalar_at(word,i).to_i32()) }
+        i+=std.text.scalar_len(word.byte(i))
+        if n>0 { width+=n.to_u64() }
+    }
+    width
+}
+
+priv fn wrap_reader(body:str,limit:u64) -> str needs { Platform } {
+    let output=""
+    for line in body.lines() {
+        let columns=0u64
+        for word in line.split_whitespace() {
+            let size=display_columns(word)
+            if columns>0 && columns+1+size>limit { output.push("\n"); columns=0 }
+            if columns>0 { output.push(" "); columns+=1 }
+            if size<=limit { output.push(word); columns+=size; continue }
+            let i=0u64
+            while i<word.len() {
+                let end=i+std.text.scalar_len(word.byte(i))
+                let c=word[i..end].clone()
+                let width=display_columns(c)
+                if columns+width>limit { output.push("\n"); columns=0 }
+                output.push(c)
+                columns+=width
+                i=end
+            }
+        }
+        output.push("\n")
+    }
+    output.trim().clone()
+}
+
+priv fn element_end(html:str,name:str,at:u64) -> u64 {
+    let depth=1u64
+    let cursor=at
+    while cursor<html.len() {
+        let open=html.find_from("<",cursor) ?? break
+        let end=page_tag_end(html,open+1)
+        if end>=html.len() { break }
+        let closing=html.byte(open+1)=='/'
+        let start=if closing { open+2 } else { open+1 }
+        let stop=start+name.len()
+        if stop<=end && (stop==end || std.text.is_ascii_space(html.byte(stop))) && html[start..stop]==name {
+            if closing { depth-=1 } else if html.byte(end-1)!='/' { depth+=1 }
+            if depth==0 { return end+1 }
+        }
+        cursor=end+1
+    }
+    html.len()
+}
+
+priv fn html_marker(tag:str,raw:str) -> str {
+    let attrs=html_attributes(raw)
+    let id=header(attrs,"id")
+    let classes=header(attrs,"class").split_whitespace()
+    if id=="appendonsend" || id=="divrplyfwdmsg" || (tag=="div" && id.starts_with("divrplyfwdmsg")) || id=="mail-editor-reference-message-container" || id=="reply-intro" { return "header" }
+    if classes.contains("gmail_quote") || classes.contains("yahoo_quoted") || classes.contains("moz-cite-prefix") || (tag=="blockquote" && header(attrs,"type")=="cite") { return "quote" }
+    if classes.contains("gmail_signature") || classes.contains("moz-signature") || header(attrs,"data-smartmail")=="gmail_signature" || id=="signature" { return "signature" }
+    ""
+}
+
+priv fn split_html_letter(body:str) -> ReaderText {
+    let result=ReaderText {}
+    let html=lower(body)
+    let cursor=0u64
+    let from=0u64
+    let checks=0u64
+    while cursor<html.len() {
+        let open=html.find_from("<",cursor) ?? break
+        let end=page_tag_end(html,open+1)
+        if end>=html.len() { break }
+        cursor=end+1
+        let start=open+1
+        if start==end || !std.text.is_ascii_alpha(html.byte(start)) { continue }
+        let stop=start
+        while stop<end && std.text.is_ascii_alnum(html.byte(stop)) { stop+=1 }
+        let tag=html[start..stop].clone()
+        if tag=="script" || tag=="style" { cursor=element_end(html,tag,cursor); continue }
+        let marker=html_marker(tag,html[start..end].clone())
+        if marker.is_empty() { continue }
+        if marker=="header" {
+            result.quote=true
+            result.text.push(body[from..open].clone())
+            from=body.len()
+            break
+        }
+        let until=element_end(html,tag,cursor)
+        if marker=="signature" { result.signature=true }
+        else {
+            checks+=1
+            if checks>64 { return ReaderText {text:body.clone()} }
+            let excerpt=visible_page(html[cursor..until].clone(),2048).text
+            let forwarded=excerpt.contains("forwarded message") && excerpt.contains("from:") && contains_any(excerpt,["date:","subject:"])
+            if forwarded || !visible_page(html[until..html.len()].clone(),32).text.is_empty() {
+                result.preserved=true
+                cursor=until
+                continue
+            }
+            result.quote=true
+        }
+        result.text.push(body[from..open].clone())
+        from=until
+        cursor=until
+    }
+    result.text.push(body[from..body.len()].clone())
+    if result.quote && visible_page(result.text,16).text.is_empty() && !lower(result.text).contains("<img") {
+        result.text=body.clone()
+        result.quote=false
+    }
+    move result
+}
+
+priv fn conversation_body(mail:Mail,plain:str,prior:Vec<PriorLetter>) -> Result<ReaderText,str> needs { Platform } {
+    if mail.html.is_empty() || mail.html.len()>1048576 { return read_letter(plain,prior,false) }
+    let parts=split_html_letter(mail.html)
+    if !parts.quote && !parts.signature && !parts.preserved && !mail.plain_from_html && !mail.plain.trim().is_empty() { return read_letter(plain,prior,false) }
+    let body=wrap_reader(rendered_page(parts.text,524288,true).text,80)
+    let result=read_letter(body,prior,false)?
+    result.quote=result.quote || parts.quote
+    result.signature=result.signature || parts.signature
+    result.preserved=result.preserved || parts.preserved
+    .Ok(move result)
+}
+
+test "signature and trailing quoted text are removed while comments below a quotation are kept" {
+    let cleaned=split_html_letter(r#"<p>New</p><div class="gmail_signature">Sig</div><div class="gmail_quote"><div>Old</div></div>"#)
+    assert cleaned.quote && cleaned.signature && !cleaned.preserved
+    assert visible_page(cleaned.text,100).text=="New"
+    let response=split_html_letter(r#"<blockquote type="cite">Can we go?</blockquote><p>Yes.</p>"#)
+    assert !response.quote && response.preserved
+    assert visible_page(response.text,100).text=="Can we go?\nYes."
+    let forward=split_html_letter(r#"<p>FYI</p><div class="gmail_quote">Forwarded message<br>From: Jo<br>Subject: Train</div>"#)
+    assert forward.preserved && !forward.quote
+}

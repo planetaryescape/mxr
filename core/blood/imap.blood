@@ -1,0 +1,289 @@
+namespace mxr
+
+pub struct Imap {
+    socket: Stream
+    seq: u64 = 0
+    caps: Vec<str> = []
+    utf8: bool = false
+}
+
+pub struct ImapRow {
+    line: str
+    literal: Vec<u8> = []
+}
+
+priv fn imap_quote(s: str) -> str {
+    "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+}
+
+priv fn imap_letters(mut out: str, mut encoded: std.bytes.Bytes) {
+    if encoded.is_empty() { return }
+    out.push("&")
+    out.push(std.enc.base64_str(encoded.view_of(), .StandardNoPad).replace("/", ","))
+    out.push("-")
+    encoded.clear()
+}
+
+priv fn folder_encode(name: str) -> str {
+    let out = ""
+    let encoded = std.bytes.Bytes.new()
+    for c in name.chars() {
+        if c >= 32 && c <= 126 {
+            imap_letters(mut out, mut encoded)
+            std.text.push_char(mut out, c)
+            if c == '&' { out.push("-") }
+        } else if c < 65536 {
+            encoded.push_u16_be(c.to_u16())
+        } else {
+            let cp = c - 65536
+            encoded.push_u16_be((0xd800 + (cp >> 10)).to_u16())
+            encoded.push_u16_be((0xdc00 + (cp & 1023)).to_u16())
+        }
+    }
+    imap_letters(mut out, mut encoded)
+    out
+}
+
+priv fn folder_decode(name: str) -> str needs { Platform } {
+    let out = ""
+    let i: u64 = 0
+    while i < name.len() {
+        let start = name.find_from("&", i) ?? break
+        let end = name.find_from("-", start + 1) ?? break
+        out.push(name[i..start])
+        if end == start + 1 {
+            out.push("&")
+        } else {
+            let word = name[start + 1..end].clone().replace(",", "/")
+            if (try std.enc.base64_decode_vec(word, .StandardNoPad)) is .Ok(decoded) {
+                out.push(decode_charset(decoded.view_of(), "UTF-16BE"))
+            } else {
+                out.push(name[start..end + 1])
+            }
+        }
+        i = end + 1
+    }
+    out.push(name[i..name.len()])
+    out
+}
+
+pub fn Imap.name(s: Imap, folder: str) -> str {
+    if s.utf8 { imap_quote(folder) } else { imap_quote(folder_encode(folder)) }
+}
+
+pub fn Imap.close(move s: Imap) needs { Platform } {
+    s.socket.close()
+}
+
+pub fn Imap.tag(mut s: Imap) -> str {
+    s.seq += 1
+    "A${s.seq}"
+}
+
+priv fn Imap.collect(mut s: Imap, tag: str) -> Result<Vec<ImapRow>, str> needs { Platform } {
+    let rows: Vec<ImapRow> = []
+    let total: u64 = 0
+    loop {
+        let line = s.socket.line()?
+        if line.starts_with("$tag ") {
+            let status = line.split_whitespace()
+            if status.len() < 2 || lower(status[1]) != "ok" {
+                if line.contains("AUTHENTICATIONFAILED") { return .Err("IMAP authentication failed") }
+                if line.contains("OVERQUOTA") { return .Err("IMAP quota exceeded") }
+                return .Err("IMAP command rejected")
+            }
+            return .Ok(move rows)
+        }
+        if line.starts_with("* BYE") { return .Err("IMAP server closed the session") }
+        if !line.starts_with("* ") { return .Err("Unexpected IMAP response") }
+        let row = ImapRow { line: move line }
+        while row.line.ends_with("}") {
+            let at = row.line.rfind("{") ?? return .Err("Missing IMAP literal length")
+            let n = std.num.parse_u64(row.line[at + 1..row.line.len() - 1]) ?? return .Err("Invalid IMAP literal length")
+            if n > MESSAGE_LIMIT || !row.literal.is_empty() { return .Err("Unexpected or oversized IMAP literal") }
+            total += n
+            if total > 268435456 { return .Err("IMAP response exceeds 256 MiB") }
+            row.literal = s.socket.exact(n)?
+            row.line.push(s.socket.line()?)
+        }
+        total += row.line.len()
+        if total > 268435456 || rows.len() > 1_000_000 { return .Err("Too many IMAP responses") }
+        rows.push(move row)
+    }
+}
+
+pub fn Imap.command(mut s: Imap, command: str) -> Result<Vec<ImapRow>, str> needs { Platform } {
+    let tag = s.tag()
+    s.socket.write_line("$tag $command")?
+    s.collect(tag)
+}
+
+priv fn Imap.capabilities(mut s: Imap) -> Result<(), str> needs { Platform } {
+    let rows = s.command("CAPABILITY")?
+    for row in rows {
+        let value = std.text.ascii_upper_str(row.line)
+        if value.starts_with("* CAPABILITY ") {
+            s.caps = value.split_whitespace()
+            return .Ok(())
+        }
+    }
+    .Err("Missing IMAP capabilities")
+}
+
+priv fn Imap.login(mut s: Imap, e: Endpoint) -> Result<(), str> needs { Platform } {
+    let greeting = s.socket.line()?
+    if !greeting.starts_with("* OK") && !greeting.starts_with("* PREAUTH") { return .Err("IMAP greeting rejected") }
+    s.capabilities()?
+    if e.tls == "starttls" {
+        if !s.caps.contains("STARTTLS") { return .Err("IMAP requires STARTTLS") }
+        let _ = s.command("STARTTLS")?
+        s.socket.buffer.clear()
+        s.socket.offset = 0
+        Stream.upgrade(mut s.socket, e.host, e.pin)?
+        s.capabilities()?
+    }
+    if e.auth && !greeting.starts_with("* PREAUTH") {
+        if !e.bearer.is_empty() {
+            if !s.caps.contains("AUTH=XOAUTH2") { return .Err("IMAP requires XOAUTH2 support") }
+            let auth=xoauth2(e)?
+            if s.caps.contains("SASL-IR") {
+                let _=s.command("AUTHENTICATE XOAUTH2 $auth")?
+            } else {
+                let tag=s.tag()
+                s.socket.write_line("$tag AUTHENTICATE XOAUTH2")?
+                if !s.socket.line()?.starts_with("+") { return .Err("IMAP did not accept XOAUTH2") }
+                s.socket.write_line(auth)?
+                let response=s.socket.line()?
+                if !response.starts_with("$tag OK") { return .Err("IMAP authentication failed") }
+            }
+        } else {
+        if e.password.is_empty() { return .Err("Missing IMAP password") }
+        if !header_safe(e.username) || !header_safe(e.password) { return .Err("Invalid IMAP credentials") }
+        let _ = s.command("LOGIN ${imap_quote(e.username)} ${imap_quote(e.password)}")?
+        }
+        s.capabilities()?
+    }
+    if s.caps.contains("UTF8=ACCEPT") {
+        let replies = s.command("ENABLE UTF8=ACCEPT")?
+        for row in replies {
+            if row.line.contains("UTF8=ACCEPT") { s.utf8 = true }
+        }
+    }
+    if s.caps.contains("QRESYNC") { let _ = s.command("ENABLE QRESYNC")? }
+    .Ok(())
+}
+
+pub fn Imap.open(e: Endpoint) -> Result<Imap, str> needs { Platform } {
+    let s = Imap { socket: e.open()? }
+    if s.login(e) is .Err(reason) {
+        s.close()
+        return .Err(move reason)
+    }
+    .Ok(move s)
+}
+
+pub fn Imap.folders(mut s: Imap) -> Result<Vec<Folder>, str> needs { Platform } {
+    let rows = s.command("LIST \"\" \"*\"")?
+    let out: Vec<Folder> = []
+    for row in rows {
+        if !lower(row.line).starts_with("* list (") { continue }
+        let (options, tail) = pair(row.line, ") ")
+        if lower(options).contains("\\noselect") { continue }
+        let (_, value) = pair(tail, " ")
+        let wire = if !row.literal.is_empty() { std.text.from_utf8_lossy(row.literal.view_of()) } else { unquote(value.trim()) }
+        let name = if s.utf8 { wire.clone() } else { folder_decode(wire) }
+        if name.is_empty() || !header_safe(name) { continue }
+        let role = lower(name)
+        for attr in lower(options).split_whitespace() {
+            let tag = attr.replace("(", "").replace("\\", "")
+            match tag {
+                "sent" | "archive" | "trash" | "drafts" | "inbox" | "all" => role = tag.clone()
+                "junk" => role = "spam"
+                _ => ()
+            }
+        }
+        out.push(Folder { name: move name, role: move role })
+    }
+    .Ok(move out)
+}
+
+priv fn enclosed(text: str, start: str, end: str) -> str {
+    let at = text.find(start) ?? return ""
+    let i = at + start.len()
+    let j = text.find_from(end, i) ?? return ""
+    text[i..j].clone()
+}
+
+pub fn Imap.select(mut s: Imap, name: str) -> Result<(u64, u64, u64), str> needs { Platform } {
+    let wire = s.name(name)
+    let rows = s.command("SELECT $wire")?
+    let validity: u64 = 0
+    let exists: u64 = 0
+    let modseq: u64 = 0
+    for row in rows {
+        let line = std.text.ascii_upper_str(row.line)
+        if line.contains("[UIDVALIDITY ") { validity = number(enclosed(line, "[UIDVALIDITY ", "]")) }
+        if line.contains("[HIGHESTMODSEQ ") { modseq = number(enclosed(line, "[HIGHESTMODSEQ ", "]")) }
+        if line.ends_with(" EXISTS") { exists = number(enclosed(line, "* ", " EXISTS")) }
+    }
+    if validity == 0 { return .Err("Missing mailbox UIDVALIDITY") }
+    .Ok((validity, exists, modseq))
+}
+
+priv fn Imap.fetch(mut s: Imap, folder: Folder, mut snapshot: Snapshot) -> Result<(), str> needs { Platform } {
+    let (validity, exists, _) = s.select(folder.name)?
+    if exists == 0 { return .Ok(()) }
+    let rows = s.command("UID FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[])")?
+    for row in move rows {
+        if !row.line.contains(" FETCH (") || !row.line.contains("BODY[") { continue }
+        let uid = enclosed(row.line, "UID ", " ")
+        if number(uid) == 0 { return .Err("Invalid message UID") }
+        let flags = enclosed(row.line, "FLAGS (", ")").split_whitespace()
+        let keywords: Vec<str> = []
+        let bits = folder_flags(folder.role)
+        for flag in flags {
+            match lower(flag) {
+                "\\seen" => bits |= 1
+                "\\flagged" => bits |= 2
+                "\\draft" => bits |= 4
+                "\\answered" => bits |= 128
+                _ => if !flag.starts_with("\\") { keywords.push(flag.clone()) }
+            }
+        }
+        snapshot.items.push(Incoming {
+            folder: folder.name.clone()
+            key: "$validity:$uid"
+            uid: move uid
+            internal_date: enclosed(row.line, "INTERNALDATE \"", "\"")
+            flags: bits
+            keywords: move keywords
+            raw: row.literal
+        })
+    }
+    .Ok(())
+}
+
+pub fn Imap.snapshot(mut s: Imap) -> Result<Snapshot, str> needs { Platform } {
+    let folders = s.folders()?
+    let snapshot = Snapshot {}
+    for f in folders { s.fetch(f, mut snapshot)? }
+    snapshot.folders = move folders
+    .Ok(move snapshot)
+}
+
+test "modified UTF-7 round trips ampersands and Unicode folder names" {
+    provide { Platform } {
+        assert folder_encode("R&D") == "R&-D"
+        assert folder_encode("Café") == "Caf&AOk-"
+        assert folder_decode(folder_encode("東京/Été &")) == "東京/Été &"
+    }
+}
+
+pub fn Imap.idle(mut s: Imap) -> Result<str, str> needs { Platform } {
+    if !s.caps.contains("IDLE") { return .Err("IMAP IDLE unavailable") }
+    let _ = s.select("INBOX")?
+    let tag = s.tag()
+    s.socket.write_line("$tag IDLE")?
+    if !s.socket.line()?.starts_with("+") { return .Err("IDLE refused") }
+    .Ok(move tag)
+}

@@ -1,0 +1,199 @@
+namespace mxr
+
+priv fn resolve_interval(p: Moment,now: TimeCandidate,zone: str) -> Result<TimeCandidate,str> needs { Platform } {
+    let wall=now.local
+    let elapsed:i64=0
+    for (n,unit) in p.durations {
+        if n<=0 { return .Err("in_past") }
+        match unit {
+            "m" => elapsed+=n*60
+            "h" => elapsed+=n*3600
+            "d" => wall+=n*86400
+            "w" => wall+=n*604800
+            "mo" => {
+                let days=date_days(wall)
+                if days<std.time.CIVIL_MIN_DAY || days>std.time.CIVIL_MAX_DAY { return .Err("out_of_range") }
+                let date=std.time.civil_from_days(days)
+                let later=std.time.add_months_checked(date,n) ?? return .Err("out_of_range")
+                wall+=(std.time.days_from_civil(later)-days)*DAY_SECONDS
+            }
+            _ => return .Err("unrecognized")
+        }
+        if wall+elapsed>LAST_SECOND { return .Err("out_of_range") }
+    }
+    let c=if wall==now.local { now.clone() } else { local_candidate(zone,wall)? }
+    c.at+=elapsed
+    c.local=c.at+zone_offset(zone,c.at)?
+    .Ok(move c)
+}
+
+priv fn requested_day(p: Moment,today: i64,h: Hours) -> Result<i64,str> {
+    if today<std.time.CIVIL_MIN_DAY || today>std.time.CIVIL_MAX_DAY { return .Err("out_of_range") }
+    let current=std.time.civil_from_days(today)
+    match p.mode {
+        "" | "today" => .Ok(today)
+        "tomorrow" => .Ok(today+1)
+        "date" => .Ok(date_days(p.literal))
+        "specific" => {
+            let start=if p.year>0 { p.year } else { current.year.to_i64() }
+            for offset in 0..8 {
+                if p.year>0 && offset>0 { break }
+                let year=start+offset.to_i64()
+                let date=std.time.parse_date("$year-${two_digits(p.month)}-${two_digits(p.day)}") ?? continue
+                let day=std.time.days_from_civil(date)
+                if p.year>0 || day>=today { return .Ok(day) }
+            }
+            .Err("invalid_date")
+        }
+        "month" => {
+            let first=std.time.Date {year:current.year,month:current.month,day:1}
+            let later=std.time.add_months_checked(first,1) ?? return .Err("invalid_date")
+            .Ok(std.time.days_from_civil(later))
+        }
+        _ => {
+            let target=match p.mode {
+                "week" => 1i64
+                "weekend" => h.day
+                "eow" => 5i64
+                _ => p.day
+            }
+            let delta=(target-((today+4)%7)+7)%7
+            if delta==0 && p.mode!="eow" { return .Ok(today+7) }
+            .Ok(today+delta)
+        }
+    }
+}
+
+priv fn time_options(p: Moment,h: Hours,mut implied: Vec<str>) -> Result<Vec<i64>,str> {
+    if p.clock>=0 {
+        if !p.ambiguous { return .Ok([p.clock]) }
+        let morning=p.clock%43200
+        let evening=morning+43200
+        if p.period=="morning" { return .Ok([morning]) }
+        if !p.period.is_empty() { return .Ok([evening]) }
+        implied.push("meridiem")
+        if morning>=8*3600 { return .Ok([morning,evening]) }
+        return .Ok([evening,morning])
+    }
+    implied.push("time")
+    let hour=match p.period {
+        "morning" => h.morning
+        "afternoon" => 14i64
+        "" => match p.mode {
+            "" | "today" => return .Err("needs_time")
+            "weekend" => h.weekend
+            "weekday" => if p.day==6 || p.day==0 { h.weekend } else { h.morning }
+            "eow" => 17i64
+            _ => h.morning
+        }
+        _ => h.evening
+    }
+    .Ok([hour*3600])
+}
+
+priv fn choice_list(mut p: Moment,now: TimeCandidate,h: Hours,zone: str) -> Result<Vec<TimeCandidate>,str> needs { Platform } {
+    if !p.durations.is_empty() { return .Ok([resolve_interval(p,now,zone)?]) }
+    if p.mode=="absolute" || p.mode=="local" {
+        let c=if p.mode=="local" { local_candidate(zone,p.literal)? } else { TimeCandidate { at:p.literal,local:p.literal+zone_offset(zone,p.literal)? } }
+        if c.at<=now.at { p.past=describe_time(c.local); return .Err("in_past") }
+        return .Ok([move c])
+    }
+    let implied: Vec<str> = []
+    if p.mode.is_empty() { implied.push("date") }
+    if p.mode=="specific" && p.year==0 { implied.push("year") }
+    let clocks=time_options(p,h,mut implied)?
+    let start=requested_day(p,date_days(now.local),h)?
+    let choices: Vec<TimeCandidate> = []
+    for clock in clocks {
+        let wall=start*DAY_SECONDS+clock
+        let c=local_candidate(zone,wall)?
+        if c.at<=now.at {
+            if p.past.is_empty() { p.past=describe_time(wall) }
+            if p.mode.is_empty() { wall+=DAY_SECONDS }
+            else if p.mode=="eow" { wall+=604800 }
+            else if p.mode=="specific" && p.year==0 { wall=requested_day(p,start+1,h)?*DAY_SECONDS+clock }
+            else { continue }
+            c=local_candidate(zone,wall)?
+        }
+        c.implied=implied.clone()
+        if c.at>now.at { choices.push(move c) }
+    }
+    if choices.is_empty() { return .Err("in_past") }
+    .Ok(move choices)
+}
+
+priv fn describe_time(t: i64) -> str needs { Platform } {
+    "${format_date(t,7).replace("  "," ")}, ${format_date(t,10)}"
+}
+
+priv fn time_spans(p: Moment) -> str {
+    if p.index==0 || p.index>p.ends.len() { return "[]" }
+    "[{\"start\":${p.start},\"end\":${p.ends[p.index-1]}}]"
+}
+
+priv fn describe_choices(input: str,p: Moment,now: TimeCandidate,choices: Vec<TimeCandidate>) -> str needs { Platform } {
+    let rows: Vec<str> = []
+    let same=choices.len()==1 || date_days(choices[0].local)==date_days(choices[1].local)
+    let description=""
+    for c in choices {
+        let local=format_date(c.local,0)
+        let iso="${local[0..local.len()-1]}${offset_text(c.local-c.at)}"
+        let clock=format_date(c.local,10)
+        let date=format_date(c.local,7).replace("  "," ")
+        if local[0..4]!=format_date(now.local,0)[0..4] { date.push(" ${local[0..4]}") }
+        let label=if same { clock.clone() } else { format_date(c.local,9).replace("  "," ") }
+        if rows.is_empty() { description="$date, $clock" }
+        rows.push(object([field("at",format_date(c.at,0)),field("local",iso),field("label",label),field("date_label",date),field("time_label",clock),
+            field("relative_label",relative_time(c,now)),"\"implied\":${std.json.encode(c.implied)}","\"note\":${optional_string(c.note)}"]))
+    }
+    object([field("input",input),field("at",format_date(choices[0].at,0)),field("description",description),"\"spans\":${time_spans(p)}","\"choices\":${array(rows)}"])
+}
+
+priv fn time_error(kind: str,p: Moment) -> str {
+    let token=if kind=="conflict" || kind=="unrecognized" { p.words.get_cloned(p.index) ?? "" } else { "" }
+    let past=if p.past.is_empty() { "That time" } else { p.past.clone() }
+    let message=match kind {
+        "empty" => "Type a time, like \"tomorrow 9am\" or \"in 2h\"."
+        "conflict" => "\"$token\" clashes with an earlier part. Give one day and one time, like \"fri 3pm\"."
+        "needs_time" => "Add a time, like \"today 5pm\" or \"in 2h\"."
+        "invalid_date" => "That date doesn't exist. Try \"fri 3pm\" or \"in 2d\"."
+        "in_past" => "$past has already passed. Try \"tomorrow 9am\" or \"in 2h\"."
+        "out_of_range" => "That's further ahead than mxr can schedule. Try a nearer time, like \"in 2w\"."
+        _ => "Didn't catch \"$token\". Try \"fri 3pm\" or \"in 2d\"."
+    }
+    object([field("kind",kind),field("message",message),"\"token\":${optional_string(token)}","\"understood\":${time_spans(p)}"])
+}
+
+priv fn resolve_time(input: str,zone: str,stamp: i64,h: Hours) -> Result<str,str> needs { Platform } {
+    let p=Moment {}
+    let now=TimeCandidate {at:stamp,local:stamp+zone_offset(zone,stamp)?}
+    let resolution="null"
+    let error="null"
+    if parse_moment(mut p,input) is .Err(kind) { error=time_error(kind,p) }
+    else {
+        match choice_list(mut p,now,h,zone) {
+            .Ok(items) => resolution=describe_choices(input,p,now,items)
+            .Err(kind) => error=time_error(kind,p)
+        }
+    }
+    .Ok(data("ResolvedTime","\"input\":${quote(input)},\"resolution\":$resolution,\"error\":$error"))
+}
+
+priv fn datetime_seconds(s: str) -> Result<i64,str> {
+    let stamp=std.time.parse_rfc3339(s) ?? return .Err("Expected an RFC 3339 timestamp")
+    .Ok(stamp.ns/1000000000)
+}
+
+priv fn preview_time(h: Hours,req: std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let now=arg(req,"now")
+    let stamp=if now.is_empty() { Platform.seconds() } else { datetime_seconds(now)? }
+    resolve_time(arg(req,"input"),arg(req,"time_zone"),stamp,h)
+}
+
+priv fn scheduled_time(value: str,h: Hours) -> Result<i64,str> needs { Platform } {
+    let raw=resolve_time(value,"",Platform.seconds(),h)?
+    let doc=std.json.Cursor.new(raw)
+    if (doc.opt_field("error") ?? return .Err("Invalid time")) is .Some(error) { return .Err(arg(error,"message")) }
+    let resolution=doc.field("resolution") ?? return .Err("Missing time")
+    datetime_seconds(arg(resolution,"at"))
+}

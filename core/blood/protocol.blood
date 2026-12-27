@@ -1,0 +1,299 @@
+namespace mxr
+
+priv const PROTOCOL: u64 = 41
+priv const MIN_PROTOCOL: u64 = 36
+
+priv fn arg(c: std.json.Cursor, key: str) -> str {
+    c.str_or(key, "") ?? ""
+}
+
+priv fn numeric(c: std.json.Cursor, key: str, fallback: u64) -> u64 {
+    c.u64_or(key, fallback) ?? fallback
+}
+
+priv fn opt(c: std.json.Cursor, key: str) -> bool {
+    c.bool_or(key, false) ?? false
+}
+
+priv fn field_json(c: std.json.Cursor, key: str) -> str {
+    let field = c.field(key) ?? return "null"
+    let bytes = field.raw() ?? return "null"
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn strings(c: std.json.Cursor, key: str) -> Vec<str> {
+    let field = c.field(key) ?? return []
+    field.decode<Vec<str>>() ?? []
+}
+
+priv fn object(items: Vec<str>) -> str { "{${std.text.join(items, ",")}}" }
+
+priv fn array(items: Vec<str>) -> str { "[${std.text.join(items, ",")}]" }
+
+priv fn field(key: str, value: str) -> str { "${quote(key)}:${quote(value)}" }
+
+priv fn data(kind: str, fields: str) -> str {
+    if fields.is_empty() { return "{\"kind\":${quote(kind)}}" }
+    "{\"kind\":${quote(kind)},$fields}"
+}
+
+priv fn payload(kind: str, key: str, raw: str) -> str {
+    data(kind, "${quote(key)}:$raw")
+}
+
+priv fn reply(id: u64, result: Result<str, str>) -> str {
+    let body = match result {
+        .Ok(value) => "\"status\":\"Ok\",\"data\":$value"
+        .Err(reason) => {
+            let (code,message)=workspace_error(reason)
+            let kind=if code.starts_with("workspace_") || code=="protocol_mismatch" { "invalid_request" } else { code.clone() }
+            let retry=contains_any(lower(message),["timeout","temporar","rate limit","unavailable","connection"])
+            "\"status\":\"Error\",\"kind\":\"$kind\",\"code\":\"$code\",\"retryable\":$retry,\"message\":${quote(message)}"
+        }
+    }
+    "{\"id\":$id,\"source\":\"daemon\",\"payload\":{\"type\":\"Response\",$body}}"
+}
+
+priv fn identity() -> str needs { Platform } {
+    "\"daemon_pid\":${Platform.pid()},\"protocol_version\":$PROTOCOL,\"daemon_version\":\"0.6.402\",\"daemon_build_id\":\"blood\""
+}
+
+priv fn status_data(e: Engine) -> Result<str, str> needs { Platform } {
+    let names: Vec<str> = []
+    for a in e.cfg.accounts { names.push(a.name.clone()) }
+    let count = e.db.count("", "")?
+    let elapsed = std.num.max(Platform.seconds() - e.started, 0i64)
+    .Ok(data("Status", "${identity()},\"accounts\":${std.json.encode(names)},\"total_messages\":$count,\"uptime_secs\":$elapsed,\"sync_statuses\":${sync_states(e)?},\"workspace_owner_supported\":true,\"archive_recovery_supported\":true,\"repair_required\":false,\"degraded\":false,\"activity_write_errors\":${e.activity_errors},\"attachment_transfer_supported\":true,\"draft_attachment_upload_supported\":true,\"draft_revision_supported\":true,\"send_outcome_supported\":true,\"feature_health\":${feature_health(e)}"))
+}
+
+priv fn account_list(cfg: Config) -> str {
+    let rows: Vec<str> = []
+    for configured_account in cfg.configured {
+        let a=configured_account.clone()
+        if a.enabled && cfg.index(a.id) is .Ok(i) { a.email=cfg.accounts[i].email.clone() }
+        let active = a.enabled && (a.key == cfg.default_account || (cfg.default_account.is_empty() && cfg.accounts.len() == 1))
+        let identity=object([field("color",a.color),field("tag",a.tag)])
+        let source=if a.enabled { "both" } else { "config" }
+        let smtp = a.send.kind != "none"
+        let imap = a.sync.kind == "imap"
+        let caps = "{\"labels\":true,\"server_search\":false,\"delta_sync\":false,\"push\":$imap,\"batch_operations\":false,\"native_thread_ids\":false,\"supports_send\":$smtp,\"supports_local_drafts\":true,\"supports_server_drafts\":${sync_supported(a)}}"
+        rows.push(object([
+            field("account_id", a.id), field("name", a.name), field("key", a.key), field("email", a.email),
+            field("provider_kind", a.sync.kind), field("sync_kind", a.sync.kind), field("send_kind", a.send.kind),
+            "\"enabled\":${a.enabled}", "\"is_default\":$active", field("source",source),"\"identity\":$identity", "\"editable\":\"full\"", "\"sync\":${endpoint_summary(a.sync)}", "\"send\":${endpoint_summary(a.send)}", "\"capabilities\":$caps"
+        ]))
+    }
+    payload("Accounts", "accounts", array(rows))
+}
+
+priv fn body_data(db: Store, message_id: str) -> Result<str, str> needs { Platform } {
+    let mail = db.mail(message_id)?
+    let attachments: Vec<str> = []
+    for i in 0..mail.attachments.len() {
+        let part = mail.attachments[i]
+        let id = if part.id.is_empty() { stable_id(message_id, "$i")? } else { part.id.clone() }
+        let provider_id = if part.provider_id.is_empty() { "$i" } else { part.provider_id.clone() }
+        let size = if part.reported_size > 0 { part.reported_size } else { part.size_bytes }
+        let disposition = if part.is_inline { "inline" } else { "attachment" }
+        attachments.push(object([
+            field("id", id),field("message_id", message_id),field("provider_id", provider_id),field("filename", part.filename),
+            field("mime_type", part.mime_type),field("disposition", disposition),"\"content_id\":${optional_string(part.content_id)},\"content_location\":${optional_string(part.location)},\"local_path\":null",
+            "\"size_bytes\":$size"
+        ]))
+    }
+    let kind=db.one("SELECT json_extract(envelope,'$.source_kind') FROM messages WHERE id=?",[message_id.clone()])? ?? ""
+    let metadata = wire_metadata(mail,kind=="fake")
+    let body = object([
+        field("message_id",message_id), field("text_plain",mail.plain), "\"text_html\":${optional_string(mail.html)}", "\"attachments\":${array(attachments)}",
+        field("fetched_at",format_date(Platform.seconds(),0)), "\"metadata\":$metadata"
+    ])
+    .Ok(payload("Body","body",body))
+}
+
+
+priv fn resolve_account(e: Engine, selector: str) -> Result<str, str> {
+    if selector.is_empty() { return .Ok("") }
+    let i = e.cfg.index(selector)?
+    .Ok(e.cfg.accounts[i].id.clone())
+}
+
+priv fn dispatch_as(mut e:Engine,req:std.json.Cursor,source:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    authorize_request(e,req,source)?
+    let result=dispatch(mut e,req,source)?
+    if scoped_source(source) { result=profile_reply(e,source,result)? }
+    if e.cfg.chimes.enabled && source!="web" { notify_sound(mut e.chimes,e.cfg.chimes,request_sound(req,result)) }
+    if log_request(e,source,req,result) is .Err { e.activity_errors+=1 }
+    .Ok(move result)
+}
+
+priv fn dispatch(mut e: Engine, req: std.json.Cursor,source:str) -> Result<str, str> needs { Platform, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random,std.sys.Process } {
+    let cmd = arg(req,"cmd")
+    feature_enabled(e.cfg,cmd,req)?
+    if (cmd.contains("Record") && cmd!="RecordReadingEngagement") || cmd=="GetDesk" || cmd=="GetNow" || cmd=="GetModeMembership" { flush_task_records(e)? }
+    let account = resolve_account(e,arg(req,"account_id"))?
+    let id = arg(req,"message_id")
+    if !id.is_empty() && !account.is_empty() && e.db.message(id)?.account_id!=account { return .Err("Message is outside the selected account") }
+    let query = arg(req,"query")
+    let limit = numeric(req,"limit",50)
+    let offset = numeric(req,"offset",0)
+    match cmd {
+        "ListSubscriptions" | "ListStorageBreakdown" | "ListLargestMessages" | "ListStaleThreads" | "ListContactAsymmetry" | "ListContactDecay" | "ListResponseTime" | "Wrapped" | "RefreshContacts" | "RebuildAnalytics" | "GetSenderProfile" | "ListSenders" | "SearchAggregation" => analytics(mut e,req,account)
+        "ListCategories" | "ListCategoryMessages" | "GetCategoryMemberships" | "CreateCategory" | "PreviewCategoryName" | "RenameCategory" | "PreviewCategoryMembership" | "ApplyCategoryMembership" | "UndoCategoryMembership" | "PreviewDeleteCategory" | "DeleteCategory" | "ExplainCategoryMembership" => category_request(e,req,account)
+        "GetRule" | "ListRules" | "ListRuleHistory" | "GetRuleForm" | "UpsertRule" | "UpsertRuleForm" | "DeleteRule" | "DryRunRules" | "ValidateRule" => rule_request(e,req)
+        "RuleCategories" => rule_categories(e,req)
+        "GetMessageKind" => get_message_kind(mut e,id)
+        "RuleTreatment" => rule_treatment(mut e,req)
+        "ListDeliveries" | "GetDelivery" | "ResolveDelivery" | "DismissDelivery" | "ReopenDelivery" | "ScanDeliveries" => delivery_request(mut e,req,account)
+        "ListOneTimeCodes" => list_codes(mut e,account,numeric(req,"limit",10))
+        "SetModeRowSeen" => mark_seen_row(e.db,req,account)
+        "SetUpdateSource" => update_source_setting(e,req,account)
+        "GetUpdatesDigest" => get_digest(mut e,req,account)
+        "SetModeDone" => set_mode_done(mut e,req)
+        "LetGoDigest" => let_go_digest(mut e,req,account)
+        "GetModeMembership" => get_membership(mut e,req)
+        "GetMicrosoftTodoStatus" => .Ok(microsoft_status())
+        "SendTodoToMicrosoft" | "SyncMicrosoftTodos" => microsoft_request(e,req,account)
+        "GetTodoPaymentDetails" => payment_details(e,req)
+        "ResolveTodoSuggestion" | "CorrectTodo" | "UndoTodoCorrection" | "GetTodoCatchup" | "GetTodoRunway" | "ListTodos" | "GetTodo" | "CreateTodo" | "SetTodoState" | "UpdateTodo" | "ScheduleTodo" | "SetTodoCatchup" => todo_request(mut e,req,account)
+        "GetThreadPreviews" => thread_previews(e.db,req)
+        "GetModeGuide" | "SetHintSeen" => guide_request(e.db,cmd,req)
+        "GetKeymap" | "UpdateKeys" => key_request(e.cfg,cmd,req)
+        "ListScreenerQueue" | "ListScreenerDecisions" | "SetScreenerDecision" | "ClearScreenerDecision" => screen_request(e,cmd,req,account)
+        "DismissDeskThreads" | "RestoreDeskThreads" => mark_desk(e.db,strings(req,"thread_ids"),cmd=="RestoreDeskThreads",opt(req,"dry_run"))
+        "GetDesk" => get_desk(mut e,account,req)
+        "ListOwedReplies" => owed_replies(mut e,req,account)
+        "DeferThreads" | "ResolveDeskItems" => desk_action(mut e,req,cmd=="DeferThreads")
+        "ResolveCommitment" | "ReopenCommitment" => change_commitment(e.db,arg(req,"commitment_id"),cmd=="ReopenCommitment")
+        "ListCommitments" => { ensure_asks(mut e,account)?; list_commitments(e.db,account,req) }
+        "RecordPromise" => record_promise(mut e,req)
+        "GetNow" | "GetRail" => now_request(mut e,account,cmd=="GetRail")
+        "GetArrivals" | "ListArrivals" | "GetArrivalModes" => arrival_request(mut e,cmd,req,account)
+        "ClassifyReport" | "ClassifyCompare" => classify_request(mut e,req,account,cmd=="ClassifyCompare")
+        "SetSenderKind" => set_sender_kind(mut e,account,req)
+        "MoveMessage" => move_message(mut e,req)
+        "ListCorrections" => list_corrections(e.db,account,numeric(req,"limit",100))
+        "UndoMove" => undo_move(mut e,field_json(req,"correction_id"))
+        "ListPlace" | "SweepPlace" => place_request(mut e,cmd,account,req)
+        "PinMessages" => pin_messages(e.db,strings(req,"message_ids"),opt(req,"pinned"))
+        "MergePeople" | "SplitPerson" => change_person(e,req,account,cmd=="MergePeople")
+        "ListMergeSuggestions" => .Ok(payload("MergeSuggestions","suggestions",array(merge_suggestions(e.db,account)?)))
+        "ListMessages" => list_messages(mut e,account,req,limit)
+        "GetPerson" => get_person(mut e,req,account)
+        "AckMessage" => acknowledge(mut e,req)
+        "DismissImportance" => dismiss_importance(mut e,req)
+        "ListRecords" => list_records(e,req,account)
+        "GetRecord" => get_record(e.db,req)
+        "DismissRecord" | "FileRecord" | "SetRecordField" | "SetRecordSender" => change_record(mut e,req)
+        "ExportRecords" => export_records(e.db,req,account)
+        "ArchiveAsk" => ask_archive(mut e,req)
+        "AnswerFromRecords" => answer_records(mut e,req,account)
+        "ListRecordSubscriptions" => list_record_subscriptions(e.db,account)
+        "GetReadingEdition" => reading_edition(mut e,account,opt(req,"mark_visit"))
+        "SetReadingLater" => set_reading_later(e.db,req)
+        "RecordReadingEngagement" => reading_engagement(e,req)
+        "SetReadingSource" => reading_preference(e,account,req)
+        "SaveHighlight" => save_highlight(e.db,req)
+        "UpdateHighlight" | "RemoveHighlight" => edit_highlight(e.db,req)
+        "ExportReadingHighlights" => export_highlights(e.db,account)
+        "GetReadingItem" => reading_detail(mut e,arg(req,"item_key"))
+        "FetchArticle" => article_request(e.db,req)
+        "GetMarginaliaStatus" => marginalia_status(e)
+        "SetMarginaliaConnection" => marginalia_connect(mut e,req)
+        "SendReadingToMarginalia" => marginalia_send(e,req)
+        "SyncMarginaliaHighlights" => mirror_all(e.db,current_marginalia(e.cfg)?,arg(req,"item_key"),false,e.data_dir)
+        "ClassifyEval" => classify_eval(e.db,account,arg(req,"set"))
+        "GetRelationshipProfile" | "RebuildRelationshipProfile" | "RebuildRelationshipProfiles" => relationship_request(mut e,req,cmd,account)
+        "GetUserVoice" | "RebuildUserVoice" => voice_request(e.db,account,cmd=="RebuildUserVoice")
+        "WatchCadence" | "UnwatchCadence" | "ListCadenceWatch" | "ListCadenceDrift" => cadence_request(e.db,req,cmd,account)
+        "SendTimeRecommendation" => send_time(e.db,req,account)
+        "FindExpert" | "SuggestCollaborators" => expert_request(e,req,account,cmd=="FindExpert")
+        "GetThreadContext" => thread_context(mut e,arg(req,"thread_id"))
+        "GetThreadBriefing" | "GetRecipientBriefing" => briefing_request(mut e,req,account,cmd)
+        "HumanizerScore" | "HumanizerRewrite" => humanize_request(mut e,req,cmd)
+        "GetLlmStatus" | "GetLlmConfig" | "UpdateLlmConfig" | "SetLlmKey" | "RemoveLlmKey" | "ReloadLlmConfig" | "GetAssistantAvailability" | "GetAssistantModels" | "SetAssistantModel" | "GetComposeModels" => language_request(mut e,req)
+        "SummarizeThread" => summary_request(mut e,req)
+        "TriageSearch" => triage_search(mut e,req,query,account,limit,offset)
+        "DetectPromises" => detect_promises(mut e,req)
+        "ExtractDraftCommitments" => extract_draft_commitments(mut e,req)
+        "GetDecision" | "ListDecisionLog" | "RebuildDecisionLog" => decision_request(mut e,req,account)
+        "DraftCompose" => compose_draft_request(mut e,req)
+        "DraftRefine" => refine_draft_request(mut e,req)
+        "ComposeAssist" => compose_assist(mut e,req)
+        "ApplyComposeProposal" => apply_proposal(mut e,req)
+        "DraftEval" => draft_replay(mut e,req)
+        "DraftEvalQuick" => quick_eval(mut e)
+        "ExplainEntity" => whois_request(e,req,account)
+        "GetThreadGist" => thread_gist(mut e,req)
+        "GetThreadGists" => thread_gists(mut e,req)
+        "GetNotificationChimes" | "UpdateNotificationChimes" | "PatchNotificationChimes" | "PreviewNotificationChime" => chime_request(mut e,req)
+        "ListCompanionApps" | "InstallCompanionApp" => companion_request(mut e,req)
+        "ListEvents" | "CountEvents" | "GetLogs" | "ListEventCategories" | "PurgeHistory" => event_request(e,req)
+        "CompactStore" => compact(e,req)
+        "RecomputeLinkCounts" | "RebuildSearchIndex" => rebuild_mail(e.db,cmd=="RebuildSearchIndex",opt(req,"dry_run"))
+        "GetDoctorReport" => .Ok(payload("DoctorReport","report",doctor(e)?))
+        "GenerateBugReport" => bug_report(e,req)
+        "ListActivity" | "CountActivity" | "ActivityStats" | "ExportActivity" | "RedactActivity" | "PruneActivity" | "PauseActivity" | "ResumeActivity" | "ListSavedActivityFilters" | "GetSavedActivityFilter" | "UpsertSavedActivityFilter" | "DeleteSavedActivityFilter" => activity_request(mut e,req)
+        "ListSnoozed" | "Snooze" | "Unsnooze" => snooze_request(mut e,req,account)
+        "SetReplyLater" | "ListReplyQueue" | "SetAutoReminder" | "CancelAutoReminder" => reply_request(e,req,account)
+        "ScheduleSend" | "CancelScheduledSend" | "ListScheduledSends" => schedule_request(e,req,account)
+        "ResolveTime" => preview_time(e.cfg.hours,req)
+        "Ping" => .Ok(data("Pong",""))
+        "Shutdown" => { e.shutdown=true; .Ok(data("Ack","")) }
+        "GetEventChanges" => {
+            let since: Option<str> = if field_json(req,"since") == "null" { .None } else { .Some(arg(req,"since")) }
+            .Ok(changes(e.journal,since,numeric(req,"limit",256),true))
+        }
+        "GetDaemonIdentity" => .Ok(data("DaemonIdentity",identity()))
+        "GetCalDavStatus" => dav_status(e)
+        "SetCalDavConnection" => dav_connection(mut e,req)
+        "PushCalendarEventCalDav" | "DeleteCalendarEventCalDav" => dav_write(e,req)
+        "GetInvite" | "ListInvites" | "ListCalendarEvents" | "ExportCalendarIcs" | "BackfillCalendarInvites" | "RespondInvite" | "PrepareInviteResponse" | "MarkInviteAnswered" => invite_request(mut e,req,account)
+        "GetStatus" => status_data(e)
+        "GetFreshness" => freshness(e,account,numeric(req,"limit",5))
+        "GetArchiveWorkspace" => .Ok(payload("ArchiveWorkspace","workspace",e.workspace))
+        "DiscoverAccountSettings" => discover_account(arg(req,"email"))
+        "ListAccounts" => .Ok(account_list(e.cfg))
+        "ListAccountsConfig" | "UpsertAccountConfig" | "SetAccountIdentity" | "SetDefaultAccount" | "TestAccountConfig" | "DisableAccountConfig" | "RemoveAccountConfig" | "RepairAccountConfig" => account_operations(mut e,req)
+        "PrepareReply" | "PrepareForward" | "EnsureReplyDraft" | "SetReplyDraftAudience" => reply_context(e,req,account)
+        "GetSendOutcome" | "RecoverSendOutcome" => get_submission(e,req,account)
+        "ListDraftSyncStatuses" | "GetDraftSyncStatus" | "RetryDraftSync" | "ResolveDraftConflict" | "ListOrphanedDrafts" | "ResetOrphanedDraft" => draft_management(mut e,req,account)
+        "SendDraft" | "SaveDraft" | "SaveDraftToServer" | "UpdateDraft" | "DeleteDraft" | "SendStoredDraft" | "GetDraft" | "ListDrafts" | "PreviewDraft" | "CheckDraftSafety" => draft_action(mut e,req,account)
+        "PreviewArchive" | "SubmitArchive" | "GetArchiveOperation" => archive_action(mut e,req,source)
+        "ListLabels" => {
+            if account.is_empty() && !opt(req,"all_accounts") && !e.cfg.accounts.is_empty() { account=e.cfg.accounts[e.cfg.index("")?].id.clone() }
+            labels(e,account)
+        }
+        "SystemMailboxCounts" => system_counts(e,account)
+        "CreateLabel" | "RenameLabel" | "DeleteLabel" => folder_action(mut e,req,account)
+        "ListJobs" | "GetJob" | "StartMutationJob" | "StartSelectionJob" | "PreviewSelection" => jobs(mut e,req,account)
+        "UndoPreview" | "UndoMutation" => undo(mut e,req)
+        "Mutation" | "SetKeywords" | "SetFlags" => mutate(mut e,req,account)
+        "PreviewDraftAttachment" | "BeginDraftAttachment" | "WriteDraftAttachmentChunk" | "FinalizeDraftAttachment" => attachment_upload(e,req,account)
+        "ReadInlineImage" | "GetHtmlImageAssets" => image_assets(e,req)
+        "GetAttachmentTransferMetadata" | "ReadAttachmentChunk" => attachment_data(e.db,req)
+        "SyncNow" | "SyncAll" | "PreviewSyncAll" | "GetSyncStatus" => sync_request(mut e,req,account,source)
+        "Search" => execute_search(e,req,query,account,limit,offset)
+        "Count" => {
+            let total = e.db.count(query,account)?
+            .Ok(payload("Count","count","$total"))
+        }
+        "ListEnvelopes" | "ListThreads" => mail_page(e,req,account,limit,offset)
+        "ListBodies" => body_page(e.db,req)
+        "ListEnvelopesByIds" => {
+            let items: Vec<Envelope> = []
+            for key in strings(req,"message_ids") { items.push(e.db.message(key)?) }
+            .Ok(payload("Envelopes","envelopes",wire_envelopes(items)))
+        }
+        "GetEnvelope" => .Ok(payload("Envelope","envelope",wire_envelope(e.db.message(id)?)))
+        "ExportSearch" | "ExportThread" => export_data(e.db,req,account)
+        "GetBody" => body_data(e.db,id)
+        "GetHeaders" => .Ok(header_data(e.db.mail(id)?.headers))
+        "Unsubscribe" | "PlanUnsubscribe" => unsubscribe_request(e,req,account)
+        "UnsubscribePurge" | "CommitUnsubscribePreview" => purge(mut e,req,account)
+        "GetThread" => get_thread(e,req)
+        "AddAccountAddress" | "ListAccountAddresses" | "ResolveSendFrom" | "RemoveAccountAddress" | "SetPrimaryAccountAddress" => account_addresses(mut e,req,account)
+        "ListSavedSearches" | "ListSavedSearchUnreadCounts" | "CreateSavedSearch" | "DeleteSavedSearch" | "UpdateSavedSearch" | "RunSavedSearch" => saved_search(e,req,account)
+        "ListSignatures" | "ListSignatureDefaults" | "SetSignature" | "DeleteSignature" | "SetSignatureDefault" | "ClearSignatureDefault" | "ResolveSignature" | "ListSnippets" | "SetSnippet" | "DeleteSnippet" => templates(e.db,req,account)
+        _ => .Err("Unsupported command $cmd")
+    }
+}

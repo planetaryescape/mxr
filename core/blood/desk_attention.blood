@@ -1,0 +1,72 @@
+namespace mxr
+
+priv fn greeting_prefix(line:str) -> bool {
+    for term in ["hi","hey","hello","dear","good morning","good afternoon","good evening"] {
+        if line==term || line.starts_with("$term ") || line.starts_with("$term,") { return true }
+    }
+    false
+}
+
+priv fn short_answer(text:str) -> Result<str,str> needs { Platform } {
+    let lines:Vec<str> = []
+    for raw in lower(text).split("\n") { if !raw.trim().is_empty() { lines.push(raw.trim().clone()) } }
+    if lines.len()>1 && greeting_prefix(lines[0]) && sign_words(lines[0]).len()<=4 { let _=lines.remove(0) ?? return .Err("Missing greeting") }
+    while lines.len()>1 {
+        let last=lines[lines.len()-1]
+        let name=substitute("[,.!]+$",last,"")?
+        if !last.starts_with("--") && !(last.starts_with("-") && sign_words(last).len()<=2) && !has_term([move name],["regards","kind regards","best regards","warm regards","best","cheers","thanks","thank you","sincerely","sent from my iphone"]) { break }
+        let _=lines.pop() ?? return .Err("Missing signoff")
+    }
+    .Ok(std.text.join(lines," "))
+}
+
+priv fn closing_letter(text:str,owner_asked:bool) -> Result<bool,str> needs { Platform } {
+    let value=lower(text.trim())
+    if contains_any(value,["no action needed","no action required","no need to reply","no need to respond","no reply needed","no response needed","no reply required","no response required","just fyi","for your information"]) { return .Ok(true) }
+    if !value.contains("?") && (value=="fyi" || starts_any(value,["fyi ","fyi,","fyi:","fyi."])) { return .Ok(true) }
+    let core=short_answer(value)?
+    if core.is_empty() || core.contains("?") { return .Ok(false) }
+    let cues:Vec<str> = ["reminder","follow up","following up","please","could you","can you","would you","let me know","waiting on","any update","need ","share ","send ","check ","still "," but ","however"]
+    let normalized=substitute(r"[^\p{L}\p{N}]+",core," ")?
+    let words=normalized.trim()
+    if words.is_empty() { return .Ok(false) }
+    if words.split(" ").len()<=8 && !contains_any(value,cues) {
+        for prefix in ["thanks","thank you","many thanks","perfect thanks","great thanks","awesome thanks","cool thanks","ok thanks","okay thanks","got it","sounds good","will do","noted","acknowledged","all good","appreciated","much appreciated","cheers","ok","okay","sure thing","no problem","no worries","youre welcome","you are welcome","welcome"] {
+            if words==prefix || words.starts_with("$prefix ") { return .Ok(true) }
+        }
+    }
+    if owner_asked && sign_words(core).len()<=25 && !contains_any(core,cues) {
+        for prefix in ["yes","no","yep","yeah","nope","sure","correct","right","agreed","confirmed","looks good","lgtm","works for me","that works","all set","done"] {
+            if words==prefix || words.starts_with("$prefix ") { return .Ok(true) }
+        }
+    }
+    .Ok(false)
+}
+
+priv fn written_letter(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    .Ok(db.one("SELECT group_concat(json_extract(z.value,'$.text'),char(10)) FROM ask_entries a JOIN json_each(a.assessment,'$.facts.zones') z WHERE a.message=? AND json_extract(z.value,'$.kind')='authored'",[id.clone()])? ?? "")
+}
+
+priv fn followup_attention(db:Store,t:DeskThread,l:DeskLetter,unanswered:u64) -> Result<bool,str> needs { Platform } {
+    if (t.sent is .None && l.written==0) || l.m.flags&1!=0 || l.recipient=="cc" || l.answers.contains("asks_you") { return .Ok(false) }
+    if l.verdict=="closing_acknowledgement" || l.verdict=="no_action" { return .Ok(false) }
+    if l.answers.contains("not_sure") { return .Ok(true) }
+    let text=written_letter(db,l.m.id)?
+    if text.trim().is_empty() { return .Ok(false) }
+    let asked=false
+    if unanswered==1 && t.sent is .Some(i) {
+        let sent=t.letters[i]
+        asked=sent.answers.contains("you_asked_them") || written_letter(db,sent.m.id)?.contains("?")
+    }
+    .Ok(!closing_letter(text,asked)?)
+}
+
+test "short answers close a turn unless they ask for more" {
+    provide { Platform } {
+        assert closing_letter("Hi Matthew,\nYes, Friday works.\nThanks!",true)==.Ok(true)
+        assert closing_letter("Thanks, but can you send it today?",true)==.Ok(false)
+        assert closing_letter("Thanks so much!",false)==.Ok(true)
+        assert closing_letter("Yes, this is the right address",false)==.Ok(false)
+        assert closing_letter("No need to reply. Just keeping you informed.",false)==.Ok(true)
+    }
+}

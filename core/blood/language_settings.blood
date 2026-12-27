@@ -1,0 +1,226 @@
+namespace mxr
+
+priv const MODEL_URL:str="http://localhost:11434/v1"
+
+pub struct ModelService {
+    enabled:bool=false
+    base_url:str=MODEL_URL
+    model:str="qwen2.5:3b-instruct"
+    api_key_env:str=""
+    context_window:u64=8192
+    request_timeout_secs:u64=120
+}
+
+@derive(std.Json,Eq)
+pub struct ModelOverride {
+    enabled:Option<bool> = .None
+    base_url:Option<str> = .None
+    model:Option<str> = .None
+    api_key_env:Option<str> = .None
+    context_window:Option<u64> = .None
+    request_timeout_secs:Option<u64> = .None
+}
+
+pub struct LanguageConfig {
+    base:ModelService=ModelService {}
+    models:Vec<str> = ["gemma4:latest","gpt-6-luna","gpt-5.6-terra","claude-haiku-5-5","claude-sonnet-5-5"]
+    compose_model:str=""
+    overrides:Map<str,ModelOverride> = Map.new()
+    allow_cloud:bool=false
+    has_fallback:bool=false
+    fallback:str=""
+    fallback_window:u64=0
+    endpoints:Vec<ModelService> = []
+    background_secs:u64=45
+    gist_concurrency:u64=1
+    humanize_threshold:u64=70
+    humanize_auto:bool=true
+    humanize_iterations:u64=2
+    humanize_drafts:bool=true
+}
+
+priv fn model_features() -> Vec<str> {
+    ["summarize","relationship_summary","commitments","asks","draft_assist","draft_new","draft_refine","humanize_rewrite","answer_coverage","archive_ask","decision_log","briefing","delivery_extraction","assistant"]
+}
+
+priv fn model_catalogue(ids:Vec<str>) -> Vec<str> {
+    let models:Vec<str> = []
+    for raw in ids {
+        let name=raw.trim()
+        if !name.is_empty() && !models.contains(name) { models.push(name.clone()) }
+    }
+    if models.is_empty() { return LanguageConfig {}.models }
+    move models
+}
+
+priv fn model_url(input:str,key:str) -> Result<str,str> {
+    let url=pay_trim_end(input.trim(),"/")
+    if url.is_empty() { return .Err("$key must not be empty") }
+    let parsed=std.url.parse(url) ?? return .Err("invalid $key: relative URL without a base")
+    if parsed.scheme!="http" && parsed.scheme!="https" { return .Err("$key must use http or https") }
+    if parsed.host.is_empty() || !parsed.userinfo.is_empty() || !header_safe(url) || url.contains("\\") || url.contains(" ") || parsed.fragment is .Some { return .Err("invalid $key") }
+    .Ok(move url)
+}
+
+priv fn model_option(s:str) -> Option<str> {
+    let value=pay_trim_end(s.trim(),"/")
+    if value.is_empty() { return .None }
+    .Some(move value)
+}
+
+priv fn feature_settings(c:std.json.Cursor) -> Result<ModelOverride,str> {
+    let f=ModelOverride {
+        model:model_option(arg(c,"model"))
+        base_url:model_option(arg(c,"base_url"))
+        api_key_env:model_option(arg(c,"api_key_env"))
+    }
+    if field_json(c,"enabled")!="null" { f.enabled=.Some(c.bool_or("enabled",false) ?? return .Err("Invalid llm override enabled")) }
+    if f.base_url is .Some(url) { let _=model_url(url,"llm override base_url")? }
+    if field_json(c,"request_timeout_secs")!="null" {
+        let timeout=numeric(c,"request_timeout_secs",0)
+        if timeout==0 || timeout>9223372036854775807 { return .Err("llm override request_timeout_secs must be greater than 0") }
+        f.request_timeout_secs=.Some(timeout)
+    }
+    if field_json(c,"context_window")!="null" {
+        let window=numeric(c,"context_window",0)
+        if window==0 || window>4294967295 { return .Err("llm override context_window must be greater than 0") }
+        f.context_window=.Some(window)
+    }
+    .Ok(move f)
+}
+
+priv fn fallback_context(c:std.json.Cursor) -> u64 {
+    if field_json(c,"context_window")=="null" { return 0 }
+    let value=numeric(c,"context_window",0)
+    if value==0 { return 4294967296 }
+    value
+}
+
+priv fn language_settings(prev:LanguageConfig,c:std.json.Cursor,update:bool) -> Result<LanguageConfig,str> {
+    let cfg=prev.clone()
+    let service=ModelService {}
+    service.enabled=c.bool_or("enabled",false) ?? return .Err("Invalid llm.enabled")
+    service.base_url=model_url(c.str_or("base_url",MODEL_URL) ?? return .Err("Invalid llm.base_url"),"llm.base_url")?
+    service.model=(c.str_or("model",service.model.clone()) ?? return .Err("Invalid llm.model")).trim().clone()
+    service.api_key_env=arg(c,"api_key_env").trim().clone()
+    service.context_window=numeric(c,"context_window",if update { 0 } else { 8192 })
+    service.request_timeout_secs=numeric(c,"request_timeout_secs",if update { 0 } else { 120 })
+    if service.model.is_empty() { return .Err("llm.model must not be empty") }
+    if service.context_window==0 || service.context_window>4294967295 { return .Err("llm.context_window must be greater than 0") }
+    if service.request_timeout_secs==0 || service.request_timeout_secs>9223372036854775807 { return .Err("llm.request_timeout_secs must be greater than 0") }
+    cfg.base=move service
+    cfg.allow_cloud=opt(c,"allow_cloud_relationship_data")
+    if field_json(c,"models")!="null" {
+        cfg.models=model_catalogue(std.json.decode<Vec<str>>(field_json(c,"models")) ?? return .Err("Invalid llm.models"))
+    }
+    if !update {
+        cfg.compose_model=arg(child_json(c,"compose"),"model").trim().clone()
+        cfg.background_secs=numeric(c,"background_request_timeout_secs",45)
+        cfg.gist_concurrency=std.num.min(8u64,std.num.max(1u64,numeric(c,"gist_concurrency",1)))
+        if field_json(c,"fallback")!="null" {
+            cfg.has_fallback=true
+            let fb=child_json(c,"fallback")
+            cfg.fallback=(fb.str_or("model","gpt-6-luna") ?? "").trim().clone()
+            cfg.fallback_window=fallback_context(fb)
+            for raw in optional_items(fb,"endpoints")? {
+                let endpoint=std.json.Cursor.new(raw)
+                cfg.endpoints.push(ModelService { enabled:true,base_url:arg(endpoint,"base_url").trim().clone(),model:arg(endpoint,"model").trim().clone(),api_key_env:arg(endpoint,"api_key_env").trim().clone(),context_window:fallback_context(endpoint),request_timeout_secs:cfg.base.request_timeout_secs })
+            }
+        }
+    } else {
+        if field_json(c,"compose_model")!="null" { cfg.compose_model=arg(c,"compose_model").trim().clone() }
+        if !cfg.compose_model.is_empty() && !cfg.models.contains(cfg.compose_model) {
+            return .Err("llm.compose.model `${cfg.compose_model}` must be in llm.models: ${std.text.join(cfg.models,", ")}")
+        }
+    }
+    if field_json(c,"overrides")!="null" {
+        let overrides=child_json(c,"overrides")
+        cfg.overrides=Map.new()
+        for feature in model_features() {
+            if field_json(overrides,feature)=="null" { continue }
+            let settings=feature_settings(child_json(overrides,feature))?
+            if settings!=(ModelOverride {}) { cfg.overrides.insert(feature.clone(),move settings) }
+        }
+    }
+    .Ok(move cfg)
+}
+
+priv fn read_language(doc:toml.Value) -> Result<LanguageConfig,str> {
+    let cfg=LanguageConfig {}
+    if doc.get_table("llm") is .Some(table) {
+        let raw=toml.encode_json(table,false)
+        cfg=language_settings(cfg,std.json.Cursor.new(raw),false)?
+    }
+    if doc.get_table("humanizer") is .Some(table) {
+        let raw=toml.encode_json(table,false)
+        let c=std.json.Cursor.new(raw)
+        cfg.humanize_threshold=numeric(c,"score_threshold",70)
+        cfg.humanize_auto=c.bool_or("auto_fix",true) ?? true
+        cfg.humanize_iterations=numeric(c,"max_rewrite_iterations",2)
+        cfg.humanize_drafts=c.bool_or("apply_to_drafts",true) ?? true
+    }
+    .Ok(move cfg)
+}
+
+priv fn model_for(cfg:LanguageConfig,feature:str) -> ModelService {
+    let service=cfg.base.clone()
+    let writing:Vec<str> = ["draft_assist","draft_new","draft_refine","humanize_rewrite"]
+    if !cfg.compose_model.is_empty() && writing.contains(feature) {
+        service.model=cfg.compose_model.clone()
+        return move service
+    }
+    let key=if feature=="asks" && !cfg.overrides.contains("asks") { "commitments" } else { feature.clone() }
+    let f=cfg.overrides.lookup(key) ?? return move service
+    if f.enabled is .Some(value) { service.enabled=value }
+    if f.base_url is .Some(value) { service.base_url=value.clone() }
+    if f.model is .Some(value) { service.model=value.clone() }
+    if f.api_key_env is .Some(value) { service.api_key_env=value.clone() }
+    if f.context_window is .Some(value) { service.context_window=value }
+    if f.request_timeout_secs is .Some(value) { service.request_timeout_secs=value }
+    move service
+}
+
+priv fn language_json(cfg:LanguageConfig) -> str {
+    let base=cfg.base.clone()
+    let overrides:Vec<str> = []
+    for key in model_features() {
+        let value=if cfg.overrides.lookup(key) is .Some(f) { std.json.encode(f) } else { "null" }
+        overrides.push("\"$key\":$value")
+    }
+    let fields:Vec<str> = ["\"enabled\":${base.enabled}",field("base_url",base.base_url),field("model",base.model),"\"models\":${std.json.encode(cfg.models)}",field("api_key_env",base.api_key_env),"\"context_window\":${base.context_window}","\"request_timeout_secs\":${base.request_timeout_secs}","\"allow_cloud_relationship_data\":${cfg.allow_cloud}","\"overrides\":${object(overrides)}"]
+    if !cfg.compose_model.is_empty() { fields.push(field("compose_model",cfg.compose_model)) }
+    object(fields)
+}
+
+priv fn store_language(mut e:Engine,cfg:LanguageConfig) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let change=planned(e.cfg)?
+    let config=language_json(cfg)
+    let c=std.json.Cursor.new(config)
+    for key in ["enabled","base_url","model","api_key_env","models","context_window","request_timeout_secs","allow_cloud_relationship_data"] {
+        change.edits.push(config_value("llm.$key",field_json(c,key)))
+    }
+    if cfg.compose_model.is_empty() { change.edits.push(drop_setting("llm.compose.model")) }
+    else { change.edits.push(config_text("llm.compose.model",cfg.compose_model)) }
+    let overrides=child_json(c,"overrides")
+    for feature in model_features() {
+        let values=child_json(overrides,feature)
+        for key in ["enabled","model","base_url","api_key_env","request_timeout_secs","context_window"] {
+            let raw=field_json(values,key)
+            let path="llm.overrides.$feature.$key"
+            if raw=="null" {
+                if e.cfg.language.overrides.contains(feature) { change.edits.push(drop_setting(path)) }
+            } else { change.edits.push(config_value(path,raw)) }
+        }
+    }
+    let (next,updated)=prepare_config(e,change)?
+    if language_json(next.language)!=config { return .Err("Could not persist the model configuration") }
+    write_profile(std.path.join(e.cfg.directory,"config.toml"),change.config,updated)?
+    e.cfg.language=next.language.clone()
+    e.language.observations=[]
+    e.watch.next=Platform.seconds()+10
+    if model_plan(e.cfg,"relationship_summary").primary.enabled {
+        e.refresh_styles=true
+        for account in e.cfg.accounts { e.db.exec("INSERT OR IGNORE INTO style_dirty VALUES(?)",[account.id.clone()])? }
+    }
+    .Ok(())
+}

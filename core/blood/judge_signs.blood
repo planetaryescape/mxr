@@ -1,0 +1,116 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Relationship {
+    written:bool=false
+    answers:bool=false
+    same:bool=false
+    asks:bool=false
+    addressed:bool=false
+    copied:bool=false
+    repeating:bool=false
+    recipients:u64=0
+}
+
+priv fn cue_present(counts:[u32;28],indices:Vec<u64>) -> bool {
+    for i in indices { if counts[i]>0 { return true } }
+    false
+}
+
+priv fn first_barrier(h:JudgeHeaders,conflict:bool,carried:bool,no_reply:bool,outside:bool,friend:bool,same:bool,trusted:bool,hint:u64,hard:bool,signed:bool,hand:bool,role:bool,silent:bool) -> u64 {
+    if h.auto_reply { return 23 }
+    if conflict { return 47 }
+    if !carried {
+        if h.generated { return 22 }
+        if no_reply { return 24 }
+        if h.notifier { return 21 }
+    }
+    if outside && !friend { return 32 }
+    if h.campaign && !same && !trusted { return 19 }
+    if !carried && (hint==25 || hint==26) { return hint }
+    if !trusted && !same && (hint==27 || hint==28) { return hint }
+    if h.unsubscribe && !same && !trusted && (conflict || hard || !signed && !hand) { return 33 }
+    if role && silent { return 29 }
+    106
+}
+
+priv fn file_features(v:Vocabulary,files:Vec<str>) -> Result<(bool,bool),str> needs { Platform } {
+    let doc=false
+    let named=false
+    for filename in files {
+        let name=std.text.lower(filename)
+        if matching(r"\.(?:pdf|docx?|xlsx?|pptx?|odt|ods|pages|numbers|csv|rtf)$",name)? { doc=true }
+        let cues=cue_counts(v,name.replace("_"," ").replace("-"," ").replace("."," "),true)?
+        if cue_present(cues,[26,3,4]) { named=true }
+    }
+    .Ok((doc,named))
+}
+
+priv fn observe(v:Vocabulary,m:Envelope,h:JudgeHeaders,t:JudgeText,you:Relationship) -> Result<Evidence,str> needs { Platform } {
+    let (local,domain)=pair(lower(m.author.email),"@")
+    let hint=address_hint(local,domain)
+    let role=role_address(local)
+    let no_reply=contains_any(local,judge_no_reply_local_parts())
+    let newsletter=hint==27 || hint==28
+    let subject=std.text.lower(m.subject)
+    let forward=t.forwards || starts_any(subject.trim(),["fw:","fwd:","wg:","tr:","rv:","enc:","i:"])
+    let automatic=h.generated || h.auto_reply
+    let machine=automatic || h.notifier || no_reply || hint!=0 || h.list || h.unsubscribe
+    let written=!t.authored.trim().is_empty()
+    let free=free_mail(domain) && !role && !no_reply && hint==0
+    let same=you.same && !free && !h.refuted
+    let unaddressed=!you.addressed && !you.copied && !same
+    let outside=h.list && !same
+    let friend=free && !h.refuted && (you.written || you.answers)
+    let name=std.text.lower((m.author.name.clone() ?? "").trim().trim_matches("\"").trim_matches("'").trim())
+    let shape=judge_name(name,local,domain)
+    let first=judge_first_name(name,domain)
+    let organization=shape=="organization" || role
+    let signed=shape!="organization" && judge_signed(first,t.authored)
+    let named=!role && !first.is_empty() && word_parts(local,false).contains(first)
+    let bank=transaction_alert(subject)?
+    let bulk=h.service || h.campaign || h.bulk || automatic || h.notifier || no_reply || hint!=0
+    let client_conflict=h.mismatch || h.personal && (bulk || h.one_click && (organization || !signed || t.html_unsubscribe) || t.html_unsubscribe)
+    let reply_conflict=h.reply && !you.answers && !you.written && (h.campaign || h.bulk || h.auto_reply || newsletter || outside || h.one_click && (t.template || t.html_unsubscribe))
+    let conflict=client_conflict || reply_conflict
+    let replies=h.reply && !machine && !conflict && !t.html_unsubscribe &&
+        (you.answers || you.written || written && !organization && !h.service && !h.campaign && !h.bulk || !written && !organization && free)
+    let cues:[u32;28]=[0;28]
+    if !forward && !(replies && you.answers) { cues=cue_counts(v,subject,true)? }
+    let hard=cue_present(t.whole,[11,12,13,14,0,1,9,10]) || cue_present(cues,[0,1,12,13,14,9,10]) || t.billing || bank
+    let commercial=machine || h.service || h.campaign || h.bulk || hard || t.reports || t.total || t.html_unsubscribe || t.whole[16]>0 || cues[16]>0 || you.repeating
+    let silent=!written && !you.written && !h.reply
+    let trusted=you.answers && !h.refuted
+    let hand=!conflict && !hard && !t.reports && !t.total && !t.html_unsubscribe && t.opening[20]>0 && (t.opening[18]>0 || t.opening[19]>0 || signed)
+    let carried=trusted || hand && (t.opening[21]>0 || signed || !h.unsubscribe && !h.campaign && !h.bulk && !h.one_click)
+    let flagged=conflict && !same && !trusted && commercial
+    let evidence=Evidence {}
+    evidence.barred=first_barrier(h,flagged,carried,no_reply,outside,friend,same,trusted,hint,hard,signed,hand,role,silent)
+    evidence.words=word_scores(t.authored,false)
+    if !forward {
+        let extra=word_scores(subject,true)
+        for i in 0..5 { evidence.words[i]+=extra[i] }
+    }
+    let personal=h.personal && !conflict && !t.html_unsubscribe && !(!you.written && !trusted && !same && (t.reports || you.repeating || role && t.whole[16]>0))
+    let known=you.written && !h.refuted
+    let several=you.recipients>1
+    let report=several && word_parts(subject,false).contains("report") && contains_any(t.authored,["attached","report below","report is available"])
+    let inform=!t.billing && !you.asks && (t.informs && (several || !h.reply) || report)
+    let (document,named_file)=file_features(v,m.filenames)?
+    let asks=cue_present(t.opening,[18,24]) && !machine && !flagged && (you.written || trusted || signed)
+    let minted=matching(r"(?:[^0-9]*[0-9]){6}",local)?
+    let tag=unaddressed && matching(r"^\s*(?:re:\s*)?(?:fw:\s*)?(?:fwd:\s*)?(?:aw:\s*)?\[(?=[^\]]{2,24}\])[^\]]*\p{L}",subject)?
+    let flags:[bool;50]=[
+        personal,free && !h.refuted,known && !organization,known && organization,trusted,replies,same,you.asks,named && shape!="organization" && !h.refuted,signed,
+        forward && !h.unsubscribe && !no_reply && !flagged,t.brief && !flagged,shape=="person",shape=="via",shape=="organization",minted && !free,unaddressed,tag,h.service,h.campaign,
+        h.transactional,h.notifier,automatic,h.auto_reply,no_reply,hint==25,hint==26,hint==27,hint==28,role,
+        you.repeating && !you.written,outside && h.post,outside,h.unsubscribe && !same,h.one_click && !same,h.bulk && !same,bank,t.billing && !you.asks,inform,t.links>=3,
+        t.reports && !(you.asks && replies),t.whole[11]>0,t.whole[16]>0,t.total,document,named_file,asks,flagged,t.template,t.html_unsubscribe
+    ]
+    for i in 0..50 { if flags[i] { evidence.counts[i]=1 } }
+    for i in 0..28 {
+        evidence.counts[50+i]=std.num.min(cues[i],2u32)
+        evidence.counts[78+i]=std.num.min(t.opening[i],3u32)
+    }
+    .Ok(move evidence)
+}

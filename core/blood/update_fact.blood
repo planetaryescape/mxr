@@ -1,0 +1,144 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct UpdateTracker {
+    kind:str=""
+    key:str=""
+    state:str=""
+    outcome:str=""
+}
+
+@derive(std.Json)
+priv struct UpdateFact {
+    key:str=""
+    name:str=""
+    template:str=""
+    text:str=""
+    origin:str="subject"
+    numbers:Vec<QuotedNumber> = []
+    signal:str=""
+    alert:str=""
+    window:UpdateWindow=UpdateWindow {}
+    code:str=""
+    expires:i64=0
+    read:bool=false
+    tracker:UpdateTracker=UpdateTracker {}
+    link:str=""
+    title:str=""
+    host:str=""
+}
+
+priv fn tracked_update(subject:str) -> Result<UpdateTracker,str> needs { Platform } {
+    let found=captures(FACT_STATE,subject,0)?
+    if found.is_empty() { return .Ok(UpdateTracker {}) }
+    let state=lower(found[0])
+    let outcome=match state {
+        "passed" | "succeeded" | "successful" | "success" | "fixed" | "green" | "completed" | "resolved" | "recovered" => "good"
+        "failed" | "failing" | "failure" | "broken" | "errored" | "red" | "investigating" | "identified" => "bad"
+        _ => if state.starts_with("still") { "bad" } else { "progress" }
+    }
+    let kind=if matching(FACT_INCIDENT,subject)? { "incident" }
+        else if outcome!="progress" && matching(FACT_BUILD,subject)? { "build" }
+        else { return .Ok(UpdateTracker {}) }
+    let masked=substitute(FACT_STATE,subject,"<state>")?
+    .Ok(UpdateTracker {key:update_template(stripped_subject(masked)?)?,kind:move kind,state:move state,outcome:move outcome})
+}
+
+priv fn payment_failed(text:str) -> Result<bool,str> needs { Platform } {
+    if matching(FACT_PAYMENT_FAILED_DIRECT,text)? { return .Ok(true) }
+    for (_,end) in match_ranges(FACT_PAYMENT_FAILED_SUBJECT,text,text.len())? {
+        let rest=text[end..text.len()].clone()
+        let step=0u64
+        for (i,c) in rest.char_indices() {
+            let prev=character_before(rest,i)
+            if i==0 || !std.text.is_alphanumeric(prev) && prev!='_' {
+                if matching(FACT_PAYMENT_FAILED_VERB,rest[i..rest.len()].clone())? { return .Ok(true) }
+            }
+            if c=='\n' || step==40 { break }
+            step+=1
+        }
+    }
+    .Ok(false)
+}
+
+priv fn alert_reason(alert:str) -> str {
+    match alert {
+        "sign_in" => "new sign-in alert"
+        "payment_failed" => "failed payment"
+        "delivery_exception" => "delivery problem"
+        _ => ""
+    }
+}
+
+priv fn update_text(mut f:UpdateFact,cleaned:str,line:str) -> Result<(),str> needs { Platform } {
+    if !line.is_empty() && (cleaned.is_empty() || matching(FACT_GENERIC,cleaned)?) {
+        f.text=line.clone()
+        f.origin="body"
+    } else if cleaned.is_empty() { f.text="(no subject)" }
+    else if !f.tracker.kind.is_empty() && !std.text.lower(cleaned).contains(f.tracker.state) {
+        f.text=fact_clip("${capitalise(f.tracker.state)}: $cleaned",140)
+    } else { f.text=fact_clip(cleaned,140) }
+    f.numbers=quoted_numbers(f.text)?
+    if f.origin=="subject" && !line.is_empty() {
+        for number in quoted_numbers(line)? {
+            if f.numbers.len()>=6 { break }
+            let existing=false
+            for q in f.numbers { if q.raw==number.raw { existing=true; break } }
+            if !existing { f.numbers.push(number.clone()) }
+        }
+    }
+    .Ok(())
+}
+
+priv fn update_fact(book:Lexicon,m:Envelope,mail:Mail,received:i64) -> Result<UpdateFact,str> needs { Platform } {
+    let f=UpdateFact {}
+    f.key=source_key(m.author.email,list_identifier(mail),m.subject)?
+    f.name=update_name(m.author.name.clone() ?? "",m.author.email,f.key)
+    f.host=sender_host(m.author.email)
+    f.tracker=tracked_update(m.subject)?
+    let stripped=stripped_subject(m.subject)?
+    let cleaned=fact_subject(stripped,f.name)
+    f.template=update_template(stripped)?
+    let body=if mail.plain_from_html || mail.plain.trim().is_empty() {
+        visible_page(mail.html,mail.html.len()).text.clone()
+    } else { judge_authored(mail.plain) }
+    f.read=!mail.plain.is_empty() || !mail.html.is_empty()
+    let line=informative_line(body)?
+    if line.is_empty() { line=informative_line(m.snippet)? }
+    update_text(mut f,cleaned,line)?
+    let found=message_code(book,m,mail,received)?
+    f.window=update_window(cleaned,line,received)?
+    if !found.code.is_empty() {
+        f.code=found.code.clone()
+        f.expires=found.life.until
+        if f.window.kind.is_empty() || f.window.kind=="code" { f.window=found.life.clone() }
+    }
+    if payment_failed("$cleaned\n$line")? { f.alert="payment_failed" }
+    else if f.window.kind=="sign_in" { f.alert="sign_in" }
+    if !f.alert.is_empty() { f.signal="needs_you" }
+    else {
+        if f.tracker.outcome=="bad" || f.tracker.kind.is_empty() && matching(FACT_ANOMALY,cleaned)? { f.signal="anomaly" }
+        let link=fact_link(body)?
+        if !matching(FACT_MONEY_LINK,link)? { f.link=move link }
+    }
+    let brand=branded_name(f.name,f.host)
+    f.title=match f.alert {
+        "sign_in" => "Check new sign-in to $brand"
+        "payment_failed" => "Fix failed payment to $brand"
+        "delivery_exception" => "Check delivery from $brand"
+        _ => fact_clip("Check $brand: ${f.text}",120)
+    }
+    .Ok(move f)
+}
+
+test "a source template keeps the topic while masking dates, counts and quoted IDs" {
+    provide { Platform } {
+        assert stripped_subject("RE: [acme/api] Alert: Your week") is .Ok("Your week")
+        assert update_template("Your week: 3 runs, 21.3 km") is .Ok("your week: <n> runs, <n> km")
+        assert update_template("Report for “East” on October 3, 2026") is .Ok("report for <q> on <date>")
+        assert informative_line("Hello Ella,\n\nView in browser\nYour bill is ready.\n# Regards,") is .Ok("Your bill is ready.")
+        assert payment_failed("Your payment was declined") is .Ok(true)
+        assert payment_failed("Your transfer succeeded\nThe build failed") is .Ok(false)
+        assert tracked_update("Run failed: CI - main") is .Ok(t) && t.kind=="build" && t.outcome=="bad"
+    }
+}

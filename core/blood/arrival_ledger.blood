@@ -1,0 +1,82 @@
+namespace mxr
+
+priv fn arrival_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS synced_accounts(account TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS arrival_ledger(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,first_seen INTEGER NOT NULL,home TEXT,note TEXT)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS arrival_window ON arrival_ledger(first_seen,message)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mode_corrections(id INTEGER PRIMARY KEY AUTOINCREMENT,account TEXT NOT NULL,scope TEXT NOT NULL,message TEXT NOT NULL,sender TEXT NOT NULL,before_mode TEXT NOT NULL,after_mode TEXT NOT NULL,rule TEXT,source TEXT NOT NULL,created INTEGER NOT NULL,prior TEXT NOT NULL,undone INTEGER)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS corrected_message ON mode_corrections(message,undone)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS corrected_sender ON mode_corrections(account,sender,created)",[])?
+    record_schema(db)?
+    let live="EXISTS(SELECT 1 FROM synced_accounts WHERE account=new.account)"
+    let date="unixepoch(new.date)"
+    db.exec("CREATE TABLE IF NOT EXISTS live_arrivals(id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS record_live_arrival AFTER INSERT ON messages WHEN $live AND (json_extract(new.envelope,'$.flags')&8)=0 BEGIN INSERT INTO live_arrivals(id) VALUES(new.id) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS arrival_on_insert AFTER INSERT ON messages WHEN (json_extract(new.envelope,'$.flags')&8)=0 AND ($live OR $date>=unixepoch()-2592000) BEGIN INSERT INTO arrival_ledger(message,first_seen) VALUES(new.id,CASE WHEN NOT $live AND $date<unixepoch()-172800 THEN $date ELSE unixepoch() END) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS unplaced_arrivals ON arrival_ledger(message) WHERE home IS NULL",[])?
+    let state="EXISTS(SELECT 1 FROM todos t WHERE t.source=m.id AND t.state='open') AS also_todo,EXISTS(SELECT 1 FROM active_record_messages r WHERE r.message=m.id) AS also_archive"
+    let choices="EXISTS(SELECT 1 FROM mode_corrections c WHERE c.message=m.id AND c.undone IS NULL) AS answered,EXISTS(SELECT 1 FROM mail_moves u WHERE u.message=m.id AND m.rule='moved') AS moved"
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS arrivals_now AS SELECT m.*,l.first_seen,coalesce(l.home,'sorting') AS original,l.note AS initial_note,json_extract(m.entry,'$.not_sure') AS note,$state,$choices FROM arrival_ledger l JOIN mode_mail m ON m.id=l.message WHERE m.outbound=0",[])
+}
+
+priv fn arrival_chip(bucket:str,why:str) -> str {
+    match bucket {
+        "spam"=>"In Spam"
+        "trash"=>"In Trash"
+        "screened_out"=>"Screened out"
+        "sorting"=>"Still sorting"
+        _=>if why.is_empty() { "→ ${mode_name(bucket)}" } else { "→ ${mode_name(bucket)} · $why" }
+    }
+}
+
+priv fn arrival_fields(c:std.json.Cursor) -> Vec<str> {
+    let fields:Vec<str> = [field("account_id",arg(c,"account")),field("message_id",arg(c,"id")),field("thread_id",arg(c,"thread")),field("sender_email",arg(c,"email")),field("subject",arg(c,"subject"))]
+    let name=arg(c,"display")
+    if !name.trim().is_empty() { fields.push(field("sender_name",name)) }
+    move fields
+}
+
+priv fn arrival_columns() -> str {
+    "json_object('id',id,'account',account,'thread',thread,'email',email,'display',display,'subject',subject,'date',date,'seen',strftime('%FT%TZ',first_seen,'unixepoch'),'original',original,'bucket',home,'reason',reason,'moved',moved,'note',note,'unread',(flags&1)=0,'todo',also_todo,'record',also_archive,'answered',answered)"
+}
+
+priv fn arrival_item(c:std.json.Cursor) -> str {
+    let fields=arrival_fields(c)
+    let bucket=arg(c,"bucket")
+    let moved=numeric(c,"moved",0)>0
+    let reason=if moved { "you moved this email" } else { arg(c,"reason") }
+    fields.push(field("date",arg(c,"date")))
+    fields.push(field("first_seen_at",arg(c,"seen")))
+    fields.push(field("arrived_in",arg(c,"original")))
+    fields.push(field("bucket",bucket))
+    add_text(mut fields,"reason",reason)
+    fields.push(field("chip",arrival_chip(bucket,reason)))
+    fields.push("\"moved\":$moved")
+    fields.push("\"not_sure\":${!arg(c,"note").is_empty()}")
+    fields.push("\"unread\":${numeric(c,"unread",0)>0}")
+    fields.push("\"also_todo\":${numeric(c,"todo",0)>0}")
+    fields.push("\"also_archive\":${numeric(c,"record",0)>0}")
+    object(fields)
+}
+
+priv fn arrival_modes(db:Store,ids:Vec<str>) -> Result<str,str> needs { Platform } {
+    if ids.len()>200 { return .Err("at most 200 emails at once") }
+    let selection="SELECT value AS requested,min(key) AS pos FROM json_each(?) GROUP BY value"
+    let result:Vec<str> = []
+    for row in db.query("SELECT ${arrival_columns()} FROM ($selection) JOIN arrivals_now ON id=requested ORDER BY pos",[std.json.encode(ids)])? {
+        result.push(arrival_item(std.json.Cursor.new(row)))
+    }
+    .Ok(payload("ArrivalModes","items",array(result)))
+}
+
+priv fn place_arrivals(db:Store,account:str) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE arrival_ledger SET home=a.home,note=json_extract(a.entry,'$.not_sure') FROM assessments a WHERE a.message=arrival_ledger.message AND arrival_ledger.home IS NULL AND (?1='' OR a.account=?1)",[account.clone()])
+}
+
+priv fn arrival_tick(mut e:Engine) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if e.db.scalar("SELECT EXISTS(SELECT 1 FROM arrival_ledger WHERE home IS NULL)",[])?>0 {
+        ensure_assessed(mut e,"")?
+        place_arrivals(e.db,"")?
+    }
+    .Ok(())
+}

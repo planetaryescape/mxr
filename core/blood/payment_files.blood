@@ -1,0 +1,109 @@
+namespace mxr
+
+priv fn pdf_text(directory:str,bytes:[u8]) -> Result<Vec<str>,str> needs { std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let path=std.path.join(directory,".read-${nonce()?}.pdf")
+    write_new(path,bytes)?
+    let command=std.sys.Command { program:"pdftotext",args:["-layout","-enc","UTF-8",path.clone(),"-"],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:15000000000 }
+    let result=try std.sys.run_bytes(command,8388608)
+    std.sys.Fs.remove(path) ?? return .Err("Could not remove temporary attachment")
+    let .Ok(response)=result else { return .Err("Could not start pdftotext") }
+    if response.spawn is .Some { return .Err("Could not start pdftotext") }
+    if response.timed_out { return .Err("Reading the PDF timed out") }
+    if response.truncated { return .Err("The PDF text exceeds 8 MiB") }
+    if !(response.status is .Code { code:0u8 }) { return .Err("Could not decode PDF text") }
+    let text=std.text.from_utf8_lossy(response.stdout.view_of())
+    let pages=text.split("\u{c}")
+    if !pages.is_empty() && text.ends_with("\u{c}") { let _=try pages.pop() }
+    .Ok(move pages)
+}
+
+priv fn payment_file(directory:str,part:Part,pdf:bool) -> Result<Vec<str>,str> needs { std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let bytes=unbase64(part.data)?
+    if bytes.len()!=part.size_bytes { return .Err("Attachment size does not match its metadata") }
+    if pdf { return pdf_text(directory,bytes.view_of()) }
+    let size=std.num.min(bytes.len(),1048576)
+    .Ok([std.text.from_utf8_lossy(bytes.view_of()[0..size])])
+}
+
+priv fn payment_source(mut scan:PaymentScan,kind:str,label:str,index:u64,pages:Vec<str>,reason:str) -> Result<(),str> needs { Platform } {
+    let origin=PayOrigin {kind:kind.clone(),label:label.clone(),index}
+    let n=0u64
+    for page in pages { if !page.trim().is_empty() { n+=1 } }
+    let status="checked"
+    if kind=="attachment_unsupported" {
+        status="unsupported_format"
+        scan.warnings.push("Attachment $label is not a PDF or text file. Open it directly to check if it contains payment details.")
+    } else if !reason.is_empty() {
+        status="unreadable"
+        scan.warnings.push("Could not read $label ($reason). Open the file directly to check payment details.")
+    } else if kind=="attachment_pdf" && n==0 {
+        status="scanned_or_empty"
+        n=pages.len()
+        scan.warnings.push("No readable text found in $label (it may be scanned or image-only). Open the PDF directly to check payment details.")
+    } else {
+        if n==0 && !pages.is_empty() { n=1 }
+        for i in 0..pages.len() {
+            if kind=="attachment_pdf" {
+                origin.page=i+1
+                origin.label="$label · page ${i+1}"
+            }
+            pay_page(mut scan,origin,pages[i])?
+        }
+    }
+    let props:Vec<str> = [field("source_kind",kind),field("label",label),"\"pages_checked\":$n",field("status",status)]
+    if index>0 { props.push("\"attachment_index\":$index") }
+    scan.sources.push(object(props))
+    .Ok(())
+}
+
+priv fn payment_sources(mut scan:PaymentScan,directory:str,mail:Mail) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let body=if mail.plain.trim().is_empty() && !mail.html.is_empty() { visible_page(mail.html,1048576).text } else { mail.plain.clone() }
+    payment_source(mut scan,"email_body","Email body",0,[move body],"")?
+    for i in 0..mail.attachments.len() {
+        let p=mail.attachments[i]
+        let mime=lower(p.mime_type)
+        let name=lower(p.filename)
+        let pdf=mime.contains("pdf") || name.ends_with(".pdf")
+        let text=mime.starts_with("text/plain") || mime.starts_with("text/csv") || name.ends_with(".txt") || name.ends_with(".csv")
+        let label=first_text([p.filename.trim(),"Attachment ${i+1}"])
+        if !pdf && !text {
+            if !p.is_inline { payment_source(mut scan,"attachment_unsupported",label,i+1,[],"")? }
+            continue
+        }
+        let kind=if pdf { "attachment_pdf" } else { "attachment_text" }
+        match payment_file(directory,p,pdf) {
+            .Ok(pages)=>payment_source(mut scan,kind,label,i+1,pages,"")?
+            .Err(reason)=>payment_source(mut scan,kind,label,i+1,[],reason)?
+        }
+    }
+    .Ok(())
+}
+
+priv fn payment_details(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let t=resolve_todo(e.db,arg(req,"todo_id"))?
+    let scan=PaymentScan {}
+    let props:Vec<str> = [field("todo_id",t.id),field("confirmation_notice","Check every detail against the original email or attachment before you pay.")]
+    if t.source_message_id.is_empty() {
+        scan.warnings.push("This to-do is not linked to an email, so there is no email or attachment to inspect.")
+    } else {
+        props.push(field("message_id",t.source_message_id))
+        let rows=e.db.envelopes("SELECT envelope FROM messages WHERE id=?",[t.source_message_id.clone()])?
+        if !rows.is_empty() {
+            let m=rows[0]
+            let name=m.author.name ?? ""
+            let sender=if name.trim().is_empty() { m.author.email.clone() } else { "${name.trim()} <${m.author.email}>" }
+            props.push(field("sender",sender))
+            props.push(field("received_at",m.date))
+            scan.sender_domain=source_domain(m.author.email)
+            let mail=e.db.mail(m.id)?
+            payment_sources(mut scan,e.data_dir,mail)?
+        }
+    }
+    let fields=payment_review(mut scan)
+    props.push("\"fields\":${array(fields)}")
+    props.push("\"has_conflicts\":${scan.conflict}")
+    props.push("\"auto_collected_notice\":${scan.auto_collect}")
+    if !scan.warnings.is_empty() { props.push("\"warnings\":${std.json.encode(scan.warnings)}") }
+    if !scan.sources.is_empty() { props.push("\"sources_checked\":${array(scan.sources)}") }
+    .Ok(payload("TodoPaymentDetails","details",object(props)))
+}

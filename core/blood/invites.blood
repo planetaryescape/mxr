@@ -1,0 +1,145 @@
+namespace mxr
+
+priv fn ics_name(subject: str) -> str {
+    let out=""
+    for c in lower(subject).chars() {
+        if c<128 && std.text.is_ascii_alnum(c.to_u8()) { std.text.push_char(mut out,c) }
+        else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+        if out.len()>=48 { break }
+    }
+    if out.is_empty() { return "event.ics" }
+    "${std.text.trim_matches(out,"-")}.ics"
+}
+
+priv fn folded_ics(lines: Vec<str>) -> Result<str,str> {
+    let result=""
+    for line in lines {
+        if !header_safe(line) { return .Err("An invitation contains unsafe characters") }
+        let chunk=""
+        for c in line.chars() {
+            if chunk.len()+std.text.char_width(c)>75 {
+                result.push("$chunk\r\n")
+                chunk=" "
+            }
+            std.text.push_char(mut chunk,c)
+        }
+        result.push("$chunk\r\n")
+    }
+    .Ok(move result)
+}
+
+priv fn reply_calendar(c: Calendar,answer: str) -> Result<str,str> needs { Platform } {
+    let text: Vec<str> = ["BEGIN:VCALENDAR","PRODID:-//mxr//calendar email//EN","VERSION:2.0","METHOD:REPLY","BEGIN:VEVENT",
+        "UID:${calendar_escape(c.uid)}","DTSTAMP:${format_date(Platform.seconds(),3)}"]
+    if !c.sequence.is_empty() { text.push("SEQUENCE:${number(c.sequence)}") }
+    if !c.recurrence.is_empty() { text.push("RECURRENCE-ID:${calendar_escape(c.recurrence)}") }
+    if !c.summary.is_empty() { text.push("SUMMARY:${calendar_escape(c.summary)}") }
+    text.push("ORGANIZER:mailto:${c.organizer}")
+    let cn=""
+    for person in c.attendees {
+        if lower(person.email)==lower(c.viewer) && person.name is .Some(name) {
+            cn=";CN=\"${name.replace("^","^^").replace("\"","^'")}\""
+        }
+    }
+    text.push("ATTENDEE$cn;PARTSTAT=${std.text.ascii_upper_str(answer)}:mailto:${c.viewer}")
+    text.push("END:VEVENT")
+    text.push("END:VCALENDAR")
+    folded_ics(text)
+}
+
+priv fn mark_answer(db: Store,item: Invite,email: str,answer: str) -> Result<(),str> needs { Platform } {
+    let status=match answer {
+        "accepted" | "tentative" | "declined" | "delegated" | "needs_action" => std.text.ascii_upper_str(answer).replace("_","-")
+        _ => return .Err("Invalid attendee status")
+    }
+    let c=item.calendar.clone()
+    if c.viewer.is_empty() || lower(c.viewer)!=lower(email) { return .Err("No unique attendee matches that account address") }
+    for i in 0..c.attendees.len() {
+        if lower(c.attendees[i].email)==lower(email) { c.attendees[i].partstat=.Some(status.clone()) }
+    }
+    c.answer=answer.clone()
+    db.exec("BEGIN IMMEDIATE",[])?
+    let updated=db.exec("UPDATE messages SET mail=json_set(mail,'$.calendar',json(?)) WHERE id=?",[std.json.encode(c),item.message_id.clone()])
+    if updated is .Err { return db.finish(updated) }
+    db.finish(db.exec("UPDATE invites SET updated=? WHERE message=?",["${Platform.seconds()}",item.message_id.clone()]))
+}
+
+priv fn invite_answer(e: Engine,item: Invite,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let id=item.message_id
+    let c=item.calendar.clone()
+    if c.method!="REQUEST" || c.component!="VEVENT" { return .Err("Only event invitations with METHOD:REQUEST can be answered") }
+    for warning in c.warnings { if warning.starts_with("fatal:") { return .Err("Ambiguous or invalid calendar invitation") } }
+    if c.viewer.is_empty() { return .Err("The invitation must name exactly one attendee owned by the account") }
+    if c.uid.is_empty() || !mailbox_address(c.organizer) || !mailbox_address(c.viewer) { return .Err("Invalid invite UID, organizer or attendee") }
+    let related=e.db.query("SELECT json_object('organizer',organizer,'sequence',sequence) FROM invites WHERE account=? AND uid=? AND recurrence=? AND message<>?",
+        [item.account_id.clone(),c.uid.clone(),c.recurrence.clone(),id.clone()])?
+    let conflict=false
+    for row in related {
+        let other=std.json.Cursor.new(row)
+        if numeric(other,"sequence",0)>number(c.sequence) { return .Err("A newer invitation exists. Answer the latest update.") }
+        if arg(other,"organizer")!=lower(c.organizer) { conflict=true }
+    }
+    if conflict { c.warnings.push("Another invitation with this UID has a different organizer") }
+    let action=arg(req,"action")
+    let (partstat,prefix,verb)=match action {
+        "accept" => ("accepted","Accepted","accepted")
+        "tentative" => ("tentative","Tentative","tentatively accepted")
+        "decline" => ("declined","Declined","declined")
+        _ => return .Err("Choose accept, decline or tentative")
+    }
+    let account=e.cfg.accounts[e.cfg.index(item.account_id)?].clone()
+    let title=if c.summary.is_empty() { "calendar invite" } else { clean(c.summary) }
+    let subject="$prefix: $title"
+    let body="${account.email} has $verb this invitation."
+    let ics=reply_calendar(c,partstat)?
+    if opt(req,"dry_run") || arg(req,"cmd")=="PrepareInviteResponse" {
+        let result=object([field("message_id",id),field("action",action),field("attendee_email",c.viewer),field("organizer_email",c.organizer),
+            field("subject",subject),field("body_text",body),field("ics",ics),"\"warnings\":${std.json.encode(c.warnings)}"])
+        return .Ok(payload("InviteResponsePreview","preview",result))
+    }
+    account.email=sender_for(account,c.viewer,"")?.email
+    let d=Outgoing { id:new_id()?,account_id:account.id.clone(),sender:account.email.clone(),to:[c.organizer.clone()],
+        subject:move subject,body:move body,calendar:move ics,original:id.clone(),thread:item.thread_id.clone(),intent:"reply" }
+    let wire=wire_message(account,d,false)?
+    let identity=SendIdentity { operation_id:"${d.id}:1",expected_revision:1 }
+    let raw=dispatch_send(e.db,account,d,d.to,wire,false,identity,send_command(d)?)?
+    let receipt=std.json.Cursor.new(raw)
+    mark_answer(e.db,item,c.viewer,partstat)?
+    let result=object([field("message_id",id),field("action",action),"\"provider_message_id\":${field_json(receipt,"provider_message_id")}",
+        field("rfc2822_message_id",arg(receipt,"rfc2822_message_id"))])
+    .Ok(payload("InviteResponseSent","result",result))
+}
+
+priv fn invite_request(mut e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    if cmd=="BackfillCalendarInvites" { return backfill_invites(e,account,opt(req,"dry_run")) }
+    if cmd=="ListInvites" || cmd=="ListCalendarEvents" {
+        let events=cmd=="ListCalendarEvents"
+        let limit=std.num.min(10000u64,numeric(req,"limit",50))
+        let filter="(?='' OR invites.account=?)"
+        let args: Vec<str> = [account.clone(),account.clone()]
+        if events && field_json(req,"since_utc")!="null" {
+            let since=std.json.decode<i64>(field_json(req,"since_utc")) ?? return .Err("Invalid calendar time")
+            filter.push(" AND coalesce(starts,updated)>=?+0 ORDER BY coalesce(starts,updated),message")
+            args.push("$since")
+        } else { filter.push(" ORDER BY coalesce(starts,updated) DESC,message") }
+        let rows: Vec<str> = []
+        for item in move invite_query(e.db,"$filter LIMIT $limit",args)? {
+            viewer_match(mut item.calendar,e.cfg.accounts[e.cfg.index(item.account_id)?])
+            if events { rows.push(event_data(item)) }
+            else { rows.push(invite_data(item)?) }
+        }
+        if events { return .Ok(payload("CalendarEvents","events",array(rows))) }
+        return .Ok(payload("Invites","invites",array(rows)))
+    }
+    let item=get_invite(e,arg(req,"message_id"))?
+    if cmd=="GetInvite" { return .Ok(payload("Invite","invite",invite_data(item)?)) }
+    if cmd=="ExportCalendarIcs" { return .Ok(data("CalendarIcs","${field("filename",ics_name(item.calendar.summary))},${field("ics",item.calendar.raw)}")) }
+    if cmd=="MarkInviteAnswered" {
+        if !opt(req,"dry_run") { mark_answer(e.db,item,arg(req,"attendee_email"),arg(req,"partstat"))? }
+        return .Ok(data("Acknowledged",""))
+    }
+    let response=invite_answer(e,item,req)?
+    if cmd=="RespondInvite" && !opt(req,"dry_run") { publish(mut e.journal,"MailChanged","") }
+    .Ok(move response)
+}

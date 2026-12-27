@@ -1,0 +1,303 @@
+namespace mxr
+
+pub struct Endpoint {
+    kind: str
+    host: str = ""
+    port: u16 = 0
+    tls: str = ""
+    pin: str = ""
+    username: str = ""
+    password: str = ""
+    secret_ref: str = ""
+    bearer_ref: str = ""
+    bearer: str = ""
+    client_id: str = ""
+    client_source: str = "bundled"
+    token_ref: str = ""
+    max_connections: i64 = 4
+    auth: bool = false
+    url: str = ""
+    leave_on_server: bool = true
+}
+
+pub struct Account {
+    id: str
+    key: str
+    name: str
+    email: str
+    sync: Endpoint
+    send: Endpoint
+    oauth: OAuthClient = OAuthClient {}
+    aliases: Vec<str> = []
+    trusted_auth: Vec<str> = []
+    enabled: bool = true
+    tag: str = ""
+    color: str = ""
+}
+
+pub struct Config {
+    access:Access=Access {}
+    chimes:Chimes=Chimes {}
+    language:LanguageConfig=LanguageConfig {}
+    directory: str = ""
+    secret_path: str = ""
+    instance: str = "mxr"
+    disabled:Set<str> = Set.new()
+    marginalia_url:str=""
+    caldav_url: str = ""
+    caldav_username: str = ""
+    configured: Vec<Account> = []
+    accounts: Vec<Account> = []
+    default_account: str = ""
+    hours: Hours = Hours {}
+    activity: Activity = Activity {}
+    retention_days: i64 = 90
+    search_limit:u64=50
+    search_sort:str="date_desc"
+    search_mode:str="lexical"
+    large_thread:u64=10
+    conversations:bool=true
+    recent_days:i64=30
+    deliveries:bool=true
+    records:bool=true
+    updates:bool=true
+    archive_on_done:bool=true
+    auto_alerts:bool=true
+    relationships:bool=true
+    todos:bool=true
+    catchup_days:i64=14
+    cuts:Vec<i64> = [28800,59400]
+    sync_interval: i64 = 60
+    bridge_port: u16 = 0
+    bridge_token: str = ""
+    ca_file: str = ""
+}
+
+priv fn localhost(host: str) -> bool {
+    host == "127.0.0.1" || host == "::1" || lower(host) == "localhost"
+}
+
+priv fn endpoint(table: toml.Value, secrets: Vec<toml.Value>, instance: str) -> Result<Endpoint, str> {
+    let kind = table.get_str("type") ?? return .Err("Missing account provider")
+    let host = table.get_str("host") ?? ""
+    let user = table.get_str("username") ?? ""
+    let reference = table.get_str("password_ref") ?? ""
+    let password = ""
+    if !reference.is_empty() {
+        for row in secrets {
+            if row.get_str("service") == .Some(credential_service(instance,reference)) && row.get_str("account") == .Some(user.clone()) {
+                password = row.get_str("secret") ?? ""
+                break
+            }
+        }
+    }
+    let token_key=table.get_str("bearer_token_ref") ?? ""
+    let token=""
+    if !token_key.is_empty() {
+        for row in secrets {
+            if row.get_str("service")==.Some(credential_service(instance,token_key)) && row.get_str("account")==.Some(user.clone()) {
+                token=row.get_str("secret") ?? ""
+                break
+            }
+        }
+    }
+    let max_connections=table.get_int("max_connections") ?? 4
+    if max_connections<1 || max_connections>1024 { return .Err("Invalid connection limit") }
+    let default_port: i64 = match kind {
+        "smtp" => 587
+        "imap" => 993
+        "pop3" => 995
+        _ => 0
+    }
+    let port = table.get_int("port") ?? default_port
+    if port < 0 || port > 65535 || (default_port != 0 && (port == 0 || host.is_empty())) {
+        return .Err("Invalid $kind host or port")
+    }
+    let tls = table.get_str("tls_mode") ?? if !(table.get_bool("use_tls") ?? true) {
+        "none"
+    } else if port == 587 || port == 143 || port == 110 {
+        "starttls"
+    } else {
+        "implicit"
+    }
+    if tls != "none" && tls != "implicit" && tls != "starttls" { return .Err("Invalid TLS mode") }
+    if tls == "none" && !localhost(host) && default_port > 0 { return .Err("Plaintext mail requires a loopback address") }
+    let auth = table.get_bool("auth_required") ?? !user.is_empty()
+    .Ok(Endpoint {
+        kind: move kind
+        host: move host
+        port: port.to_u16()
+        tls: move tls
+        username: move user
+        password: move password
+        secret_ref: move reference
+        bearer_ref:move token_key
+        bearer:move token
+        max_connections
+        client_id:table.get_str("client_id") ?? ""
+        client_source:table.get_str("credential_source") ?? "bundled"
+        token_ref:table.get_str("token_ref") ?? ""
+        pin: table.get_str("tls_cert_sha256") ?? ""
+        url: table.get_str("session_url") ?? ""
+        leave_on_server: table.get_bool("leave_on_server") ?? true
+        auth
+    })
+}
+
+priv fn credential_file(dir: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("MXR_SECRETS_PATH") ?? std.path.join(dir,"secrets.toml")
+}
+
+priv fn load_config(dir: str) -> Result<Config, str> needs { std.sys.Env, std.sys.Fs, Platform } {
+    let instance = std.sys.Env.var("MXR_INSTANCE") ?? "mxr"
+    let file = std.path.join(dir, "config.toml")
+    let raw=profile_file(file)?
+    let creds=profile_file(credential_file(dir))?
+    parse_config(dir,instance,raw,creds)
+}
+
+priv fn parse_config(dir: str,instance: str,raw: str,creds: str) -> Result<Config,str> needs { std.sys.Env,std.sys.Fs,Platform } {
+    let cfg = Config { directory:dir.clone(),secret_path:credential_file(dir),instance:instance.clone(), ca_file: std.sys.Env.var("MXR_UNSUBSCRIBE_LOOPBACK_CA_CERT_PATH") ?? "" }
+    let doc = toml.parse(raw) ?? return .Err("Cannot parse config.toml")
+    cfg.access=access_settings(doc)?
+    cfg.activity=activity_settings(doc)?
+    cfg.chimes=read_chimes(doc)?
+    cfg.language=read_language(doc)?
+    if doc.get_table("search") is .Some(search) {
+        let max=search.get_int("max_results") ?? 50
+        if max<1 || max>100000 { return .Err("Invalid search.max_results") }
+        cfg.search_limit=max.to_u64()
+        cfg.search_sort=search.get_str("default_sort") ?? "date_desc"
+        cfg.search_mode=search.get_str("default_mode") ?? "lexical"
+    }
+    if doc.get_table("logging") is .Some(logging) {
+        cfg.retention_days=logging.get_int("event_retention_days") ?? 90
+        if cfg.retention_days<0 || cfg.retention_days>1000000 { return .Err("Invalid history retention") }
+    }
+    for name in ["modes","messages","todos","notices","newsletters","records","deliveries","snooze","reminders","screener","relationships","assistant","humanizer","safety"] {
+        let key=pair(setting_key("$name.enabled"),".").0
+        if doc.get_table(key) is .Some(table) && table.get_bool("enabled")==.Some(false) { cfg.disabled.insert(name.clone()) }
+    }
+    let secrets=credential_entries(creds)?
+    if doc.get_table("reading") is .Some(prefs) { cfg.marginalia_url=prefs.get_str("marginalia_url") ?? "" }
+    if doc.get_table("calendar") is .Some(table) {
+        cfg.caldav_url=table.get_str("caldav_url") ?? ""
+        cfg.caldav_username=table.get_str("caldav_username") ?? ""
+    }
+    if doc.get_table("records") is .Some(pref) { cfg.records=pref.get_bool("enabled") ?? true }
+    if doc.get_table("modes") is .Some(modes) {
+        cfg.archive_on_done=modes.get_bool("archive_on_last_done") ?? true
+    }
+    if doc.get_table("relationships") is .Some(prefs) { cfg.relationships=prefs.get_bool("enabled") ?? true }
+    if doc.get_table("todo") is .Some(prefs) {
+        cfg.todos=prefs.get_bool("enabled") ?? true
+        cfg.catchup_days=prefs.get_int("catchup_days") ?? 14
+        if cfg.catchup_days<0 || cfg.catchup_days>4294967295 { return .Err("Invalid todo catch-up period") }
+    }
+    if doc.get_table("updates") is .Some(prefs) {
+        cfg.updates=prefs.get_bool("enabled") ?? true
+        cfg.auto_alerts=prefs.get_bool("auto_todo_alerts") ?? true
+        if parse_cuts(prefs) is .Some(times) { cfg.cuts=times.clone() }
+    }
+    if doc.get_table("deliveries") is .Some(options) { cfg.deliveries=options.get_bool("enabled") ?? true }
+    if doc.get_table("messages") is .Some(messages) {
+        let limit=messages.get_int("large_thread_recipients") ?? 10
+        if limit<0 { return .Err("Invalid messages.large_thread_recipients") }
+        cfg.large_thread=limit.to_u64()
+        cfg.conversations=messages.get_bool("enabled") ?? true
+        let recent=messages.get_int("recent_days") ?? 30
+        if recent<0 || recent>4294967295 { return .Err("Invalid messages.recent_days") }
+        cfg.recent_days=std.num.max(recent,1i64)
+    }
+    if cfg.disabled.contains("modes") { cfg.records=false; cfg.conversations=false; cfg.todos=false; cfg.updates=false }
+    if doc.get_table("snooze") is .Some(prefs) {
+        cfg.hours.morning = prefs.get_int("morning_hour") ?? 9
+        cfg.hours.evening = prefs.get_int("evening_hour") ?? 18
+        cfg.hours.weekend = prefs.get_int("weekend_hour") ?? 10
+        cfg.hours.day = weekday_number(lower(prefs.get_str("weekend_day") ?? "saturday"))
+        if cfg.hours.day < 0 { return .Err("Invalid weekend day") }
+        for hour in [cfg.hours.morning,cfg.hours.evening,cfg.hours.weekend] {
+            if hour < 0 || hour > 23 { return .Err("Invalid snooze hour") }
+        }
+    }
+    if doc.get_table("general") is .Some(general) {
+        cfg.default_account = general.get_str("default_account") ?? ""
+        cfg.sync_interval = general.get_int("sync_interval") ?? 60
+    }
+    cfg.sync_interval = std.num.parse_i64(std.sys.Env.var("MXR_SYNC_INTERVAL") ?? "") ?? cfg.sync_interval
+    if cfg.sync_interval < 0 || cfg.sync_interval > 31536000 { return .Err("Invalid sync interval") }
+    cfg.default_account = std.sys.Env.var_non_empty("MXR_DEFAULT_ACCOUNT") ?? cfg.default_account.clone()
+    if doc.get_table("bridge") is .Some(bridge) && (bridge.get_bool("enabled") ?? false) {
+        let port = bridge.get_int("port") ?? 0
+        if port < 0 || port > 65535 { return .Err("Invalid bridge port") }
+        cfg.bridge_port = port.to_u16()
+        let explicit=bridge.get_str("token_path") ?? std.sys.Env.var_non_empty("MXR_BRIDGE_TOKEN_PATH") ?? ""
+        let token_path=if explicit.is_empty() { std.path.join(dir,"bridge-token") } else { explicit.clone() }
+        cfg.bridge_token=profile_file(token_path)?.trim()
+        if cfg.bridge_token.is_empty() && (!explicit.is_empty() || !(bridge.get_bool("auto_local_token") ?? true)) { return .Err("Missing bridge token") }
+    }
+    if doc.get_table("accounts") is .Some(.Table(entries)) {
+        for entry in entries {
+            let enabled=entry.value.get_bool("enabled") ?? true
+            let key = entry.key.clone()
+            let email = entry.value.get_str("email") ?? return .Err("Missing email address for $key")
+            if !header_safe(email) { return .Err("Invalid account address") }
+            let sync=if entry.value.get_table("sync") is .Some(table) {
+                endpoint(table,secrets,instance)?
+            } else { Endpoint { kind:"none" } }
+            let send = if entry.value.get_table("send") is .Some(table) {
+                endpoint(table, secrets, instance)?
+            } else { Endpoint { kind: "none" } }
+            if sync.kind=="none" && send.kind=="none" { return .Err("Specify a send or sync provider for $key") }
+            let kind=if sync.kind=="none" { send.kind.clone() } else { sync.kind.clone() }
+            let provider=match kind { "outlook_personal" => "outlook", "outlook_work" => "outlook-work", _ => kind.clone() }
+            let id = stable_id(provider, email)?
+            let account=Account {
+                enabled
+                color:entry.value.get_str("color") ?? ""
+                tag:entry.value.get_str("tag") ?? ""
+                id: move id
+                name: entry.value.get_str("name") ?? key.clone()
+                email: move email
+                sync: move sync
+                send: move send
+                key: move key
+            }
+            if doc.get_table("todo") is .Some(prefs) && prefs.get_table("trusted_authentication_services") is .Some(services) {
+                account.trusted_auth=key_list(services,account.id)
+            }
+            account.oauth=oauth_settings(cfg,account,secrets)?
+            cfg.configured.push(move account)
+        }
+    }
+    account_identities(mut cfg)?
+    .Ok(move cfg)
+}
+
+pub fn Config.index(cfg: Config, key: str) -> Result<u64, str> {
+    let wanted = if key.is_empty() { cfg.default_account.clone() } else { key.clone() }
+    if wanted.is_empty() && cfg.accounts.len() == 1 { return .Ok(0) }
+    for i in 0..cfg.accounts.len() {
+        if cfg.accounts[i].key == wanted || cfg.accounts[i].id == wanted || cfg.accounts[i].email == wanted { return .Ok(i) }
+    }
+    if wanted.is_empty() { return .Err("Select an account with --account") }
+    .Err("Unknown account $wanted")
+}
+
+pub fn Endpoint.open(e: Endpoint) -> Result<Stream, str> needs { Platform } {
+    let fd = Platform.connect(e.host, e.port)
+    if fd < 0 { return .Err("Cannot connect to ${e.host}:${e.port}") }
+    let s = Stream { fd }
+    if e.tls == "implicit" {
+        if Stream.upgrade(mut s, e.host, e.pin) is .Err(reason) {
+            s.close()
+            return .Err(move reason)
+        }
+    }
+    .Ok(move s)
+}
+
+test "reject cleartext credentials off loopback" {
+    let table = toml.parse("type='imap'\nhost='mail.example.org'\ntls_mode='none'")?
+    assert endpoint(table, [], "mxr") is .Err
+}

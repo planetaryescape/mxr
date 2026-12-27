@@ -1,0 +1,114 @@
+namespace mxr
+
+priv struct Filter {
+    expression: str = ""
+    args: Vec<str> = []
+    steps: Vec<SearchStep> = []
+}
+
+priv fn tokens(query: str) -> Result<Vec<str>, str> {
+    let words: Vec<str> = []
+    let first: u64 = 0
+    let quoted = false
+    let escaped = false
+    for i in 0..query.len() {
+        let ch = query.byte(i)
+        if escaped { escaped = false; continue }
+        if quoted && ch == '\\' { escaped = true; continue }
+        if ch == '"' { quoted = !quoted; continue }
+        if !quoted && (ch <= 32 || ch == '(' || ch == ')') {
+            if i > first { words.push(query[first..i].clone()) }
+            if ch == '(' || ch == ')' { words.push(query[i..i + 1].clone()) }
+            first = i + 1
+        }
+    }
+    if quoted { return .Err("Unclosed quote in search") }
+    if first < query.len() { words.push(query[first..query.len()].clone()) }
+    if words.len() > 512 { return .Err("Too many search terms") }
+    .Ok(move words)
+}
+
+priv fn flag_filter(name: str) -> str {
+    match lower(name) {
+        "read" | "seen" => "(json_extract(envelope,'$.flags') & 1) != 0"
+        "unread" | "unseen" => "(json_extract(envelope,'$.flags') & 1) = 0"
+        "starred" | "flagged" => "(json_extract(envelope,'$.flags') & 2) != 0"
+        "draft" | "drafts" => "(json_extract(envelope,'$.flags') & 4) != 0"
+        "sent" => "(json_extract(envelope,'$.flags') & 8) != 0"
+        "trash" | "trashed" => "(json_extract(envelope,'$.flags') & 16) != 0"
+        "spam" | "junk" => "(json_extract(envelope,'$.flags') & 32) != 0"
+        "archive" | "archived" => "(json_extract(envelope,'$.flags') & 64) != 0"
+        "reply-later" | "reply_later" => "id IN (SELECT id FROM reply_later WHERE due IS NULL OR due<=unixepoch())"
+        "snoozed" => "id IN (SELECT target FROM timers WHERE kind='snooze')"
+        "answered" => "(json_extract(envelope,'$.flags') & 128) != 0"
+        "attachment" | "attachments" => "json_extract(envelope,'$.has_attachments') = 1"
+        "inbox" => "lower(folder)='inbox'"
+        "all" | "anywhere" => "1"
+        _ => ""
+    }
+}
+
+pub fn Store.count(db: Store, query: str, account: str) -> Result<u64, str> needs { Platform } {
+    let filter = parse_filter(query, account)?
+    let row = db.one("SELECT count(*) FROM messages WHERE ${filter.expression}", filter.args)?
+    .Ok(number(row ?? "0"))
+}
+
+pub fn Store.search(db: Store, query: str, account: str, limit: u64, offset: u64) -> Result<Vec<Envelope>, str> needs { Platform } {
+    let filter = parse_filter(query, account)?
+    if limit > 100000 || offset > 9223372036854775807 { return .Err("Invalid search range") }
+    db.envelopes("SELECT envelope FROM messages WHERE ${filter.expression} ORDER BY date DESC,id LIMIT $limit OFFSET $offset", filter.args)
+}
+
+@derive(std.Json)
+priv struct ThreadSummary {
+    id: str
+    account_id: str
+    subject: str
+    participants: Vec<Address> = []
+    message_count: u64
+    unread_count: u64
+    latest_date: str
+    snippet: str
+    message_ids: Vec<str> = []
+}
+
+priv fn summarize(messages: Vec<Envelope>) -> Result<ThreadSummary, str> {
+    if messages.is_empty() { return .Err("Thread not found") }
+    let first = messages[0]
+    let last = messages[messages.len() - 1]
+    let summary = ThreadSummary {
+        id: first.thread_id.clone()
+        account_id: first.account_id.clone()
+        subject: first.subject.clone()
+        message_count: messages.len()
+        unread_count: 0
+        latest_date: last.date.clone()
+        snippet: last.snippet.clone()
+    }
+    let seen: Set<str> = Set.new()
+    for e in messages {
+        if seen.insert(lower(e.author.email)) { summary.participants.push(e.author.clone()) }
+        if (e.flags & 1) == 0 { summary.unread_count += 1 }
+        summary.message_ids.push(e.id.clone())
+    }
+    .Ok(move summary)
+}
+
+pub fn Store.thread(db: Store, id: str) -> Result<Vec<Envelope>, str> needs { Platform } {
+    db.envelopes("SELECT envelope FROM messages WHERE thread=? ORDER BY date,rowid", [id.clone()])
+}
+
+test "search keeps values out of SQL and scopes both sides of OR" {
+    provide { Platform } {
+        let .Ok(f) = parse_filter("label:INBOX (from:jane@example.org OR subject:\"new plan\") -is:read", "work") else { assert false; return }
+        assert !f.expression.contains("jane")
+        assert f.expression.starts_with("account=? AND (")
+        assert f.expression.contains(" OR ")
+        assert f.expression.contains("NOT ")
+        assert f.args.len() == 4
+        assert parse_filter("(unterminated", "") is .Err
+        assert parse_filter("read OR", "") is .Err
+        assert parse_filter("hello )", "") is .Err
+    }
+}

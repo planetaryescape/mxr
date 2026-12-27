@@ -1,0 +1,98 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct ModelParcel {
+    kind:Option<str> = .None
+    is_shipment_related:Option<bool> = .None
+    status:Option<str> = .None
+    merchant:Option<str> = .None
+    carrier:Option<str> = .None
+    tracking_number:Option<str> = .None
+    tracking_numbers:Vec<str> = []
+    tracking_url:Option<str> = .None
+    order_number:Option<str> = .None
+    items:Vec<DeliveryItem> = []
+    eta_from:Option<str> = .None
+    eta_until:Option<str> = .None
+    confidence:f32=0.0
+}
+
+priv fn shipment_block(input:DeliveryInput) -> str {
+    "From: ${input.name} <${input.domain}>\nSubject: ${input.subject}\n\nBody:\n${first_chars(input.body,6000)}"
+}
+
+priv fn shipment_prompt(block:str) -> ModelInput {
+    ModelInput { system:"$DELIVERY_INSTRUCTIONS\n\n$MAIL_GUARD",user:"${mail_block(block)}\n\nReturn JSON only.",max_tokens:450,temperature:"0.0",background:true }
+}
+
+priv fn shipment_stage(key:str) -> bool {
+    match key {
+        "ordered" | "info_received" | "in_transit" | "out_for_delivery" | "attempt_fail" | "available_for_pickup" | "delivered" | "exception" | "returned" | "expired" | "cancelled"=>true
+        _=>false
+    }
+}
+
+priv fn enriched_delivery(mut s:DeliverySignal,raw:str,block:str,at:i64,h:Hours) -> Result<(),str> needs { Platform } {
+    let parcel=std.json.decode<ModelParcel>(model_object(raw)) ?? return .Ok(())
+    let accepted=if parcel.kind is .Some(k) { k=="parcel" } else { parcel.is_shipment_related ?? false }
+    if !accepted {
+        if s.decision!="create" || (s.source!="schema" && s.confidence<0.88) { s.decision="reject" }
+        return .Ok(())
+    }
+    if s.decision=="shortlist" && s.source!="schema" { s.source="llm" }
+    s.decision="create"
+    if parcel.confidence>s.confidence { s.confidence=if parcel.confidence>1.0 { 1.0 } else { parcel.confidence } }
+    if s.carrier.is_empty() && parcel.carrier is .Some(c) && !c.trim().is_empty() { s.carrier=carrier_code(c) }
+    if s.tracking.is_empty() {
+        let numbers=parcel.tracking_numbers.clone()
+        if parcel.tracking_number is .Some(one) { numbers.push(one.clone()) }
+        let carrier=s.carrier.clone()
+        for raw_no in numbers {
+            if validate_tracking(raw_no,carrier)? is .Some(t) { push_tracking(mut s.tracking,t,"") }
+        }
+    }
+    if (s.stage.is_empty() || s.uncertain) && parcel.status is .Some(status) && shipment_stage(status) { s.stage=status.clone(); s.uncertain=false }
+    if s.url.is_empty() && parcel.tracking_url is .Some(url) && !url.trim().is_empty() { s.url=url.clone() }
+    if s.order.is_empty() && parcel.order_number is .Some(order) && !order.trim().is_empty() { s.order=order.clone() }
+    if s.merchant.is_empty() && parcel.merchant is .Some(name) && !name.trim().is_empty() { s.merchant=name.clone() }
+    if s.eta_from.is_empty() && parcel.eta_from is .Some(words) {
+        let date=promise_due(block,words,at,"",h)?.instant
+        if !date.is_empty() && (s.eta_until.is_empty() || s.eta_until>=date) { s.eta_from=move date }
+    }
+    if s.eta_until.is_empty() && parcel.eta_until is .Some(words) {
+        let date=promise_due(block,words,at,"",h)?.instant
+        if !date.is_empty() && (s.eta_from.is_empty() || s.eta_from<=date) { s.eta_until=move date }
+    }
+    if s.items.is_empty() {
+        for item in parcel.items {
+            if item.name.trim().is_empty() { continue }
+            s.items.push(DeliveryItem {name:item.name.trim().clone(),quantity:item.quantity})
+            if s.items.len()>=5 { break }
+        }
+        s.enrich=false
+    }
+    if s.key.is_empty() { s.key=shipment_key(tracking_primary(s),first_text([s.merchant.clone(),s.carrier.clone()]),s.order,s.shipment) }
+    .Ok(())
+}
+
+priv fn needs_enrichment(signal:DeliverySignal) -> bool {
+    signal.decision=="shortlist" || (signal.decision=="create" && (signal.enrich || signal.uncertain))
+}
+
+test "delivery extraction keeps strong schema evidence and validates tracking numbers and dates" {
+    provide { Platform } {
+        let strong=DeliverySignal { decision:"create",source:"schema",order:"kitchen" }
+        assert enriched_delivery(mut strong,r#"{"kind":"digital"}"#,"",0,Hours {}) is .Ok
+        assert strong.decision=="create"
+        let weak=DeliverySignal { decision:"shortlist" }
+        let data=r#"{"kind":"parcel","carrier":"Royal Mail","tracking_numbers":["AB123456785GB","AB123456789GB","AB123456785GB"],"eta_from":"tomorrow","status":"in_transit","confidence":1.5,"items":[{"name":" Mug ","quantity":2},{"name":" "}]}"#
+        assert enriched_delivery(mut weak,data,"Your order",1780000000,Hours {}) is .Ok
+        assert weak.decision=="create" && weak.source=="llm" && weak.confidence==1.0
+        assert weak.eta_from.is_empty() && weak.stage=="in_transit"
+        assert weak.items.len()==1 && weak.items[0].name=="Mug"
+        assert weak.tracking.len()==1 && weak.key=="AB123456785GB"
+        let s=DeliverySignal { decision:"shortlist" }
+        assert enriched_delivery(mut s,r#"{"kind":"meal","is_shipment_related":true}"#,"",0,Hours {}) is .Ok
+        assert s.decision=="reject"
+    }
+}

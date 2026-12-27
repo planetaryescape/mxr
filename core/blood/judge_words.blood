@@ -1,0 +1,159 @@
+namespace mxr
+
+priv fn word_hash(seed:u32,text:str) -> u32 {
+    let hash=seed
+    for i in 0..text.len() { hash=std.u32.wrapping_mul(hash^text.byte(i).to_u32(),16777619) }
+    hash
+}
+
+priv fn script_group(c:std.text.Char) -> u32 {
+    if (c>=0x3040 && c<=0x30ff) || (c>=0x3400 && c<=0x9fff) || (c>=0xac00 && c<=0xd7af) { return 3 }
+    if c>='0' && c<='9' { return 2 }
+    if c=='%' || c==0xa3 || c==36 || c==0x20ac || c=='!' || c=='?' { return 3 }
+    if std.text.is_alphabetic(c) { return 1 }
+    0
+}
+
+priv fn add_word(mut seen:Set<u32>,seed:u32,word:str,parts:bool,previous:u32,first:bool) -> u32 {
+    let hash=word_hash(seed,word)
+    let _=seen.insert(hash%131072)
+    if !first { let _=seen.insert(word_hash(word_hash(previous," "),word)%131072) }
+    if parts {
+        let starts:[u64;65]=[0;65]
+        let n=0u64
+        for (i,_) in word.char_indices() {
+            if n==64 { break }
+            starts[n]=i
+            n+=1
+        }
+        if n>=6 {
+            starts[n]=word.len()
+            let prefix=word_hash(seed,"~")
+            for i in 4..n+1 { let _=seen.insert(word_hash(prefix,word[starts[i-4]..starts[i]])%131072) }
+        }
+    }
+    hash
+}
+
+priv fn word_scores(text:str,subject:bool) -> [f32;5] needs { Platform } {
+    let values:[f32;5]=[0.0;5]
+    if text.is_empty() { return values }
+    let seed=word_hash(0x811c9dc5,if subject { "s:" } else { "b:" })
+    let seen:Set<u32> = Set.new()
+    let start=0u64
+    let kind=0u32
+    let previous=0u32
+    let count=0u64
+    for (at,c) in text.char_indices() {
+        let next=script_group(c)
+        if next==kind && kind!=3 { continue }
+        if kind!=0 {
+            let word=if kind==2 { "0" } else { text[start..at].clone() }
+            previous=add_word(mut seen,seed,word,subject,previous,count==0)
+            count+=1
+            if count==250 { break }
+        }
+        kind=next
+        start=at
+    }
+    if count<250 && kind!=0 {
+        let word=if kind==2 { "0" } else { text[start..text.len()].clone() }
+        let _=add_word(mut seen,seed,word,subject,previous,count==0)
+    }
+    if seen.is_empty() { return values }
+    for bucket in seen.items_view() {
+        let weights=Platform.word_weights(bucket)
+        for k in 0..5 {
+            let byte=(weights&255).to_i32()
+            values[k]+=if byte>=128 { (byte-256).to_f32() } else { byte.to_f32() }
+            weights=weights>>8
+        }
+    }
+    let spread=std.f32.sqrt(seen.len().to_f32())
+    for k in 0..5 { values[k]=values[k]*4.0/spread }
+    values
+}
+
+priv struct CueEnd {
+    cue:u64
+    subject:bool
+    compound:bool
+    prior:u64
+    prefix:bool=false
+    unspaced:bool=false
+}
+
+priv struct Vocabulary {
+    next:Map<u64,u64> = Map.new()
+    end:Map<u64,u64> = Map.new()
+    terms:Vec<CueEnd> = []
+}
+
+priv fn vocabulary() -> Vocabulary {
+    let v=Vocabulary {}
+    let count=0u64
+    for (cue,phrases,subject) in cue_phrases() {
+        for word in phrases.split("|") {
+            let compound=word.starts_with("~")
+            let node=0u64
+            let start=if compound { 1u64 } else { 0u64 }
+            for i in start..word.len() {
+                let key=node*256+word.byte(i).to_u64()
+                if v.next.lookup(key) is .Some(next) { node=next }
+                else {
+                    count+=1
+                    node=count
+                    v.next.insert(key,node)
+                }
+            }
+            let prior=v.end.lookup(node) ?? 0
+            v.terms.push(CueEnd {cue,subject,compound,prior})
+            v.end.insert(node,v.terms.len())
+        }
+    }
+    move v
+}
+
+priv fn inside_word(text:str,i:u64) -> bool {
+    if i>=text.len() || !text.is_char_boundary(i) { return false }
+    let c=std.text.decode_char(text,i).c
+    c<0x2e80 && std.text.is_alphanumeric(c)
+}
+
+priv fn cue_counts(v:Vocabulary,text:str,subject:bool) -> Result<[u32;28],str> needs { Platform } {
+    let values:[u32;28]=[0;28]
+    let seen:Set<u64> = Set.new()
+    let boundary=true
+    for (start,c) in text.char_indices() {
+        let node=0u64
+        let at=start
+        while at<text.len() {
+            let key=node*256+text.byte(at).to_u64()
+            node=v.next.lookup(key) ?? break
+            at+=1
+            let index=v.end.lookup(node) ?? continue
+            if inside_word(text,text.floor_char_boundary(at-1)) && inside_word(text,at) { continue }
+            while index!=0 {
+                let term=v.terms[index-1]
+                if (subject || !term.subject) && (term.compound || boundary) && seen.insert(index) {
+                    values[term.cue]+=1
+                }
+                index=term.prior
+            }
+        }
+        boundary=c>=0x2e80 || !std.text.is_alphanumeric(c)
+    }
+    if values[12]>0 && matching(r"\b[0-9]{1,2}\s?%",text)? { values[12]+=1 }
+    if subject && matching(r"\b(?:issue|edition|volume|vol|ausgabe|numéro|número)\.? ?(?:no\.? ?)?[0-9]{1,4}\b",text)? { values[14]+=1 }
+    .Ok(values)
+}
+
+test "Judge vocabulary respects word boundaries and counts overlapping phrases once" {
+    provide { Platform } {
+        let v=vocabulary()
+        assert cue_counts(v,"your order number, order number",false) is .Ok(counts) && counts[2]>=2
+        assert cue_counts(v,"reordering inventory",true) is .Ok(counts) && counts[2]==0
+        assert cue_counts(v,"édition issue 41",true) is .Ok(counts) && counts[14]>=1
+        assert cue_counts(v,"ご注文番号",false) is .Ok(counts) && counts[2]>=2
+    }
+}

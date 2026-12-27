@@ -1,0 +1,100 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct GistAsk {
+    summary:str=""
+    msg_id:str=""
+    quote:str=""
+}
+
+@derive(std.Json)
+priv struct GistAnswer {
+    gist:str=""
+    ask:Option<GistAsk> = .None
+}
+
+priv struct GistContext {
+    account:str
+    id:str
+    hash:str
+    newest:str
+    kind:str
+    share:bool
+    rows:Vec<Envelope>
+}
+
+priv fn gist_context(mut e:Engine,id:str,plan:ModelPlan) -> Result<GistContext,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let rows=model_thread(e.db,id)?
+    let account=rows[rows.len()-1].account_id.clone()
+    let a=e.cfg.accounts[e.cfg.index(account)?]
+    let kind="people"
+    let message=""
+    let ids:Vec<str> = []
+    for m in rows {
+        if !owned_address(a,m.author.email) { message=m.id.clone() }
+        ids.push(m.id.clone())
+    }
+    if !message.is_empty() {
+        let raw=get_message_kind(mut e,message)?
+        kind=arg(child_json(std.json.Cursor.new(raw),"mail_kind"),"kind")
+    }
+    let share=(!plan.cloud || e.cfg.language.allow_cloud) && kind!="paper_trail"
+    let body=e.db.one("SELECT group_concat(id,',') FROM (SELECT id FROM messages WHERE thread=? AND length(json_extract(mail,'$.plain'))+length(json_extract(mail,'$.html'))>0 ORDER BY id)",[id.clone()])? ?? ""
+    let hash=sha256("v2:$kind:$share:${plan.primary.model}:${plan.primary.base_url}:${std.json.encode(ids)}:$body")?
+    let newest=rows[rows.len()-1].id.clone()
+    .Ok(GistContext { account:move account,id:id.clone(),hash:move hash,newest:move newest,kind:move kind,share,rows:move rows })
+}
+
+priv fn gist_unavailable(id:str,status:str,reason:str) -> str {
+    object([field("thread_id",id),field("status",status),field("reason",reason),"\"from_cache\":false"])
+}
+
+priv fn gist_input(t:GistTranscript,kind:str,background:bool) -> ModelInput {
+    let system=if kind=="paper_trail" { GIST_NOTIFICATION } else { GIST_PROMPT }
+    ModelInput { system:"$system\n\n$MAIL_GUARD",user:t.user.clone(),max_tokens:400,temperature:"0.1",background }
+}
+
+priv fn gist_result(db:Store,ctx:GistContext,t:GistTranscript,answer:ModelAnswer) -> Result<str,str> needs { Platform } {
+    let failed=gist_unavailable(ctx.id,"failed","The model's answer wasn't usable.")
+    let parsed=std.json.decode<GistAnswer>(model_object(answer.text)) ?? return .Ok(failed.clone())
+    let text=gist_plain_text(parsed.gist,if ctx.kind=="paper_trail" { 160 } else { 240 })
+    if text.is_empty() { return .Ok(failed.clone()) }
+    let evidence=t.history.clone()
+    for msg in t.messages { evidence.push("\n${msg.subject}\n${msg.plain}\n${msg.prompt}") }
+    let numbers=gist_source_numbers(evidence)?
+    if !gist_verified(numbers,text)? { return .Ok(failed.clone()) }
+    let sources:Vec<str> = ["this_thread"]
+    if !t.history.is_empty() { sources.push("relationship_history") }
+    let fields:Vec<str> = [field("thread_id",ctx.id),field("status","ready"),field("gist",text),"\"provenance\":${ai_provenance(answer,sources)}",field("generated_at",format_date(Platform.seconds(),0)),"\"from_cache\":false",field("newest_message_id",ctx.newest)]
+    if parsed.ask is .Some(ask) {
+        let summary=gist_plain_text(ask.summary,160)
+        if !summary.is_empty() && gist_verified(numbers,summary)? {
+            let part:Vec<str> = [field("summary",summary)]
+            let cited=gist_quote(t,std.json.Cursor.new(std.json.encode(ask)))
+            if !cited.is_empty() { part.push("\"quote\":$cited") }
+            fields.push("\"ask\":${object(part)}")
+        }
+    }
+    let raw=object(fields)
+    store_model_note(db,"gist",ctx.id,ctx.account,ctx.hash,raw)?
+    .Ok(move raw)
+}
+
+priv fn thread_gist(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env,std.sys.Process } {
+    let id=arg(req,"thread_id")
+    let plan=model_plan(e.cfg,"summarize")
+    let ctx=gist_context(mut e,id,plan)?
+    if !opt(req,"refresh") {
+        if cached_brief(e.db,"gist",id,ctx.hash)? is .Some(row) { return .Ok(payload("ThreadGist","gist",row)) }
+    }
+    let row=if !plan.primary.enabled { gist_unavailable(id,"disabled","No language model is configured.") }
+        else if !plan.blocked.is_empty() { gist_unavailable(id,"blocked",plan.blocked) }
+        else {
+            let t=gist_transcript(e.db,e.cfg.accounts[e.cfg.index(ctx.account)?],ctx.rows,ctx.share)?
+            match complete(mut e,plan,gist_input(t,ctx.kind,false)) {
+                .Ok(answer)=>gist_result(e.db,ctx,t,answer)?
+                .Err(reason)=>gist_unavailable(id,"failed",reason)
+            }
+        }
+    .Ok(payload("ThreadGist","gist",row))
+}

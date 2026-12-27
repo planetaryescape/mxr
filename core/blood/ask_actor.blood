@@ -1,0 +1,101 @@
+namespace mxr
+
+priv fn salutation(text:str,header:bool) -> Result<str,str> needs { Platform } {
+    let trimmed=text.trim()
+    if trimmed.contains("\n") { return .Ok("") }
+    let parts=captures(r"^(?:(?i:(good afternoon|good evening|good morning|thank you|thanks|howzit|hello|dear|hey|hi))[ \t]+)?(\p{Lu}[\p{L}'’-]+(?:[ \t]+\p{Lu}[\p{L}'’-]+){0,2})([:,])(.*)$",trimmed,0)?
+    if parts.is_empty() || (parts[1].is_empty() && parts[3]==":") || matching(VOTE_RECIPIENT_ROLE,parts[2])? { return .Ok("") }
+    let name=lower(parts[2])
+    if has_term([name.clone()],["hi","hello","hey","dear","good morning","good afternoon","good evening","thanks","thank you","please","kindly","fyi","invoice","account","order","reference","policy","date","amount"]) { return .Ok("") }
+    if !parts[4].trim().is_empty() && (header || !matching(VOTE_REQUEST,parts[4])? && !matching(VOTE_REPLY,parts[4])?) { return .Ok("") }
+    .Ok(move name)
+}
+
+priv fn salutation_name(text:str,prefix:str) -> Result<str,str> needs { Platform } {
+    let name=salutation(text,false)?
+    if !name.is_empty() { return .Ok(move name) }
+    let paragraphs=prefix.split("\n\n")
+    let i=paragraphs.len()
+    while i>0 && paragraphs.len()-i<2 {
+        i-=1
+        let lines:Vec<str> = []
+        for line in paragraphs[i].lines() { if !line.trim().is_empty() { lines.push(line.clone()) } }
+        if i+1<paragraphs.len() && lines.len()!=1 { break }
+        for line in lines {
+            let header=salutation(line,true)?
+            if !header.is_empty() { return .Ok(move header) }
+        }
+    }
+    .Ok("")
+}
+
+priv fn first_named(value:str) -> str {
+    let words=value.trim().replace("\t"," ").split(" ")
+    if words.is_empty() { return "" }
+    words[0].clone()
+}
+
+priv fn matches_name(name:str,other:str) -> bool {
+    let own=lower(other)
+    let first=first_named(own)
+    for part in name.replace(" & "," and ").split(" and ") {
+        if part.trim()==own || part.trim()==first { return true }
+        for word in part.replace("\t"," ").split(" ") {
+            if !word.is_empty() && (word==own || word==first) { return true }
+        }
+    }
+    false
+}
+
+priv fn named_addressee(text:str,names:Vec<str>) -> bool {
+    for raw in names {
+        let name=std.text.lower(raw.trim())
+        if !name.is_empty() && (text.starts_with("$name,") || text.starts_with("${first_named(name)},")) { return true }
+    }
+    false
+}
+
+priv fn request_actor(text:str,prefix:str,input:AskInput) -> Result<str,str> needs { Platform } {
+    if input.owner { return .Ok(if input.role=="alone_to" { "nobody" } else { "correspondent" }) }
+    let name=salutation_name(text,prefix)?
+    if !name.is_empty() {
+        for own in input.names { if matches_name(name,own) { return .Ok("owner") } }
+        if input.names.is_empty() && input.role=="alone_to" {
+            for other in input.other_names {
+                if matches_name(name,other) || first_named(name)==lower(other) { return .Ok("third_party") }
+            }
+            return .Ok("owner")
+        }
+        return .Ok("third_party")
+    }
+    let phrase=std.text.lower(text)
+    if named_addressee(phrase,input.other_to) { return .Ok("third_party") }
+    if input.role=="alone_to" || input.role!="list" && named_addressee(phrase,input.names) { return .Ok("owner") }
+    if input.role!="shared_to" { return .Ok("third_party") }
+    if named_addressee(std.text.lower(prefix.trim_start()),input.names) { return .Ok("owner") }
+    let combined=lower("$prefix\n$text")
+    for address in input.addresses {
+        if !address.trim().is_empty() && combined.contains("<${lower(address.trim())}>") { return .Ok("owner") }
+    }
+    for own in input.names {
+        if !own.trim().is_empty() && combined.contains("@${lower(own.trim())}") { return .Ok("owner") }
+    }
+    .Ok("everyone")
+}
+
+priv fn promise_actor(input:AskInput) -> str {
+    if input.owner { return if input.role=="alone_to" { "nobody" } else { "owner" } }
+    if input.role=="cc" || input.role=="bcc" || input.role=="list" { return "nobody" }
+    "correspondent"
+}
+
+test "task audience follows the addressee in a group thread" {
+    provide { Platform } {
+        let input=AskInput {role:"shared_to",names:["Alex Reed"],other_names:["Chris Smith"],other_to:["Chris Smith"]}
+        assert request_actor("Can you please send it?","Hi Chris,\n\n",input) is .Ok("third_party")
+        assert request_actor("Can you please send it?","Dear Alex,\n\n",input) is .Ok("owner")
+        assert request_actor("Can you please send it?","",input) is .Ok("everyone")
+        assert request_actor("Chris, please upload the form.","Hi Alex,",input) is .Ok("third_party")
+        assert request_actor("Can you please send it?","@Alex Reed",input) is .Ok("owner")
+    }
+}

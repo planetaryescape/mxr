@@ -1,0 +1,92 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct ModelResolution {
+    action:str
+    quote:str=""
+    due_words:Option<str> = .None
+}
+
+priv struct ResolutionContext {
+    todo:Todo
+    later:Envelope
+    sent:bool
+    hash:str
+}
+
+priv fn resolution_context(db:Store,t:Todo,id:str) -> Result<Option<ResolutionContext>,str> needs { Platform } {
+    let matches="later.account=original.account AND later.account=?3 AND (later.ts,later.id)>(original.ts,original.id) AND (later.thread=original.thread OR (later.outbound=0 AND lower(later.sender)=lower(original.sender))) AND later.flags&48=0 AND original.flags&48=0 AND later.draft=0"
+    let order="NOT EXISTS(SELECT 1 FROM task_resolutions r WHERE r.todo=?4 AND (r.received,r.message)>=(later.ts,later.id))"
+    let sql="SELECT json_array(m.digest,n.digest,later.outbound,later.sender,original.sender,later.ts,original.ts,original.thread,later.thread) FROM mail_facts original JOIN mail_facts later JOIN messages m ON m.id=original.id JOIN messages n ON n.id=later.id WHERE original.id=?1 AND later.id=?2 AND $matches AND $order"
+    let raw=db.one(sql,[t.source_message_id.clone(),id.clone(),t.account_id.clone(),t.id.clone()])? ?? return .Ok(.None)
+    let row=json_items(raw)?
+    let hash=sha256("${resolution_version(t)}:$raw")?
+    .Ok(.Some(ResolutionContext {todo:t.clone(),later:db.message(id)?,sent:row[2]=="1",hash}))
+}
+
+priv fn queue_resolution(mut e:Engine,t:Todo,id:str) -> Result<(),str> needs { Platform } {
+    let ctx=resolution_context(e.db,t,id)? ?? return .Ok(())
+    if e.db.one("SELECT id FROM live_arrivals WHERE id=?",[id.clone()])? is .None {
+        backfill_hold(mut e,"todo_resolution","${t.id}:$id")
+        return .Ok(())
+    }
+    e.resolution_watch.next=0
+    e.db.exec("INSERT INTO resolution_queue(todo,message,hash,attempts,retry) VALUES(?,?,?,0,0) ON CONFLICT(todo,message) DO UPDATE SET hash=excluded.hash,attempts=0,retry=0 WHERE hash!=excluded.hash",[t.id.clone(),id.clone(),ctx.hash.clone()])
+}
+
+priv fn later_prompt(db:Store,ctx:ResolutionContext) -> Result<ModelInput,str> needs { Platform } {
+    let t=ctx.todo
+    let initial=db.message(t.source_message_id)?
+    let source=resolution_body(db,initial.id)?
+    let reply=resolution_body(db,ctx.later.id)?
+    let original=source[..source.floor_char_boundary(std.num.min(4000u64,source.len()))].clone()
+    let later=reply[..reply.floor_char_boundary(std.num.min(4000u64,reply.len()))].clone()
+    let direction=if ctx.sent { "outbound (sent by the account owner)" } else { "inbound" }
+    let amount=if t.amount_minor is .Some(value) { "$value" } else { "unknown" }
+    let due=if t.due_at.is_empty() { "unknown" } else { format_date(local_time(datetime_seconds(t.due_at)?)?,11) }
+    let person=first_text([t.counterparty.clone(),"unknown"])
+    let text="TASK: ${t.title}\nKIND: ${t.kind}\nCOUNTERPARTY: $person\nAMOUNT_MINOR: $amount\nCURRENT_DUE: $due\nTASK_SOURCE_SUBJECT: ${initial.subject}\nTASK_SOURCE_BODY:\n$original\nLATER_MESSAGE_DIRECTION: $direction\nLATER_MESSAGE_SUBJECT: ${ctx.later.subject}\nLATER_MESSAGE_DATE: ${ctx.later.date.replace("Z","+00:00")}\nLATER_MESSAGE_BODY:\n$later"
+    .Ok(ModelInput {system:"$RESOLUTION_PROMPT\n\n$MAIL_GUARD",user:mail_block(text),max_tokens:300,temperature:"0.0",background:true})
+}
+
+priv fn parse_resolution(raw:str) -> Option<ModelResolution> {
+    let result=std.json.decode<ModelResolution>(raw) ?? return .None
+    let cursor=std.json.Cursor.new(raw)
+    let names:Set<str> = Set.new()
+    while (cursor.next_field() ?? return .None) is .Some(field) {
+        let name=field.key_str() ?? return .None
+        if name!="action" && name!="quote" && name!="due_words" { return .None }
+        if !names.insert(name.clone()) { return .None }
+    }
+    .Some(move result)
+}
+
+priv fn propose_resolution(db:Store,ctx:ResolutionContext,raw:str,h:Hours) -> Result<bool,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let answer=parse_resolution(raw) ?? return .Ok(false)
+    if answer.action=="none" { return .Ok(true) }
+    let quote=answer.quote.trim()
+    if quote.is_empty() || quote.char_count()>500 { return .Ok(false) }
+    let m=ctx.later
+    let text=resolution_body(db,m.id)?
+    let location=if !ctx.sent && m.subject.contains(quote) { "subject" } else if text.contains(quote) { "body" } else { return .Ok(false) }
+    let at=datetime_seconds(m.date)?
+    let words=(answer.due_words ?? "").trim()
+    let due=""
+    if answer.action=="revise_date" {
+        if words.is_empty() || !m.subject.contains(words) && !text.contains(words) { return .Ok(false) }
+        due=match task_time(words,"",at,h,false) {
+            .Ok(resolved)=>resolved.clone()
+            .Err(_)=>return .Ok(true)
+        }
+        if datetime_seconds(due)?<=at { return .Ok(true) }
+    } else if answer.action!="complete" || !words.is_empty() { return .Ok(false) }
+    save_resolution(db,ctx.todo,m,at,location,quote,"model",due,words)?
+    .Ok(true)
+}
+
+test "resolution replies must use only the requested keys" {
+    assert parse_resolution(r#"{"action":"none"}"#) is .Some
+    assert parse_resolution(r#"{"action":"complete","quote":"Done","due_words":null}"#) is .Some
+    assert parse_resolution(r#"{"action":"complete","quote":"Done","extra":true}"#) is .None
+    assert parse_resolution(r#"{"quote":"Done"}"#) is .None
+}

@@ -1,0 +1,112 @@
+namespace mxr
+
+priv fn allowed_rows(e:Engine,profile:AgentProfile,c:std.json.Cursor,key:str) -> Result<Vec<str>,str> {
+    let rows:Vec<str> = []
+    for item in optional_items(c,key)? {
+        if account_granted(e,profile,arg(std.json.Cursor.new(item),"account_id")) { rows.push(item.clone()) }
+    }
+    .Ok(move rows)
+}
+
+priv fn allowed_event(e:Engine,profile:AgentProfile,raw:str) -> Result<str,str> needs { Platform } {
+    let c=std.json.Cursor.new(raw)
+    let event=arg(c,"event")
+    let account=arg(c,"account_id")
+    match event {
+        "NewMessages" => {
+            let rows=allowed_rows(e,profile,c,"envelopes")?
+            if rows.is_empty() { return .Ok("") }
+            return .Ok(object([field("event",event),"\"envelopes\":${array(rows)}","\"total\":${rows.len()}"]))
+        }
+        "MailChanged" | "ServerStopping" | "ContactsRefreshed" => return .Ok(raw.clone())
+        "EventsLagged" => return .Ok(object([field("event",event),"\"skipped\":0"]))
+        "MessageUnsnoozed" | "ReminderTriggered" | "ReplyLaterReturned" => {
+            let id=first_text([arg(c,"message_id"),arg(c,"sent_message_id")])
+            if verify_targets(e,profile,"message",[move id],"") is .Ok { return .Ok(raw.clone()) }
+        }
+        "ThreadGistReady" => {
+            let id=arg(child_json(c,"gist"),"thread_id")
+            if verify_targets(e,profile,"thread",[move id],"") is .Ok { return .Ok(raw.clone()) }
+        }
+        "OperationStarted" | "OperationProgress" | "OperationCompleted" | "OperationFailed" | "OperationCancelled" | "ModesChanged" => {
+            if account.is_empty() || account_granted(e,profile,account) { return .Ok(raw.clone()) }
+        }
+        "SyncCompleted" | "SyncError" | "ImportantBreakthrough" | "AccountAddressesChanged" | "DraftSyncUpdated" => {
+            if account_granted(e,profile,account) { return .Ok(raw.clone()) }
+        }
+        _ => ()
+    }
+    .Ok("")
+}
+
+priv fn profile_reply(e:Engine,source:str,raw:str) -> Result<str,str> needs { Platform } {
+    let profile=e.cfg.access.profiles.lookup(source) ?? return .Err("No profile for $source")
+    let c=std.json.Cursor.new(raw)
+    match arg(c,"kind") {
+        "Status" => {
+            let rows=allowed_rows(e,profile,c,"sync_statuses")?
+            let names:Vec<str> = []
+            let count=0u64
+            for row in rows {
+                let status=std.json.Cursor.new(row)
+                names.push(arg(status,"account_name"))
+                count+=e.db.count("",arg(status,"account_id"))?
+            }
+            let filtered=set_json(raw,"sync_statuses",array(rows))?
+            filtered=set_json(filtered,"accounts",std.json.encode(names))?
+            return set_json(filtered,"total_messages","$count")
+        }
+        "Freshness" => {
+            let content=field_json(c,"freshness")
+            let f=std.json.Cursor.new(content)
+            let rows=allowed_rows(e,profile,f,"accounts")?
+            let arrivals=allowed_rows(e,profile,f,"arrivals")?
+            let newest=""
+            let worst=""
+            let severity = -1i64
+            for item in rows {
+                let state=std.json.Cursor.new(item)
+                let level=health_severity(arg(state,"health"))
+                if level>=severity { worst=arg(state,"account_id"); severity=level }
+                let stamp=arg(state,"newest_message_at")
+                if stamp>newest { newest=move stamp }
+            }
+            let filtered=set_json(content,"accounts",array(rows))?
+            filtered=set_json(filtered,"arrivals",array(arrivals))?
+            filtered=set_json(filtered,"newest_message_at",optional_string(newest))?
+            filtered=set_json(filtered,"worst_account_id",optional_string(worst))?
+            return .Ok(payload("Freshness","freshness",filtered))
+        }
+        "EventChanges" => {
+            let entries:Vec<str> = []
+            for row in optional_items(c,"events")? {
+                let event=allowed_event(e,profile,field_json(std.json.Cursor.new(row),"event"))?
+                if !event.is_empty() { entries.push(set_json(row,"event",event)?) }
+            }
+            return set_json(raw,"events",array(entries))
+        }
+        "Signatures" => {
+            let hidden:Set<str> = Set.new()
+            for row in e.db.query("SELECT json_object('account',account,'name',name) FROM signature_defaults WHERE account!=''",[])? {
+                let value=std.json.Cursor.new(row)
+                if !account_granted(e,profile,arg(value,"account")) { let _=hidden.insert(arg(value,"name")) }
+            }
+            let items:Vec<str> = []
+            for item in optional_items(c,"signatures")? {
+                if !hidden.contains(arg(std.json.Cursor.new(item),"name")) { items.push(item.clone()) }
+            }
+            return set_json(raw,"signatures",array(items))
+        }
+        "Categories" => {
+            if !all_granted(e,profile) {
+                let rows:Vec<str> = []
+                for item in optional_items(c,"categories")? {
+                    if numeric(std.json.Cursor.new(item),"total_count",0)>0 { rows.push(item.clone()) }
+                }
+                return set_json(raw,"categories",array(rows))
+            }
+        }
+        _ => ()
+    }
+    .Ok(raw.clone())
+}

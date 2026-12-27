@@ -1,0 +1,168 @@
+namespace mxr
+
+priv const RAYCAST_PAGE:str="https://www.raycast.com/bhekanik/mxr"
+priv const COMPANION_GUIDE:str="https://mxr.sh/guides/email-todos-app/"
+priv const INSTALL_FAILED:str="The install did not finish. Try again, or follow the guide to install it yourself."
+priv const DOWNLOAD_FAILED:str="mxr could not download the installer. Check your internet connection, then try again."
+
+priv struct InstallAttempt {
+    pid:u32=0
+    problem:str=""
+}
+
+priv struct AppHost {
+    name:str
+    home:str
+    mac:bool
+    supported:bool
+    folders:Vec<str>
+    bin:str
+}
+
+priv fn app_host() -> AppHost needs { std.sys.Env } {
+    let name=std.sys.Env.hostname() ?? ""
+    while name.ends_with(".local") { name=name[0..name.len()-6].clone() }
+    let home=std.sys.Env.var_non_empty("HOME") ?? ""
+    let folders:Vec<str> = []
+    if std.sys.Env.var_non_empty("EMAIL_TODOS_APP_DIR") is .Some(path) { folders.push(move path) }
+    folders.push("/Applications")
+    folders.push(std.path.join(home,"Applications"))
+    let bin=std.sys.Env.var_non_empty("EMAIL_TODOS_INSTALL_DIR") ?? std.path.join(home,".local/bin")
+    let mac=std.os.target() is .MacOs
+    let arch=std.os.host_arch()
+    let fits=(mac && arch is .Some(.Aarch64)) || (std.os.target() is .Linux && arch is .Some(.X86_64))
+    AppHost {name:move name,home:move home,mac:mac,supported:fits,folders:move folders,bin:move bin}
+}
+
+priv fn bundle_present(host:AppHost,name:str) -> bool needs { std.sys.Fs } {
+    for folder in host.folders {
+        let info=std.sys.Fs.stat(std.path.join(folder,name)) ?? continue
+        if info.kind is .Dir { return true }
+    }
+    false
+}
+
+priv fn extension_present(home:str) -> bool needs { std.sys.Fs } {
+    let folder=std.path.join(home,".config/raycast/extensions")
+    let items=std.sys.Fs.list(folder) ?? return false
+    for item in items {
+        let path=std.path.join(std.path.join(folder,item.name),"package.json")
+        let stat=std.sys.Fs.stat(path) ?? continue
+        if !(stat.kind is .File) || stat.len>4194304 { continue }
+        let manifest=std.sys.Fs.read_text(path) ?? continue
+        let c=std.json.Cursor.new(manifest)
+        if arg(c,"name")=="mxr" && arg(c,"author")=="bhekanik" { return true }
+    }
+    false
+}
+
+priv fn poll_install(mut job:InstallAttempt) needs { Platform } {
+    if job.pid==0 { return }
+    let status=Platform.child_status(job.pid)
+    if status==0 { return }
+    job.pid=0
+    job.problem=if status == -90 { DOWNLOAD_FAILED } else { INSTALL_FAILED }
+}
+
+priv fn install_companion() -> u8 needs { std.sys.Process } {
+    let url="https://raw.githubusercontent.com/planetaryescape/mxr/v${MXR_VERSION}/clients/blood-todos/install.sh"
+    let fetch=std.sys.Command {program:"curl",args:["-q","--proto","=https","--proto-redir","=https","-fsSL","--max-time","60",move url],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:65000000000}
+    let response=std.sys.run_bytes(fetch,120000) ?? return 90
+    if response.spawn is .Some || response.timed_out || response.truncated || !(response.status is .Code {code:0u8}) { return 90 }
+    let script=std.text.from_utf8_slice(response.stdout.view_of()) ?? return 90
+    if script.is_empty() || script.contains("\u{0}") { return 90 }
+    let cmd=std.sys.Command {program:"/bin/bash",args:["-c",move script],cwd:".",stdout:.Capture,stderr:.Capture,timeout_ns:535000000000}
+    let result=std.sys.run_bytes(cmd,1048576) ?? return 1
+    if result.spawn is .Some || result.timed_out || !(result.status is .Code {code:0u8}) { return 1 }
+    0
+}
+
+priv fn companion_request(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Process } {
+    poll_install(mut e.install)
+    let host=app_host()
+    let raycast=host.mac && bundle_present(host,"Raycast.app")
+    let installed=if host.mac { bundle_present(host,"Email To-Dos.app") } else { std.sys.Fs.exists(std.path.join(host.bin,"email-todos")) ?? false }
+    if arg(req,"cmd")=="InstallCompanionApp" {
+        let app=arg(req,"app")
+        if app=="raycast" && raycast { return .Err("Raycast installs its extensions from its own store. Open $RAYCAST_PAGE") }
+        if app!="email_todos" || !host.supported { return .Err("This app is not available for this computer.") }
+        if e.install.pid==0 && !installed && !opt(req,"dry_run") {
+            e.install=InstallAttempt {pid:start_helper(["install-email-todos"])?}
+        }
+    }
+    let apps:Vec<str> = []
+    if host.supported {
+        let fields:Vec<str> = [field("id","email_todos"),field("name","Email To-Dos"),field("description","A small window for the tasks and important email that need you."),field("guide_url",COMPANION_GUIDE)]
+        let status=if e.install.pid!=0 { "installing" } else if installed {
+            e.install.problem=""
+            "installed"
+        } else if !e.install.problem.is_empty() {
+            fields.push(field("problem",e.install.problem))
+            "failed"
+        } else { "not_installed" }
+        fields.push(field("state",status))
+        apps.push(object(fields))
+    }
+    if raycast {
+        let status=if extension_present(host.home) { "installed" } else { "not_installed" }
+        apps.push(object([field("id","raycast"),field("name","mxr for Raycast"),field("description","Read, search and answer your email from Raycast."),field("guide_url","https://mxr.sh/guides/raycast/"),field("store_url",RAYCAST_PAGE),field("state",status)]))
+    }
+    .Ok(data("CompanionApps","${field("computer",host.name)},\"apps\":${array(apps)}"))
+}
+
+priv fn listed_app(raw:str,id:str) -> Result<str,str> {
+    for item in json_items(field_json(std.json.Cursor.new(raw),"apps"))? {
+        if arg(std.json.Cursor.new(item),"id")==id { return .Ok(item.clone()) }
+    }
+    .Err("This app is not available for this computer.")
+}
+
+priv fn display_apps(reply:str,format:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let c=std.json.Cursor.new(reply)
+    let raw=field_json(c,"apps")
+    if format=="json" || format=="jsonl" { return print_rows(raw,format) }
+    let computer=arg(c,"computer")
+    let lines:Vec<str> = ["Apps for $computer, the computer that runs mxr"]
+    for item in json_items(raw)? {
+        let app=std.json.Cursor.new(item)
+        let next=match arg(app,"state") {
+            "installed" => "Installed"
+            "installing" => "Installing"
+            "failed" => "Failed: ${arg(app,"problem")}\n  Guide: ${arg(app,"guide_url")}"
+            _ => "Install: mxr apps install ${arg(app,"id").replace("_","-")}"
+        }
+        lines.push("${arg(app,"name")}\n  ${arg(app,"description")}\n  $next")
+    }
+    if lines.len()==1 { return output("No other mxr app has a build for $computer, the computer that runs mxr.") }
+    output(std.text.join(lines,"\n\n"))
+}
+
+priv fn apps_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Process,std.sys.Clock } {
+    let reply=invoke(mut s,"ListCompanionApps",[])?
+    let format=cli_output_format(o)
+    if o.word(1).is_empty() { return display_apps(reply,format) }
+    if o.word(1)!="install" { return .Err("Use mxr apps or mxr apps install <app>") }
+    let id=o.word(2).replace("-","_")
+    let app=listed_app(reply,id)?
+    if arg(std.json.Cursor.new(app),"state")=="installed" || o.flags.contains("--dry-run") { return display_apps(reply,format) }
+    if id=="raycast" {
+        let result=std.sys.Process.run_status(std.sys.argv_command(["/usr/bin/open",RAYCAST_PAGE])) ?? return .Err("Open $RAYCAST_PAGE to install the Raycast extension")
+        if !(result.status is .Code {code:0u8}) { return .Err("Open $RAYCAST_PAGE to install the Raycast extension") }
+        return display_apps(reply,format)
+    }
+    reply=invoke(mut s,"InstallCompanionApp",[field("app",id)])?
+    std.sys.Stdio.eprintln("Installing on ${arg(std.json.Cursor.new(reply),"computer")}…")
+    loop {
+        let current=listed_app(reply,id)?
+        let item=std.json.Cursor.new(current)
+        match arg(item,"state") {
+            "installing" => {
+                if Platform.stopped()!=0 { return .Err("Stopped waiting for installation") }
+                std.time.sleep(std.time.millis(500))
+                reply=invoke(mut s,"ListCompanionApps",[])?
+            }
+            "failed" => return .Err("${arg(item,"problem")}\nGuide: ${arg(item,"guide_url")}")
+            _ => return display_apps(reply,format)
+        }
+    }
+}

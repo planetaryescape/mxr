@@ -1,0 +1,116 @@
+namespace mxr
+
+priv fn apply_deferral(db:Store,p:DeskPlan,until:i64,now:i64) -> Result<(),str> needs { Platform } {
+    let ids=std.json.encode(p.ids)
+    db.exec("DELETE FROM returned_threads WHERE message IN (SELECT value FROM json_each(?))",[ids.clone()])?
+    if p.lane=="reply_later" {
+        db.exec("UPDATE reply_later SET due=? WHERE id IN (SELECT value FROM json_each(?))",["$until",ids.clone()])?
+        return db.exec("INSERT INTO reply_later(id,marked,due) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET due=excluded.due",[p.target.clone(),"$now","$until"])
+    }
+    db.exec("DELETE FROM reply_later WHERE id IN (SELECT value FROM json_each(?))",[ids.clone()])?
+    db.exec("DELETE FROM timers WHERE kind='reminder' AND state='ready' AND target IN (SELECT value FROM json_each(?))",[ids.clone()])?
+    set_timer(db,"reminder",p.target,p.account,until,"{}","ready")
+}
+
+priv fn settle_desk(db:Store,p:DeskPlan,mutation:str,now:i64) -> Result<(),str> needs { Platform } {
+    let ids=std.json.encode(p.ids)
+    db.exec("INSERT INTO desk_dismissals VALUES(?,?,?,?) ON CONFLICT(account,thread) DO UPDATE SET ids=excluded.ids,changed=excluded.changed",[p.account.clone(),p.thread.clone(),ids.clone(),"$now"])?
+    db.exec("DELETE FROM reply_later WHERE id IN (SELECT value FROM json_each(?))",[ids.clone()])?
+    db.exec("DELETE FROM timers WHERE kind='reminder' AND state='ready' AND target IN (SELECT value FROM json_each(?))",[ids.clone()])?
+    if !p.promise.is_empty() { promise_state(db,p.promise,false,mutation,now)? }
+    .Ok(())
+}
+
+priv fn persist_desk(db:Store,plans:Vec<DeskPlan>,id:str,until:i64,now:i64) -> Result<(),str> needs { Platform } {
+    for p in plans {
+        if !p.error.is_empty() { continue }
+        let prior=desk_saved(db,p.account,p.thread)?
+        if until==0 { settle_desk(db,p,id,now)? } else { apply_deferral(db,p,until,now)? }
+        let after=desk_saved(db,p.account,p.thread)?
+        db.exec("INSERT INTO desk_priors VALUES(?,?,?,?,?)",[id.clone(),p.account.clone(),p.thread.clone(),move prior,move after])?
+    }
+    .Ok(())
+}
+
+priv fn finish_desk_mail(e:Engine,p:DeskPlan,mutation:str,mut snapshots:Vec<PriorMessage>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let a=e.cfg.accounts[e.cfg.index(p.account)?]
+    let action=if p.archive.is_empty() { "read" } else { "read-archive" }
+    let change=Change {action:move action}
+    let ids=p.archive.clone()
+    for id in p.unread { if !ids.contains(id) { ids.push(id.clone()) } }
+    if ids.is_empty() { return .Ok(()) }
+    let folders=e.db.folders(p.account)?
+    for id in ids {
+        let m=e.db.message(id)?
+        if m.account_id!=p.account || m.thread_id!=p.thread { return .Err("Conversation changed") }
+        let next=changed(e,m,change,folders)?
+        validate_change(a,m,next,change)?
+        change_provider(e.db,a,m,next,change,mutation)?
+        snapshots.push(undo_snapshot(m,next))
+        keep_undo(e.db,mutation,"desk_done",snapshots,60)?
+    }
+    .Ok(())
+}
+
+priv fn apply_desk(mut e:Engine,mut plans:Vec<DeskPlan>,until:i64,now:i64) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let id=new_id()?
+    let action=if until==0 { "desk_done" } else { "deferral" }
+    let snapshots:Vec<PriorMessage> = []
+    let dirty:Set<u64> = Set.new()
+    let any=false
+    for i in 0..plans.len() {
+        let p=plans[i].clone()
+        if !p.error.is_empty() { continue }
+        if until==0 && (!p.archive.is_empty() || !p.unread.is_empty()) {
+            let _=dirty.insert(e.cfg.index(p.account)?)
+            if finish_desk_mail(e,p,id,mut snapshots) is .Err(reason) {
+                plans[i].error="$reason; run Done again to retry"
+                continue
+            }
+        }
+        any=true
+    }
+    if !any && snapshots.is_empty() { return .Ok("") }
+    if any {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        let saved=save_desk_change(e.db,plans,id,action,until,now,snapshots)
+        if e.db.finish(saved) is .Err(reason) {
+            if snapshots.is_empty() { return .Err(reason.clone()) }
+            for i in 0..plans.len() { if plans[i].error.is_empty() { plans[i].error="$reason; run Done again to retry" } }
+        }
+    }
+    for i in dirty.items_view() { if e.cfg.accounts[i].sync.kind!="fake" { sync_one(mut e,i)? } }
+    publish(mut e.journal,"MailChanged","")
+    .Ok(move id)
+}
+
+priv fn save_desk_change(db:Store,plans:Vec<DeskPlan>,id:str,action:str,until:i64,now:i64,snapshots:Vec<PriorMessage>) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO undo VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET items=excluded.items",[id.clone(),action.clone(),std.json.encode(snapshots),"${now+60}"])?
+    persist_desk(db,plans,id,until,now)
+}
+
+priv fn desk_action(mut e:Engine,req:std.json.Cursor,defer_time:bool) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let now=Platform.seconds()
+    let dry=opt(req,"dry_run")
+    let items:Vec<str> = []
+    let until:i64=0
+    if defer_time {
+        for thread in array_strings(req,"thread_ids")? { items.push(object([field("thread_id",thread)])) }
+        if items.is_empty() { return .Err("no conversations given") }
+        until=datetime_seconds(arg(req,"until"))?
+        if until<=now { return .Err("that time has already passed; pick a later one") }
+    } else {
+        items=json_items(field_json(req,"items"))?
+        if items.is_empty() { return .Err("no desk items given") }
+    }
+    ensure_todos(mut e,"")?
+    refresh_released(e,"")?
+    let plans=plan_desk(e,items,defer_time,now)?
+    let mutation=if dry { "" } else { apply_desk(mut e,mut plans,until,now)? }
+    let rows:Vec<str> = []
+    for p in plans { rows.push(desk_outcome(p,defer_time)) }
+    let fields:Vec<str> = ["\"items\":${array(rows)}","\"dry_run\":$dry"]
+    add_text(mut fields,"mutation_id",mutation)
+    if defer_time { fields.push(field("until",format_date(until,0))) }
+    .Ok(data(if defer_time { "ThreadsDeferred" } else { "DeskItemsResolved" },std.text.join(fields,",")))
+}

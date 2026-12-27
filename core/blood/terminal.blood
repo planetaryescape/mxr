@@ -1,0 +1,69 @@
+namespace mxr
+
+priv fn bidi_control(c:std.text.Char) -> bool {
+    c==0x61c || c==0x200e || c==0x200f || c>=0x202a && c<=0x202e || c>=0x2066 && c<=0x2069
+}
+
+priv fn terminal_control(c:std.text.Char) -> bool {
+    c<32 || c>=127 && c<=159 || c==0x2028 || c==0x2029
+}
+
+priv fn terminal_text(text:str) -> str {
+    let result=""
+    for c in text.chars() {
+        if bidi_control(c) { continue }
+        if terminal_control(c) { result.push(" ") } else { std.text.push_char(mut result,c) }
+    }
+    move result
+}
+
+priv fn single_line_key(name:str) -> bool {
+    match name {
+        "subject" | "snippet" | "name" | "email" | "from_name" | "from_email" | "display_name" | "sender" | "sender_name" | "sender_email"=>true
+        "counterparty" | "counterparty_name" | "counterparty_email" | "latest_subject" | "title" | "summary" | "person_label" | "reason" | "why"=>true
+        "next" | "when_label" | "headline" | "due_words" | "evidence" | "what" | "who_owes" | "label" | "domain" | "also_in" | "copy"=>true
+        "line" | "more_line" | "overload_line" | "not_now" | "empty_state" | "detail" | "running" | "done"=>true
+        _=>false
+    }
+}
+
+priv fn terminal_json(value:std.json.Cursor,single:bool,depth:u64) -> Result<str,str> {
+    if depth>128 { return .Err("Response is nested too deeply") }
+    let cursor=value
+    let entries:Vec<str> = []
+    match cursor.kind() ?? return .Err("Malformed response") {
+        .Object=>{
+            while (cursor.next_field() ?? return .Err("Malformed object")) is .Some(item) {
+                let key=item.key_str() ?? return .Err("Malformed key")
+                let json=terminal_json(item.value,single_line_key(key),depth+1)?
+                entries.push("${quote(key)}:$json")
+            }
+            return .Ok(object(entries))
+        }
+        .Array=>{
+            while (cursor.next_elem() ?? return .Err("Malformed array")) is .Some(item) {
+                entries.push(terminal_json(item,false,depth+1)?)
+            }
+            return .Ok(array(entries))
+        }
+        .Str=>{
+            if single { return .Ok(quote(terminal_text(cursor.as_str() ?? return .Err("Malformed text")))) }
+        }
+        _=>{}
+    }
+    let raw=cursor.raw() ?? return .Err("Malformed data")
+    .Ok(std.text.from_utf8_slice(raw) ?? return .Err("Invalid JSON text"))
+}
+
+priv fn terminal_response(raw:str) -> Result<str,str> needs { Platform } {
+    if !matching(r"\\[ubfnrt]|[\x7f-\x9f\x{61c}\x{200e}\x{200f}\x{2028}-\x{202e}\x{2066}-\x{2069}]",raw)? { return .Ok(raw.clone()) }
+    terminal_json(std.json.Cursor.new(raw),false,0)
+}
+
+test "CLI single-line fields remove direction marks and replace controls while bodies keep their text" {
+    provide { Platform } {
+        let raw=r#"{"rows":[{"subject":"a\u001b\u202ex\nb","body":"a\nb"}]}"#
+        assert terminal_response(raw) is .Ok(result) && result==r#"{"rows":[{"subject":"a x b","body":"a\nb"}]}"#
+        assert terminal_text("\u{200f}a\u{2029}b\u{61c}")=="a b"
+    }
+}

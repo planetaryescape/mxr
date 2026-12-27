@@ -1,0 +1,32 @@
+namespace mxr
+
+priv fn contact_schema(db:Store) -> Result<(),str> needs { Platform } {
+    voice_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS known_contacts(account TEXT NOT NULL,email TEXT COLLATE NOCASE NOT NULL,display TEXT,first INTEGER NOT NULL,last INTEGER NOT NULL,received INTEGER,sent INTEGER,inbound INTEGER NOT NULL,outbound INTEGER NOT NULL,list_id TEXT,cadence INTEGER,PRIMARY KEY(account,email))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS contacts_pending(account TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS catalogue_contact AFTER INSERT ON mail_catalog BEGIN INSERT INTO contacts_pending SELECT account FROM messages WHERE id=new.id ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS changed_contact AFTER UPDATE OF outbound ON correspondence WHEN old.outbound!=new.outbound BEGIN INSERT INTO contacts_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS dropped_contact AFTER DELETE ON messages BEGIN INSERT INTO contacts_pending VALUES(old.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("INSERT OR IGNORE INTO contacts_pending SELECT DISTINCT account FROM messages WHERE account NOT IN (SELECT account FROM known_contacts)",[])
+}
+
+priv fn rebuild_contacts(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM known_contacts WHERE account IN contacts_pending",[])?
+    let ranked="SELECT account,email,latency,row_number() OVER (PARTITION BY account,email ORDER BY latency) AS pos,count(*) OVER (PARTITION BY account,email) AS n FROM reply_pairs WHERE direction='i_replied' AND account IN contacts_pending"
+    let cadence="SELECT account,email,cast(round(avg(latency)) AS INTEGER) AS typical FROM ranked WHERE pos IN ((n+1)/2,(n+2)/2) GROUP BY account,email"
+    db.exec("WITH ranked AS ($ranked), pace AS ($cadence) INSERT INTO known_contacts SELECT c.*,p.typical FROM contacts c LEFT JOIN pace p USING(account,email) WHERE c.account IN contacts_pending",[])?
+    db.exec("DELETE FROM contacts_pending",[])
+}
+
+priv fn refresh_contacts(db:Store,force:bool) -> Result<bool,str> needs { Platform } {
+    if force { db.exec("INSERT OR IGNORE INTO contacts_pending SELECT DISTINCT account FROM messages",[])? }
+    if db.scalar("SELECT EXISTS(SELECT 1 FROM contacts_pending)",[])?==0 { return .Ok(false) }
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(rebuild_contacts(db))?
+    .Ok(true)
+}
+
+priv fn contact_tick(mut e:Engine) -> Result<(),str> needs { Platform } {
+    if e.cfg.relationships && refresh_contacts(e.db,false)? { publish(mut e.journal,"ContactsRefreshed","") }
+    .Ok(())
+}

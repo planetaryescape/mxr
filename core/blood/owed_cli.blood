@@ -1,0 +1,55 @@
+namespace mxr
+
+priv fn brief_cell(raw:str,n:u64) -> str {
+    let s=terminal_text(raw)
+    if s.char_count()<=n || n==0 { return move s }
+    "${first_chars(s,n-1)}…"
+}
+
+priv fn align_number(raw:str,n:u64) -> str {
+    let s=raw.clone()
+    while s.len()<n { s=" $s" }
+    move s
+}
+
+priv fn short_duration(seconds:i64) -> str {
+    if seconds<3600 { return "${std.num.max(seconds/60,1i64)}m" }
+    if seconds<86400 { return "${seconds/3600}h" }
+    if seconds<1209600 { return "${seconds/86400}d" }
+    "${seconds/604800}w"
+}
+
+priv fn owed_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let a=cli_owner(mut s,o)?
+    let fields:Vec<str> = [field("account_id",a),"\"limit\":${option_number(o,"--limit",50,4294967295)?}","\"all\":${o.flags.contains("--all")}"]
+    for (option,key) in [("--since","older_than_days"),("--within","within_days")] {
+        if o.values.contains(option) { fields.push("\"$key\":${option_number(o,option,0,4294967295)?}") }
+    }
+    let raw=invoke(mut s,"ListOwedReplies",fields)?
+    let rows=field_json(std.json.Cursor.new(raw),"rows")
+    let fmt=o.get("--format")
+    if fmt=="json" || fmt=="jsonl" { return print_rows(rows,fmt) }
+    if fmt=="csv" { output("thread_id,latest_inbound_msg_id,from_email,subject,latest_inbound_at,waiting_days,expected_days,overdue_score")? }
+    else if fmt!="ids" { output("score  ${pad_column("from",28)}    wait     exp    days  subject")? }
+    for text in json_items(rows)? {
+        let row=std.json.Cursor.new(text)
+        let thread=arg(row,"thread_id")
+        if fmt=="ids" { output(thread)?; continue }
+        let from=arg(row,"from_email")
+        let subject=arg(row,"subject")
+        let age=std.num.parse_f64(field_json(row,"waiting_days")) ?? return .Err("Invalid reply date")
+        let expected=std.num.parse_f64(field_json(row,"expected_days")) ?? return .Err("Invalid reply cadence")
+        let ratio=std.num.parse_f64(field_json(row,"overdue_score")) ?? return .Err("Invalid reply score")
+        let score=std.text.fmt_f64_fixed_ties_even(ratio,2)
+        if fmt=="csv" {
+            let date=arg(row,"latest_inbound_at").replace("Z","+00:00")
+            output("$thread,${arg(row,"latest_inbound_msg_id")},${csv_cell(from)},${csv_cell(subject)},$date,${std.text.fmt_f64_fixed_ties_even(age,2)},${std.text.fmt_f64_fixed_ties_even(expected,2)},$score")?
+        } else {
+            let name=brief_cell(first_text([arg(row,"from_name"),from.clone()]),28)
+            let wait=short_duration(std.f64.round(age*86400.0).to_i64())
+            let exp=short_duration(std.f64.round(expected*86400.0).to_i64())
+            output("${align_number(score,5)}  ${pad_column(name,28)}  ${align_number(wait,6)}  ${align_number(exp,6)}  ${align_number(std.text.fmt_f64_fixed_ties_even(age,0),5)}  ${brief_cell(subject,60)}")?
+        }
+    }
+    .Ok(())
+}

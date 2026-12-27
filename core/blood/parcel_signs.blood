@@ -1,0 +1,134 @@
+namespace mxr
+
+priv fn quoted_item(subject:str) -> (str,bool) {
+    let out=""
+    let close=""
+    let item=false
+    let before=false
+    for c in subject.chars() {
+        if !close.is_empty() {
+            if close.contains(std.text.from_scalar(c)) { close="" }
+        } else {
+            close=match c {
+                '"'=>"\"", 0x201c | 0x201e=>"“”", 0x2018=>"’",0xab=>"»",0x300c=>"」",
+                39=>if before { "" } else { "'" }, _=>""
+            }
+            if !close.is_empty() { out.push(" "); item=true }
+            else { std.text.push_char(mut out,c) }
+        }
+        before=std.text.is_alphanumeric(c)
+    }
+    (move out,item)
+}
+
+priv fn parcel_sections(stages:Lexicon,text:str) -> (str,str,bool,u64) {
+    let lines:Vec<str> = []
+    let steps:Vec<bool> = []
+    let run=0u64
+    for raw in text.split("\n") {
+        let line=raw.trim()
+        if line.is_empty() { continue }
+        let n=std.text.split_whitespace(line).len()
+        let named=false
+        let many=false
+        if n<=10 {
+            let groups=find_cues(stages,line).groups
+            named=n<=4 && (!groups.is_empty() || std.text.lower(line).contains("order"))
+            many=groups.len()>=4 || groups.len()==3 && !groups.contains("future")
+        }
+        lines.push(move line)
+        steps.push(many)
+        run=if named { run+1 } else { 0 }
+        if run>=3 { for i in steps.len()-3..steps.len() { steps[i]=true } }
+    }
+    let top=""
+    let rest=""
+    let skipped=false
+    for i in 0..lines.len() {
+        if steps[i] { skipped=true; continue }
+        if top.len()<500 { top.push(lines[i]); top.push("\n") } else { rest.push(lines[i]); rest.push("\n") }
+    }
+    (move top,move rest,skipped,lines.len())
+}
+
+priv fn parcel_sentences(text:str) -> Vec<str> {
+    let out:Vec<str> = []
+    let start=0u64
+    for (i,c) in text.char_indices() {
+        if c=='.' || c=='!' || c=='?' || c=='\n' || c==0x3002 || c==0xff01 || c==0xff1f {
+            let end=i+if c>127 { 3u64 } else { 1u64 }
+            out.push(text[start..end].clone())
+            start=end
+        }
+    }
+    if start<text.len() { out.push(text[start..text.len()].clone()) }
+    move out
+}
+
+priv fn parcel_signs(book:ParcelBooks,sender:str,subject:str,text:str,values:Vec<MailValue>) -> Result<Set<str>,str> needs { Platform } {
+    let signs:Set<str> = Set.new()
+    let _=signs.insert("=")
+    let (top,rest,steps,count)=parcel_sections(book.stages,text)
+    if steps { let _=signs.insert("=steps") }
+    let (spoken,item)=quoted_item(subject)
+    if item { let _=signs.insert("=item in subject") }
+    let i=subject.find(":") ?? subject.len()
+    if i<subject.len() {
+        let head=std.text.lower(subject[0..i].trim())
+        if std.text.split_whitespace(head).len()<=3 { let _=signs.insert("=head $head") }
+    }
+    let words=sign_words(sender)
+    for i in 0..std.num.min(12u64,words.len()) { let _=signs.insert("F ${words[i]}") }
+    let first=false
+    let last=""
+    for (place,part) in [("S",spoken),("T",top.clone()),("B",rest.clone())] {
+        for sentence in parcel_sentences(part) {
+            let names=find_cues(book.stages,sentence).groups
+            let later=names.contains("future")
+            for day in parcel_days(sentence,true)? {
+                let when=if day.shape=="today" || day.shape=="hours" { day.shape.clone() } else { "another day" }
+                let _=signs.insert("$place:on $when")
+                for name in names { let _=signs.insert(":$name on $when") }
+            }
+            let things=find_cues(book.things,sentence).groups
+            for name in names {
+                let when=if later && name!="future" { "later " } else { "" }
+                let _=signs.insert("$place:${when}$name")
+                let _=signs.insert(":${when}$name")
+                for thing in things {
+                    if thing=="parcel" || thing=="order" || thing=="meal" || thing=="return" || thing=="seller" || thing=="digital" {
+                        let _=signs.insert("$place:${when}$name+$thing")
+                    }
+                }
+                if !later {
+                    if place=="S" { let _=signs.insert("=subject_stage $name") }
+                    if !first { first=true; let _=signs.insert("=first $name") }
+                    if place!="B" { last=name.clone() }
+                }
+            }
+            for thing in things {
+                let _=signs.insert("$place:$thing")
+                let _=signs.insert(":$thing")
+            }
+        }
+        let found=sign_words(part)
+        for i in 0..found.len() {
+            let word=found[i]
+            let _=signs.insert("$place $word")
+            let _=signs.insert(" $word")
+            if place!="B" && i>0 {
+                let _=signs.insert("$place ${found[i-1]} $word")
+                let _=signs.insert(" ${found[i-1]} $word")
+            }
+        }
+    }
+    if !first { let _=signs.insert("=first none") }
+    if !last.is_empty() { let _=signs.insert("=last $last") }
+    if !courier_from(book,sender,true).is_empty() { let _=signs.insert("=from a courier") }
+    if !courier_from(book,subject,false).is_empty() { let _=signs.insert("=courier in subject") }
+    if !courier_from(book,top,false).is_empty() || !courier_from(book,rest,false).is_empty() { let _=signs.insert("=courier in text") }
+    for value in values { if tracking_shape(value.value) { let _=signs.insert("=known number"); break } }
+    let depth:u64=if count<=3 { 0 } else if count<=8 { 4 } else if count<=20 { 9 } else if count<=50 { 21 } else { 51 }
+    let _=signs.insert("=lines$depth")
+    .Ok(move signs)
+}

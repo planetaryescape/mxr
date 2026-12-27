@@ -1,0 +1,167 @@
+namespace mxr
+
+priv const EVAL_QUESTIONS:Vec<str> = ["who","home","record","ask","amount","due","counterparty","reply","quote","actor","state"]
+priv const EVAL_ACTIONS:Vec<str> = ["pay","fix_payment","sign","verify","reply","send","provide","upload","book","attend","renew_or_cancel","register","contact","other"]
+
+priv struct EvalCounts {
+    emails:u64=0
+    expected:u64=0
+    found:u64=0
+    yes:u64=0
+}
+
+priv struct EvalMismatch {
+    scenario:str
+    id:str
+    slot:u64
+    want:str
+    got:str
+    text:str
+}
+
+priv struct EvalOutcome {
+    right:bool
+    signature:str
+}
+
+priv struct EvalEvidence {
+    label:EvalLabel
+    fact:EvalFact
+}
+
+priv struct EvalScores {
+    present:u64=0
+    held:u64=0
+    pending:u64=0
+    grades:Map<str,EvalCounts> = Map.new()
+    fields:Map<str,u64> = Map.new()
+    kinds:Map<str,EvalCounts> = Map.new()
+    slices:Map<str,EvalCounts> = Map.new()
+    reply:EvalCounts=EvalCounts {}
+    total:EvalCounts=EvalCounts {}
+    errors:Vec<EvalMismatch> = []
+    duplicates:u64=0
+    merges:u64=0
+    missed:Vec<EvalEvidence> = []
+    identified:Vec<EvalEvidence> = []
+    outcomes:Map<str,EvalOutcome> = Map.new()
+    twins:Vec<(str,EvalOutcome)> = []
+}
+
+priv fn eval_error(mut s:EvalScores,l:EvalLabel,q:str,want:str,got:str,reason:str) {
+    let fields:Vec<str> = [field("scenario",l.scenario),field("provider_id",l.id),field("question",q),field("expected",want),field("actual",got)]
+    if !reason.is_empty() { fields.push(field("reason",reason)) }
+    if !l.twin.is_empty() { fields.push(field("twin_of",l.twin)) }
+    if l.held { fields.push("\"held_out\":true") }
+    let slot=0u64
+    while slot<EVAL_QUESTIONS.len() && EVAL_QUESTIONS[slot]!=q { slot+=1 }
+    if l.questions.contains(if slot<3 { q.clone() } else { "todo" }) { fields.push(field("label_review",l.why)) }
+    s.errors.push(EvalMismatch {scenario:l.scenario.clone(),id:l.id.clone(),slot,want:want.clone(),got:got.clone(),text:object(fields)})
+}
+
+priv fn eval_mismatch_order(a:EvalMismatch,b:EvalMismatch) -> std.Ordering {
+    if a.scenario!=b.scenario { return std.text.cmp(a.scenario,b.scenario) }
+    if a.id.len()!=b.id.len() { return if a.id.len()<b.id.len() { .Less } else { .Greater } }
+    if a.id!=b.id { return std.text.cmp(a.id,b.id) }
+    if a.slot!=b.slot { return if a.slot<b.slot { .Less } else { .Greater } }
+    if a.want!=b.want { return std.text.cmp(a.want,b.want) }
+    std.text.cmp(a.got,b.got)
+}
+
+priv fn eval_percent(n:u64,total:u64) -> f64 {
+    if total==0 { return 0.0 }
+    std.f64.round(n.to_f64()/total.to_f64()*1000.0)/10.0
+}
+
+priv fn eval_add(mut c:EvalCounts,r:EvalCounts) {
+    c.emails+=r.emails
+    c.expected+=r.expected
+    c.found+=r.found
+    c.yes+=r.yes
+}
+
+priv fn eval_count(mut map:Map<str,EvalCounts>,key:str,r:EvalCounts) {
+    let c=map.lookup(key) ?? EvalCounts {}
+    eval_add(mut c,r)
+    map.insert(key.clone(),move c)
+}
+
+priv fn eval_bucket(c:EvalCounts) -> str {
+    let fields:Vec<str> = ["\"expected\":${c.expected}","\"found\":${c.found}","\"true_positives\":${c.yes}","\"false_positives\":${c.found-c.yes}","\"false_negatives\":${c.expected-c.yes}"]
+    if c.found>0 { fields.push("\"precision_percent\":${eval_percent(c.yes,c.found)}") }
+    if c.expected>0 { fields.push("\"recall_percent\":${eval_percent(c.yes,c.expected)}") }
+    object(fields)
+}
+
+priv fn eval_questions(s:EvalScores,prefix:str) -> str {
+    let questions:Vec<str> = []
+    for q in ["who","home","record"] {
+        let c=s.grades.lookup("$prefix$q") ?? EvalCounts {}
+        questions.push(object([field("question",q),"\"evaluated\":${c.emails}","\"correct\":${c.yes}","\"accuracy_percent\":${eval_percent(c.yes,c.emails)}"]))
+    }
+    array(questions)
+}
+
+priv fn eval_kinds(s:EvalScores) -> str {
+    let rows:Vec<str> = []
+    for dir in ["asks_you","you_promised"] {
+        for action in EVAL_ACTIONS {
+            let counts=s.kinds.lookup("$dir:$action") ?? EvalCounts {}
+            if dir=="you_promised" && counts.expected==0 && counts.found==0 { continue }
+            rows.push(object([field("kind",action),field("direction",dir),"\"counts\":${eval_bucket(counts)}"]))
+        }
+    }
+    array(rows)
+}
+
+priv fn eval_fields(s:EvalScores) -> str {
+    let rows:Vec<str> = []
+    for key in EVAL_COLUMNS {
+        let pairs=0u64
+        let fields:Vec<str> = [field("field",key)]
+        for v in ["exact","missing","wrong","present","spurious"] {
+            let n=s.fields.lookup("$key:$v") ?? 0u64
+            fields.push("\"$v\":$n")
+            pairs+=n
+        }
+        fields.push("\"pairs\":$pairs")
+        fields.push("\"exact_percent\":${eval_percent(s.fields.lookup("$key:exact") ?? 0u64,pairs)}")
+        rows.push(object(fields))
+    }
+    array(rows)
+}
+
+priv fn eval_slices(s:EvalScores) -> str {
+    let keys=s.slices.keys()
+    keys.sort()
+    let rows:Vec<str> = []
+    for key in keys {
+        let (dim,value)=pair(key,":")
+        let c=s.slices.lookup(key) ?? continue
+        if dim=="template_family" && c.expected==0 && c.found==0 { continue }
+        rows.push(object([field("dimension",dim),field("value",value),"\"emails\":${c.emails}","\"counts\":${eval_bucket(c)}"]))
+    }
+    array(rows)
+}
+
+priv fn eval_twins(s:EvalScores) -> str {
+    let pairs=0u64
+    let right=0u64
+    let diff=0u64
+    let both=0u64
+    for (name,other) in s.twins {
+        let a=s.outcomes.lookup(name) ?? continue
+        pairs+=1
+        if a.right && other.right { right+=1 }
+        if a.signature!=other.signature {
+            diff+=1
+            if a.right && other.right { both+=1 }
+        }
+    }
+    object(["\"pairs\":$pairs","\"both_right\":$right","\"differing_pairs\":$diff","\"differing_both_right\":$both"])
+}
+
+priv fn eval_asks(s:EvalScores) -> str {
+    let reply=object(["\"emails\":${s.reply.emails}","\"counts\":${eval_bucket(s.reply)}",field("projection","Stored asks unit answer asks_you_to_reply; missing or stale rows remain pending and eval never materializes them.")])
+    object(["\"emails\":${s.total.emails}","\"total\":${eval_bucket(s.total)}","\"kinds\":${eval_kinds(s)}","\"fields\":${eval_fields(s)}","\"duplicates\":${s.duplicates}","\"merges\":${s.merges}","\"twins\":${eval_twins(s)}","\"slices\":${eval_slices(s)}","\"reply_owed\":$reply"])
+}

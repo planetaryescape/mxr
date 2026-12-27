@@ -1,0 +1,44 @@
+namespace mxr
+
+priv fn humanize_request(mut e:Engine,req:std.json.Cursor,cmd:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let text=arg(req,"text")
+    if cmd=="HumanizerScore" { return .Ok(payload("HumanizerReport","report",writing_result(writing_report(text)))) }
+    rewrite_request(mut e,req,text)
+}
+
+priv fn humanize_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if o.words.len()!=3 { return .Err("Specify humanize score or rewrite and a text argument") }
+    let op=o.word(1)
+    let fields:Vec<str> = [field("text",o.word(2))]
+    if o.values.contains("--max-iterations") {
+        if op!="rewrite" { return .Err("--max-iterations is only valid with rewrite") }
+        fields.push("\"max_iterations\":${option_number(o,"--max-iterations",2,255)?}")
+    }
+    let cmd=match op {
+        "score"=>"HumanizerScore"
+        "rewrite"=>"HumanizerRewrite"
+        _=>return .Err("Specify humanize score or rewrite")
+    }
+    let raw=invoke(mut s,cmd,fields)?
+    let result=std.json.Cursor.new(raw)
+    let fmt=o.get("--format")
+    let report=field_json(result,"report")
+    let count=numeric(result,"iterations",0)
+    if fmt=="json" || fmt=="jsonl" {
+        if op=="score" { return output(report) }
+        return output(object([field("text",arg(result,"text")),"\"report\":$report","\"iterations\":$count","\"rewrite\":${field_json(result,"rewrite")}"]))
+    }
+    let c=std.json.Cursor.new(report)
+    let summary="humanizer: ${numeric(c,"score",0)}/100"
+    if op=="rewrite" {
+        output(arg(result,"text"))?
+        std.sys.Stdio.eprintln("$summary, rewritten ${count}x")
+        return .Ok(())
+    }
+    output(summary)?
+    for item in optional_items(c,"hits")? {
+        let hit=std.json.Cursor.new(item)
+        output("  ${arg(hit,"category")}: ${terminal_text(arg(hit,"matched"))}")?
+    }
+    .Ok(())
+}

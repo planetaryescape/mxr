@@ -1,0 +1,303 @@
+namespace mxr
+
+priv fn option_number(o:Options,key:str,fallback:u64,cap:u64) -> Result<u64,str> {
+    if !o.values.contains(key) { return .Ok(fallback) }
+    let n=std.num.parse_u64(o.get(key)) ?? return .Err("Invalid $key")
+    if n>cap { return .Err("$key must be at most $cap") }
+    .Ok(n)
+}
+
+priv fn json_items(value:str) -> Result<Vec<str>,str> {
+    let cursor=std.json.Cursor.new(value)
+    let rows:Vec<str> = []
+    while (cursor.next_elem() ?? return .Err("Expected a list")) is .Some(item) { rows.push(json_text(item)?) }
+    .Ok(move rows)
+}
+
+priv fn activity_args(o:Options,now:i64) -> Result<str,str> {
+    let fields:Vec<str> = []
+    for (option,key) in [("--source","sources"),("--action","actions"),("--tier","tiers")] {
+        if o.values.contains(option) {
+            let items:Vec<str> = []
+            for value in o.get(option).split(",") {
+                if value.trim().is_empty() { return .Err("Missing value for $option") }
+                items.push(value.trim())
+            }
+            fields.push("\"$key\":${std.json.encode(items)}")
+        }
+    }
+    for (option,key) in [("--account","account_id"),("--target-kind","target_kind"),("--target-id","target_id"),("--prefix","action_prefix"),("--query","query")] {
+        if o.values.contains(option) { fields.push(field(key,o.get(option))) }
+    }
+    if o.flags.contains("--include-redacted") { fields.push("\"include_redacted\":true") }
+    for key in ["since","until"] {
+        let option="--$key"
+        if o.values.contains(option) { fields.push("\"$key\":${activity_instant(o.get(option),now)?}") }
+    }
+    .Ok(object(fields))
+}
+
+priv fn activity_print(items:Vec<str>,format:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if format=="json" || format=="jsonl" { return print_rows(array(items),format) }
+    for row in items {
+        let c=std.json.Cursor.new(row)
+        let date=format_date((c.i64_or("ts",0) ?? 0)/1000,0)
+        let id=field_json(c,"id")
+        if format=="ids" { output(id)?; continue }
+        let target=if opt(c,"redacted") { "[redacted]" } else { clean(arg(c,"target_id")) }
+        output("$id\t$date\t${arg(c,"source")}\t${arg(c,"action")}\t$target")?
+    }
+    .Ok(())
+}
+
+priv fn replay_line(action:str,count:u64,entry:std.json.Cursor) -> str {
+    if action=="search.run" {
+        let context=std.json.Cursor.new(field_json(entry,"context"))
+        let q=clean(arg(context,"query"))
+        if count==1 { return "Searched \"$q\"" }
+        return "Ran $count searches (most recent: \"$q\")"
+    }
+    let (verb,noun)=match action {
+        "mail.read" => ("Read","thread")
+        "mail.archive" => ("Archived","thread")
+        "mail.trash" => ("Trashed","thread")
+        "mail.star" => ("Starred","thread")
+        "mail.unstar" => ("Unstarred","thread")
+        "mail.snooze" => ("Snoozed","thread")
+        "mail.unsnooze" => ("Unsnoozed","thread")
+        "mail.send" => ("Sent","message")
+        "mail.reply" => ("Replied to","thread")
+        "mail.forward" => ("Forwarded","thread")
+        "mail.unsubscribe" => ("Unsubscribed from","list")
+        "thread.open" => ("Opened","thread")
+        "thread.summarize" => ("Summarised","thread")
+        "draft.create" => ("Started","draft")
+        "draft.discard" => ("Discarded","draft")
+        "screener.allow" | "screener.block" | "screener.snooze" => ("Triaged","sender")
+        "rule.run" => ("Ran","rule")
+        _ => return "$count× $action"
+    }
+    let suffix=if count==1 { "" } else { "s" }
+    "$verb $count $noun$suffix"
+}
+
+priv fn replay_activity(rows:Vec<str>,since:str,format:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let history=rows.clone()
+    history.reverse()
+    if format=="json" || format=="jsonl" { return output(array(history)) }
+    if history.is_empty() { return output("No activity to replay since $since.") }
+    let i=0u64
+    output("Since $since:")?
+    while i<history.len() {
+        let first=std.json.Cursor.new(history[i])
+        let action=arg(first,"action")
+        let prev=first.i64_or("ts",0) ?? 0
+        let at=format_date(prev/1000,10)
+        let j=i+1
+        while j<history.len() {
+            let next=std.json.Cursor.new(history[j])
+            let stamp=next.i64_or("ts",0) ?? 0
+            if arg(next,"action")!=action || stamp-prev>=300000 { break }
+            j+=1
+            prev=stamp
+        }
+        output("  $at  ${replay_line(action,j-i,std.json.Cursor.new(history[j-1]))}")?
+        i=j
+    }
+    .Ok(())
+}
+
+priv fn page_cursor(o:Options) -> Result<str,str> {
+    if !o.values.contains("--cursor") { return .Ok("null") }
+    let (a,b)=pair(o.get("--cursor"),",")
+    let ts=std.num.parse_i64(a.trim()) ?? return .Err("Cursor must be TS,ID")
+    let id=std.num.parse_i64(b.trim()) ?? return .Err("Cursor must be TS,ID")
+    .Ok("{\"ts\":$ts,\"id\":$id}")
+}
+
+priv fn activity_page(mut s:Stream,filter:str,limit:u64,cursor:str) -> Result<str,str> needs { Platform } {
+    invoke(mut s,"ListActivity",["\"filter\":$filter","\"limit\":$limit","\"cursor\":$cursor"])
+}
+
+priv fn activity_tail(mut s:Stream,o:Options,filter:str) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Clock } {
+    let interval=option_number(o,"--interval",2,86400)?
+    if interval==0 { return .Err("Interval must be positive") }
+    let limit=option_number(o,"--lines",20,500)?
+    let since=0i64
+    let last=0i64
+    let initial=true
+    while Platform.stopped()==0 {
+        let cursor="null"
+        let fresh:Vec<str> = []
+        loop {
+            let page=activity_page(mut s,filter,if initial { std.num.max(1u64,limit) } else { 500u64 },cursor)?
+            let c=std.json.Cursor.new(page)
+            let caught=false
+            for row in json_items(field_json(c,"entries"))? {
+                let entry=std.json.Cursor.new(row)
+                let ts=entry.i64_or("ts",0) ?? 0
+                let id=entry.i64_or("id",0) ?? 0
+                if ts<since || (ts==since && id<=last) { caught=true; break }
+                fresh.push(row.clone())
+            }
+            cursor=field_json(c,"next_cursor")
+            if initial || caught || cursor=="null" { break }
+        }
+        if !fresh.is_empty() {
+            let first=std.json.Cursor.new(fresh[0])
+            since=first.i64_or("ts",0) ?? 0
+            last=first.i64_or("id",0) ?? 0
+            if !initial || limit>0 {
+                fresh.reverse()
+                activity_print(fresh,o.get("--format"))?
+            }
+        }
+        initial=false
+        std.time.sleep(std.time.seconds(interval.to_i64()))
+    }
+    .Ok(())
+}
+
+priv fn confirm_destruction(o:Options,label:str) -> Result<bool,str> needs { std.sys.Stdio,Platform } {
+    if o.flags.contains("--dry-run") { return .Ok(true) }
+    if o.flags.contains("--yes") { return .Ok(false) }
+    if !std.sys.Stdio.is_tty(0) { return .Err("Use --dry-run to preview or --yes to confirm") }
+    let answer=lower(prompt_option("","$label? (y/N)","no")?)
+    if answer!="y" && answer!="yes" { return .Err("Cancelled") }
+    .Ok(false)
+}
+
+priv fn activity_edit_cli(mut s:Stream,o:Options,filter:str,now:i64) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1)
+    let fields:Vec<str> = []
+    let cmd="RedactActivity"
+    if action=="prune" {
+        cmd="PruneActivity"
+        fields.push("\"before_ts\":${activity_instant(o.get("--before"),now)?}")
+        fields.push("\"tier\":${optional_string(o.get("--tier"))}")
+    } else if action=="clear" {
+        if filter!="{}" || o.values.contains("--ids") { return .Err("Use redact to select specific rows") }
+        let parts:Vec<str> = []
+        let window=o.get("--last")
+        match window {
+            "all" => {}
+            "1h" | "1d" | "7d" | "30d" => parts.push("\"since\":${activity_instant(window,now)?}")
+            _ => return .Err("Expected --last 1h, 1d, 7d, 30d or all")
+        }
+        if !o.flags.contains("--include-important") { parts.push("\"tiers\":[\"standard\",\"ephemeral\"]") }
+        fields.push("\"filter\":${object(parts)}")
+    } else if o.values.contains("--ids") {
+        if filter!="{}" { return .Err("Choose --ids or a filter") }
+        let ids:Vec<i64> = []
+        for value in o.get("--ids").split(",") {
+            let id=std.num.parse_i64(value.trim()) ?? return .Err("Invalid activity ID")
+            if id<=0 { return .Err("Expected positive activity IDs") }
+            ids.push(id)
+        }
+        fields.push("\"ids\":${std.json.encode(ids)}")
+    } else {
+        if filter=="{}" || filter=="{\"include_redacted\":true}" { return .Err("Select rows to redact or use clear --last all") }
+        fields.push("\"filter\":$filter")
+    }
+    let dry=confirm_destruction(o,"Confirm activity $action")?
+    fields.push("\"dry_run\":$dry")
+    output(invoke(mut s,cmd,fields)?)
+}
+
+priv fn activity_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Stdio } {
+    let now=unix_ms()
+    let action=o.word(1)
+    let format=o.get("--format")
+    let dry=o.flags.contains("--dry-run")
+    let limit=option_number(o,"--limit",if action=="top" { 20u64 } else if action=="replay" { 200u64 } else { 50u64 },100000)?
+    let filter=activity_args(o,now)?
+    let phrase=o.word(2)
+    let since_arg=o.values.lookup("--since") ?? "1h"
+    match action {
+        "list" | "" => {}
+        "tail" => return activity_tail(mut s,o,filter)
+        "stats" | "top" => {
+            let c=std.json.Cursor.new(filter)
+            let since=c.i64_or("since",now-604800000) ?? return .Err("Invalid --since")
+            let until=c.i64_or("until",now) ?? return .Err("Invalid --until")
+            let group=(o.values.lookup("--group-by") ?? "action").replace("-","_")
+            let result=invoke(mut s,"ActivityStats",["\"since\":$since","\"until\":$until",field("group_by",group)])?
+            let buckets=json_items(field_json(std.json.Cursor.new(result),"buckets"))?
+            if action=="top" && buckets.len()>limit { buckets=buckets.slice(0,limit) }
+            if format=="json" || format=="jsonl" { return print_rows(array(buckets),format) }
+            for row in buckets {
+                let item=std.json.Cursor.new(row)
+                output("${arg(item,"key")}\t${field_json(item,"count")}")?
+            }
+            return .Ok(())
+        }
+        "status" => {
+            let raw=invoke(mut s,"CountActivity",["\"filter\":{\"since\":${now-2592000000},\"include_redacted\":true}"])?
+            let n=field_json(std.json.Cursor.new(raw),"count")
+            return output(if format=="json" { "{\"rows_last_30d\":$n}" } else { "Activity rows in the last 30d: $n" })
+        }
+        "export" => {
+            let raw=invoke(mut s,"ExportActivity",["\"filter\":$filter",field("format",format),field("path",o.get("--out"))])?
+            let c=std.json.Cursor.new(raw)
+            if field_json(c,"body")!="null" {
+                std.sys.Stdio.write_out(arg(c,"body")) ?? return .Err("Cannot write activity export")
+                return .Ok(())
+            }
+            return output(raw)
+        }
+        "redact" | "prune" | "clear" => return activity_edit_cli(mut s,o,filter,now)
+        "pause" | "resume" => {
+            let cmd=if action=="pause" { "PauseActivity" } else { "ResumeActivity" }
+            let until="null"
+            if o.values.contains("--for") {
+                let duration=activity_duration(o.get("--for"))?
+                if duration==0 || duration>9223372036854775807i64-now { return .Err("Pause duration out of range") }
+                until="${now+duration}"
+            }
+            let raw=invoke(mut s,cmd,["\"until_ts\":$until","\"dry_run\":$dry"])?
+            if o.flags.contains("--quiet") { return .Ok(()) }
+            return output(raw)
+        }
+        "saved" => {
+            let fields:Vec<str> = [field("slug",o.word(3)),"\"dry_run\":$dry"]
+            match phrase {
+                "list" => {
+                    let raw=invoke(mut s,"ListSavedActivityFilters",[])?
+                    return print_rows(field_json(std.json.Cursor.new(raw),"entries"),format)
+                }
+                "open" => {
+                    let raw=invoke(mut s,"GetSavedActivityFilter",fields)?
+                    let entry=std.json.Cursor.new(raw).opt_field("entry") ?? return .Err("Invalid saved filter")
+                    let .Some(value)=entry else { return .Err("Saved filter does not exist") }
+                    filter=field_json(value,"filter")
+                }
+                "save" => {
+                    if o.get("--name").trim().is_empty() { return .Err("Specify --name") }
+                    fields.push(field("name",o.get("--name")))
+                    fields.push("\"filter\":$filter")
+                    return output(invoke(mut s,"UpsertSavedActivityFilter",fields)?)
+                }
+                "delete" => return output(invoke(mut s,"DeleteSavedActivityFilter",fields)?)
+                _ => return .Err("Expected saved list, open, save or delete")
+            }
+        }
+        "recall" => {
+            let (a,b)=recall_span(phrase,now,0)?
+            filter="{\"since\":$a,\"until\":$b}"
+        }
+        "replay" => filter="{\"since\":${activity_instant(since_arg,now)?}}"
+        _ => return .Err("Unknown activity command")
+    }
+    let page=activity_page(mut s,filter,limit,page_cursor(o)?)?
+    let c=std.json.Cursor.new(page)
+    let entries=field_json(c,"entries")
+    if action=="replay" { return replay_activity(json_items(entries)?,since_arg,format) }
+    if format=="json" {
+        if action=="recall" {
+            let spec=std.json.Cursor.new(filter)
+            return output(object([field("phrase",phrase),"\"since\":${field_json(spec,"since")}","\"until\":${field_json(spec,"until")}","\"entries\":$entries"]))
+        }
+        return output("{\"entries\":$entries,\"next_cursor\":${field_json(c,"next_cursor")}}")
+    }
+    activity_print(json_items(entries)?,format)
+}

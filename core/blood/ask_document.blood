@@ -1,0 +1,91 @@
+namespace mxr
+
+priv fn ask_within(zone:u64,span:AskSpan,other:u64,part:AskSpan) -> bool {
+    zone==other && part.start>=span.start && part.end<=span.end
+}
+
+priv fn document_failed(text:str) -> Result<bool,str> needs { Platform } {
+    if matching(DOC_FAILED_DIRECT,text)? || (matching(DOC_UPDATE_PAYMENT_DIRECT,text)? && !matching(DOC_UPDATE_PAYMENT_ADVICE,text)?) { return .Ok(true) }
+    matching(std.text.join([DOC_FAILED_OF_PREFIX,r"[^!?\n]{1,90}",DOC_FAILED_OF_SUFFIX.replace("^","")],""),text)
+}
+
+priv fn document_bill(text:str) -> Result<bool,str> needs { Platform } {
+    .Ok(matching(DOC_BILL_DIRECT,text)? || matching(std.text.join([DOC_BILL_OF_PREFIX,r"[^!?\n]{1,80}",DOC_BILL_OF_SUFFIX.replace("^","")],""),text)?)
+}
+
+priv fn document_kind(text:str) -> Result<Reading,str> needs { Platform } {
+    if matching(DOC_COMPLETE,text)? { return .Ok(Reading {kind:"payment_confirmation",status:"complete"}) }
+    if matching(DOC_CREDIT,text)? { return .Ok(Reading {kind:"credit",status:"credit"}) }
+    if matching(DOC_OFFER,text)? { return .Ok(Reading {kind:"offer"}) }
+    if matching(DOC_AUTO,text)? { return .Ok(Reading {kind:"automatic_payment",status:"automatic"}) }
+    if document_failed(text)? { return .Ok(Reading {kind:"failed_payment",status:if matching(DOC_PAST,text)? { "complete" } else { "failed" }}) }
+    if document_bill(text)? {
+        let kind=if matching(DOC_STATEMENT,text)? { "statement" } else { "bill" }
+        return .Ok(Reading {kind,status:if matching(DOC_NOW,text)? { "past_due" } else { "due" }})
+    }
+    .Ok(Reading {})
+}
+
+priv fn read_document(facts:AskFacts,zone:u64,span:AskSpan,text:str,human:bool) -> Result<(Reading,AskTags),str> needs { Platform } {
+    let doc=document_kind(text)?
+    let fields=AskTags {}
+    let any_positive=false
+    let several=false
+    for i in 0..facts.amounts.len() {
+        let m=facts.amounts[i]
+        if !ask_within(zone,span,m.zone,m.span) { continue }
+        if m.minor>0 { any_positive=true }
+        if fields.amount is .Some(first) {
+            let a=facts.amounts[first]
+            if a.minor!=m.minor || a.currency!=m.currency { several=true }
+        } else { fields.amount=.Some(i) }
+    }
+    if (doc.kind=="bill" || doc.kind=="statement") && !any_positive && fields.amount is .Some { doc=Reading {kind:"credit",status:"credit"} }
+    if several { fields.amount=.None }
+    for i in 0..facts.dates.len() {
+        let d=facts.dates[i]
+        if !ask_within(zone,span,d.zone,d.span) { continue }
+        if doc.kind=="failed_payment" && lower(facts.zones[zone].text[d.span.start..d.span.end].clone()).starts_with("expires") { continue }
+        if fields.due is .Some(first) {
+            if facts.dates[first].at!=d.at { fields.due=.None; break }
+        } else { fields.due=.Some(i) }
+    }
+    let previous:Option<u64> = .None
+    let conflict=false
+    for i in 0..facts.references.len() {
+        let ref=facts.references[i]
+        if ref.zone!=zone { continue }
+        if ref.span.end<=span.start && !facts.zones[zone].text[ref.span.end..span.start].contains("\n\n") { previous=.Some(i) }
+        if !ask_within(zone,span,ref.zone,ref.span) { continue }
+        if fields.reference is .Some(first) {
+            let a=facts.references[first]
+            if a.kind!=ref.kind || a.value!=ref.value { conflict=true }
+        } else { fields.reference=.Some(i) }
+    }
+    if conflict || fields.reference is .None { fields.reference=move previous }
+    let positive=any_positive && !several
+    let dated=fields.due is .Some
+    doc.required_fields_present=match doc.kind {
+        "bill"=> (positive || matching(DOC_OVERDUE_BILL,text)?) && (dated || matching(DOC_NOW,text)?) || human && matching(DOC_PERSONAL_PAYMENT,text)? && !matching(DOC_ON_SITE_PAYMENT,text)?
+        "statement"=>positive && dated && matching(DOC_MINIMUM,text)?
+        "failed_payment"=>doc.status=="failed"
+        _=>false
+    }
+    .Ok((move doc,move fields))
+}
+
+test "billing documents need consistent amounts and dates" {
+    provide { Platform } {
+        assert document_failed("Payment of £50! failed") is .Ok(false)
+        assert document_failed("Payment of £50 failed") is .Ok(true)
+        assert document_bill("Balance of £50\nis due") is .Ok(false)
+        assert document_bill("Balance of £50 is due") is .Ok(true)
+        let body="Your bill of £50 or £40 is due tomorrow."
+        let facts=AskFacts {zones:[AskZone {kind:"authored",text:body.clone()}]}
+        assert extract_zone(mut facts,0,1768890000,"test.com") is .Ok
+        if read_document(facts,0,AskSpan {start:0,end:body.len()},body,false) is .Ok(result) {
+            let (doc,fields)=result
+            assert !doc.required_fields_present && fields.amount is .None && fields.due is .Some
+        } else { assert false }
+    }
+}

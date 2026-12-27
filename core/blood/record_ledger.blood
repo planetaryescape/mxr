@@ -1,0 +1,45 @@
+namespace mxr
+
+priv const RECORD_HEADER:str="Receipts, orders, bookings and documents. Ask for what you need."
+priv const RECORD_EMPTY:str="Receipts, orders, bookings, bills and documents are filed here as records, one card per thing, not per email. Type what you remember, like \"lisbon booking\", and it answers with the field. Press `T` on any email and pick Records to file it yourself."
+
+priv fn record_progress(db:Store,account:str,count:u64) -> Result<str,str> needs { Platform } {
+    let sql="SELECT json_object('scanned',count(*) FILTER(WHERE pending=0),'pending',count(*) FILTER(WHERE pending=1),'reached',min(m.date) FILTER(WHERE pending=0)) FROM record_scan s JOIN messages m ON m.id=s.message WHERE ?1='' OR s.account=?1"
+    let raw=db.one(sql,[account.clone()])? ?? "{}"
+    let c=std.json.Cursor.new(raw)
+    if numeric(c,"pending",0)==0 { return .Ok("") }
+    let reached=arg(c,"reached")
+    let fields:Vec<str> = ["\"complete\":false,\"scanned\":${numeric(c,"scanned",0)}"]
+    let suffix=""
+    if !reached.is_empty() {
+        fields.push(field("reached",reached))
+        suffix=", back to ${ledger_month(local_time(datetime_seconds(reached)?)?,true)}"
+    }
+    fields.push(field("line","Filing your records. $count found so far$suffix."))
+    .Ok(object(fields))
+}
+
+priv fn list_records(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let now=Platform.seconds()
+    let all=records_for(e.db,account)?
+    let filter=child_json(req,"filter")
+    let cards=filter_records(all,filter)?
+    let page=record_page(e.db,cards,numeric(req,"offset",0),numeric(req,"limit",50),now)?
+    let months=record_months(all,cards)?
+    let today=cycle_day(now)?
+    let subscriptions=find_subscriptions(e.db,all.cards,today)?
+    let moments=billing_signals(subscriptions,today,"group_id")
+    for item in record_moments(all,now)? { moments.push(item.clone()) }
+    let fields:Vec<str> = [field("header",RECORD_HEADER),"\"total\":${all.cards.len()},\"matching\":${cards.len()},\"records\":$page,\"months\":$months","\"facets\":${record_facets(all)},\"coming_up\":${array(moments)},\"filter\":${filter_data(filter)}"]
+    if all.cards.is_empty() {
+        fields.push(field("empty_state",RECORD_EMPTY))
+    } else if cards.is_empty() {
+        fields.push(field("empty_state","No records match these filters."))
+    } else if !arg(filter,"issuer").is_empty() {
+        let issuer=object([field("name",cards[0].issuer),"\"count\":${cards.len()}",field("first",format_date(cards[cards.len()-1].stamp,0)),field("last",format_date(cards[0].stamp,0)),"\"totals\":${record_totals(cards)?}"])
+        fields.push("\"issuer\":$issuer")
+    }
+    let progress=record_progress(e.db,account,all.cards.len())?
+    if !progress.is_empty() { fields.push("\"first_run\":$progress") }
+    .Ok(payload("RecordLedger","ledger",object(fields)))
+}

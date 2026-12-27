@@ -1,0 +1,128 @@
+namespace mxr
+
+priv fn calendar_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS invites(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,uid TEXT NOT NULL,recurrence TEXT NOT NULL,organizer TEXT NOT NULL,sequence INTEGER NOT NULL,starts INTEGER,created INTEGER NOT NULL,updated INTEGER NOT NULL,href TEXT,etag TEXT)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS calendar_schedule ON invites(starts,account)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS remove_invite AFTER UPDATE OF mail ON messages WHEN json_type(new.mail,'$.calendar')='null' AND json_type(old.mail,'$.calendar')='object' BEGIN DELETE FROM invites WHERE message=old.id; END",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS invite_revisions ON invites(account,uid,recurrence,sequence)",[])
+}
+
+priv fn index_invite(db: Store,m: Envelope,c: Calendar) -> Result<(),str> needs { Platform } {
+    if c.component.is_empty() { return .Ok(()) }
+    let now=Platform.seconds()
+    let start=if c.start_utc is .Some(at) { "$at" } else { "" }
+    let sql="INSERT INTO invites(message,account,uid,recurrence,organizer,sequence,starts,created,updated) VALUES(?,?,?,?,?,?,nullif(?,''),?,?) ON CONFLICT(message) DO UPDATE SET uid=excluded.uid,recurrence=excluded.recurrence,organizer=excluded.organizer,sequence=excluded.sequence,starts=excluded.starts,updated=excluded.updated"
+    db.exec(sql,[m.id.clone(),m.account_id.clone(),c.uid.clone(),c.recurrence.clone(),lower(c.organizer),"${number(c.sequence)}",move start,"$now","$now"])
+}
+
+priv fn calendar_iso(t: Option<i64>) -> str needs { Platform } {
+    if t is .Some(value) { return quote(format_date(value,0)) }
+    "null"
+}
+
+priv fn calendar_metadata(c: Calendar) -> str needs { Platform } {
+    let seq=if c.sequence.is_empty() { "null" } else { "${number(c.sequence)}" }
+    let organizer=if c.organizer.is_empty() { "null" } else {
+        object([field("email",c.organizer),"\"name\":${optional_string(c.organizer_name)}",field("uri","mailto:${c.organizer}")])
+    }
+    object(["\"method\":${optional_string(c.method)}","\"component_kind\":${optional_string(c.component)}","\"summary\":${optional_string(c.summary)}",
+        "\"uid\":${optional_string(c.uid)}","\"sequence\":$seq","\"recurrence_id\":${optional_string(c.recurrence)}","\"dtstamp\":${optional_string(c.stamp)}",
+        "\"starts_at\":${optional_string(c.dtstart)}","\"ends_at\":${optional_string(c.dtend)}","\"starts_at_utc\":${calendar_iso(c.start_utc)}",
+        "\"ends_at_utc\":${calendar_iso(c.end_utc)}","\"tzid\":${optional_string(c.zone)}","\"all_day\":${c.all_day}",
+        "\"description\":${optional_string(c.description)}","\"location\":${optional_string(c.location)}","\"status\":${optional_string(c.status)}",
+        "\"rrule\":${optional_string(c.rrule)}","\"organizer\":$organizer","\"attendees\":${std.json.encode(c.attendees)}",
+        "\"rsvp_requested\":${c.rsvp}","\"raw_ics\":${optional_string(c.raw)}","\"warnings\":${std.json.encode(c.warnings)}",
+        "\"viewer_partstat\":${optional_string(c.answer)}","\"viewer_attendee_email\":${optional_string(c.viewer)}","\"is_update\":${number(c.sequence)>0}"])
+}
+
+priv fn wire_calendar(mail: Mail) -> str needs { Platform } {
+    let .Some(c)=mail.calendar else { return "null" }
+    calendar_metadata(c)
+}
+
+@derive(std.Json)
+priv struct Invite {
+    message_id: str
+    account_id: str
+    thread_id: str
+    created_at: i64
+    updated_at: i64
+    href: Option<str>
+    etag: Option<str>
+    calendar: Calendar
+}
+
+priv fn invite_query(db: Store,where_sql: str,args: Vec<str>) -> Result<Vec<Invite>,str> needs { Platform } {
+    let select="SELECT json_object('message_id',message,'account_id',invites.account,'thread_id',messages.thread,'created_at',created,'updated_at',updated,'href',href,'etag',etag,'calendar',json_extract(mail,'$.calendar')) FROM invites JOIN messages ON messages.id=message"
+    let items: Vec<Invite> = []
+    for raw in db.query("$select WHERE $where_sql",args)? {
+        let item=std.json.decode<Invite>(raw) ?? return .Err("Invalid invitation in mail store")
+        items.push(move item)
+    }
+    .Ok(move items)
+}
+
+priv fn get_invite(e: Engine,id: str) -> Result<Invite,str> needs { Platform } {
+    let rows=invite_query(e.db,"message=?",[id.clone()])?
+    let entry=rows.get_cloned(0) ?? return .Err("No calendar invitation for this message")
+    viewer_match(mut entry.calendar,e.cfg.accounts[e.cfg.index(entry.account_id)?])
+    .Ok(move entry)
+}
+
+priv fn invite_data(item: Invite) -> Result<str,str> needs { Platform } {
+    let id=stable_id(item.message_id,"invite")?
+    .Ok(object([field("id",id),field("account_id",item.account_id),field("message_id",item.message_id),
+        "\"created_at\":${item.created_at}","\"updated_at\":${item.updated_at}","\"metadata\":${calendar_metadata(item.calendar)}"]))
+}
+
+priv fn calendar_stage(c: Calendar) -> str {
+    if c.method=="CANCEL" || c.status=="CANCELLED" { return "cancelled" }
+    if c.method=="REPLY" { return "rsvp_reply" }
+    if number(c.sequence)>0 { return "updated" }
+    if c.method=="REQUEST" && c.answer!="accepted" { return "invited" }
+    "confirmed"
+}
+
+priv fn event_data(item: Invite) -> str {
+    let c=item.calendar
+    let stage=calendar_stage(c)
+    let pending=c.rsvp && (c.answer.is_empty() || c.answer=="needs_action") && c.method=="REQUEST"
+    object([field("id","cal-ev:${item.message_id}"),field("account_id",item.account_id),field("message_id",item.message_id),field("thread_id",item.thread_id),
+        field("source_kind","ics"),field("event_kind","meeting"),field("stage",stage),field("title",c.summary),
+        "\"starts_at_utc\":${std.json.encode(c.start_utc)}","\"ends_at_utc\":${std.json.encode(c.end_utc)}",
+        "\"starts_at_text\":${optional_string(c.dtstart)}","\"ends_at_text\":${optional_string(c.dtend)}","\"tzid\":${optional_string(c.zone)}",
+        "\"all_day\":${c.all_day}","\"location_or_url\":${optional_string(c.location)}","\"organizer\":${optional_string(c.organizer)}",
+        "\"confirmation_ref\":null","\"needs_rsvp\":$pending","\"confidence\":1.0",field("uid",c.uid),
+        "\"caldav_href\":${std.json.encode(item.href)}","\"caldav_etag\":${std.json.encode(item.etag)}",
+        "\"created_at\":${item.created_at}","\"updated_at\":${item.updated_at}"])
+}
+
+priv fn backfill_invites(e: Engine,account: str,dry: bool) -> Result<str,str> needs { Platform } {
+    let sql="SELECT id FROM messages WHERE (?='' OR account=?) AND id NOT IN (SELECT message FROM invites) AND (json_extract(mail,'$.calendar') IS NOT NULL OR json_extract(envelope,'$.has_attachments'))"
+    let n:u64=0
+    let hydrated:u64=0
+    for id in e.db.query(sql,[account.clone(),account.clone()])? {
+        let msg=e.db.message(id)?
+        let mail=e.db.mail(id)?
+        if mail.calendar is .None {
+            for part in mail.attachments {
+                if part.mime_type=="text/calendar" || lower(part.filename).ends_with(".ics") {
+                    let raw=unbase64(part.data)?
+                    mail.calendar=.Some(calendar_data(std.text.from_utf8_lossy(raw.view_of())))
+                    hydrated+=1
+                    break
+                }
+            }
+        }
+        if mail.calendar is .Some(c) && !c.component.is_empty() {
+            n+=1
+            if dry { continue }
+            let cal=c.clone()
+            viewer_match(mut cal,e.cfg.accounts[e.cfg.index(msg.account_id)?])
+            mail.calendar=.Some(cal.clone())
+            e.db.exec("UPDATE messages SET mail=? WHERE id=?",[std.json.encode(mail),id.clone()])?
+            index_invite(e.db,msg,cal)?
+        }
+    }
+    .Ok(data("CalendarInviteBackfill","\"backfilled\":$n,\"rehydrated\":$hydrated"))
+}

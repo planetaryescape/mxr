@@ -1,0 +1,40 @@
+namespace mxr
+
+priv fn commitment_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let op=o.word(1)
+    if op=="resolve" {
+        let _=invoke(mut s,"ResolveCommitment",[field("commitment_id",o.word(2))])?
+        return output("resolved")
+    }
+    if op=="add" {
+        let (at,when)=cli_moment(mut s,o.get("--due"))?
+        let dry=o.flags.contains("--dry-run")
+        let raw=invoke(mut s,"RecordPromise",[field("message_id",o.word(2)),field("what",o.get("--what")),field("due_at",at),"\"dry_run\":$dry"])?
+        let item=field_json(std.json.Cursor.new(raw),"commitment")
+        let p=std.json.Cursor.new(item)
+        if fmt=="json" || fmt=="jsonl" { return output(object(["\"dry_run\":$dry","\"commitment\":$item"])) }
+        if fmt=="ids" { return output(arg(p,"id")) }
+        let what="${arg(p,"what")} (to ${arg(p,"email")})"
+        return output(if dry { "Would remind you on $when: $what. Nothing was stored." } else { "Reminder set for $when: $what. Commitment ${arg(p,"id")}" })
+    }
+    if !op.is_empty() { return .Err("Unknown commitments action") }
+    let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?)]
+    add_text(mut fields,"email",o.get("--contact"))
+    add_text(mut fields,"status",o.get("--commitment-status"))
+    let raw=invoke(mut s,"ListCommitments",fields)?
+    let rows=field_json(std.json.Cursor.new(raw),"commitments")
+    if fmt=="json" || fmt=="jsonl" { return print_rows(rows,fmt) }
+    for row in json_items(rows)? {
+        let p=std.json.Cursor.new(row)
+        if fmt=="ids" { output(arg(p,"id"))?; continue }
+        let due=arg(p,"by_when")
+        let extra=""
+        if !due.is_empty() {
+            extra="\tdue ${format_date(local_time(datetime_seconds(due)?)?,11)}"
+            if opt(p,"date_unverified") { extra.push(" (date unverified)") }
+        }
+        output("${arg(p,"id")}\t${arg(p,"email")}\t${capitalise(arg(p,"direction"))}\t${arg(p,"what")}$extra")?
+    }
+    .Ok(())
+}

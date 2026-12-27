@@ -1,0 +1,125 @@
+namespace mxr
+
+priv const FRAME_LIMIT: u64 = 16_777_216
+priv const MESSAGE_LIMIT: u64 = 67_108_864
+
+pub struct Stream {
+    fd: i64
+    source:str="cli"
+    tls: i64 = 0
+    expected_workspace: str = ""
+    buffer: std.bytes.Bytes = std.bytes.Bytes.new()
+    offset: u64 = 0
+}
+
+pub fn Stream.close(move s: Stream) needs { Platform } {
+    Platform.close(s.fd, s.tls)
+}
+
+pub fn Stream.upgrade(mut s: Stream, host: str, fingerprint: str) -> Result<(), str> needs { Platform } {
+    if s.tls != 0 { return .Err("TLS is already active") }
+    if s.offset != s.buffer.len() { return .Err("Unexpected plaintext at the TLS boundary") }
+    let pin = std.enc.hex_decode_vec(fingerprint) ?? return .Err("Invalid TLS certificate fingerprint")
+    if !fingerprint.is_empty() && pin.len() != 32 { return .Err("Expected a SHA-256 certificate fingerprint") }
+    let handle = Platform.upgrade(s.fd, host, pin.view_of())
+    if handle == 0 { return .Err("TLS handshake or certificate check failed") }
+    s.tls = handle
+    .Ok(())
+}
+
+pub fn Stream.send(s: Stream, bytes: [u8]) -> Result<(), str> needs { Platform } {
+    if Platform.send(s.fd, s.tls, bytes) < 0 { return .Err("Cannot write to the peer") }
+    .Ok(())
+}
+
+pub fn Stream.write_line(s: Stream, text: str) -> Result<(), str> needs { Platform } {
+    if text.contains("\r") || text.contains("\n") || text.contains("\u{0}") { return .Err("Invalid command") }
+    s.send("$text\r\n")
+}
+
+priv fn Stream.fill(mut s: Stream) -> Result<(), str> needs { Platform } {
+    if s.offset == s.buffer.len() {
+        s.buffer.clear()
+        s.offset = 0
+    } else if s.offset > 8192 {
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_bytes(s.buffer.view_of()[s.offset..s.buffer.len()])
+        s.buffer = move bytes
+        s.offset = 0
+    }
+    let bytes = std.bytes.Bytes.zeroed(16384)
+    let count = Platform.read(s.fd, s.tls, mut bytes.slice_mut(0, 16384))
+    if count < 0 { return .Err("Read failed or timed out") }
+    if count == 0 { return .Err("The peer closed the connection") }
+    s.buffer.push_bytes(bytes.view_of()[0..count.to_u64()])
+    .Ok(())
+}
+
+pub fn Stream.line_bytes(mut s: Stream) -> Result<Vec<u8>, str> needs { Platform } {
+    s.bounded_line(1_048_576)
+}
+
+pub fn Stream.bounded_line(mut s:Stream,maximum:u64) -> Result<Vec<u8>,str> needs { Platform } {
+    let searched: u64 = 0
+    loop {
+        let len = s.buffer.len()
+        let end = std.bytes.find_byte(s.buffer.view_of(), s.offset + searched, len, '\n')
+        if end < len {
+            if end-s.offset>maximum { return .Err("The response line is too long") }
+            let last = if end > s.offset && s.buffer.view_of()[end - 1] == '\r' { end - 1 } else { end }
+            let bytes = std.bytes.Bytes.new()
+            bytes.push_bytes(s.buffer.view_of()[s.offset..last])
+            s.offset = end + 1
+            return .Ok(std.bytes.Bytes.into_vec(move bytes))
+        }
+        searched = len - s.offset
+        if searched>maximum { return .Err("The response line is too long") }
+        s.fill()?
+    }
+}
+
+pub fn Stream.line(mut s: Stream) -> Result<str, str> needs { Platform } {
+    let bytes = s.line_bytes()?
+    .Ok(std.text.from_utf8_lossy(bytes.view_of()))
+}
+
+pub fn Stream.exact(mut s: Stream, count: u64) -> Result<Vec<u8>, str> needs { Platform } {
+    if count > MESSAGE_LIMIT { return .Err("Message exceeds 64 MiB") }
+    let bytes = std.bytes.Bytes.with_capacity(count)
+    while bytes.len() < count {
+        if s.buffer.len() == s.offset { s.fill()? }
+        let n = std.num.min(count - bytes.len(), s.buffer.len() - s.offset)
+        bytes.push_bytes(s.buffer.view_of()[s.offset..s.offset + n])
+        s.offset += n
+    }
+    .Ok(std.bytes.Bytes.into_vec(move bytes))
+}
+
+pub fn Stream.receive_frame(mut s: Stream) -> Result<str, str> needs { Platform } {
+    let header = s.exact(4)?
+    let n = std.bytes.load_u32_be(header.view_of(), 0).to_u64()
+    if n == 0 || n > FRAME_LIMIT { return .Err("Invalid frame length") }
+    let raw = s.exact(n)?
+    let text = std.text.from_utf8_slice(raw.view_of()) ?? return .Err("Invalid UTF-8 in IPC frame")
+    .Ok(move text)
+}
+
+pub fn Stream.write_frame(s: Stream, payload: str) -> Result<(), str> needs { Platform } {
+    if payload.len() > FRAME_LIMIT { return .Err("IPC frame exceeds 16 MiB") }
+    let data = std.bytes.Bytes.with_capacity(4 + payload.len())
+    data.push_u32_be(payload.len().to_u32())
+    data.push_str(payload)
+    s.send(data.view_of())
+}
+
+test "a reader preserves bytes after a literal and refuses a large frame" {
+    provide { Platform } {
+        let s = Stream { fd: -1 }
+        s.buffer.push_str("* 1 FETCH {3}\r\nxyz)\r\n")
+        s.buffer.push_u32_be(16_777_217)
+        assert s.line() is .Ok(line) && line == "* 1 FETCH {3}"
+        assert s.exact(3) is .Ok(data) && data.len() == 3 && data[2] == 'z'
+        assert s.line() is .Ok(rest) && rest == ")"
+        assert s.receive_frame() is .Err
+    }
+}

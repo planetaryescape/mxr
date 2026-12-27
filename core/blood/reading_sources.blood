@@ -1,0 +1,83 @@
+namespace mxr
+
+priv struct Periodical {
+    name:str
+    sender:str
+    account:str
+    window:i64
+    boundary:i64
+    affinity:f64
+    fresh:bool
+    data:str
+    engagement:str
+    offer:str
+}
+
+priv fn source_label(m:Envelope) -> str {
+    first_text([(m.author.name ?? "").trim(),lower(m.author.email)])
+}
+
+priv fn reading_unsubscribe(u:Unsubscribe) -> str {
+    match u.kind {
+        "OneClick"=>"one_click"
+        "Mailto"=>"mailto"
+        "Link"=>"link"
+        _=>"none"
+    }
+}
+
+priv fn periodical(e:Engine,m:Envelope,now:i64) -> Result<Periodical,str> needs { Platform } {
+    let a=m.account_id
+    let sender=lower(m.author.email)
+    let args:Vec<str> = [a.clone(),sender.clone()]
+    let prefs=e.db.one("SELECT json_object('since',v.first_seen,'boundary',v.boundary,'original',p.original,'dismissed',p.dismissed) FROM (SELECT ?1 AS account,?2 AS email) LEFT JOIN reading_prefs p USING(account,email) LEFT JOIN reading_visits v USING(account)",args)? ?? "{}"
+    let p=std.json.Cursor.new(prefs)
+    let first=numeric(p,"since",0).to_i64()
+    let boundary=numeric(p,"boundary",0).to_i64()
+    let original=numeric(p,"original",0)>0
+    let dismissed=numeric(p,"dismissed",0)>0
+    let recent=e.db.query("SELECT json_object('ts',m.ts,'opened',s.opened IS NOT NULL,'finished',s.finished IS NOT NULL) FROM mail_facts m LEFT JOIN reading_state s ON s.item=m.id||':0' WHERE m.account=? AND lower(m.sender)=? ORDER BY m.ts DESC,m.id DESC LIMIT 20",args)?
+    let dates:Vec<i64> = []
+    let count=0u64
+    let opened=0u64
+    let finished=0u64
+    for raw in recent {
+        let entry=std.json.Cursor.new(raw)
+        let stamp=entry.i64_or("ts",0) ?? 0
+        dates.push(stamp)
+        if first==0 || stamp<first || stamp<now-7776000 { continue }
+        count+=1
+        opened+=numeric(entry,"opened",0)
+        finished+=numeric(entry,"finished",0)
+    }
+    let fresh=recent.len()<=3
+    let (window,median)=source_window(dates)
+    let affinity=if count==0 { 0.0 } else { (finished*3+opened).to_f64()/count.to_f64() }
+    let evidence=if count==0 { "mxr hasn't seen you read any of its issues yet" }
+        else if count==1 { "You opened $opened of its 1 issue" }
+        else { "You opened $opened of the last $count issues" }
+    let engagement=if fresh { "new source" } else if count==0 { "" } else if finished>0 { "you read $finished of $count" } else { "you opened $opened of $count" }
+    let suggest=e.activity.enabled && !dismissed && count>=8 && opened==0
+    let name=source_label(m)
+    let fields:Vec<str> = [field("account_id",a),field("sender_email",sender),field("name",name),"\"issues\":$count","\"opened\":$opened","\"finished\":$finished",field("evidence",evidence),
+        "\"affinity\":$affinity","\"window_days\":${(window/60).to_f64()/1440.0}","\"new_source\":$fresh","\"original_layout\":$original",
+        field("unsubscribe",reading_unsubscribe(m.unsubscribe)),"\"suggest_unsubscribe\":$suggest"]
+    if median>0 { fields.push("\"median_gap_days\":${(median/60).to_f64()/1440.0}") }
+    .Ok(Periodical {name:move name,sender:move sender,account:a.clone(),window:window,boundary:boundary,affinity:affinity,fresh:fresh,
+        data:object(fields),engagement:move engagement,offer:if suggest { evidence.clone() } else { "" }})
+}
+
+priv fn periodical_order(a:Periodical,b:Periodical) -> std.Ordering {
+    if a.affinity!=b.affinity { return if a.affinity>b.affinity { .Less } else { .Greater } }
+    std.text.cmp(std.text.lower(a.name),std.text.lower(b.name))
+}
+
+priv fn reading_day(at:i64,now:i64,future:bool) -> Result<str,str> needs { Platform } {
+    let local=local_time(at)?
+    let delta=date_days(local)-date_days(local_time(now)?)
+    let days=if future { delta } else { -delta }
+    if days<=0 { return .Ok(if future { "today" } else { "earlier today" }) }
+    if days==1 { return .Ok(if future { "tomorrow" } else { "yesterday" }) }
+    if days<7 { return .Ok(pair(format_date(local,7)," ").0) }
+    .Ok(format_date(local,13).replace("  "," "))
+}

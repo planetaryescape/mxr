@@ -1,0 +1,123 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct PriorMessage {
+    id: str
+    account: str
+    header: str
+    folder: str
+    prior_flags: u32
+    prior_labels: Vec<str>
+    expected_folder: str
+    expected_flags: u32
+    expected_labels: Vec<str>
+}
+
+priv fn can_undo(change: Change) -> bool {
+    match change.action {
+        "archive" | "read-archive" | "trash" | "spam" | "read" | "unread" | "star" | "unstar" | "move" | "label" | "unlabel" | "labels" | "route" => true
+        _ => false
+    }
+}
+
+priv fn undo_snapshot(before: Envelope, after: Envelope) -> PriorMessage {
+    PriorMessage {
+        id: before.id.clone(), account:before.account_id.clone(),header:before.message_id_header.clone()
+        folder:before.folder.clone(),prior_flags:before.flags,prior_labels:before.label_provider_ids.clone()
+        expected_folder:after.folder.clone(),expected_flags:after.flags,expected_labels:after.label_provider_ids.clone()
+    }
+}
+
+priv fn keep_undo(db: Store, id: str, action: str, rows: Vec<PriorMessage>, duration: i64) -> Result<(),str> needs { Platform } {
+    if rows.is_empty() { return .Ok(()) }
+    let now = Platform.seconds()
+    db.exec("DELETE FROM undo WHERE expires<=?",["$now"])?
+    db.exec("INSERT INTO undo(id,kind,items,expires) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET items=excluded.items",
+        [id.clone(),action.clone(),std.json.encode(rows),"${now+duration}"])
+}
+
+priv fn current_target(db: Store, prior: PriorMessage) -> Result<Option<Envelope>,str> needs { Platform } {
+    let current = db.envelopes("SELECT envelope FROM messages WHERE account=? AND id=?",[prior.account.clone(),prior.id.clone()])?
+    if current.len() == 1 { return .Ok(current.get_cloned(0)) }
+    if prior.header.is_empty() || prior.folder == prior.expected_folder { return .Ok(.None) }
+    let moved = db.envelopes("SELECT m.envelope FROM messages m JOIN correspondence c ON m.id=c.id WHERE c.account=? AND c.header=? AND m.folder=? LIMIT 2",[prior.account.clone(),thread_key(prior.header),prior.expected_folder.clone()])?
+    if moved.len() != 1 { return .Ok(.None) }
+    .Ok(moved.get_cloned(0))
+}
+
+priv fn restored_message(m: Envelope, p: PriorMessage) -> Result<Envelope,str> {
+    let mask = p.expected_flags ^ p.prior_flags
+    if ((m.flags ^ p.expected_flags)&mask) != 0 { return .Err("Flags changed after this action") }
+    let restored = m.clone()
+    if p.folder != p.expected_folder {
+        if lower(m.folder) != lower(p.expected_folder) { return .Err("Message moved after this action") }
+        restored.folder=p.folder.clone()
+    }
+    if p.prior_labels!=p.expected_labels {
+        restored.label_provider_ids=[]
+        for label in p.prior_labels {
+            if m.label_provider_ids.contains(label) || !p.expected_labels.contains(label) { restored.label_provider_ids.push(label.clone()) }
+        }
+        for label in m.label_provider_ids {
+            if !p.expected_labels.contains(label) && !restored.label_provider_ids.contains(label) { restored.label_provider_ids.push(label.clone()) }
+        }
+    }
+    restored.flags=(m.flags & (mask ^ 0xffffffff)) | (p.prior_flags & mask)
+    .Ok(move restored)
+}
+
+priv fn undo(mut e: Engine, req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let id = arg(req,"mutation_id")
+    let row = e.db.one("SELECT json_object('kind',kind,'items',json(items)) FROM undo WHERE id=? AND expires>?",[id.clone(),"${Platform.seconds()}"])? ?? return .Err("Undo not found or expired")
+    let entry = std.json.Cursor.new(row)
+    let action = arg(entry,"kind")
+    if action=="highlight" {
+        let dry=arg(req,"cmd")=="UndoPreview" || opt(req,"dry_run")
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        return finish_text(e.db,restore_highlight(e.db,id,child_json(entry,"items"),dry))
+    }
+    let desk=match action {
+        "mode_done"=>check_done_undo(e.db,id)?
+        "desk_done" | "deferral"=>desk_unchanged(e.db,id)?
+        _=>false
+    }
+    let items = std.json.decode<Vec<PriorMessage>>(field_json(entry,"items")) ?? return .Err("Invalid undo state")
+    let targets: Vec<str> = []
+    let before: Vec<Envelope> = []
+    let after: Vec<Envelope> = []
+    for p in items {
+        let current = current_target(e.db,p)?
+        let found = current is .Some
+        targets.push(object([field("message_id",p.id),field("account_id",p.account),"\"in_local_store\":$found"]))
+        if current is .Some(m) {
+            let _ = e.cfg.index(m.account_id)?
+            after.push(restored_message(m,p)?)
+            before.push(move m)
+        }
+    }
+    if before.is_empty() && !desk { return .Err("The selected mail is no longer available") }
+    if arg(req,"cmd") == "UndoPreview" || opt(req,"dry_run") {
+        let preview = object([field("mutation_id",id),field("kind",action),"\"targets\":${array(targets)}","\"restores_desk_state\":$desk"])
+        return .Ok(payload("UndoPreview","preview",preview))
+    }
+    if before.len() != items.len() { return .Err("Some messages are no longer available") }
+    let dirty: Set<u64> = Set.new()
+    let restoring = new_id()?
+    for i in 0..before.len() {
+        let index = e.cfg.index(before[i].account_id)?
+        let change = Change { action:"restore",folder:after[i].folder.clone() }
+        change_provider(e.db,e.cfg.accounts[index],before[i],after[i],change,restoring)?
+        let _ = dirty.insert(index)
+        if i+1 == before.len() && !desk { e.db.exec("DELETE FROM undo WHERE id=?",[id.clone()])? }
+        else { e.db.exec("UPDATE undo SET items=json_remove(items,'\u{24}[0]') WHERE id=?",[id.clone()])? }
+    }
+    if desk {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        if action=="mode_done" { e.db.finish(restore_done(e.db,id))? } else { e.db.finish(restore_desk(e.db,id))? }
+    }
+    for i in dirty.items_view() {
+        if e.cfg.accounts[i].sync.kind != "fake" { sync_one(mut e,i)? }
+    }
+    publish(mut e.journal,"MailChanged","")
+    .Ok(data("Ack",""))
+}

@@ -1,0 +1,158 @@
+namespace mxr
+
+priv fn rule_field(key:str,extra:Vec<str>) -> str {
+    let items:Vec<str> = [field("type","field"),field("field",key)]
+    for value in extra { items.push(value.clone()) }
+    object(items)
+}
+
+priv fn rule_not(node:str) -> str { object([field("type","not"),"\"condition\":$node"]) }
+
+priv fn rule_join(kind:str,left:str,right:str) -> str {
+    object([field("type",kind),"\"conditions\":[$left,$right]"])
+}
+
+priv fn size_test(raw:str) -> Result<(str,u64),str> {
+    let value=lower(raw.trim())
+    let op="="
+    for symbol in [">=","<=",">","<","="] {
+        if value.starts_with(symbol) {
+            op=symbol.clone()
+            value=value[symbol.len()..value.len()].clone()
+            break
+        }
+    }
+    let n=0u64
+    while n<value.len() && value.byte(n)>='0' && value.byte(n)<='9' { n+=1 }
+    let count=std.num.parse_u64(value[0..n]) ?? return .Err("Expected an integer size")
+    let unit=match value[n..value.len()] {
+        "" | "b" => 1u64
+        "k" | "kb" | "kib" => 1024u64
+        "m" | "mb" | "mib" => 1048576u64
+        "g" | "gb" | "gib" => 1073741824u64
+        _ => return .Err("Unknown size unit")
+    }
+    if count>9223372036854775807u64/unit { return .Err("Size out of range") }
+    .Ok((move op,count*unit))
+}
+
+priv fn rule_size(raw:str) -> Result<str,str> {
+    let (op,n)=size_test(raw)?
+    let gt=rule_field("size_greater_than",["\"bytes\":$n"])
+    let lt=rule_field("size_less_than",["\"bytes\":$n"])
+    .Ok(match op {
+        ">" => gt.clone()
+        "<" => lt.clone()
+        ">=" => rule_not(lt)
+        "<=" => rule_not(gt)
+        _ => rule_join("and",rule_not(lt),rule_not(gt))
+    })
+}
+
+priv fn escaped_pattern(s:str) -> str {
+    let escaped=""
+    for ch in s.chars() {
+        let literal=""
+        std.text.push_char(mut literal,ch)
+        if ch<128 && "\\.+*?()|[]{}^$#&~-".contains(literal) { escaped.push("\\") }
+        escaped.push(literal)
+    }
+    move escaped
+}
+
+priv fn pattern_field(key:str,kind:str,value:str) -> str {
+    let pattern=object([field("type",kind),field("value",value)])
+    rule_field(key,["\"pattern\":$pattern"])
+}
+
+priv fn rule_term(token:str) -> Result<str,str> needs { Platform } {
+    let (name,tail)=pair(token,":")
+    let key=if !token.contains(":") || token.starts_with("\"") { "" } else { lower(name) }
+    let text=unquote(if key.is_empty() { token.clone() } else { tail.clone() })
+    if text.is_empty() { return .Err("Empty rule term") }
+    let value=lower(text)
+    match key {
+        "from" | "to" | "cc" | "subject" => .Ok(pattern_field(key,"contains",text))
+        "body" | "" => {
+            if key=="" && text.starts_with("+") && text.len()>1 {
+                let word=escaped_pattern(text[1..text.len()])
+                let regex="(?i)(?:^|[^\\p{Alphabetic}\\p{N}])$word(?:\u{24}|[^\\p{Alphabetic}\\p{N}])"
+                return .Ok(pattern_field("body_contains","regex",regex))
+            }
+            .Ok(pattern_field("body_contains","contains",text))
+        }
+        "label" => .Ok(rule_field("has_label",[field("label",text)]))
+        "is" | "in" | "has" => {
+            match value {
+                "read" => .Ok(rule_not(rule_field("is_unread",[])))
+                "unread" => .Ok(rule_field("is_unread",[]))
+                "starred" => .Ok(rule_field("is_starred",[]))
+                "attachment" => .Ok(rule_field("has_attachment",[]))
+                "unsubscribe" => .Ok(rule_field("has_unsubscribe",[]))
+                "link" | "link-heavy" | "link-none" => {
+                    let kind=if value=="link" { "any" } else { value[5..value.len()].clone() }
+                    .Ok(rule_field("link_density",[field("match_kind",kind)]))
+                }
+                "draft" | "sent" | "trash" | "spam" | "inbox" | "archived" | "archive" => {
+                    let label=if value=="archived" { "ARCHIVE" } else { std.text.upper(value) }
+                    .Ok(rule_field("has_label",[field("label",label)]))
+                }
+                _ => .Err("Unsupported rule filter '$token'")
+            }
+        }
+        "before" | "after" | "date" | "on" => {
+            if text.len()!=10 { return .Err("Rules require an ISO date") }
+            let start=datetime_seconds("${text}T00:00:00Z")?
+            let before=rule_field("date_before",[field("date",format_date(start,0))])
+            if key=="before" { return .Ok(move before) }
+            if key=="after" { return .Ok(rule_not(before)) }
+            let next=rule_field("date_before",[field("date",format_date(start+86400,0))])
+            .Ok(rule_join("and",rule_not(before),next))
+        }
+        "size" => rule_size(text)
+        "larger" => rule_size(">$text")
+        "smaller" => rule_size("<$text")
+        _ => .Err("Unsupported rule field '$key'")
+    }
+}
+
+priv struct RuleParser {
+    words:Vec<str>
+    at:u64=0
+}
+
+priv fn rule_expression(mut p:RuleParser,precedence:u32,depth:u32) -> Result<str,str> needs { Platform } {
+    if depth>48 || p.at>=p.words.len() { return .Err("Invalid or deeply nested rule expression") }
+    let token=p.words[p.at].clone()
+    p.at+=1
+    let node=match lower(token) {
+        "and" | "or" | ")" => return .Err("Expected a condition")
+        "(" => {
+            let child=rule_expression(mut p,0,depth+1)?
+            if p.at==p.words.len() || p.words[p.at]!=")" { return .Err("Missing closing parenthesis") }
+            p.at+=1
+            move child
+        }
+        "not" | "-" => rule_not(rule_expression(mut p,3,depth+1)?)
+        _ => if token.starts_with("-") { rule_not(rule_term(token[1..token.len()])?) } else { rule_term(token)? }
+    }
+    while p.at<p.words.len() {
+        let next=lower(p.words[p.at])
+        if next==")" { break }
+        if next=="around" { return .Err("AROUND is not supported in rules") }
+        let level=if next=="or" { 1u32 } else { 2u32 }
+        if level<precedence { break }
+        if next=="and" || next=="or" { p.at+=1 }
+        let right=rule_expression(mut p,level+1,depth+1)?
+        node=rule_join(if level==1 { "or" } else { "and" },node,right)
+    }
+    .Ok(move node)
+}
+
+priv fn rule_conditions(text:str) -> Result<str,str> needs { Platform } {
+    let p=RuleParser {words:tokens(text)?}
+    if p.words.is_empty() { return .Err("Expected a rule condition") }
+    let node=rule_expression(mut p,0,0)?
+    if p.at!=p.words.len() { return .Err("Unexpected closing parenthesis") }
+    .Ok(move node)
+}

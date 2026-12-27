@@ -1,0 +1,121 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Stakes {
+    kind:str
+    owner_must_act:bool
+    harm_if_missed:str
+    act_by:Option<str> = .None
+    reason:str=""
+}
+
+priv struct ImportanceDecision {
+    level:str
+    reason:str
+    breakthrough:bool
+    act_by:i64=0
+}
+
+priv fn stakes_kind(kind:str) -> bool {
+    match kind {
+        "code" | "access_notice" | "security_incident" | "own_system_failing" | "receipt" | "money_problem" | "policy_update" | "service_notice" | "report" | "offer" | "travel_change" | "calendar_change" | "deadline" | "health_family" | "legal_official" | "conversation" | "other"=>true
+        _=>false
+    }
+}
+
+priv fn stakes_reason(raw:str,level:str) -> str {
+    let text=std.text.join(raw.split_whitespace()," ")
+    let end=text.len()
+    while end>0 && text.byte(end-1)==33 { end-=1 }
+    if end>0 { return first_chars(text[..end].clone(),180) }
+    match level {
+        "urgent"=>"Urgent email needs attention now."
+        "important"=>"Important email flagged for review."
+        "low"=>"Low-priority email."
+        _=>"Routine email."
+    }
+}
+
+priv fn stakes_deadline(day:str,received:i64) -> i64 needs { Platform } {
+    if day.len()!=10 { return 0 }
+    let stamp=match datetime_seconds("${day}T23:59:59Z") { .Ok(t)=>t
+        .Err(_)=>return 0 }
+    if format_date(stamp,11)!=day { return 0 }
+    let at=0i64
+    for sample in [stamp+86400,stamp-86400] {
+        if zone_offset("",sample) is .Ok(offset) {
+            let candidate=stamp-offset
+            if candidate>=received && candidate>at && local_time(candidate) is .Ok(actual) && actual==stamp { at=candidate }
+        }
+    }
+    at
+}
+
+priv fn decide_stakes(raw:str,received:i64,now:i64) -> Option<ImportanceDecision> needs { Platform } {
+    let v=std.json.decode<Stakes>(model_object(raw)) ?? return .None
+    if !stakes_kind(v.kind) || (v.harm_if_missed!="none" && v.harm_if_missed!="minor" && v.harm_if_missed!="serious") { return .None }
+    let act=stakes_deadline((v.act_by ?? "").trim(),received)
+    let incident=v.kind=="security_incident" || v.kind=="travel_change" || v.kind=="calendar_change"
+    let ongoing=incident || v.kind=="own_system_failing" || v.kind=="money_problem"
+    let ignored:Vec<str> = ["code","access_notice","receipt","policy_update","service_notice","report","offer"]
+    let routine=ignored.contains(v.kind)
+    let breakthrough=(incident || v.owner_must_act) && v.harm_if_missed=="serious" && !routine
+    let urgent=if act==0 { ongoing } else { act<=now+172800 }
+    let level=if breakthrough { if urgent { "urgent" } else { "important" } } else if v.kind=="offer" || v.kind=="report" { "low" } else { "normal" }
+    .Some(ImportanceDecision { level:level.clone(),breakthrough,act_by:act,reason:stakes_reason(v.reason,level) })
+}
+
+priv fn ordinary_promo(home:str,uncertain:bool,subject:str,text:str) -> bool {
+    if home!="reading" || uncertain { return false }
+    let page=lower("$subject\n${first_chars(text,600)}")
+    if !contains_any(page,["% off","flash sale","shop now","black friday","cyber monday","promo code","coupon code","limited time offer"]) { return false }
+    !contains_any(page,["flight cancelled","flight canceled","canceled event:","cancelled event:","appointment cancelled","appointment canceled","meeting cancelled","meeting canceled","rescheduled:","payment failed","card declined","account suspended","account locked","unauthorised","unauthorized","suspicious","fraud","security alert","court summons","hmrc","irs notice","visa","medical","lab results","test results","school closed","domain expires"])
+}
+
+priv fn stakes_body(db:Store,m:Envelope) -> Result<str,str> needs { Platform } {
+    let mail=db.mail(m.id)?
+    let text=if !mail.plain.trim().is_empty() { read_letter(first_chars(mail.plain,8192),[],false)?.text }
+    else if !mail.html.is_empty() { visible_page(first_chars(mail.html,32768),131072).text }
+    else { m.snippet.clone() }
+    .Ok(first_chars(text.trim(),2000))
+}
+
+priv fn stakes_prompt(m:Envelope,body:str,home:str,uncertain:bool,sent:u64,received:u64) -> Result<ModelInput,str> needs { Platform } {
+    let name=m.author.name ?? ""
+    let from=if name.trim().is_empty() { m.author.email.clone() } else { "${name.trim()} <${m.author.email}>" }
+    let relation=if sent>0 { "known contact (owner wrote $sent times, received $received)" }
+        else if received>1 { "recurring sender (owner never wrote, received $received)" }
+        else { "first-time sender (owner never wrote)" }
+    let audience=if !m.cc.is_empty() { "cc_present" } else if !m.to.is_empty() { "direct_to" } else { "list_or_bcc" }
+    let caution=if uncertain { " (uncertain)" } else { "" }
+    let seconds=datetime_seconds(m.date)?
+    let local=format_date(local_time(seconds)?,11)
+    let day=pair(format_date(seconds,16)," ").0.clone()
+    let lines="Received: $local $day\nFrom: $from\nRelationship: $relation\nAddressing: $audience\nCurrent mode: $home$caution\nSubject: ${m.subject.trim()}\nBody:\n$body"
+    .Ok(ModelInput { system:"$ALERT_PROMPT\n\n$MAIL_GUARD",user:"${mail_block(lines)}\n\nReturn JSON only.",max_tokens:220,temperature:"0.0",background:true })
+}
+
+test "routine changes cannot interrupt even when a model reports serious harm" {
+    provide { Platform } {
+        for kind in ["code","access_notice","receipt","policy_update","service_notice","report","offer"] {
+            let raw=object([field("kind",kind),"\"owner_must_act\":true,\"harm_if_missed\":\"serious\""])
+            assert decide_stakes(raw,0,0) is .Some(d) && !d.breakthrough
+        }
+        assert decide_stakes("{}",0,0) is .None
+        assert decide_stakes(r#"{"kind":"fee","owner_must_act":true,"harm_if_missed":"serious"}"#,0,0) is .None
+    }
+}
+
+test "a security incident can interrupt without action while a missed payment requires action" {
+    provide { Platform } {
+        let incident=r#"{"kind":"security_incident","owner_must_act":false,"harm_if_missed":"serious","reason":" Password  exposed!!!"}"#
+        let charge=r#"{"kind":"money_problem","owner_must_act":false,"harm_if_missed":"serious"}"#
+        let deadline=r#"{"kind":"deadline","owner_must_act":true,"harm_if_missed":"serious","act_by":"2026-12-25"}"#
+        assert decide_stakes(incident,0,0) is .Some(d) && d.breakthrough && d.level=="urgent" && d.reason=="Password exposed"
+        assert decide_stakes(charge,0,0) is .Some(d) && !d.breakthrough
+        assert decide_stakes(deadline,0,0) is .Some(d) && d.level=="important" && d.act_by>0
+        let end=stakes_deadline("2026-12-25",0)
+        assert decide_stakes(deadline,0,end-172800) is .Some(d) && d.level=="urgent"
+        assert decide_stakes(deadline,end+1,end+1) is .Some(d) && d.act_by==0 && d.level=="important"
+    }
+}

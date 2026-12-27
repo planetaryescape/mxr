@@ -1,0 +1,40 @@
+namespace mxr
+
+priv fn subscription_data(db:Store,s:Subscription) -> Result<str,str> needs { Platform } {
+    let n=s.charges.len()
+    let first=load_card(db,s.charges[0].ids[0])?
+    let last=load_card(db,s.charges[n-1].ids[0])?
+    let source=db.one("SELECT m.id FROM record_messages rm JOIN messages m ON m.id=rm.message WHERE record=? ORDER BY m.date DESC,m.id LIMIT 1",[last.id.clone()])? ?? ""
+    let why="Here because: $n charges from ${s.issuer} about ${s.cycle.interval} apart (worked out from your records)."
+    let fields:Vec<str> = [field("id",s.id),field("account_id",s.account),field("issuer",s.issuer),field("title",s.title),field("cadence",s.cycle.name),field("cadence_label",capitalise(s.cycle.name)),field("start",record_day(s.charges[0].day)),field("last_charge",record_day(s.charges[n-1].day)),field("status",s.status),field("status_reason",s.reason),"\"confirmed\":${n>=3},\"charge_count\":$n,\"one_offs\":${s.extra}",field("record_id",last.id),field("why",why),"\"fields\":${subscription_fields(s,first,last)}"]
+    add_text(mut fields,"message_id",source)
+    add_text(mut fields,"thread_id",last.thread)
+    add_text(mut fields,"product",s.product)
+    if s.expected is .Some(at) { fields.push(field("next_expected",record_day(at))) }
+    if !s.currency.is_empty() {
+        if s.amount is .Some(m) { fields.push("\"amount\":${money_data(m,s.currency)}") }
+        if s.annual is .Some(m) { fields.push("\"yearly_cost\":${money_data(m,s.currency)}") }
+    }
+    charge_history(s,mut fields)
+    .Ok(object(fields))
+}
+
+priv fn list_record_subscriptions(db:Store,account:str) -> Result<str,str> needs { Platform } {
+    let today=cycle_day(Platform.seconds())?
+    let all=records_for(db,account)?
+    let items=find_subscriptions(db,all.cards,today)?
+    let live=0u64
+    let rows:Vec<str> = []
+    for s in items {
+        rows.push(subscription_data(db,s)?)
+        if s.status!="ended" { live+=1 }
+    }
+    let header="Receipts that come every week, month, quarter or year, with the next charge and what they cost."
+    let fields:Vec<str> = [field("header",header),"\"subscriptions\":${array(rows)},\"totals\":${billing_totals(items)?},\"live\":$live,\"ended\":${items.len()-live}"]
+    if items.is_empty() {
+        fields.push(field("empty_state","No subscriptions yet. When three receipts from one issuer come a month apart (or two a year apart), they show here with the next charge and the yearly cost."))
+    } else if live==0 { fields.push(field("empty_state","Nothing running now. The ones that ended are below.")) }
+    let signals=billing_signals(items,today,"subscription_id")
+    if !signals.is_empty() { fields.push("\"signals\":${array(signals)}") }
+    .Ok(payload("RecordSubscriptions","subscriptions",object(fields)))
+}

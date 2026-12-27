@@ -1,0 +1,122 @@
+namespace mxr
+
+priv fn task_monday(at:i64) -> Result<i64,str> needs { Platform } {
+    let day=date_days(local_time(at)?)
+    .Ok(day-day_of_week(day))
+}
+
+priv fn lower_first_word(text:str) -> str {
+    let value=text.trim()
+    if value.is_empty() { return "" }
+    let first=ceil_byte(value,1)
+    if std.text.lower_char(character_after(value,0))!=character_after(value,0) && std.text.lower_char(character_after(value,first))!=character_after(value,first) { return value.clone() }
+    "${std.text.lower(value[0..first])}${value[first..value.len()]}"
+}
+
+priv struct TodoBands {
+    current:Vec<Todo> = []
+    coming:Vec<Todo> = []
+    later:Vec<Todo> = []
+    whenever:Vec<Todo> = []
+    done:Vec<Todo> = []
+    pending:u64=0
+}
+
+priv fn runway_bands(db:Store,account:str,now:i64) -> Result<TodoBands,str> needs { Platform } {
+    let start=local_candidate("",task_monday(now)?*86400)?.at
+    let bands=TodoBands {}
+    let sql="WITH tasks AS (SELECT id,state,data,coalesce(nullif(json_extract(data,'$.scheduled_for'),''),json_extract(data,'$.surface_at')) AS at,json_extract(data,'$.source_date') AS sent,json_extract(data,'$.done_at') AS completed,json_extract(data,'$.kind') AS kind,json_extract(data,'$.due_at') AS due,coalesce(nullif(json_extract(data,'$.act_by_at'),''),json_extract(data,'$.due_at')) AS target FROM todos WHERE (?1='' OR account=?1) AND (state='open' OR (state='done' AND json_extract(data,'$.done_at')>=?2))) SELECT data FROM tasks ORDER BY state,completed DESC,CASE WHEN at='' THEN sent END DESC,CASE WHEN at>?3 THEN at END,(due!='' AND due<?3) DESC,target='',substr(target,1,10),(kind='promise') DESC,target,id"
+    for raw in db.query(sql,[account.clone(),format_date(start,0),format_date(now,0)])? {
+        let t=decode_todo(raw)?
+        if t.state=="done" { bands.done.push(move t); continue }
+        if t.catchup=="pending" { bands.pending+=1; continue }
+        let surface=effective_surface(t)
+        if surface.is_empty() { bands.whenever.push(move t); continue }
+        let at=datetime_seconds(surface)?
+        if at<=now { bands.current.push(move t) }
+        else if at<=now+2592000 { bands.coming.push(move t) }
+        else { bands.later.push(move t) }
+    }
+    .Ok(move bands)
+}
+
+priv fn runway_headline(items:Vec<Todo>,now:i64) -> Result<str,str> needs { Platform } {
+    if items.is_empty() { return .Ok("") }
+    let first=items[0]
+    let by=""
+    if !first.act_by_at.is_empty() && datetime_seconds(first.act_by_at)?>now {
+        let day=todo_day(first.act_by_at)?
+        by=", act by ${first_named(day)}"
+    }
+    if items.len()==1 { return .Ok("1 thing needs you. ${first.title}$by.") }
+    .Ok("${items.len()} things need you. ${first.title} first$by.")
+}
+
+priv fn todo_rows(db:Store,items:Vec<Todo>,now:i64) -> Result<str,str> needs { Platform } {
+    let rows:Vec<str> = []
+    for t in items { rows.push(todo_data(db,t,now,true)?) }
+    .Ok(array(rows))
+}
+
+priv fn runway_week(at:i64,rows:Vec<str>) -> str needs { Platform } {
+    object([field("week_start",format_date(at*86400,11)),field("label","wk of ${format_date(at*86400,12).trim()}"),"\"todos\":${array(rows)}"])
+}
+
+priv fn todo_weeks(db:Store,items:Vec<Todo>,now:i64) -> Result<str,str> needs { Platform } {
+    let weeks:Vec<str> = []
+    let rows:Vec<str> = []
+    let previous=0i64
+    for t in items {
+        let current=task_monday(datetime_seconds(effective_surface(t))?)?
+        if !rows.is_empty() && current!=previous {
+            weeks.push(runway_week(previous,rows))
+            rows=[]
+        }
+        rows.push(todo_data(db,t,now,true)?)
+        previous=current
+    }
+    if !rows.is_empty() { weeks.push(runway_week(previous,rows)) }
+    .Ok(array(weeks))
+}
+
+priv fn next_todo(b:TodoBands) -> Result<str,str> needs { Platform } {
+    if b.coming.is_empty() && b.later.is_empty() { return .Ok("") }
+    let item=if b.coming.is_empty() { b.later[0].clone() } else { b.coming[0].clone() }
+    let at=effective_surface(item)
+    .Ok(object([field("todo_id",item.id),field("title",item.title),field("at",at),field("label",todo_day(at)?)]))
+}
+
+priv fn uncertain_asks(db:Store,account:str) -> Result<str,str> needs { Platform } {
+    let sql="SELECT json_object('thread_id',m.thread,'subject',substr(m.subject,1,240),'asks',json(a.summary)) FROM mail_facts m JOIN ask_entries a ON m.id=a.message WHERE (?1='' OR m.account=?1) AND (m.flags & 48)=0 AND json_extract(a.summary,'$.pending_body')=0 AND EXISTS (SELECT 1 FROM json_each(a.assessment,'$.units') u WHERE json_extract(u.value,'$.answer')='not_sure') ORDER BY m.ts DESC,m.id LIMIT 100"
+    .Ok(array(db.query(sql,[account.clone()])?))
+}
+
+priv fn runway_empty(db:Store,account:str,b:TodoBands,next:str) -> Result<str,str> needs { Platform } {
+    if !next.is_empty() {
+        let item=std.json.Cursor.new(next)
+        return .Ok("Nothing needs you. Next: ${lower_first_word(arg(item,"title"))} shows up ${arg(item,"label")}.")
+    }
+    if b.pending==0 && b.whenever.is_empty() && db.scalar("SELECT count(*) FROM todos WHERE (?1='' OR account=?1) AND state='done'",[account.clone()])?==0 {
+        return .Ok("When an email asks you to pay, sign, reply by a date or confirm something, it shows up here as one line: what to do and when to act.")
+    }
+    .Ok("Nothing needs you.")
+}
+
+priv fn todo_runway(e:Engine,account:str,mark:bool) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let now=Platform.seconds()
+    let b=runway_bands(db,account,now)?
+    let next=next_todo(b)?
+    let sql="SELECT count(*) FROM todos WHERE (?1='' OR account=?1) AND state='expired' AND json_extract(data,'$.expired_at_birth')=0 AND json_extract(data,'$.expired_at')>coalesce((SELECT viewed FROM mode_views WHERE mode='todo' AND account=?1),'1970-01-01T00:00:00Z') AND json_extract(data,'$.catchup') NOT IN ('let_go','overflow')"
+    let expired=db.scalar(sql,[account.clone()])?
+    let fields:Vec<str> = [field("generated_at",format_date(now,0)),field("header","Things email asked you to do, ordered by when to act."),field("headline",runway_headline(b.current,now)?),
+        "\"now\":${todo_rows(db,b.current,now)?}","\"coming_up\":${todo_weeks(db,b.coming,now)?}","\"later\":${todo_rows(db,b.later,now)?}",
+        "\"whenever\":${todo_rows(db,b.whenever,now)?}","\"done_this_week\":${todo_rows(db,b.done,now)?}","\"catchup_count\":${b.pending}",
+        "\"expired_since_last_looked\":$expired","\"first_run\":${todo_first_run(e,account)?}"]
+    if b.current.is_empty() { fields.push(field("empty_state",runway_empty(db,account,b,next)?)) }
+    if !next.is_empty() { fields.push("\"next_surface\":$next") }
+    let uncertain=uncertain_asks(db,account)?
+    if uncertain!="[]" { fields.push("\"might_need_you\":$uncertain") }
+    if mark { db.exec("INSERT OR REPLACE INTO mode_views VALUES(?,'todo',?)",[account.clone(),format_date(now,0)])? }
+    .Ok(payload("TodoRunway","runway",object(fields)))
+}

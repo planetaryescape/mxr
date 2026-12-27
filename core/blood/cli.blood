@@ -1,0 +1,475 @@
+namespace mxr
+
+pub struct Options {
+    words: Vec<str> = []
+    flags: Set<str> = Set.new()
+    values: Map<str,str> = Map.new()
+    attachments: Vec<str> = []
+    inline_files: Vec<str> = []
+}
+
+priv fn cli_output_format(o:Options) -> str needs { std.sys.Stdio } {
+    first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+}
+
+pub fn Options.get(o: Options, key: str) -> str {
+    o.values.lookup(key) ?? ""
+}
+
+pub fn Options.word(o: Options, index: u64) -> str {
+    o.words.get_cloned(index) ?? ""
+}
+
+priv fn parse_args(args: Vec<str>) -> Result<Options,str> {
+    let options = Options {}
+    let i: u64 = 0
+    let positional = false
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
+        if arg=="-n" && options.word(0)=="activity" { arg="--lines" }
+        if positional || !arg.starts_with("--") { options.words.push(arg.clone()); continue }
+        if arg == "--" { positional = true; continue }
+        let (key,inline) = pair(arg,"=")
+        if key=="--draft" && (options.word(0)=="suggest-recipients" || (options.word(0)=="compose" && (options.word(1)=="assist" || options.word(1)=="apply"))) { key="--compose-draft" }
+        if key=="--set" && options.word(0)=="draft" { key="--eval-set" }
+        if key=="--set" && options.word(0)=="classify" { key="--classify-set" }
+        if key=="--sender" && (options.word(0)=="reclassify" || options.word(0)=="records") { key="--for-sender" }
+        if options.word(0)=="records" && options.word(1)=="fix" {
+            if key=="--clear" { key="--record-clear" }
+            if key=="--confirm" { key="--record-confirm" }
+        }
+        if key=="--status" && options.word(0)=="commitments" { key="--commitment-status" }
+        match key {
+            "--by" | "--top" | "--since-days" | "--year" | "--counterparty" | "--min-inbound" | "--threshold-days" | "--max-lookback-days" | "--older-than-days" | "--within-days" | "--add" | "--remove" | "--message-ids" | "--then" | "--priority" | "--after" | "--form" | "--filter" | "--cut" | "--state" | "--due" | "--title" | "--keep" | "--let-go" | "--undecide" | "--sort" | "--fingerprint" | "--client" | "--context" | "--todo" | "--sender" | "--revision" | "--within" | "--lane" | "--promise" | "--contact" | "--what" | "--commitment-status" | "--turn" | "--topic" | "--issuer" | "--min" | "--max" | "--group" | "--pdfs" | "--record-clear" | "--record-confirm" | "--paragraph" | "--note" | "--classify-set" | "--compare" | "--expected-days" | "--every" | "--max-iterations" | "--verdict" | "--instruct" | "--register" | "--compose-draft" | "--purpose" | "--reply-to" | "--forward" | "--text" | "--select" | "--instruction" | "--model" | "--revise" | "--add-context" | "--eval-set" | "--from-queue" | "--category" | "--category-prefix" | "--level" | "--type" | "--ids" | "--name" | "--last" | "--for" | "--lines" | "--interval" | "--cursor" | "--before" | "--group-by" | "--since" | "--action" | "--prefix" | "--target-kind" | "--target-id" | "--tier" | "--query" | "--messages" | "--instance" | "--key" | "--bridge-port" | "--tag" | "--color" | "--email" | "--account-name" | "--display-name" | "--gmail-bundled" | "--gmail-client-id" | "--gmail-client-secret" | "--imap-host" | "--imap-port" | "--imap-username" | "--imap-password" | "--imap-max-connections" | "--imap-tls-cert-sha256" | "--smtp-host" | "--smtp-port" | "--smtp-username" | "--smtp-password" | "--url" | "--username" | "--since-utc" | "--out" | "--html-file" | "--inline" | "--signature-html" | "--text-file" | "--source" | "--index" | "--length" | "--preview-token" | "--expected-workspace" | "--operation-id" | "--override-safety" | "--when" | "--until" | "--at" | "--expected-revision" | "--now" | "--time-zone" | "--signature" | "--from" | "--vars" | "--kind" | "--account" | "--format" | "--limit" | "--offset" | "--search" | "--body" | "--subject" | "--dir" | "--output" | "--to" | "--cc" | "--bcc" | "--attach" | "--thread" | "--mode" | "--label" => {
+                let value = if arg.contains("=") { inline.clone() } else {
+                    if i == args.len() { return .Err("$key needs a value") }
+                    i += 1
+                    args[i - 1].clone()
+                }
+                if (key=="--kind" && options.word(0)=="records") || key=="--todo" || key=="--keep" || key=="--let-go" || key=="--undecide" || key=="--ids" || key=="--add" || key=="--remove" || key=="--message-ids" || key=="--action" || key=="--source" || key=="--tier" {
+                    if key=="--keep" || key=="--let-go" || key=="--undecide" || key=="--ids" {
+                        while i<args.len() && !args[i].starts_with("-") { value.push(","); value.push(args[i]); i+=1 }
+                    }
+                    if options.values.contains(key) {
+                        let old=options.get(key)
+                        value="$old,$value"
+                    }
+                    options.values.insert(key.clone(),move value)
+                }
+                else if key=="--inline" { options.inline_files.push(move value) }
+                else if key == "--attach" {
+                    options.attachments.push(move value)
+                } else if (key == "--to" || key == "--cc" || key == "--bcc") && options.values.contains(key) {
+                    let old = options.get(key)
+                    options.values.insert(key.clone(),"$old, $value")
+                } else { options.values.insert(key.clone(), move value) }
+            }
+            "--rank" | "--ytd" | "--mine" | "--theirs" | "--enable" | "--disable" | "--delete" | "--copy" | "--expired" | "--let-go-all" | "--explain" | "--none" | "--show" | "--gists" | "--all-senders" | "--for-sender" | "--not-sure" | "--unread" | "--past-pace" | "--suggestions" | "--has-pdf" | "--no-pdf" | "--checked" | "--unchecked" | "--no-fallback" | "--confirm-all" | "--always" | "--never" | "--csv" | "--restore" | "--peek" | "--article" | "--refresh" | "--markdown" | "--open" | "--rebuild" | "--allow-list-sender" | "--include-self" | "--generate" | "--automated" | "--no-ai" | "--submit" | "--triage" | "--write" | "--finish" | "--polish" | "--new" | "--shorter" | "--warmer" | "--more-formal" | "--less-emoji" | "--proofread" | "--rewrite" | "--archive" | "--watch" | "--no-follow" | "--edit" | "--stdout" | "--clipboard" | "--github" | "--verbose" | "--full-logs" | "--no-sanitize" | "--compact" | "--reindex" | "--index-stats" | "--store-stats" | "--rebuild-analytics" | "--refresh-contacts" | "--recompute-link-counts" | "--semantic-status" | "--reindex-semantic" | "--backfill-semantic" | "--quiet" | "--include-important" | "--include-redacted" | "--reset" | "--no-tui" | "--foreground" | "--stdio" | "--no-bridge" | "--confirm" | "--demo" | "--imap-no-auth" | "--smtp-no-auth" | "--imap-no-tls" | "--purge-local-data" | "--force" | "--html-stdin" | "--purge" | "--archive-all" | "--archive-on-no-method" | "--keep-mail" | "--keep-local" | "--keep-remote" | "--body-stdin" | "--single" | "--check" | "--no-llm" | "--cancel" | "--primary" | "--async" | "--local-read" | "--all" | "--wait" | "--yes" | "--dry-run" | "--set" | "--clear" | "--no-signature" | "--draft" | "--first" | "--status" | "--no-wait" => {
+                let _ = options.flags.insert(key.clone())
+            }
+            _ => return .Err("Unknown option $key")
+        }
+    }
+    if options.flags.contains("--dry-run") && options.flags.contains("--yes") { return .Err("Choose --dry-run or --yes") }
+    .Ok(move options)
+}
+
+priv fn options_limit(o: Options) -> Result<u64,str> {
+    if !o.values.contains("--limit") { return .Ok(50) }
+    let limit = std.num.parse_u64(o.get("--limit")) ?? return .Err("Invalid --limit")
+    if limit == 0 || limit > 100000 { return .Err("Limit must be between 1 and 100000") }
+    .Ok(limit)
+}
+
+priv fn request(o: Options) -> Result<str,str> needs { Platform,std.sys.Fs, std.sys.Stdio } {
+    let name = o.word(0)
+    let target = o.word(1)
+    let fields: Vec<str> = []
+    let cmd = match name {
+        "status" => "GetStatus"
+        "invite" | "invites" => invite_options(o,mut fields)?
+        "compose" | "reply" | "reply-all" | "forward" => prepare_outgoing(o,mut fields)?
+        "drafts" => if target=="scheduled" { "ListScheduledSends" } else { prepare_outgoing(o,mut fields)? }
+        "send" => if o.values.contains("--at") { timer_request(o,mut fields)? } else { prepare_outgoing(o,mut fields)? }
+        "send-outcome" => {
+            fields.push(field("operation_id",target))
+            "GetSendOutcome"
+        }
+        "unsend" | "remind" | "snooze" | "snoozed" | "unsnooze" | "replies" => timer_request(o,mut fields)?
+        "time" => {
+            fields.push(field("input",std.text.join(o.words.slice(1,o.words.len())," ")))
+            fields.push(field("now",o.get("--now")))
+            fields.push(field("time_zone",o.get("--time-zone")))
+            "ResolveTime"
+        }
+        "ping" => "Ping"
+        "jobs" => if target.is_empty() || target == "list" { "ListJobs" } else {
+            let id = if target == "get" { o.word(2) } else { target.clone() }
+            fields.push(field("job_id",id))
+            "GetJob"
+        }
+        "undo" => {
+            if target.is_empty() { return .Err("Specify a mutation ID") }
+            fields.push(field("mutation_id",target))
+            if o.flags.contains("--dry-run") { "UndoPreview" } else { "UndoMutation" }
+        }
+        "sync" => {
+            fields.push("\"wait\":${o.flags.contains("--wait")},\"background\":${o.flags.contains("--no-wait")}")
+            if target == "status" || o.flags.contains("--status") { "GetSyncStatus" }
+            else if o.flags.contains("--dry-run") { "PreviewSyncAll" }
+            else if o.flags.contains("--all") { "SyncAll" } else { "SyncNow" }
+        }
+        "accounts" | "snippets" | "signatures" | "saved" => personal_request(o,mut fields)?
+        "labels" => {
+            let preview = o.flags.contains("--dry-run") || (!o.flags.contains("--yes") && (target == "delete" || target == "rename"))
+            fields.push("\"dry_run\":$preview")
+            match target {
+                "" => "ListLabels"
+                "create" => { fields.push(field("name",o.word(2))); "CreateLabel" }
+                "delete" => { fields.push(field("name",o.word(2))); "DeleteLabel" }
+                "rename" => {
+                    fields.push(field("old",o.word(2)))
+                    fields.push(field("new",o.word(3)))
+                    "RenameLabel"
+                }
+                _ => return .Err("Unknown labels action")
+            }
+        }
+        "keywords" => {
+            if o.flags.contains("--clear") == o.flags.contains("--set") { return .Err("Choose --set or --clear") }
+            if o.words.len() < 2 || (o.flags.contains("--set") && o.words.len() < 3) { return .Err("Missing message or keyword") }
+            let add = o.words.slice(2,o.words.len())
+            fields.push(field("message_id",target))
+            fields.push("\"add\":${std.json.encode(add)},\"replace\":true,\"dry_run\":${o.flags.contains("--dry-run")}")
+            "SetKeywords"
+        }
+        "threads" | "search" | "count" => {
+            let query = if name == "threads" { o.get("--search") } else { target.clone() }
+            fields.push(field("query",query))
+            if name == "search" { search_options(o,mut fields)? }
+            let offset = if o.values.contains("--offset") { std.num.parse_u64(o.get("--offset")) ?? return .Err("Invalid --offset") } else { 0u64 }
+            if offset>4294967295 { return .Err("Invalid --offset") }
+            fields.push("\"limit\":${options_limit(o)?}")
+            fields.push("\"offset\":$offset")
+            match name {
+                "search" | "count" if o.values.contains("--group-by") => {
+                    fields.push(field("group_by",o.get("--group-by")))
+                    "SearchAggregation"
+                }
+                "count" => "Count"
+                "threads" => "ListThreads"
+                _ => "Search"
+            }
+        }
+        "export" => {
+            let format = match o.get("--format") {
+                "mbox" => "Mbox"
+                "json" => "Json"
+                "" | "markdown" | "md" => "Markdown"
+                "llm" | "llm-context" => "LlmContext"
+                _ => return .Err("Invalid export format")
+            }
+            fields.push(field("format",format))
+            let thread = o.values.lookup("--thread") ?? target.clone()
+            if thread.is_empty() {
+                if !o.values.contains("--search") { return .Err("Export requires a thread or --search") }
+                fields.push(field("query",o.get("--search")))
+                "ExportSearch"
+            } else {
+                if o.values.contains("--search") { return .Err("Choose a thread or --search") }
+                fields.push(field("thread_id",thread))
+                "ExportThread"
+            }
+        }
+        "thread" => {
+            fields.push(field("thread_id",target))
+            "GetThread"
+        }
+        "unsubscribe" => {
+            let yes=o.flags.contains("--yes")
+            fields.push("\"dry_run\":${!yes}")
+            if o.flags.contains("--purge") || o.flags.contains("--archive-all") {
+                if o.words.len()!=2 || o.values.contains("--search") { return .Err("Use --purge with one email address") }
+                let keep=o.flags.contains("--keep-mail")
+                if keep && o.flags.contains("--archive-on-no-method") { return .Err("Choose --keep-mail or --archive-on-no-method") }
+                let token=o.get("--preview-token")
+                if !token.is_empty() && !yes { return .Err("A preview token requires --yes") }
+                if yes && keep && token.is_empty() { return .Err("Review --purge --dry-run before using --keep-mail") }
+                fields.push(field("address",target))
+                fields.push(field("preview_token",token))
+                fields.push("\"archive\":${!keep},\"archive_on_no_method\":${o.flags.contains("--archive-on-no-method")}")
+                if token.is_empty() { "UnsubscribePurge" } else { "CommitUnsubscribePreview" }
+            } else {
+                if o.values.contains("--preview-token") || o.flags.contains("--keep-mail") || o.flags.contains("--archive-on-no-method") { return .Err("Expected --purge") }
+                if target.contains("@") && o.words.len()==2 {
+                    fields.push(field("address",target))
+                    fields.push(field("query",o.get("--search")))
+                } else {
+                    if o.words.len()<2 || o.values.contains("--search") { return .Err("Choose message IDs or one email address with --search") }
+                    let ids=o.words.slice(1,o.words.len())
+                    if ids.len()==1 { fields.push(field("message_id",target)) }
+                    else { fields.push("\"message_ids\":${std.json.encode(ids)}") }
+                }
+                "Unsubscribe"
+            }
+        }
+        "cat" | "headers" => {
+            fields.push(field("message_id",target))
+            if name == "cat" { "GetBody" } else { "GetHeaders" }
+        }
+        _ => return .Err("Unknown command $name")
+    }
+    if o.values.contains("--account") { fields.push(field("account_id",o.get("--account"))) }
+    fields.push(field("type","Request"))
+    fields.push(field("cmd",cmd))
+    .Ok(object(fields))
+}
+
+priv fn rpc(mut socket: Stream, id: u64, body: str) -> Result<str,str> needs { Platform } {
+    if socket.expected_workspace.is_empty() && needs_workspace(arg(std.json.Cursor.new(body),"cmd")) {
+        let ws=rpc_frame(mut socket,id,"{\"type\":\"Request\",\"cmd\":\"GetArchiveWorkspace\"}")?
+        socket.expected_workspace=field_json(std.json.Cursor.new(ws),"workspace")
+    }
+    rpc_frame(mut socket,id,body)
+}
+
+priv fn rpc_frame(mut socket:Stream,id:u64,body:str) -> Result<str,str> needs { Platform } {
+    let owner=if socket.expected_workspace.is_empty() { "" } else { ",\"expected_workspace\":${socket.expected_workspace}" }
+    let frame = "{\"id\":$id,\"source\":${quote(socket.source)},\"payload\":$body$owner}"
+    socket.write_frame(frame)?
+    loop {
+        let raw = socket.receive_frame()?
+        let root = std.json.Cursor.new(raw)
+        let payload = root.field("payload") ?? return .Err("Missing daemon response")
+        if arg(payload,"type") == "Event" { continue }
+        if arg(payload,"type") != "Response" || numeric(root,"id",0) != id { return .Err("Unexpected daemon response") }
+        if arg(payload,"status") != "Ok" {
+            let message=arg(payload,"message")
+            if socket.source=="mcp" && id!=1 { return .Err("daemon error ${arg(payload,"code")}: $message") }
+            return .Err(move message)
+        }
+        if socket.source!="cli" { return .Ok(field_json(payload,"data")) }
+        return terminal_response(field_json(payload,"data"))
+    }
+}
+
+priv fn output(text: str) -> Result<(),str> needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$text\n") ?? return .Err("Cannot write output")
+    .Ok(())
+}
+
+priv fn print_rows(raw: str, format: str) -> Result<(),str> needs { std.sys.Stdio } {
+    if format == "json" { return output(raw) }
+    let rows = std.json.Cursor.new(raw)
+    loop {
+        let item = rows.next_elem() ?? return .Err("Invalid result list")
+        let .Some(row) = item else { break }
+        let id = row.str_or("id",row.str_or("job_id",arg(row,"account_id")) ?? "") ?? ""
+        if format == "ids" { output(id)?; continue }
+        if format == "jsonl" {
+            let bytes = row.raw() ?? return .Err("Invalid JSON row")
+            output(std.text.from_utf8_lossy(bytes))?
+            continue
+        }
+        let title = row.str_or("subject",row.str_or("name",row.str_or("email",arg(row,"status")) ?? "") ?? "") ?? ""
+        output("$id\t${clean(title)}")?
+    }
+    .Ok(())
+}
+
+priv fn display(raw: str, o: Options) -> Result<(),str> needs { std.sys.Stdio, std.sys.Fs } {
+    let c = std.json.Cursor.new(raw)
+    let format = o.get("--format")
+    match arg(c,"kind") {
+        "SearchAggregation" => print_aggregation(c,format)
+        "Envelopes" => print_rows(field_json(c,"envelopes"),format)
+        "CalDavStatus" => output(field_json(c,"status"))
+        "CalDavWrite" => output(field_json(c,"result"))
+        "Invite" => output(field_json(c,"invite"))
+        "Invites" => print_rows(field_json(c,"invites"),format)
+        "CalendarEvents" => print_rows(field_json(c,"events"),format)
+        "InviteResponsePreview" => output(field_json(c,"preview"))
+        "InviteResponseSent" => output(field_json(c,"result"))
+        "CalendarIcs" => print_ics(c,o)
+        "ResolvedTime" => {
+            if format=="json" || format=="jsonl" {
+                output(object([field("input",arg(c,"input")),"\"resolution\":${field_json(c,"resolution")}","\"error\":${field_json(c,"error")}"]))?
+            }
+            if (c.opt_field("error") ?? return .Err("Invalid time")) is .Some(error) { return .Err(arg(error,"message")) }
+            if format=="json" || format=="jsonl" { return .Ok(()) }
+            let resolution=c.field("resolution") ?? return .Err("Missing time")
+            let choices=resolution.field("choices") ?? return .Err("Missing time choices")
+            let prefix=""
+            while (choices.next_elem() ?? return .Err("Invalid time choice")) is .Some(choice) {
+                output("$prefix${arg(choice,"date_label")}, ${arg(choice,"time_label")} (${arg(choice,"relative_label")})")?
+                let note=arg(choice,"note")
+                if !note.is_empty() { output("  $note")? }
+                prefix="  Or "
+            }
+            .Ok(())
+        }
+        "SnoozedMessages" => print_rows(field_json(c,"snoozed"),format)
+        "ReplyQueue" => print_rows(field_json(c,"messages"),format)
+        "ScheduledSends" => print_rows(field_json(c,"sends"),format)
+        "UnsubscribePurgeResult" => output(field_json(c,"result"))
+        "UnsubscribePlan" => output(field_json(c,"plan"))
+        "DraftSyncStatuses" => print_rows(field_json(c,"statuses"),format)
+        "DraftSyncStatus" => output(field_json(c,"status"))
+        "Drafts" => print_rows(field_json(c,"drafts"),format)
+        "Draft" => output(field_json(c,"draft"))
+        "Threads" => print_rows(field_json(c,"threads"),format)
+        "Labels" => print_rows(field_json(c,"labels"),format)
+        "Accounts" => print_rows(field_json(c,"accounts"),format)
+        "AccountAddresses" => print_rows(field_json(c,"addresses"),format)
+        "SavedSearches" => print_rows(field_json(c,"searches"),format)
+        "Snippets" => print_rows(field_json(c,"snippets"),format)
+        "Signatures" => print_rows(field_json(c,"signatures"),format)
+        "SignatureDefaults" => print_rows(field_json(c,"defaults"),format)
+        "Jobs" => print_rows(field_json(c,"jobs"),format)
+        "Job" => output(field_json(c,"job"))
+        "Count" => {
+            let value=field_json(c,"count")
+            if (format=="json" || format=="jsonl") && !o.flags.contains("--quiet") { return output(object([field("query",o.word(1)),"\"count\":$value"])) }
+            output(value)
+        }
+        "Body" => {
+            let body = c.field("body") ?? return .Err("Missing body")
+            if format == "json" || format == "jsonl" { output(field_json(c,"body")) } else { output(arg(body,"text_plain")) }
+        }
+        "Headers" => {
+            let pairs = std.json.decode<Vec<Vec<str>>>(field_json(c,"headers")) ?? return .Err("Invalid header list")
+            let headers: Vec<Header> = []
+            for p in pairs {
+                if p.len() == 2 { headers.push(Header { name: clean(p[0]),value: clean(p[1]) }) }
+            }
+            if format == "json" { return output("{\"headers\":${std.json.encode(headers)},\"auth_results\":${field_json(c,"auth_results")}}") }
+            for h in headers { output("${h.name}: ${h.value}")? }
+            .Ok(())
+        }
+        "ExportResult" => {
+            let content = arg(c,"content")
+            let path = o.get("--output")
+            if o.flags.contains("--dry-run") { return output("${content.len()} bytes") }
+            if path.is_empty() || path == "-" {
+                std.sys.Stdio.write_out(content) ?? return .Err("Cannot write export")
+                return .Ok(())
+            }
+            write_new(path,content)
+        }
+        "Thread" => if format == "json" { output(raw) } else { print_rows(field_json(c,"messages"),format) }
+        "Ack" => if format == "json" { output(raw) } else { .Ok(()) }
+        _ => output(raw)
+    }
+}
+
+priv fn cli(path: str, args: Vec<str>) -> Result<(),str> needs { Platform, std.sys.Stdio, std.sys.Fs, std.sys.Process,std.sys.Env,std.sys.Random,std.sys.Clock } {
+    let options = parse_args(args)?
+    html_input(mut options)?
+    if options.flags.contains("--body-stdin") {
+        if options.values.contains("--body") { return .Err("Choose --body or --body-stdin") }
+        options.values.insert("--body",input_utf8(FRAME_LIMIT)?)
+    }
+    let fd = Platform.local(path,0)
+    if fd<0 && (std.sys.Env.var("MXR_DAEMON_AUTOSTART") ?? "on")!="off" {
+        let paths=profile_paths(false)?
+        if paths.socket==path { start_daemon(paths,[])?; fd=Platform.local(path,0) }
+    }
+    if fd < 0 { return .Err("Cannot connect to the daemon at $path") }
+    let s = Stream { fd }
+    defer s.close()
+    let _ = rpc(mut s,1,"{\"type\":\"Request\",\"cmd\":\"DeclareClient\",\"kind\":\"cli\",\"protocol_version\":$PROTOCOL}")?
+    if options.flags.contains("--local-read") {
+        let _ = rpc(mut s,2,"{\"type\":\"Request\",\"cmd\":\"RestrictToLocalReads\"}")?
+    }
+    if options.values.contains("--expected-workspace") {
+        let ws=std.json.decode<Owner>(options.get("--expected-workspace")) ?? return .Err("Invalid workspace JSON")
+        s.expected_workspace=std.json.encode(ws)
+    }
+    if options.word(0)=="accounts" && !options.word(1).is_empty() && options.word(1)!="list" && options.word(1)!="addresses" { return account_cli(mut s,options) }
+    if options.word(0)=="sender" && options.word(1)=="kind" { return sender_kind_cli(mut s,options) }
+    match options.word(0) {
+        "archive" | "archive-operation"=>return archive_cli(mut s,options)
+        "read-archive" if options.flags.contains("--all")=>return bulk_archive_cli(mut s,options)
+        "read" | "unread" | "star" | "unstar" | "read-archive" | "trash" | "spam" | "move" | "label" | "unlabel" | "route" => return mutation_cli(mut s,options)
+        "decisions"=>return decisions_cli(mut s,options)
+        "draft"=>return draft_cli(mut s,options)
+        "compose" if options.word(1)=="models" || options.word(1)=="assist" || options.word(1)=="apply"=>return proposal_cli(mut s,options)
+        "draft-assist"=>return draft_assist_cli(mut s,options)
+        "summarize"=>return summarize_cli(mut s,options)
+        "triage"=>return triage_cli(mut s,options)
+        "search" if options.flags.contains("--triage")=>return triage_cli(mut s,options)
+        "llm"=>return language_cli(mut s,options)
+        "humanize"=>return humanize_cli(mut s,options)
+        "briefing"=>return briefing_cli(mut s,options)
+        "suggest-recipients"=>return suggest_recipients_cli(mut s,options)
+        "whois"=>return whois_cli(mut s,options)
+        "expert"=>return expert_cli(mut s,options)
+        "cadence"=>return cadence_cli(mut s,options)
+        "send-time"=>return send_time_cli(mut s,options)
+        "voice" | "profile" | "relationships" => return relationship_cli(mut s,options)
+        "classify" => {
+            if options.word(1)=="eval" { return eval_cli(mut s,options) }
+            if options.word(1)=="report" { return classification_report_cli(mut s,options) }
+            return .Err("Unknown classification command")
+        }
+        "pin" | "unpin"=>return pin_cli(mut s,options)
+        "newsletters" | "reading"=>return newsletters_cli(mut s,options)
+        "paper-trail"=>return place_cli(mut s,options,"paper_trail")
+        "sweep"=>return sweep_cli(mut s,options)
+        "arrivals"=>return arrival_cli(mut s,options)
+        "corrections"=>return correction_cli(mut s,options)
+        "reclassify"=>return move_cli(mut s,options)
+        "why"=>return why_cli(mut s,options)
+        "subscriptions" | "senders" | "sender" | "storage" | "contacts" | "wrapped" | "response-time" | "stale" => return analytics_cli(mut s,options)
+        "categories" => return category_cli(mut s,options)
+        "rules" => return rule_cli(mut s,options)
+        "notices" | "updates" => return notices_cli(mut s,options)
+        "code" => return code_cli(mut s,options)
+        "screener" => return screen_cli(mut s,options)
+        "commitments" => return commitment_cli(mut s,options)
+        "now" => return now_cli(mut s,options,false)
+        "messages" => return messages_cli(mut s,options)
+        "desk" => return desk_cli(mut s,options)
+        "owed" => return owed_cli(mut s,options)
+        "modes" => return mode_cli(mut s,options)
+        "thread-preview" => return thread_preview_cli(mut s,options)
+        "keys" => return keys_cli(mut s,options)
+        "todo" | "todos" => return todo_cli(mut s,options)
+        "records" => return records_cli(mut s,options)
+        "ask" => return archive_ask_cli(mut s,options)
+        "open" => return open_mail_cli(mut s,options)
+        "apps" => return apps_cli(mut s,options)
+        "chimes" => return chime_cli(mut s,options)
+        "deliveries" => return delivery_cli(mut s,options)
+        "history" | "logs" => return history_cli(mut s,options)
+        "doctor" => return doctor_cli(mut s,options)
+        "bug-report" => return report_cli(mut s,options)
+        "events" | "notify" => return watch_cli(mut s,options)
+        _ => {}
+    }
+    if options.word(0)=="activity" || options.word(0)=="act" { return activity_cli(mut s,options) }
+    if options.word(0)=="attachments" { return attachment_cli(mut s,options) }
+    let editing=needs_editor(options)
+    if s.expected_workspace.is_empty() && (editing || options.word(0)=="drafts") {
+        let actual=rpc(mut s,5,"{\"type\":\"Request\",\"cmd\":\"GetArchiveWorkspace\"}")?
+        s.expected_workspace=field_json(std.json.Cursor.new(actual),"workspace")
+    }
+    if options.word(0)=="drafts" && options.word(1)=="attach" { return output(attach_files(mut s,options)?) }
+    let file=if editing { edit_options(mut s,mut options)? } else { "" }
+    let body = request(options)?
+    let result=rpc(mut s,3,body)
+    if !file.is_empty() {
+        if result is .Err(reason) { return .Err("$reason. Draft kept at $file") }
+        std.sys.Fs.remove(file) ?? return .Err("The draft was submitted but could not remove $file")
+    }
+    let raw=result?
+    if arg(std.json.Cursor.new(raw),"kind") == "SearchResults" {
+        return search_output(mut s,raw,options)
+    }
+    display(raw,options)
+}
+
+test "option values that begin with two hyphens stay data" {
+    assert parse_args(["compose","--subject","--yes","--dry-run"]) is .Ok(o) && !o.flags.contains("--yes") && o.get("--subject") == "--yes"
+}

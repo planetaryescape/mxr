@@ -1,0 +1,119 @@
+namespace mxr
+
+priv fn label_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS message_labels (message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, account TEXT NOT NULL, label TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(message,label))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_label ON message_labels(account,label,message)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS label_messages ON message_labels(label,message)",[])?
+    let insert = "INSERT OR IGNORE INTO message_labels(message,account,label) SELECT new.id,new.account,value FROM json_each(new.envelope,'$.label_provider_ids');"
+    db.exec("CREATE TRIGGER IF NOT EXISTS label_insert AFTER INSERT ON messages BEGIN $insert END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS label_update AFTER UPDATE OF envelope ON messages WHEN json_extract(old.envelope,'$.label_provider_ids') IS NOT json_extract(new.envelope,'$.label_provider_ids') BEGIN DELETE FROM message_labels WHERE message=old.id; $insert END",[])?
+    if db.get("label_schema")? != "1" {
+        db.exec("INSERT OR IGNORE INTO message_labels(message,account,label) SELECT m.id,m.account,l.value FROM messages m,json_each(m.envelope,'$.label_provider_ids') l",[])?
+        db.set("label_schema","1")?
+    }
+    .Ok(())
+}
+
+priv fn demo_label(name: str) -> (str,str) {
+    match name {
+        "INBOX" => ("Inbox","")
+        "SENT" => ("Sent","")
+        "TRASH" => ("Trash","")
+        "SPAM" => ("Spam","")
+        "STARRED" => ("Starred","")
+        "work" => ("Work","#3b82f6")
+        "personal" => ("Personal","")
+        "product" => ("Product","#8b5cf6")
+        "newsletters" => ("Newsletters","#22c55e")
+        "receipts" => ("Receipts","#f59e0b")
+        "travel" => ("Travel","#06b6d4")
+        "alerts" => ("Alerts","#ef4444")
+        "hiring" => ("Hiring","#ec4899")
+        "waiting" => ("Waiting","#f97316")
+        "promotions" => ("Promotions","#14b8a6")
+        "potential_spam" => ("Potential Spam","#f43f5e")
+        _ => (name.clone(),"")
+    }
+}
+
+priv fn role_expression(role: str) -> Result<str,str> {
+    match role {
+        "all_mail" => .Ok("1")
+        "starred" => .Ok("(json_extract(envelope,'$.flags') & 2) != 0")
+        "inbox" | "sent" | "drafts" | "spam" | "trash" | "archive" => .Ok("EXISTS(SELECT 1 FROM message_labels ml JOIN folders f ON f.account=ml.account AND f.name=ml.label WHERE ml.message=messages.id AND f.role='$role')")
+        _ => .Err("Invalid system mailbox")
+    }
+}
+
+priv fn mailbox_stats(db: Store, account: str, predicate: str, params: Vec<str>) -> Result<(u64,u64),str> needs { Platform } {
+    let args: Vec<str> = [account.clone(),account.clone()]
+    args.append_cloned(params)
+    let counts = db.one("SELECT json_array(count(*),coalesce(sum((json_extract(envelope,'$.flags') & 1)=0),0)) FROM messages WHERE (?='' OR account=?) AND ($predicate)",args)?
+    let values = std.json.decode<Vec<u64>>(counts ?? "[]") ?? return .Err("Invalid label counts")
+    if values.len() != 2 { return .Err("Missing label counts") }
+    .Ok((values[0],values[1]))
+}
+
+priv fn system_counts(e: Engine, account: str) -> Result<str,str> needs { Platform } {
+    let rows: Vec<str> = []
+    if !e.cfg.accounts.is_empty() {
+        for role in ["inbox","starred","sent","drafts","spam","trash","all_mail"] {
+            if role != "starred" && role != "all_mail" {
+                if e.db.one("SELECT role FROM folders WHERE (?='' OR account=?) AND role=? LIMIT 1",[account.clone(),account.clone(),role.clone()])? is .None { continue }
+            }
+            let (total,unread) = mailbox_stats(e.db,account,role_expression(role)?,[])?
+            rows.push(object([field("role",role),"\"total\":$total","\"unread\":$unread"]))
+        }
+    }
+    .Ok(payload("SystemMailboxCounts","mailboxes",array(rows)))
+}
+
+priv fn label_details(db: Store, account: str, f: Folder, fake: bool) -> Result<str,str> needs { Platform } {
+    let id = stable_id("$account:label",f.name)?
+    let role = if f.role == "custom" || f.role == "other" { "" } else { f.role.clone() }
+    let kind = if role.is_empty() { "User" } else { "System" }
+    let (title,color) = if fake { demo_label(f.name) } else { (f.name.clone(),"") }
+    if !f.title.is_empty() { title=f.title.clone() }
+    if !f.color.is_empty() { color=f.color.clone() }
+    let custom = db.get("label-color:$id")?
+    if !custom.is_empty() { color = move custom }
+    let (total,unread) = if role == "starred" { mailbox_stats(db,account,role_expression(role)?,[])? } else {
+        mailbox_stats(db,account,"id IN (SELECT message FROM message_labels WHERE account=? AND label=?)",[account.clone(),f.name.clone()])?
+    }
+    .Ok(object([field("id",id),field("account_id",account),field("name",title),field("kind",kind),field("provider_id",f.name),
+        "\"total_count\":$total","\"unread_count\":$unread","\"color\":${optional_string(color)}","\"role\":${optional_string(role)}"]))
+}
+
+priv fn labels(e: Engine, account: str) -> Result<str,str> needs { Platform } {
+    let rows: Vec<str> = []
+    for a in e.cfg.accounts {
+        if !account.is_empty() && account != a.id { continue }
+        for f in e.db.folders(a.id)? {
+            if a.sync.kind == "fake" && (f.name == "Archive" || f.name == "Drafts") { continue }
+            rows.push(label_details(e.db,a.id,f,a.sync.kind == "fake")?)
+        }
+    }
+    .Ok(payload("Labels","labels",array(rows)))
+}
+
+priv fn mailbox_filter(e: Engine, req: std.json.Cursor, account: str) -> Result<Filter,str> needs { Platform } {
+    let label = arg(req,"label_id")
+    let role = arg(req,"label_role")
+    let filter = parse_filter(arg(req,"query"),account)?
+    if !role.is_empty() {
+        filter.expression.push(" AND (${role_expression(role)?})")
+    } else if !label.is_empty() {
+        for a in e.cfg.accounts {
+            if !account.is_empty() && account != a.id { continue }
+            for f in e.db.folders(a.id)? {
+                if stable_id("${a.id}:label",f.name)? != label { continue }
+                filter.expression.push(" AND id IN (SELECT message FROM message_labels WHERE account=? AND label=?)")
+                filter.args.push(a.id.clone())
+                filter.args.push(f.name.clone())
+                return .Ok(move filter)
+            }
+        }
+        return .Err("Unknown label")
+    }
+    .Ok(move filter)
+}

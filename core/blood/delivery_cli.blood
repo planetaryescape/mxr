@@ -1,0 +1,66 @@
+namespace mxr
+
+priv fn delivery_cell(text:str,width:u64) -> str {
+    if text.char_count()>width { return "${first_chars(text,width-1)}…" }
+    let value=text.clone()
+    for _ in text.char_count()..width { value.push(" ") }
+    move value
+}
+
+priv fn delivery_table(raw:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let rows=json_items(raw)?
+    if rows.is_empty() { return output("No deliveries") }
+    for item in rows {
+        let row=std.json.Cursor.new(item)
+        let name=first_text([arg(row,"merchant"),arg(row,"carrier"),"?"])
+        let number=first_text([arg(row,"tracking_number"),"—"])
+        let stamp=Platform.date(arg(row,"eta_until"))
+        let day=if stamp>0 { first_chars(format_date(stamp+Platform.zone("",stamp),0),10) } else { "—" }
+        output("  ${delivery_cell(name,16)} ${delivery_cell(arg(row,"status"),16)} eta ${delivery_cell(day,10)} ${delivery_cell(number,24)} [${first_chars(arg(row,"id"),8)}]")?
+    }
+    .Ok(())
+}
+
+priv fn delivery_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    let cmd=match o.word(1) {
+        "" | "list"=>"ListDeliveries"
+        "get"=>"GetDelivery"
+        "resolve"=>"ResolveDelivery"
+        "dismiss"=>"DismissDelivery"
+        "reopen"=>"ReopenDelivery"
+        "scan"=>"ScanDeliveries"
+        _=>return .Err("Use deliveries list, get, scan, dismiss, resolve or reopen")
+    }
+    let fields:Vec<str> = []
+    if o.values.contains("--account") { fields.push(field("account_id",o.get("--account"))) }
+    let dry=o.flags.contains("--dry-run")
+    if dry { fields.push("\"dry_run\":true") }
+    let id=o.word(2)
+    if cmd=="ListDeliveries" { fields.push(field("filter",o.get("--filter"))) }
+    else if cmd=="ScanDeliveries" { fields.push("\"since_days\":${option_number(o,"--since-days",90,4294967295)?}") }
+    else {
+        if id.is_empty() { return .Err("Expected a delivery id") }
+        fields.push(field("delivery_id",id))
+    }
+    let response=invoke(mut s,cmd,fields)?
+    let result=std.json.Cursor.new(response)
+    if cmd=="ListDeliveries" {
+        let raw=field_json(result,"deliveries")
+        if json { return print_rows(raw,format) }
+        return delivery_table(raw)
+    }
+    if cmd=="ScanDeliveries" {
+        let raw=field_json(result,"summary")
+        if json { return output(raw) }
+        let summary=std.json.Cursor.new(raw)
+        let prefix=if dry { "[dry-run] " } else { "" }
+        return output("${prefix}scanned ${numeric(summary,"scanned",0)}, created ${numeric(summary,"created",0)}, updated ${numeric(summary,"updated",0)}, shortlisted ${numeric(summary,"shortlisted",0)}")
+    }
+    let raw=field_json(result,"delivery")
+    if cmd=="GetDelivery" || dry || json { return output(if raw=="null" { response.clone() } else { raw.clone() }) }
+    if cmd=="DismissDelivery" { return output("Dismissed $id") }
+    let verb=if cmd=="ResolveDelivery" { "Resolved" } else { "Reopened" }
+    output("$verb ${first_chars(id,8)} (${arg(std.json.Cursor.new(raw),"status")})")
+}

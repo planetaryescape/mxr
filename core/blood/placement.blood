@@ -1,0 +1,159 @@
+namespace mxr
+
+priv fn score_json(scores:[f32;5]) -> str {
+    let values:Vec<f64> = []
+    for p in 0..5 { values.push(scores[p].to_f64()) }
+    std.json.encode(values)
+}
+
+priv fn copied_thread(items:Vec<Envelope>,kinds:Vec<Assessment>,threshold:u64) -> bool {
+    let wrote=false
+    let addressed=false
+    let copied=false
+    let crowd=false
+    let answered=false
+    let personal=false
+    for i in 0..items.len() {
+        let a=kinds[i]
+        if items[i].flags&16!=0 { continue }
+        if a.recipients>threshold { crowd=true }
+        if a.outbound { wrote=true; answered=false; continue }
+        if a.home!="messages" { continue }
+        personal=true
+        if a.rule=="decision" || a.rule=="moved" || a.rule=="custom_rule" || a.asks { return false }
+        if wrote && a.addressed { answered=true }
+        if a.copied && !a.addressed { copied=true } else { addressed=true }
+    }
+    personal && (!wrote && copied && !addressed || crowd && !answered)
+}
+
+priv fn placement_data(m:Envelope,a:Assessment,copied:bool,fingerprint:str) -> str {
+    let reason=a.reason.clone()
+    let rule=a.rule.clone()
+    let home=a.home.clone()
+    let note=""
+    if !a.outbound {
+        if m.flags&32!=0 {
+            home="spam"
+            rule="spam"
+            reason="in Spam"
+        } else if m.flags&16!=0 {
+            home="trash"
+            rule="trash"
+            reason="in Trash"
+        } else if copied && home=="messages" {
+            home="updates"
+            rule="copied"
+            reason="copied to you, or sent to a crowd, and not your turn"
+            if a.written && !a.addressed && a.copied { note="copied_known" }
+        }
+    }
+    let source=match rule {
+        "spam" | "trash" => "boundary"
+        "decision" | "moved" => "you"
+        "custom_rule" => "teaching_rule"
+        _ => "rule"
+    }
+    let fallback=source=="rule" && rule!="copied" && !a.sure && !a.outbound
+    if fallback {
+        note="fallback"
+        source="fallback"
+        rule="fallback"
+        let label=match home { "messages" => "Messages", "reading" => "Newsletters", _ => "Notices" }
+        reason="No rule decided; $label for now"
+    }
+    let evidence:Vec<str> = ["message:${m.id}:cached_headers_and_body","thread:${m.thread_id}:shape","sender:${lower(m.author.email)}:account_history_and_teaching"]
+    let decision=object([field("rule",rule),field("reason",reason),field("source",source),"\"evidence\":${std.json.encode(evidence)}"])
+    let old:Vec<str> = []
+    if reason!=a.reason {
+        old.push(object([field("rule",a.rule),field("reason",a.reason),field("source","who"),"\"evidence\":[\"message:${m.id}:sender_and_purpose\"]"]))
+    }
+    let fields:Vec<str> = [field("message_id",m.id),field("account_id",m.account_id),field("policy_version",CLASSIFIER_VERSION),
+        field("home",home),"\"facts\":${a.facts}",field("who",mode_who(a.home)),"\"deciding\":$decision","\"overridden\":${array(old)}",
+        "\"not_sure\":${optional_string(note)}","\"fallback\":$fallback","\"pending_body\":${a.empty}",field("input_fingerprint",fingerprint)]
+    if !a.other.is_empty() && rule!="copied" && (source=="rule" || fallback) && a.second!=home { fields.push("\"also\":${a.other}") }
+    object(fields)
+}
+
+priv fn assess_thread(e:Engine,a:Account,thread:str,history:SenderHistory) -> Result<(),str> needs { Platform } {
+    let rows=e.db.envelopes("SELECT envelope FROM messages WHERE account=? AND thread=? ORDER BY date,id",[a.id.clone(),thread.clone()])?
+    let sent=0u64
+    for m in rows { if m.flags&8!=0 || owned_address(a,m.author.email) { sent+=1 } }
+    let kinds:Vec<Assessment> = []
+    let signature:Vec<str> = [CLASSIFIER_VERSION,a.id.clone(),"${e.cfg.large_thread}"]
+    for m in rows {
+        let conversation=sent>1 || sent==1 && m.flags&8==0 && !owned_address(a,m.author.email)
+        let item=preliminary(e,a,m,history,conversation)?
+        let content=e.db.one("SELECT digest FROM messages WHERE id=?",[m.id.clone()])? ?? return .Err("Missing message content")
+        signature.push(object([field("id",m.id),field("thread",thread),field("subject",m.subject),field("date",m.date),field("content",content),
+            "\"author\":${std.json.encode(m.author)}","\"bcc\":${std.json.encode(m.bcc)}",field("rule",item.rule),field("mode",item.home),field("also",item.other),
+            "\"written\":${item.written}","\"addressed\":${item.addressed}","\"copied\":${item.copied}","\"outbound\":${item.outbound}",
+            field("reason",item.reason),"\"flags\":${m.flags&60}","\"to\":${std.json.encode(m.to)}","\"cc\":${std.json.encode(m.cc)}","\"facts\":${item.facts}","\"odds\":${score_json(item.scores)}"]))
+        kinds.push(move item)
+    }
+    let copied=copied_thread(rows,kinds,e.cfg.large_thread)
+    let fingerprint=sha256(std.json.encode(signature))?
+    for i in 0..rows.len() {
+        let m=rows[i]
+        let k=kinds[i]
+        let entry=placement_data(m,k,copied,fingerprint)
+        let sql="INSERT OR REPLACE INTO assessments(message,account,home,also,entry,asks,task,record,purpose,odds) VALUES(?1,?2,json_extract(?3,'$.home'),json_extract(?3,'$.also.home'),?3,?4,?5,?6,?7,?8)"
+        e.db.exec(sql,[m.id.clone(),m.account_id.clone(),move entry,if k.asks { "1" } else { "0" },if k.scores[3]>=0.4 { "1" } else { "0" },
+            if k.scores[4]>=0.4 { "1" } else { "0" },k.purpose.clone(),score_json(k.scores)])?
+    }
+    .Ok(())
+}
+
+priv fn reconcile_assessments(e:Engine,a:Account) -> Result<(),str> needs { Platform } {
+    e.db.exec("INSERT OR REPLACE INTO prior_assessments SELECT message,json_extract(entry,'$.policy_version'),entry FROM assessments WHERE account=? AND json_extract(entry,'$.policy_version')!=?",[a.id.clone(),CLASSIFIER_VERSION])?
+    let history=sender_history(e.db,a.id)?
+    let threads=e.db.query("SELECT DISTINCT thread FROM messages WHERE account=? ORDER BY thread",[a.id.clone()])?
+    for thread in threads { assess_thread(e,a,thread,history)? }
+    e.db.exec("DELETE FROM classify_pending WHERE account=?",[a.id.clone()])
+}
+
+priv fn ensure_assessed(mut e:Engine,account:str) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    drain_deliveries(mut e,account)?
+    if e.vocabulary.terms.is_empty() { e.vocabulary=vocabulary() }
+    owners(e)?
+    for a in e.cfg.accounts {
+        if !account.is_empty() && account!=a.id { continue }
+        if e.db.scalar("SELECT count(*) FROM classify_pending WHERE account=?",[a.id.clone()])?==0 { continue }
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(reconcile_assessments(e,a))?
+    }
+    .Ok(())
+}
+
+priv fn assessed_kind(assessment:std.json.Cursor) -> Result<str,str> {
+    let deciding=assessment.field("deciding") ?? return .Err("Missing mail classification")
+    let source=arg(deciding,"source")
+    let rule=arg(deciding,"rule")
+    if source=="boundary" { rule="person" }
+    .Ok(object([field("kind",home_kind(arg(assessment,"home"))),field("rule",rule),field("reason",arg(deciding,"reason")),"\"corrected\":${source=="you" || source=="teaching_rule"}"]))
+}
+
+priv fn get_message_kind(mut e:Engine,id:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let m=e.db.message(id)?
+    assess_selected(mut e,[id.clone()])?
+    let entry=e.db.one("SELECT entry FROM assessments WHERE message=?",[m.id.clone()])? ?? return .Err("Classification pending")
+    let mail_kind=assessed_kind(std.json.Cursor.new(entry))?
+    let fields:Vec<str> = [field("account_id",m.account_id),field("message_id",m.id),field("sender_email",lower(m.author.email)),"\"mail_kind\":$mail_kind"]
+    if e.db.scalar("SELECT outbound FROM correspondence WHERE id=?",[m.id.clone()])?==0 { fields.push("\"assessment\":$entry") }
+    .Ok(data("MessageKind",std.text.join(fields,",")))
+}
+
+priv fn assess_selected(mut e:Engine,ids:Vec<str>) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    owners(e)?
+    let wanted=std.json.encode(ids)
+    if e.vocabulary.terms.is_empty() { e.vocabulary=vocabulary() }
+    for a in e.cfg.accounts {
+        let query="SELECT DISTINCT m.thread FROM messages m WHERE account=? AND id IN (SELECT value FROM json_each(?)) AND (account IN classify_pending OR NOT EXISTS(SELECT 1 FROM assessments WHERE message=m.id))"
+        let threads=e.db.query(query,[a.id.clone(),wanted.clone()])?
+        if threads.is_empty() { continue }
+        drain_deliveries(mut e,a.id)?
+        let history=sender_history(e.db,a.id)?
+        for thread in threads { assess_thread(e,a,thread,history)? }
+    }
+    .Ok(())
+}

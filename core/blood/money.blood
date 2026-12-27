@@ -1,0 +1,136 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Money {
+    currency:str
+    minor:i64
+    text:str
+    checked:bool=true
+    start:u64=0
+}
+
+priv fn digits_grouped(number:u64) -> str {
+    let digits="$number"
+    let out=""
+    for (i,c) in digits.char_indices() {
+        if i!=0 && (digits.len()-i)%3==0 { out.push(",") }
+        std.text.push_char(mut out,c)
+    }
+    move out
+}
+
+priv fn format_money(minor:i64,currency:str) -> str {
+    let sign=if minor<0 { "-" } else { "" }
+    let value=std.i64.unsigned_abs(minor)
+    let symbol=match currency {
+        "GBP" => "£"
+        "USD" => r"$"
+        "EUR" => "€"
+        "" => ""
+        _ => "$currency "
+    }
+    let major=if currency.is_empty() { "${value/100}" } else { digits_grouped(value/100) }
+    "$sign$symbol$major.${two_digits((value%100).to_i64())}"
+}
+
+priv fn money_data(minor:i64,currency:str) -> str {
+    object(["\"minor\":$minor",field("currency",currency),field("display",format_money(minor,currency))])
+}
+
+priv fn money_separator(text:str) -> u64 {
+    let pos=text.rfind(".") ?? text.len()
+    let comma=text.rfind(",") ?? text.len()
+    if comma!=text.len() {
+        if pos!=text.len() { return std.num.max(pos,comma) }
+        if text.len()-comma<=3 { return comma }
+    }
+    pos
+}
+
+priv fn money_minor(text:str) -> Option<i64> {
+    let unsigned=if text.starts_with("+") || text.starts_with("-") { text[1..text.len()].clone() } else { text.clone() }
+    let number=unsigned.replace(" ","").replace("\u{a0}","").replace("\u{202f}","")
+    let pos=money_separator(number)
+    let major=std.num.parse_i64(number[0..pos].clone().replace(",","").replace(".","")) ?? return .None
+    let fraction=0i64
+    if pos<number.len() {
+        let digits=number[pos+1..number.len()].clone()
+        if digits.len()>2 { return .None }
+        fraction=std.num.parse_i64(digits) ?? return .None
+        if digits.len()==1 { fraction*=10 }
+    }
+    let base=std.i64.checked_mul(major,100) ?? return .None
+    let amount=std.i64.checked_add(base,fraction) ?? return .None
+    .Some(if text.starts_with("-") { -amount } else { amount })
+}
+
+priv fn parse_minor(text:str) -> Result<Option<i64>,str> needs { Platform } {
+    let pattern=std.text.join(["^(?:",MONEY_NUMBER,r")$"],"")
+    if !matching(pattern,text)? { return .Ok(.None) }
+    .Ok(money_minor(text))
+}
+
+priv fn money_code(raw:str) -> str {
+    match raw {
+        "£" => "GBP"
+        r"$" => "USD"
+        "€" => "EUR"
+        "R" => "ZAR"
+        _ => raw.clone()
+    }
+}
+
+priv fn money_matches(text:str) -> Result<Vec<Money>,str> needs { Platform } {
+    let pattern=std.text.join([r"([+-]?)([£$€]|(?aW:\b)(?:R|",MONEY_CODES,r"))\s?(",MONEY_NUMBER,r")(?aW:\b)|(",MONEY_NUMBER,r")\s?(",MONEY_CODES,r")(?aW:\b)"],"")
+    let amounts:Vec<Money> = []
+    for (start,end) in match_ranges(pattern,text,text.len())? {
+        let tail=character_after(text,end)
+        if (tail=='.' || tail==',') && end+1<text.len() && std.text.is_ascii_digit(text.byte(end+1)) { continue }
+        if tail==' ' || tail==0xa0 || tail==0x202f {
+            let rest=text[end..text.len()].trim_start()
+            if !rest.is_empty() && std.text.is_ascii_digit(rest.byte(0)) { continue }
+        }
+        let hits=captures(pattern,text,start)?
+        if hits.is_empty() { continue }
+        let currency=money_code(if hits[2].is_empty() { hits[5].clone() } else { hits[2].clone() })
+        let value=if hits[3].is_empty() { hits[4].clone() } else { hits[3].clone() }
+        if !hits[1].is_empty() && (value.starts_with("-") || value.starts_with("+")) { continue }
+        let separator=money_separator(value)
+        if separator<value.len() && value.byte(separator)==',' && (currency=="GBP" || currency=="USD" || currency=="CAD" || currency=="AUD" || currency=="NZD") { continue }
+        let minor=money_minor(value) ?? continue
+        if hits[1]=="-" { minor= -minor }
+        amounts.push(Money {start,minor,currency:move currency,text:hits[0].clone()})
+    }
+    .Ok(move amounts)
+}
+
+priv fn pick_money(text:str) -> Result<Option<Money>,str> needs { Platform } {
+    let best=0u64
+    let first:Option<Money> = .None
+    let differs=false
+    for m in money_matches(text)? {
+        if m.minor<=0 { continue }
+        let pos=if m.start>60 { text.floor_char_boundary(m.start-60) } else { 0 }
+        let phrases=text[pos..m.start].clone().replace(".","\n").split("\n")
+        let before=phrases[phrases.len()-1]
+        if matching(MONEY_PAST,before)? { continue }
+        let rank=if matching(MONEY_OWED,before)? { 3u64 } else if matching(MONEY_PRICED,before)? { 2u64 } else { 1u64 }
+        if rank>best { first=.Some(m.clone()); best=rank; differs=false }
+        else if rank==best && first is .Some(found) && (found.minor!=m.minor || found.currency!=m.currency) { differs=true }
+    }
+    if differs && best==1 { return .Ok(.None) }
+    let value=first ?? return .Ok(.None)
+    value.checked=!differs
+    .Ok(.Some(move value))
+}
+
+test "mail money respects decimal conventions and ranks the amount owed above a previous payment" {
+    provide { Platform } {
+        assert money_matches(r"Pay £142.00 or $15,000 or 12.5 EUR or GBP 7") is .Ok(found) && found.len()==4 && found[1].minor==1500000 && found[2].minor==1250
+        assert money_matches("€1.500,78 and ZAR 2\u{202f}005,80") is .Ok(values) && values.len()==2 && values[0].minor==150078 && values[1].minor==200580
+        assert pick_money("Last month you paid £30.00. Amount due: £142.00 by 9 October.") is .Ok(.Some(m)) && m.minor==14200
+        assert pick_money("£50 or £70") is .Ok(.None)
+        assert parse_minor("92233720368547758.08") is .Ok(.None)
+        assert format_money(-150052,"USD")==r"-$1,500.52"
+    }
+}

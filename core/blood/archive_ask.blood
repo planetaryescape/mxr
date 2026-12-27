@@ -1,0 +1,112 @@
+namespace mxr
+
+priv fn archive_candidates(db:Store,question:str,filters:std.json.Cursor,account:str,limit:u64) -> Result<Vec<str>,str> needs { Platform } {
+    let clauses:Vec<str> = ["mail_index MATCH ?","f.flags&48=0"]
+    let params:Vec<str> = [""]
+    if !account.is_empty() { clauses.push("f.account=?"); params.push(account.clone()) }
+    let from=arg(filters,"from")
+    let to=arg(filters,"to")
+    let after=arg(filters,"after")
+    let before=arg(filters,"before")
+    if !from.is_empty() { clauses.push("f.sender=? COLLATE NOCASE"); params.push(from.clone()) }
+    if !to.is_empty() {
+        clauses.push("EXISTS (SELECT 1 FROM json_each(f.envelope,'$.to') p WHERE json_extract(p.value,'$.email')=? COLLATE NOCASE)")
+        params.push(to.clone())
+    }
+    if !after.is_empty() { clauses.push("f.ts>=CAST(? AS INTEGER)"); params.push("${datetime_seconds(after)?}") }
+    if !before.is_empty() { clauses.push("f.ts<=CAST(? AS INTEGER)"); params.push("${datetime_seconds(before)?}") }
+    let constrained=!from.is_empty() || !to.is_empty() || !before.is_empty() || !after.is_empty()
+    params[0]=prose_query(question,constrained)
+    if params[0].is_empty() { return .Ok([]) }
+    db.query("SELECT f.id FROM mail_index JOIN mail_facts f ON f.id=mail_index.id WHERE ${std.text.join(clauses," AND ")} ORDER BY $FIELD_SCORE DESC,mail_index.rowid LIMIT $limit",params)
+}
+
+
+priv const ARCHIVE_QUESTION:str="Answer the user's question using ONLY the provided messages. Output STRICT JSON with the schema and nothing else:\n{\"answer\": str, \"citations\": [{\"msg_id\": str, \"quote\": str}]}\n\nCite ONLY msg_id values that appear in [msg_id=...] markers. If the messages do not contain enough evidence, set \"answer\" to a short note such as \"Not enough evidence in archive\" and return an empty citations array."
+
+@derive(std.Json)
+priv struct ArchiveResponse {
+    answer:str=""
+    citations:Vec<BriefCitation> = []
+}
+
+priv fn model_json_error(feature:str,text:str) -> str {
+    let prefix="$feature: LLM returned non-JSON"
+    if text.is_empty() { return "$prefix (EOF while parsing a value at line 1 column 0)" }
+    for word in ["null","true","false"] {
+        if text.byte(0)!=word.byte(0) { continue }
+        let i=1u64
+        while i<word.len() && i<text.len() && word.byte(i)==text.byte(i) { i+=1 }
+        if i<word.len() && i<text.len() { return "$prefix (expected ident at line 1 column ${i+1})" }
+    }
+    let frame=std.json.Framer.new()
+    let status=frame.feed(text)
+    if status is .Invalid{at,reason:_} {
+        let line=1u64
+        let col=1u64
+        for i in 0..std.num.min(at,text.len()) {
+            if text.byte(i)==10 { line+=1; col=1 } else { col+=1 }
+        }
+        return "$prefix (expected value at line $line column $col)"
+    }
+    "$prefix (expected an object with the requested fields)"
+}
+
+priv fn archive_citation(m:Envelope,text:str) -> str {
+    object([field("message_id",m.id),field("thread_id",m.thread_id),field("subject",m.subject),field("date",m.date),field("quote",text)])
+}
+
+priv fn archive_answer(mut e:Engine,question:str,filters:std.json.Cursor,account:str,limit:u64) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    if question.trim().is_empty() { return .Err("question cannot be empty") }
+    let requested=first_text([arg(filters,"mode"),"hybrid"])
+    if requested!="hybrid" && requested!="lexical" && requested!="semantic" { return .Err("Unknown archive search mode") }
+    let ids=archive_candidates(e.db,question,filters,account,limit)?
+    let citations:Vec<str> = []
+    let plan=model_plan(e.cfg,"archive_ask")
+    let summarize=plan.primary.enabled && plan.blocked.is_empty()
+    let transcript=""
+    let sources:Map<str,Envelope> = Map.new()
+    for id in ids {
+        let m=e.db.message(id)?
+        let mail=e.db.mail(id)?
+        let body=if mail.plain.is_empty() || mail.plain_from_html { m.snippet.clone() } else { mail.plain.clone() }
+        let clean=read_letter(body,[],false)?.text
+        if summarize {
+            let to:Vec<str> = []
+            for recipient in m.to { to.push(recipient.email.clone()) }
+            transcript.push("[msg_id=$id]\nFrom: ${m.author.email}\nTo: ${std.text.join(to,", ")}\nSubject: ${m.subject}\nDate: ${m.date.replace("Z","+00:00")}\n$clean\n\n")
+            sources.insert(id.clone(),move m)
+        } else {
+            let trimmed=clean.trim()
+            let excerpt=if trimmed.char_count()<=160 { trimmed.clone() } else { "${first_chars(trimmed,159)}…" }
+            citations.push(archive_citation(m,excerpt))
+        }
+    }
+    let retrieval=object([field("requested_mode",requested),field("executed_mode","lexical"),"\"candidate_count\":${ids.len()}"])
+    let text="Synthesis unavailable; showing retrieved archive evidence instead."
+    if summarize {
+        let input=ModelInput { system:"$ARCHIVE_QUESTION\n\n$MAIL_GUARD",user:"MESSAGES:\n${mail_block(transcript)}\n\nQUESTION: $question\n\nReturn JSON only.",max_tokens:900,temperature:"0.0" }
+        let answer=match complete(mut e,plan,input) {
+            .Err(reason)=>return .Err("ArchiveAsk LLM error: $reason")
+            .Ok(result)=>result.text.trim().clone()
+        }
+        let result=std.json.decode<ArchiveResponse>(answer) ?? return .Err(model_json_error("ArchiveAsk",answer))
+        text=result.answer.clone()
+        if result.citations.is_empty() && !contains_any(lower(text),["not enough evidence","insufficient evidence","no local evidence"]) {
+            return .Err("ArchiveAsk: answer requires at least one citation")
+        }
+        for cite in result.citations {
+            let m=sources.lookup(cite.msg_id) ?? return .Err("ArchiveAsk: LLM cited unknown msg_id ${cite.msg_id} (not in retrieved set)")
+            citations.push(archive_citation(m,cite.quote))
+        }
+    }
+    .Ok(object([field("text",text),"\"citations\":${array(citations)},\"retrieval\":$retrieval"]))
+}
+
+priv fn ask_archive(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let filters=child_json(req,"filters")
+    let account=resolve_account(e,arg(filters,"account_id"))?
+    let limit=numeric(req,"limit",6)
+    if limit>4294967295 { return .Err("Invalid archive limit") }
+    .Ok(payload("ArchiveAnswer","answer",archive_answer(mut e,arg(req,"question"),filters,account,limit)?))
+}

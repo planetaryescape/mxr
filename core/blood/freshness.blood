@@ -1,0 +1,82 @@
+namespace mxr
+
+priv fn health_name(h: SyncHistory, now: i64, window: i64, pending: bool) -> str {
+    if h.category == "rate_limit" { return "paused" }
+    if !h.error.is_empty() { return "failing" }
+    if h.retry > now { return "paused" }
+    if h.success == 0 { return if pending { "syncing" } else { "never" } }
+    if now-h.success > window { return "stale" }
+    "ok"
+}
+
+priv fn health_severity(name: str) -> i64 {
+    match name {
+        "syncing" => 1
+        "never" => 2
+        "stale" => 3
+        "paused" => 4
+        "failing" => 5
+        _ => 0
+    }
+}
+
+priv fn error_data(h: SyncHistory) -> str needs { Platform } {
+    if h.error.is_empty() { return "null" }
+    let kind = match h.category {
+        "auth" => "auth"
+        "network" => "offline"
+        "rate_limit" => "rate_limited"
+        "store_index" => "store"
+        "protocol" => "provider"
+        _ => "unknown"
+    }
+    object([field("kind",kind),field("message",h.error),"\"retry_at\":${stamp_json(h.retry)}","\"consecutive_failures\":${h.failures}"])
+}
+
+priv fn latest_arrivals(e: Engine, account: str, limit: u64) -> Result<str,str> needs { Platform } {
+    let n = std.num.min(limit,50)
+    let values = e.db.query("SELECT json_object('mail',json(m.envelope),'time',a.received) FROM arrivals a JOIN messages m ON m.id=a.id WHERE ?='' OR m.account=? ORDER BY a.received DESC,m.date DESC,m.id LIMIT $n",[account.clone(),account.clone()])?
+    let rows: Vec<str> = []
+    for value in values {
+        let row = std.json.Cursor.new(value)
+        let m = std.json.decode<Envelope>(field_json(row,"mail")) ?? return .Err("Cannot load arrival")
+        rows.push(object([field("account_id",m.account_id),field("message_id",m.id),field("thread_id",m.thread_id),
+            "\"from\":${std.json.encode(m.author)}",field("subject",m.subject),field("received_at",format_date(numeric(row,"time",0).to_i64(),0)),
+            "\"in_inbox\":${lower(m.folder)=="inbox"}","\"modes\":[]"]))
+    }
+    .Ok(array(rows))
+}
+
+priv fn freshness(e: Engine, account: str, limit: u64) -> Result<str,str> needs { Platform } {
+    let rows: Vec<str> = []
+    let now = Platform.seconds()
+    let window = std.num.max(e.cfg.sync_interval*5,900i64)
+    let latest = ""
+    let worst = ""
+    let severity: i64 = -1
+    for a in e.cfg.accounts {
+        if !account.is_empty() && account != a.id { continue }
+        let pending = e.pending_sync.contains(a.id)
+        let h = history(e.db,a.id)?
+        let newest = e.db.one("SELECT date FROM messages WHERE account=? ORDER BY date DESC LIMIT 1",[a.id.clone()])? ?? ""
+        if newest > latest { latest=newest.clone() }
+        let name = health_name(h,now,window,pending)
+        let level = health_severity(name)
+        if level >= severity { worst=a.id.clone(); severity=level }
+        rows.push(object([field("account_id",a.id),field("account_name",a.name),field("label",a.name),
+            "\"newest_message_at\":${optional_string(newest)}","\"last_sync_ok_at\":${stamp_json(h.success)}",
+            "\"last_sync_attempt_at\":${stamp_json(h.attempted)}","\"sync_in_progress\":$pending",
+            field("health",name),"\"last_sync_error\":${error_data(h)}"]))
+    }
+    let result = object([field("generated_at",format_date(now,0)),"\"newest_message_at\":${optional_string(latest)}",
+        "\"stale_after_secs\":$window","\"worst_account_id\":${optional_string(worst)}",
+        "\"accounts\":${array(rows)}","\"arrivals\":${latest_arrivals(e,account,limit)?}"])
+    .Ok(payload("Freshness","freshness",result))
+}
+
+test "freshness distinguishes rate limits and never-synced mail from stale mail" {
+    assert health_name(SyncHistory {},2000,900,false) == "never"
+    assert health_name(SyncHistory { success:1100 },2000,900,false) == "ok"
+    assert health_name(SyncHistory { success:1099 },2000,900,false) == "stale"
+    assert health_name(SyncHistory { category:"rate_limit",error:"failed" },2000,900,false) == "paused"
+}

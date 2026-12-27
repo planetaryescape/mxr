@@ -1,0 +1,205 @@
+namespace mxr
+
+pub fn Store.migrate(db: Store) -> Result<(), str> needs { Platform } {
+    db.exec("PRAGMA journal_mode=WAL", [])?
+    db.exec("PRAGMA foreign_keys=ON", [])?
+    db.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)", [])?
+    db.exec("CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, account TEXT NOT NULL, folder TEXT NOT NULL, thread TEXT NOT NULL, date TEXT NOT NULL, envelope TEXT NOT NULL, mail TEXT NOT NULL, raw TEXT NOT NULL, digest TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0)", [])?
+    db.exec("CREATE INDEX IF NOT EXISTS account_folder ON messages(account,folder)", [])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_thread ON messages(thread,date,id)", [])?
+    db.exec("CREATE INDEX IF NOT EXISTS by_date ON messages(date DESC,id)", [])?
+    relation_schema(db)?
+    analytics_schema(db)?
+    category_schema(db)?
+    calendar_schema(db)?
+    label_schema(db)?
+    named_schema(db)?
+    language_schema(db)?
+    decision_schema(db)?
+    rule_schema(db)?
+    assessment_schema(db)?
+    shipment_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS undo(id TEXT PRIMARY KEY,kind TEXT NOT NULL,items TEXT NOT NULL,expires INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS arrivals (id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE, received INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS latest_arrivals ON arrivals(received DESC,id)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS folder_info(account TEXT NOT NULL,name TEXT NOT NULL,title TEXT NOT NULL,color TEXT NOT NULL,PRIMARY KEY(account,name))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS folders(account TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, PRIMARY KEY(account,name))", [])?
+    db.exec("CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, account TEXT NOT NULL, data TEXT NOT NULL, remote TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 1)", [])?
+    candidate_schema(db)?
+    timer_schema(db)?
+    mode_schema(db)?
+    attachment_schema(db)?
+    send_schema(db)?
+    draft_sync_schema(db)?
+    safety_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS aliases(account TEXT NOT NULL, address TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(account,address))", [])?
+    db.exec("CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, value TEXT NOT NULL, updated INTEGER NOT NULL)", [])?
+    db.exec("CREATE TABLE IF NOT EXISTS labels(account TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(account,name))", [])?
+    let columns=db.scalar("SELECT count(*) FROM pragma_table_info('mail_index')",[])?
+    if columns==13 { return .Ok(()) }
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(search_index_schema(db,columns))
+}
+
+priv fn search_index_schema(db:Store,columns:u64) -> Result<(),str> needs { Platform } {
+    if columns!=0 && columns!=6 && columns!=8 { return .Err("Unsupported search index schema") }
+    if columns!=0 { db.exec("DROP TABLE mail_index",[])? }
+    db.exec("CREATE VIRTUAL TABLE mail_index USING fts5(id UNINDEXED, subject, sender, recipients, body, filenames, author, snippet, carbon, blind, delivered, mailing, hints, tokenize='unicode61 remove_diacritics 0')",[])?
+    if columns!=0 { rebuild_contents(db,true)? }
+    .Ok(())
+}
+
+pub fn Store.set(db: Store, key: str, value: str) -> Result<(), str> needs { Platform } {
+    db.exec("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key.clone(),value.clone()])
+}
+
+pub fn Store.get(db: Store, key: str) -> Result<str, str> needs { Platform } {
+    let row = db.one("SELECT value FROM settings WHERE key=?", [key.clone()])?
+    .Ok(row ?? "")
+}
+
+pub fn Store.folders(db: Store, account: str) -> Result<Vec<Folder>, str> needs { Platform } {
+    let data = db.query("SELECT json_object('name',name,'role',role,'title',title,'color',color) FROM (SELECT f.name AS name,f.role AS role,coalesce(i.title,'') AS title,coalesce(i.color,'') AS color,0 AS source,f.rowid AS pos FROM folders f LEFT JOIN folder_info i USING(account,name) WHERE f.account=? UNION ALL SELECT name,'custom','','',1,rowid FROM labels WHERE account=?) ORDER BY source,pos", [account.clone(), account.clone()])?
+    let folders: Vec<Folder> = []
+    for row in data {
+        let f = std.json.decode<Folder>(row) ?? return .Err("Invalid folder in store")
+        folders.push(move f)
+    }
+    .Ok(move folders)
+}
+
+pub fn Store.envelopes(db: Store, query: str, args: Vec<str>) -> Result<Vec<Envelope>, str> needs { Platform } {
+    let rows = db.query(query, args)?
+    let items: Vec<Envelope> = []
+    for row in rows {
+        let envelope = std.json.decode<Envelope>(row) ?? return .Err("Invalid envelope in store")
+        items.push(move envelope)
+    }
+    .Ok(move items)
+}
+
+pub fn Store.message(db: Store, id: str) -> Result<Envelope, str> needs { Platform } {
+    let rows = db.envelopes("SELECT envelope FROM messages WHERE id=?", [id.clone()])?
+    let .Some(item) = rows.get_cloned(0) else { return .Err("Message not found") }
+    .Ok(move item)
+}
+
+pub fn Store.mail(db: Store, id: str) -> Result<Mail, str> needs { Platform } {
+    let .Some(row) = db.one("SELECT mail FROM messages WHERE id=?", [id.clone()])? else { return .Err("Message not found") }
+    let mail = std.json.decode<Mail>(row) ?? return .Err("Invalid body in store")
+    .Ok(move mail)
+}
+
+pub fn Store.raw(db: Store, id: str) -> Result<Vec<u8>, str> needs { Platform } {
+    let .Some(row) = db.one("SELECT raw FROM messages WHERE id=?", [id.clone()])? else { return .Err("Message not found") }
+    unbase64(row)
+}
+
+pub fn Store.save_envelope(db: Store, e: Envelope) -> Result<(), str> needs { Platform } {
+    db.exec("UPDATE messages SET envelope=?,thread=?,folder=? WHERE id=?", [std.json.encode(e), e.thread_id.clone(), e.folder.clone(), e.id.clone()])
+}
+
+priv fn sha256(bytes: [u8]) -> Result<str, str> needs { Platform } {
+    let out = std.bytes.Bytes.zeroed(32)
+    if Platform.digest(256, bytes, mut out.slice_mut(0, 32)) != 0 { return .Err("Cannot calculate SHA-256") }
+    .Ok(std.enc.hex_str(out.view_of()))
+}
+
+priv fn Store.ingest(db: Store, account: Account, snapshot: Snapshot) -> Result<(), str> needs { Platform } {
+    db.exec("DELETE FROM synced",[])?
+    if !snapshot.partial || !snapshot.folders.is_empty() {
+        db.exec("DELETE FROM folders WHERE account=?", [account.id.clone()])?
+        db.exec("DELETE FROM folder_info WHERE account=?",[account.id.clone()])?
+    }
+    for f in snapshot.folders {
+        if !f.title.is_empty() || !f.color.is_empty() {
+            db.exec("INSERT INTO folder_info(account,name,title,color) VALUES(?,?,?,?)",[account.id.clone(),f.name.clone(),f.title.clone(),f.color.clone()])?
+        }
+        db.exec("INSERT INTO folders(account,name,role) VALUES(?,?,?)", [account.id.clone(), f.name.clone(), f.role.clone()])?
+    }
+    if snapshot.partial {
+        for id in snapshot.removed {
+            db.exec("UPDATE messages SET generation=0 WHERE account=? AND id=?", [account.id.clone(),id.clone()])?
+        }
+    } else { db.exec("UPDATE messages SET generation=0 WHERE account=?", [account.id.clone()])? }
+    let envelopes: Vec<Envelope> = []
+    for item in snapshot.items {
+        let digest = sha256(item.raw.view_of())?
+        let provider_id = provider_key(item)
+        let id = stable_id("${account.id}:${account.sync.kind}", provider_id)?
+        let cached = db.one("SELECT envelope FROM messages WHERE id=? AND digest=?", [id.clone(), digest.clone()])?
+        if cached is .Some(saved) {
+            let e = std.json.decode<Envelope>(saved) ?? return .Err("Invalid cached envelope")
+            e.flags = item.flags | (e.flags & 128)
+            e.native_thread = item.native_thread.clone()
+            e.folder = item.folder.clone()
+            e.label_provider_ids = incoming_labels(item)
+            e.keywords = item.keywords.clone()
+            db.exec("UPDATE messages SET generation=1 WHERE id=?", [id.clone()])?
+            envelopes.push(move e)
+            continue
+        }
+        let mail = if item.provided is .Some(p) { p.mail.clone() } else { parse_mail(item.raw.view_of()) }
+        let e = if item.provided is .Some(p) { p.envelope.clone() } else { envelope(account, item, mail)? }
+        if mail.calendar is .Some(c) {
+            let cal=c.clone()
+            viewer_match(mut cal,account)
+            mail.calendar=.Some(move cal)
+        }
+        db.exec("INSERT INTO messages(id,account,folder,date,envelope,mail,raw,digest,thread,generation) VALUES(?,?,?,?,?,?,?,?,'',1) ON CONFLICT(id) DO UPDATE SET generation=1,mail=excluded.mail,date=excluded.date,raw=excluded.raw,digest=excluded.digest",
+            [id.clone(), account.id.clone(), e.folder.clone(), e.date.clone(), std.json.encode(e), std.json.encode(mail), std.enc.base64_str(item.raw.view_of(), .Standard), move digest])?
+        if mail.calendar is .Some(c) { index_invite(db,e,c)? }
+        catalog_mail(db,e,mail)?
+        db.index(e,mail)?
+        envelopes.push(move e)
+    }
+    db.exec("DELETE FROM mail_index WHERE rowid IN (SELECT rowid FROM messages WHERE account=? AND generation=0)", [account.id.clone()])?
+    db.exec("DELETE FROM messages WHERE account=? AND generation=0", [account.id.clone()])?
+    if snapshot.partial && !envelopes.is_empty() && account.sync.kind != "fake" && account.sync.kind!="gmail" {
+        let changes: Set<str> = Set.new()
+        for e in envelopes { let _ = changes.insert(e.id.clone()) }
+        for e in move db.envelopes("SELECT envelope FROM messages WHERE account=?",[account.id.clone()])? {
+            if !changes.contains(e.id) { envelopes.push(move e) }
+        }
+    }
+    group_threads(mut envelopes,account.sync.kind)?
+    for e in envelopes { db.save_envelope(e)?; link_headers(db, account, e)? }
+    if !envelopes.is_empty() { connect_replies(db,account)? }
+    db.set("cursor:${account.id}", snapshot.cursor)?
+    .Ok(())
+}
+
+pub fn Store.finish(db: Store, result: Result<(), str>) -> Result<(), str> needs { Platform } {
+    if result is .Err(reason) {
+        db.exec("ROLLBACK", [])?
+        return .Err(reason.clone())
+    }
+    if db.exec("COMMIT", []) is .Err(reason) {
+        db.exec("ROLLBACK", [])?
+        return .Err(move reason)
+    }
+    .Ok(())
+}
+
+pub fn Store.apply(db: Store, account: Account, snapshot: Snapshot) -> Result<(), str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE", [])?
+    db.finish(db.ingest(account, snapshot))
+}
+
+test "an invalid replacement snapshot rolls back the account and its search index" {
+    provide { Platform } {
+        let .Ok(db) = Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.migrate() is .Ok
+        let account = Account { id: "abc", name: "Local", key: "local", email: "a@example.com", sync: Endpoint { kind: "fake" }, send: Endpoint { kind: "fake" } }
+        let folder = Folder { name: "INBOX", role: "inbox" }
+        let item = Incoming { key: "1", uid: "1", folder: "INBOX", raw: std.bytes.of_str("Subject: First\r\n\r\nbluebottle") }
+        let snapshot = Snapshot { folders: [folder.clone()], items: [move item] }
+        assert db.apply(account, snapshot) is .Ok
+        let bad = Snapshot { folders: [folder.clone(), move folder] }
+        assert db.apply(account, bad) is .Err
+        assert db.one("SELECT count(*) FROM mail_index WHERE mail_index MATCH 'bluebottle'", []) is .Ok(.Some(value)) && value == "1"
+        assert db.apply(account, Snapshot {}) is .Ok
+        assert db.one("SELECT count(*) FROM mail_index", []) is .Ok(.Some(value)) && value == "0"
+    }
+}

@@ -1,0 +1,57 @@
+namespace mxr
+
+priv fn load_todo(db:Store,id:str) -> Result<Todo,str> needs { Platform } {
+    let data=db.one("SELECT data FROM todos WHERE id=?",[id.clone()])? ?? return .Err("No to-do $id.")
+    decode_todo(data)
+}
+
+priv fn resolve_todo(db:Store,id:str) -> Result<Todo,str> needs { Platform } {
+    let raw=id.trim()
+    if raw.is_empty() { return .Err("Give a to-do id.") }
+    if db.one("SELECT data FROM todos WHERE id=?",[raw.clone()])? is .Some(data) { return decode_todo(data) }
+    let prefix=if raw.starts_with("todo_") { raw.clone() } else { "todo_$raw" }
+    let rows=db.query("SELECT data FROM todos WHERE substr(id,1,length(?1))=?1 LIMIT 2",[move prefix])?
+    if rows.is_empty() { return .Err("No to-do matches $raw.") }
+    if rows.len()>1 { return .Err("$raw matches more than one to-do; use more of the id.") }
+    decode_todo(rows[0])
+}
+
+priv fn todo_list(db:Store,account:str,state:str,limit:u64) -> Result<str,str> needs { Platform } {
+    if !has_term([state.clone()],["open","done","dismissed","expired"]) { return .Err("Unknown to-do state: $state") }
+    let sql="SELECT data FROM todos WHERE (?1='' OR account=?1) AND state=?2 ORDER BY coalesce(nullif(json_extract(data,'$.expired_at'),''),nullif(json_extract(data,'$.done_at'),''),nullif(json_extract(data,'$.dismissed_at'),''),json_extract(data,'$.updated_at')) DESC,id LIMIT ?3"
+    let items:Vec<str> = []
+    let now=Platform.seconds()
+    for raw in db.query(sql,[account.clone(),state.clone(),"$limit"])? {
+        let todo=decode_todo(raw)?
+        items.push(todo_data(db,todo,now,true)?)
+    }
+    .Ok(payload("Todos","todos",array(items)))
+}
+
+priv fn todo_request(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_todos(mut e,account)?
+    let cmd=arg(req,"cmd")
+    match cmd {
+        "CreateTodo" | "SetTodoState" | "UpdateTodo" | "ScheduleTodo" | "SetTodoCatchup"=>change_request(e,req,account)
+        "CorrectTodo" | "UndoTodoCorrection"=>task_correction(e,req)
+        "ResolveTodoSuggestion"=>resolve_suggestion(e,req)
+        "GetTodoRunway"=>todo_runway(e,account,opt(req,"mark_seen"))
+        "GetTodoCatchup"=>get_catchup(e,account)
+        "ListTodos"=>todo_list(e.db,account,arg(req,"state"),numeric(req,"limit",50))
+        "GetTodo"=>{
+            let task=resolve_todo(e.db,arg(req,"todo_id"))?
+            .Ok(payload("Todo","todo",todo_data(e.db,task,Platform.seconds(),true)?))
+        }
+        _=>.Err("Unknown to-do request: $cmd")
+    }
+}
+
+priv fn todo_membership(db:Store,thread:str,now:i64) -> Result<str,str> needs { Platform } {
+    let rows=db.query("SELECT data FROM todos WHERE thread=? AND state='open' ORDER BY json_extract(data,'$.act_by_at')='',json_extract(data,'$.act_by_at'),id",[thread.clone()])?
+    if rows.is_empty() { return .Ok("") }
+    let first=decode_todo(rows[0])?
+    let ids:Vec<str> = []
+    for row in rows { ids.push(arg(std.json.Cursor.new(row),"id")) }
+    let label="Also in Todos: ${first.title}, ${todo_when(first,now)?}"
+    .Ok(membership_row("todo",todo_why(first),label,"task",ids))
+}

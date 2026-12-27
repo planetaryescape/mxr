@@ -1,0 +1,50 @@
+namespace mxr
+
+priv fn tool_categories(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> {
+    match name {
+        "categories" => {
+            if field_json(input,"category_id")=="null" { return tool_rpc("ListCategories",input,"account_id",[]) }
+            tool_rpc("ListCategoryMessages",input,"category_id account_id",tool_page(input,50,4294967295))
+        }
+        "category_create" | "category_rename" => {
+            if prior.is_empty() { return tool_step("PreviewCategoryName",input,"category_id name",[],"",!opt(input,"dry_run")) }
+            if !opt(std.json.Cursor.new(prior[0]),"available") { return .Err("a category with that name already exists") }
+            if name=="category_create" { return tool_rpc("CreateCategory",input,"name",[]) }
+            tool_rpc("RenameCategory",input,"category_id",[field("new_name",arg(input,"name"))])
+        }
+        "category_assignment_preview" => tool_rpc("PreviewCategoryMembership",input,"account_id message_ids add_category_ids remove_category_ids",[])
+        "category_assignment_apply" => tool_rpc("ApplyCategoryMembership",input,"preview_token",[])
+        "category_delete" => {
+            if field_json(input,"preview_token")!="null" { return tool_rpc("DeleteCategory",input,"preview_token",[]) }
+            if arg(input,"category_id").is_empty() { return .Err("category_id is required for preview") }
+            tool_rpc("PreviewDeleteCategory",input,"category_id",[])
+        }
+        "category_undo" => tool_rpc("UndoCategoryMembership",input,"mutation_id",[])
+        "category_why" => tool_rpc("ExplainCategoryMembership",input,"message_id category_id",[])
+        "rules" => tool_rpc("ListRules",input,"",[])
+        "rule_form" => tool_rpc("GetRuleForm",input,"rule",[])
+        "sorting_rule" | "category_rule" => {
+            let sorting=name=="sorting_rule"
+            let rule=arg(input,"rule_id")
+            let action=arg(input,"action")
+            if sorting {
+                if !rule.is_empty() && prior.is_empty() { return tool_before("GetRuleForm",input,"",[field("rule",rule)]) }
+                let actions:Vec<str> = []
+                if !prior.is_empty() {
+                    let current=child_json(std.json.Cursor.new(prior[0]),"form")
+                    for part in arg(current,"action").replace(";",",").split(",") {
+                        let value=part.trim()
+                        if !value.is_empty() && !lower(value).starts_with("treatment:") { actions.push(move value) }
+                    }
+                }
+                actions.push("treatment:${arg(input,"treatment")}")
+                action=std.text.join(actions,",")
+            }
+            let form=object(tool_parameters(input,"account_id name condition priority enabled",[field("action",action),"\"id\":${field_json(input,"rule_id")}"]))
+            let fields:Vec<str> = ["\"form\":$form"]
+            if !sorting { fields.push("\"delete\":${opt(input,"delete")}") }
+            tool_rpc(if sorting { "RuleTreatment" } else { "RuleCategories" },input,"preview_token",fields)
+        }
+        _ => .Err("Unknown category tool")
+    }
+}

@@ -1,0 +1,153 @@
+namespace mxr
+
+priv struct Expert {
+    email:str
+    name:str=""
+    threads:Set<str> = Set.new()
+    examples:Vec<str> = []
+    rank:u64=0
+}
+
+priv fn prose_query(text:str,all:bool) -> str {
+    let words:Vec<str> = []
+    for word in record_tokens(text) {
+        let term="\"$word\""
+        if !words.contains(term) { words.push(move term) }
+        if words.len()==32 { break }
+    }
+    if words.is_empty() { return "" }
+    "$TEXT_COLUMNS (${std.text.join(words,if all { " AND " } else { " OR " })})"
+}
+
+priv fn similar_messages(db:Store,account:str,topic:str,answers:bool) -> Result<Vec<Envelope>,str> needs { Platform } {
+    let query=prose_query(topic,false)
+    if query.is_empty() { return .Ok([]) }
+    let hits="WITH hits AS MATERIALIZED (SELECT id,-$FIELD_SCORE AS score FROM mail_index WHERE mail_index MATCH ?1 ORDER BY score,rowid LIMIT 50)"
+    let sql=if answers {
+        "$hits,threads AS (SELECT DISTINCT thread FROM hits JOIN messages USING(id) WHERE account=?2),letters AS (SELECT envelope,thread,date,id,min(date) OVER (PARTITION BY thread) AS first FROM messages WHERE account=?2 AND thread IN threads) SELECT envelope FROM letters WHERE date>first ORDER BY thread,date,id"
+    } else { "$hits SELECT envelope FROM hits JOIN messages USING(id) WHERE account=?2 ORDER BY score,messages.rowid" }
+    db.envelopes(sql,[query,account.clone()])
+}
+
+priv fn expert_order(a:Expert,b:Expert) -> std.Ordering {
+    if a.rank!=b.rank { return if a.rank>b.rank { .Less } else { .Greater } }
+    if a.examples.len()!=b.examples.len() { return if a.examples.len()>b.examples.len() { .Less } else { .Greater } }
+    std.text.cmp(a.email,b.email)
+}
+
+priv fn expert_candidates(db:Store,a:Account,topic:str,answers:bool,include_self:bool,excluded:Set<str>,limit:u64) -> Result<str,str> needs { Platform } {
+    let seen:Map<str,u64> = Map.new()
+    let people:Vec<Expert> = []
+    for m in similar_messages(db,a.id,topic,answers)? {
+        let contacts:Vec<Address> = [m.author.clone()]
+        if !answers {
+            for r in m.to { contacts.push(r.clone()) }
+            for r in m.cc { contacts.push(r.clone()) }
+        }
+        for address in contacts {
+            let email=lower(address.email)
+            if (!include_self && owned_address(a,email)) || excluded.contains(email) || email.is_empty() { continue }
+            let slot=seen.lookup(email) ?? people.len()
+            if slot==people.len() {
+                people.push(Expert {email:email.clone()})
+                seen.insert(email.clone(),slot)
+            }
+            let _=people[slot].threads.insert(m.thread_id.clone())
+            if people[slot].examples.len()<5 { people[slot].examples.push(m.id.clone()) }
+            if people[slot].name.is_empty() { people[slot].name=address.name.clone() ?? "" }
+            if answers { people[slot].rank=people[slot].threads.len() }
+        }
+    }
+    people.sort_by(expert_order)
+    let rows:Vec<str> = []
+    for p in people {
+        if rows.len()>=limit { break }
+        let n=p.threads.len()
+        if !answers && n<3 { continue }
+        let fields:Vec<str> = [field("email",p.email),"\"evidence_msg_ids\":${std.json.encode(p.examples)}"]
+        add_text(mut fields,"display_name",p.name)
+        if answers {
+            fields.push(field("reason","answered in $n similar prior thread(s)"))
+            fields.push("\"answered_thread_count\":$n")
+        } else {
+            fields.push(field("reason","co-participant on $n similar prior thread(s)"))
+            fields.push(field("confidence",if n>=5 { "high" } else { "medium" }))
+        }
+        rows.push(object(fields))
+    }
+    .Ok(array(rows))
+}
+
+priv fn expert_request(e:Engine,req:std.json.Cursor,account:str,answers:bool) -> Result<str,str> needs { Platform } {
+    let limit=numeric(req,"limit",5)
+    let exclude:Set<str> = Set.new()
+    if answers {
+        let a=e.cfg.accounts[e.cfg.index(account)?]
+        let rows=expert_candidates(e.db,a,arg(req,"query"),true,opt(req,"include_self"),exclude,limit)?
+        return .Ok(payload("ExpertSuggestions","experts",rows))
+    }
+    let draft=child_json(req,"draft")
+    let a=e.cfg.accounts[e.cfg.index(arg(draft,"account_id"))?]
+    for key in ["to","cc","bcc"] {
+        for raw in optional_items(draft,key)? { let _=exclude.insert(lower(arg(std.json.Cursor.new(raw),"email"))) }
+    }
+    let text=if field_json(draft,"body_html")!="null" { arg(draft,"body_text") } else { arg(draft,"body_markdown") }
+    let topic="${arg(draft,"subject")} ${pair(text,"\n\n").0}"
+    .Ok(payload("SuggestedCollaborators","suggestions",expert_candidates(e.db,a,topic,false,false,exclude,limit)?))
+}
+
+priv fn expert_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let id=o.word(1)
+    let query=o.get("--query")
+    if !id.is_empty() {
+        if o.values.contains("--query") { return .Err("--query and a positional message id are mutually exclusive") }
+        let raw=invoke(mut s,"GetBody",[field("message_id",id)])?
+        let body=child_json(std.json.Cursor.new(raw),"body")
+        query=first_text([arg(body,"text_plain"),arg(body,"text_html")])
+        if query.trim().is_empty() { return .Err("message body is empty; use --query instead") }
+    } else if !o.values.contains("--query") { return .Err("either a positional message id or --query is required") }
+    let fmt=o.get("--format")
+    let raw=invoke(mut s,"FindExpert",[field("account_id",cli_owner(mut s,o)?),field("query",query),"\"include_self\":${o.flags.contains("--include-self")}","\"limit\":${option_number(o,"--limit",5,4294967295)?}"])?
+    let value=field_json(std.json.Cursor.new(raw),"experts")
+    if fmt=="json" || fmt=="jsonl" { return print_rows(value,fmt) }
+    let experts=json_items(value)?
+    if experts.is_empty() && fmt!="ids" { return output("(no experts found in archive for this query)") }
+    for row in experts {
+        let c=std.json.Cursor.new(row)
+        if fmt=="ids" { output(terminal_text(arg(c,"email")))?; continue }
+        let name=first_text([arg(c,"display_name"),arg(c,"email")])
+        output("  ${terminal_text(name)} (${numeric(c,"answered_thread_count",0)} answer thread(s))")?
+        output("    ${arg(c,"reason")}")?
+    }
+    .Ok(())
+}
+
+priv fn suggest_recipients_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Random,std.sys.Clock } {
+    let owner=cli_owner(mut s,o)?
+    let id=o.get("--compose-draft")
+    let draft=""
+    if !id.is_empty() {
+        if o.values.contains("--subject") { return .Err("Choose --draft or --subject") }
+        let result=invoke(mut s,"GetDraft",[field("draft_id",id)])?
+        draft=field_json(std.json.Cursor.new(result),"draft")
+    } else {
+        if !o.values.contains("--subject") { return .Err("either --draft <id> or --subject \"...\" must be supplied") }
+        let body=if o.flags.contains("--body-stdin") { input_utf8(FRAME_LIMIT)? } else { "" }
+        let now=format_date(Platform.seconds(),0)
+        draft=draft_json(Outgoing { id:new_id()?,account_id:owner.clone(),subject:o.get("--subject"),body:move body,created_at:now.clone(),updated_at:now.clone() })
+    }
+    let raw=invoke(mut s,"SuggestCollaborators",["\"draft\":$draft","\"limit\":${option_number(o,"--limit",5,4294967295)?}"])?
+    let value=field_json(std.json.Cursor.new(raw),"suggestions")
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    if fmt=="json" || fmt=="jsonl" { return print_rows(value,fmt) }
+    let people=json_items(value)?
+    if people.is_empty() && fmt!="ids" { return output("(no suggestions)") }
+    for row in people {
+        let c=std.json.Cursor.new(row)
+        if fmt=="ids" { output(terminal_text(arg(c,"email")))?; continue }
+        let name=first_text([arg(c,"display_name"),arg(c,"email")])
+        output("  ${terminal_text(name)} (${arg(c,"confidence")}, ${strings(c,"evidence_msg_ids").len()} threads)")?
+        output("    ${terminal_text(arg(c,"reason"))}")?
+    }
+    .Ok(())
+}

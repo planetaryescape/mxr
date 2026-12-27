@@ -1,0 +1,68 @@
+namespace mxr
+
+priv struct TodoLink {
+    url:str=""
+    domain:str=""
+    score:u64=0
+}
+
+priv fn todo_link_pattern(kind:str) -> str {
+    match kind {
+        "bill"=>TODO_BILL
+        "payment_failed"=>TODO_FIX
+        "renewal" | "document" | "lease"=>TODO_RENEW
+        "verify"=>TODO_VERIFY
+        "sign"=>TODO_SIGN
+        "rsvp"=>TODO_RSVP
+        _=>TODO_OTHER
+    }
+}
+
+priv fn consider_todo_link(mut best:TodoLink,url:str,anchor:str,pattern:str,weight:u64) -> Result<(),str> needs { Platform } {
+    let score=if matching(pattern,anchor)? { weight } else if matching(pattern,url)? { 1u64 } else { 0u64 }
+    if score<=best.score || matching(TODO_NOT_ACTION,url)? || matching(TODO_NOT_ACTION,anchor)? { return .Ok(()) }
+    let parsed=std.url.parse(url) ?? return .Ok(())
+    if parsed.host.is_empty() || parsed.scheme!="https" && parsed.scheme!="http" { return .Ok(()) }
+    let host=lower(parsed.host)
+    best=TodoLink {url:url.clone(),domain:first_text([base_domain(host),host.clone()]),score}
+    .Ok(())
+}
+
+priv fn todo_link(html:str,text:str,kind:str) -> Result<TodoLink,str> needs { Platform } {
+    let best=TodoLink {}
+    let pattern=todo_link_pattern(kind)
+    let at=0u64
+    while at<html.len() {
+        let (a,b)=find_range(r"(?i)<a\b[^>]*>",html,at)? ?? break
+        let (c,d)=find_range(r"(?i)</a\s*>",html,b)? ?? break
+        at=d
+        let attrs=html_attributes(html[a+1..b-1].clone())
+        for attr in attrs {
+            if lower(attr.name)!="href" { continue }
+            let url=attr.value.trim().clone()
+            let anchor=visible_page(html[b..c].clone(),8192).text
+            consider_todo_link(mut best,url,anchor,pattern,3)?
+        }
+    }
+    if best.score==3 { return .Ok(move best) }
+    for (a,b) in match_ranges(TODO_BARE_URL,text,text.len())? {
+        let start=if a>80 { text.floor_char_boundary(a-80) } else { 0u64 }
+        let before=text[start..a].clone()
+        let parts=before.replace("\n",".").replace("!",".").replace("?",".").split(".")
+        let clause=before.trim().clone()
+        for part in parts { if !part.trim().is_empty() { clause=part.trim().clone() } }
+        let anchor=substitute(r":+$",clause,"")?
+        consider_todo_link(mut best,text[a..b].clone(),anchor,pattern,2)?
+    }
+    .Ok(move best)
+}
+
+test "todo labels remove URLs and choose the verb-specific link" {
+    provide { Platform } {
+        assert todo_title("other","I'll send you the signed engagement form.","Re: Form","Alex") is .Ok("Send the signed engagement form")
+        assert todo_title("pay","Pay the invoice at https://example.com","Reminder: your water bill","Thames Water") is .Ok("Pay water bill")
+        assert todo_title("verify","Please verify your account: https://example.com","Access","Dev") is .Ok("Verify your account for Dev")
+        assert todo_link(r#"<a href="https://example.com/privacy">Pay</a><a href="https://billing.example.co.uk/x">Pay now</a>"#,"Pay now: https://plain.test/pay","bill") is .Ok(link) && link.domain=="example.co.uk" && link.score==3
+        assert todo_link("","Please pay now to avoid a late charge: https://example.com/x","bill") is .Ok(found) && found.score==2
+    }
+}

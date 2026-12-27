@@ -1,0 +1,19 @@
+Package {
+    name: "mxr"
+    entry: "mxr.main"
+    deps: [
+        Dep { name: "toml", source: .Blood }
+        Dep { name: "xml", source: .Blood }
+        Dep { name: "yaml", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["mx_*","utf8proc_charwidth"]
+        common: Link {
+            c_sources: ["native/platform.c", "native/storage.c", "native/rank.c", "native/http.c", "native/match.c", "native/dns.c", "native/model.c"]
+            libs: ["ssl", "crypto", "sqlite3", "curl", "pcre2-8", "resolv", "psl", "utf8proc", "icui18n", "icuuc"]
+        }
+        macos: Link {
+            libs: ["iconv"]
+        }
+    }
+}

@@ -1,0 +1,168 @@
+namespace mxr
+
+@derive(std.Json)
+pub struct AgentProfile {
+    safety_policy:str="read-only"
+    allowed_accounts:Vec<str> = []
+    allow_send:bool=false
+    allow_destructive:bool=false
+    allowed_destructive_actions:Vec<str> = []
+}
+
+pub struct Access {
+    general:str="full"
+    profiles:Map<str,AgentProfile> = Map.new()
+}
+
+priv fn safety_mode(name:str) -> bool {
+    match name {
+        "read-only" | "draft-only" | "restricted" | "full" => true
+        _ => false
+    }
+}
+
+priv fn access_settings(doc:toml.Value) -> Result<Access,str> needs { std.sys.Env } {
+    let access=Access {}
+    if doc.get_table("general") is .Some(general) {
+        access.general=general.get_str("safety_policy") ?? "full"
+        if !safety_mode(access.general) { return .Err("Invalid general.safety_policy") }
+    }
+    if std.sys.Env.var("MXR_SAFETY_POLICY") is .Some(value) {
+        let mode=lower(value.trim()).replace("_","-")
+        if safety_mode(mode) { access.general=move mode }
+    }
+    let agents=doc.get_table("agents") ?? return .Ok(move access)
+    let profiles=agents.get_table("profiles") ?? return .Ok(move access)
+    for key in ["agent","mcp"] {
+        if profiles.get_table(key) is .Some(row) {
+            let profile=std.json.decode<AgentProfile>(toml.encode_json(row,false)) ?? return .Err("Invalid agents.profiles.$key")
+            if !safety_mode(profile.safety_policy) { return .Err("Invalid agents.profiles.$key.safety_policy") }
+            for action in profile.allowed_destructive_actions {
+                match action {
+                    "archive" | "trash" | "spam" | "move" | "delete_label" | "remove_account" | "unsubscribe" | "redact_activity" | "prune_activity" => ()
+                    _ => return .Err("Invalid action in agents.profiles.$key.allowed_destructive_actions")
+                }
+            }
+            access.profiles.insert(key.clone(),move profile)
+        }
+    }
+    .Ok(move access)
+}
+
+priv fn scoped_source(source:str) -> bool { source=="mcp" || source=="agent" }
+
+priv fn check_declaration(access:Access,source:str) -> Result<(),str> {
+    if scoped_source(source) && !access.profiles.contains(source) {
+        return .Err("$source clients require [agents.profiles.$source] on the daemon host; configure that profile and reconnect")
+    }
+    .Ok(())
+}
+
+priv fn request_effect(cmd:str,req:std.json.Cursor) -> str {
+    let class=access_class(cmd)
+    if class.starts_with("Preview") {
+        if opt(req,"dry_run") || cmd=="ResolveTodoSuggestion" && lower(arg(req,"action"))=="preview" { return "Read" }
+        return class[7..class.len()].clone()
+    }
+    if class!="Conditional" { return move class }
+    match cmd {
+        "RuleTreatment" | "RuleCategories" => {
+            if field_json(req,"preview_token")=="null" { return "Read" }
+            if cmd=="RuleCategories" && opt(req,"delete") { return "Destructive" }
+        }
+        "ExportRecords" => if opt(req,"dry_run") || field_json(req,"attachments_dir")=="null" { return "Read" }
+        "GetReadingEdition" => if !opt(req,"mark_visit") { return "Read" }
+        "GetThreadGists" => if !opt(req,"generate") { return "Read" }
+        "RemoteAuthority" => return "Admin"
+        _ => return "Unknown"
+    }
+    "Mutate"
+}
+
+priv fn mutation_part(req:std.json.Cursor) -> std.json.Cursor {
+    if arg(req,"mutation").is_empty() { return child_json(req,"mutation") }
+    req
+}
+
+priv fn destructive_effect(cmd:str,req:std.json.Cursor) -> str {
+    match cmd {
+        "Mutation" | "StartMutationJob" | "StartSelectionJob" | "SubmitArchive" => {
+            let action=mutation_part(req)
+            match arg(action,"mutation") {
+                "Archive" | "ReadAndArchive" => "archive"
+                "Route" => if opt(action,"archive") { "archive" } else { "move" }
+                "Trash" => "trash"
+                "Spam" => "spam"
+                "Move" => "move"
+                _ => ""
+            }
+        }
+        "DeleteLabel" => "delete_label"
+        "RemoveAccountConfig" => "remove_account"
+        "Unsubscribe" | "UnsubscribePurge" | "CommitUnsubscribePreview" => "unsubscribe"
+        "SweepPlace" | "SetModeDone" | "LetGoDigest" => "archive"
+        "RedactActivity" => "redact_activity"
+        "PruneActivity" => "prune_activity"
+        _ => ""
+    }
+}
+
+priv fn request_label(cmd:str,req:std.json.Cursor) -> str {
+    let original=if cmd=="Mutation" { arg(mutation_part(req),"mutation") } else { cmd.clone() }
+    let label=""
+    for c in original.chars() {
+        if c>='A' && c<='Z' && !label.is_empty() { label.push("_") }
+        std.text.push_char(mut label,c)
+    }
+    label=lower(label).replace("cal_dav","caldav")
+    if cmd=="Mutation" { return "mutation.$label" }
+    match cmd {
+        "GetAttachmentTransferMetadata" => "attachment_transfer_metadata"
+        "GetRecoveryStatus" => "recovery_status"
+        "ActivateRecovery" => "recovery_activate"
+        "PrepareRecoveredDraft" => "recovery_prepare_draft"
+        "GetArchiveWorkspace" => "archive_workspace"
+        "PreviewArchive" => "archive_preview"
+        "SubmitArchive" => "archive_submit"
+        "GetArchiveOperation" => "archive_outcome"
+        "GetRemoteReady" => "remote_ready"
+        _ => move label
+    }
+}
+
+priv fn permitted(policy:str,effect:str) -> bool {
+    policy=="full" || effect=="Read" || effect=="DraftOnly" && (policy=="draft-only" || policy=="restricted")
+}
+
+priv fn authorize_request(e:Engine,req:std.json.Cursor,source:str) -> Result<(),str> needs { Platform } {
+    if e.cfg.access.general=="full" && !scoped_source(source) { return .Ok(()) }
+    let cmd=arg(req,"cmd")
+    let effect=request_effect(cmd,req)
+    let label=request_label(cmd,req)
+    if !permitted(e.cfg.access.general,effect) {
+        return .Err("Request `$label` rejected by ${e.cfg.access.general} safety policy")
+    }
+    if !scoped_source(source) { return .Ok(()) }
+    let profile=e.cfg.access.profiles.lookup(source) ?? return .Err("$source IPC requests require a configured profile")
+    if cmd.contains("Assistant") { return .Err("$source clients can't drive the in-app assistant. Call mxr's tools directly.") }
+    let rejection="Request `$label` rejected by $source profile"
+    if effect=="Unknown" || !permitted(profile.safety_policy,effect) { return .Err("$rejection safety policy") }
+    if effect=="Send" && !profile.allow_send { return .Err("$rejection send gate") }
+    if !profile.allow_destructive && (effect=="Mutate" || effect=="Destructive" || effect=="Admin") { return .Err("$rejection destructive gate") }
+    if effect!="Read" && !profile.allowed_destructive_actions.is_empty() {
+        let action=destructive_effect(cmd,req)
+        if !action.is_empty() && !profile.allowed_destructive_actions.contains(action) { return .Err("$rejection destructive-action allowlist") }
+    }
+    check_accounts(e,profile,cmd,req,"$rejection account allowlist")
+}
+
+test "read and draft policies distinguish previews, changes and sends" {
+    let preview=std.json.Cursor.new(r#"{"dry_run":true}"#)
+    let submit=std.json.Cursor.new(r#"{"dry_run":false}"#)
+    assert request_effect("RespondInvite",preview)=="Read"
+    assert request_effect("RespondInvite",submit)=="Send"
+    assert request_effect("Mutation",preview)=="Destructive"
+    assert !permitted("read-only",request_effect("SaveDraft",preview))
+    assert permitted("restricted",request_effect("SaveDraft",preview))
+    assert !permitted("draft-only",request_effect("SendStoredDraft",submit))
+}

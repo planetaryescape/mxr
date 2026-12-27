@@ -1,0 +1,90 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct UpdateItem {
+    id:str
+    account:str
+    thread:str
+    email:str
+    at:i64
+    reason:str
+    corrected:u64
+    opened:u64
+    pinned:u64
+    filed:i64
+    breakthrough:u64
+    importance:str
+    parcel:u64
+    setting:str
+    streak:i64
+    suggested:i64
+    todo:str
+    fact:UpdateFact
+    signal:str=""
+    delta:Option<NumberDelta> = .None
+}
+
+priv fn update_cache(db:Store,book:Lexicon,ids:Vec<str>) -> Result<(),str> needs { Platform } {
+    for id in ids {
+        let m=db.message(id)?
+        let received=db.one("SELECT received FROM arrivals WHERE id=?",[id.clone()])? ?? ""
+        let ts=Platform.date(m.date)
+        let fact=update_fact(book,m,db.mail(id)?,std.num.parse_i64(received) ?? ts)?
+        db.exec("INSERT OR REPLACE INTO update_facts(message,account,ts,source,template,fact) VALUES(?,?,?,?,?,?)",
+            [id.clone(),m.account_id.clone(),"$ts",fact.key.clone(),fact.template.clone(),std.json.encode(fact)])?
+    }
+    .Ok(())
+}
+
+priv fn collect_updates(e:Engine,account:str) -> Result<(),str> needs { Platform } {
+    let db=e.db
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS digest_mail(id TEXT PRIMARY KEY,account TEXT NOT NULL,email TEXT NOT NULL,ts INTEGER NOT NULL)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS digest_history(id TEXT PRIMARY KEY)",[])?
+    db.exec("DELETE FROM digest_mail",[])?
+    db.exec("DELETE FROM digest_history",[])?
+    db.exec("INSERT INTO digest_mail SELECT m.id,m.account,m.email,m.ts FROM open_modes m WHERE mode='updates' AND (?1='' OR account=?1) AND NOT EXISTS (SELECT 1 FROM mode_done d WHERE d.account=m.account AND d.thread=m.thread AND d.mode='updates' AND (m.ts<d.through OR m.ts=d.through AND m.id IN (SELECT value FROM json_each(d.ids))))",[account.clone()])?
+    db.exec("INSERT INTO digest_history SELECT id FROM digest_mail",[])?
+    db.exec("WITH senders AS (SELECT DISTINCT email,account,min(ts) OVER (PARTITION BY account)-31536000 AS since FROM digest_mail) INSERT OR IGNORE INTO digest_history SELECT m.id FROM senders s CROSS JOIN correspondence m ON m.id IN (SELECT c.id FROM mail_catalog c JOIN messages r ON r.id=c.id WHERE lower(c.sender)=s.email AND r.account=s.account AND c.ts>=s.since AND (json_extract(r.envelope,'$.flags') & 48)=0 AND NOT EXISTS(SELECT 1 FROM message_labels WHERE message=r.id AND label IN ('SPAM','TRASH')) ORDER BY c.ts DESC,c.id DESC LIMIT 20) WHERE m.outbound=0",[])?
+    let missing=db.query("SELECT h.id FROM digest_history h LEFT JOIN update_facts f ON f.message=h.id WHERE f.message IS NULL",[])?
+    if missing.is_empty() { return .Ok(()) }
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(update_cache(db,e.codes,missing))
+}
+
+priv fn score_update(db:Store,mut item:UpdateItem,cut:DigestCut) -> Result<(),str> needs { Platform } {
+    let prior=db.one("SELECT json_object('at',f.ts,'numbers',json_extract(f.fact,'$.numbers')) FROM update_facts f JOIN digest_history h ON h.id=f.message WHERE f.account=? AND f.source=? AND f.template=? AND (f.ts,f.message)<(CAST(? AS INTEGER),?) ORDER BY f.ts DESC,f.message DESC LIMIT 1",
+        [item.account.clone(),item.fact.key.clone(),item.fact.template.clone(),"${item.at}",item.id.clone()])?
+    let signal=item.fact.signal.clone()
+    if prior is .Some(row) {
+        let c=std.json.Cursor.new(row)
+        let old=std.json.decode<Vec<QuotedNumber>>(field_json(c,"numbers")) ?? return .Err("Invalid number history")
+        let at=c.i64_or("at",0) ?? return .Err("Invalid date in update history")
+        item.delta=number_delta(item.fact.numbers,old,item.at,at)?
+        if signal.is_empty() {
+            signal=if item.delta is .Some(delta) && delta.change!=0.0 { "changed" } else { "routine" }
+        }
+    } else if signal.is_empty() {
+        let known=db.one("SELECT f.message FROM update_facts f JOIN digest_history h ON h.id=f.message WHERE f.account=? AND f.source=? AND (f.ts,f.message)<(CAST(? AS INTEGER),?) LIMIT 1",
+            [item.account.clone(),item.fact.key.clone(),"${item.at}",item.id.clone()])?
+        signal=if known is .Some { "changed" } else { "new_source" }
+    }
+    if item.breakthrough!=0 { signal="needs_you" }
+    if (signal=="new_source" || signal=="changed") && item.at<=cut.previous { signal="routine" }
+    item.signal=move signal
+    .Ok(())
+}
+
+priv fn digest_items(mut e:Engine,account:str,cut:DigestCut) -> Result<Vec<UpdateItem>,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_todos(mut e,account)?
+    refresh_released(e,account)?
+    if e.codes.names.is_empty() { e.codes=code_book() }
+    collect_updates(e,account)?
+    let rows=e.db.query("SELECT json_object('id',m.id,'account',m.account,'thread',m.thread,'email',m.email,'at',m.ts,'reason',coalesce(m.why,''),'corrected',m.home='updates' AND m.rule IN ('decision','moved','custom_rule'),'opened',m.flags & 1,'pinned',m.pinned,'filed',coalesce(m.filed,0),'breakthrough',m.breakthrough,'importance',coalesce(i.detail,''),'parcel',m.parcel,'setting',coalesce(s.setting,'every_digest'),'streak',coalesce(s.streak,0),'suggested',coalesce(s.suggested,0),'todo',coalesce((SELECT id FROM todos t WHERE t.account=m.account AND t.thread=m.thread AND state='open' ORDER BY changed,id LIMIT 1),''),'fact',json(f.fact),'signal','','delta',NULL) FROM digest_mail h JOIN mode_candidates m ON m.id=h.id AND mode='updates' JOIN update_facts f ON f.message=m.id LEFT JOIN source_settings s ON s.account=m.account AND s.source=f.source LEFT JOIN mail_importance i ON i.message=m.id ORDER BY m.ts DESC,m.seq DESC",[])?
+    let items:Vec<UpdateItem> = []
+    for row in rows {
+        let item=std.json.decode<UpdateItem>(row) ?? return .Err("Cannot decode digest item")
+        if item.parcel==0 { score_update(e.db,mut item,cut)? }
+        items.push(move item)
+    }
+    .Ok(move items)
+}

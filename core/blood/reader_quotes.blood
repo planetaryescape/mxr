@@ -1,0 +1,117 @@
+namespace mxr
+
+priv const READ_WROTE:str=r"(?i)^\s*(?:>\s*)*on\s.+\bwrote:\s*$"
+priv const READ_ORIGINAL:str=r"(?i)^\s*-{2,}\s*(original message|reply message)\s*-{2,}\s*$"
+priv const READ_FORWARD:str=r"(?i)^\s*(?:-{2,}\s*forwarded message\s*-{2,}|begin forwarded message:)\s*$"
+priv const READ_FOLLOW:str=r"(?i)^\s*\*?(sent|date|to|subject|cc):\*?\s"
+
+@derive(std.Json)
+priv struct PriorLetter {
+    id:str=""
+    body:str=""
+    same:bool=false
+}
+
+priv fn strong_header(lines:Vec<str>,i:u64) -> Result<bool,str> needs { Platform } {
+    let line=lines[i]
+    if matching(READ_ORIGINAL,line)? { return .Ok(true) }
+    if matching(READ_WROTE,line)? {
+        for j in i+1..lines.len() {
+            if !lines[j].trim().is_empty() { return .Ok(!lines[j].trim_start().starts_with(">")) }
+        }
+        return .Ok(true)
+    }
+    if !matching(r"(?i)^\s*\*?from:\*?\s+\S",line)? { return .Ok(false) }
+    let n=0u64
+    for j in i+1..std.num.min(i+5,lines.len()) {
+        if matching(READ_FOLLOW,lines[j])? { n+=1 }
+    }
+    .Ok(n>=2)
+}
+
+priv fn four_terms(words:Vec<str>,i:u64) -> str {
+    "${words[i]} ${words[i+1]} ${words[i+2]} ${words[i+3]}"
+}
+
+priv fn earlier_lines(lines:Vec<str>,earlier:Vec<PriorLetter>) -> Result<u64,str> needs { Platform } {
+    if earlier.is_empty() { return .Ok(lines.len()) }
+    let sets:Set<str> = Set.new()
+    for message in earlier {
+        let items=word_parts(std.text.lower(message.body),true)
+        if items.len()>=4 {
+            for i in 0..items.len()-3 { let _=sets.insert(four_terms(items,i)) }
+        }
+        for line in message.body.lines() {
+            let words=word_parts(std.text.lower(line),true)
+            if words.len()>0 && words.len()<4 { let _=sets.insert(std.text.join(words," ")) }
+        }
+    }
+    let header=false
+    let cut=lines.len()
+    let i=cut
+    let matches=0u64
+    let misses=0u64
+    while i>0 {
+        i-=1
+        let line=lines[i]
+        if line.trim().is_empty() { continue }
+        if matching(READ_WROTE,line)? || matching(READ_ORIGINAL,line)? || matching(READ_FOLLOW,line)? {
+            header=true
+            cut=i
+            misses=0
+            continue
+        }
+        let words=word_parts(std.text.lower(line),true)
+        if words.len()<4 {
+            if sets.contains(std.text.join(words," ")) { continue }
+        } else {
+            let hits=0u64
+            for j in 0..words.len()-3 {
+                if sets.contains(four_terms(words,j)) { hits+=1 }
+            }
+            if hits*5>=(words.len()-3)*3 { matches+=1; misses=0; cut=i; continue }
+        }
+        misses+=1
+        if misses>=2 { break }
+    }
+    .Ok(if matches>=2 || header && matches>=1 { cut } else { lines.len() })
+}
+
+priv fn earlier_tail(lines:Vec<str>,end:u64,earlier:Vec<PriorLetter>) -> u64 {
+    let tails:Set<str> = Set.new()
+    for message in earlier {
+        if !message.same { continue }
+        let forms=message.body.split("\n")
+        let i=forms.len()
+        let n=0u64
+        while i>0 && n<8 {
+            i-=1
+            if forms[i].trim().is_empty() { continue }
+            n+=1
+            let _=tails.insert(std.text.lower(forms[i].trim()))
+        }
+    }
+    if tails.is_empty() { return end }
+    let n=0u64
+    let contact=false
+    let cut=end
+    let i=end
+    while i>0 {
+        i-=1
+        if lines[i].trim().is_empty() { continue }
+        if !tails.contains(std.text.lower(lines[i].trim())) {
+            if n>=3 || n>=2 && contact { return cut }
+            break
+        }
+        n+=1
+        if contains_any(lines[i],["@","http","www."]) { contact=true }
+        cut=i
+    }
+    end
+}
+
+priv const READ_BOILERPLATE:str=r"(?i)this (email|message|communication) is confidential|if you (have )?received this (email|message) in error|^DISCLAIMER|this (email|message) (and any attachments )?(is|are) intended (only |solely )?for|please consider the environment before printing|any (views|opinions) expressed .* are (solely |those of )|privileged and confidential|if you are not the intended recipient"
+
+priv const READ_TRACKING:str=r"(?i)view (this )?(email |message )?in (your )?browser|update your preferences|manage (your )?(email )?preferences|you (are )?receiving this (because|email)|to stop receiving these|click here to unsubscribe|no longer wish to receive|©\s*\d{4}|all rights reserved"
+
+priv const READ_SIGNATURES:str=r"(?i)^sent from (my )?(iphone|ipad|android|galaxy|samsung|outlook|mail)"

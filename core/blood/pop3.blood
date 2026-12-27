@@ -1,0 +1,121 @@
+namespace mxr
+
+priv struct PopItem {
+    number: u64
+    uid: str
+}
+
+priv fn pop_ok(mut s: Stream) -> Result<(),str> needs { Platform } {
+    let response = s.line()?
+    if response == "+OK" || response.starts_with("+OK ") { return .Ok(()) }
+    if response.starts_with("-ERR") { return .Err("POP3 rejected the request") }
+    .Err("Malformed POP3 response")
+}
+
+priv fn pop_command(mut s: Stream, text: str) -> Result<(),str> needs { Platform } {
+    s.write_line(text)?
+    pop_ok(mut s)
+}
+
+priv fn pop_list(mut s: Stream, endpoint: Endpoint) -> Result<Vec<PopItem>,str> needs { Platform } {
+    pop_ok(mut s)?
+    if endpoint.tls == "starttls" {
+        pop_command(mut s,"STLS")?
+        s.upgrade(endpoint.host,endpoint.pin)?
+    }
+    if endpoint.auth && endpoint.password.is_empty() { return .Err("Missing POP3 credentials") }
+    if endpoint.username.is_empty() || !header_safe(endpoint.username) || !header_safe(endpoint.password) { return .Err("Invalid POP3 credentials") }
+    pop_command(mut s,"USER ${endpoint.username}")?
+    pop_command(mut s,"PASS ${endpoint.password}")?
+    pop_command(mut s,"UIDL")?
+    let ids: Set<str> = Set.new()
+    let numbers: Set<u64> = Set.new()
+    let items: Vec<PopItem> = []
+    loop {
+        let line = s.line()?
+        if line == "." { return .Ok(move items) }
+        let fields = line.split_whitespace()
+        if fields.len() != 2 || fields[1].len() > 70 || !header_safe(fields[1]) || !std.bytes.is_ascii(fields[1]) { return .Err("Invalid POP3 UIDL") }
+        let n = number(fields[0])
+        if n == 0 || !numbers.insert(n) || !ids.insert(fields[1].clone()) { return .Err("Invalid or duplicate POP3 identifier") }
+        items.push(PopItem { number: n, uid: fields[1].clone() })
+        if items.len() > 1000000 { return .Err("Too many POP3 messages") }
+    }
+}
+
+priv fn pop_read(mut s: Stream, n: u64) -> Result<Vec<u8>,str> needs { Platform } {
+    pop_command(mut s,"RETR $n")?
+    pop_data(mut s)
+}
+
+priv fn pop_data(mut s: Stream) -> Result<Vec<u8>,str> needs { Platform } {
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let line = s.line_bytes()?
+        if line.len() == 1 && line[0] == '.' { break }
+        if bytes.len() + line.len() + 2 > MESSAGE_LIMIT { return .Err("POP3 message exceeds 64 MiB") }
+        let first: u64 = if !line.is_empty() && line[0] == '.' { 1 } else { 0 }
+        bytes.push_bytes(line.view_of()[first..line.len()])
+        bytes.push_str("\r\n")
+    }
+    .Ok(std.bytes.Bytes.into_vec(move bytes))
+}
+
+priv fn pop_delete(account: Account, ids: Vec<str>) -> Result<(),str> needs { Platform } {
+    if ids.is_empty() { return .Ok(()) }
+    let uids: Set<str> = Set.new()
+    for uid in ids { let _ = uids.insert(uid.clone()) }
+    let s = account.sync.open()?
+    defer s.close()
+    let list = pop_list(mut s,account.sync)?
+    for item in list {
+        if uids.contains(item.uid) { pop_command(mut s,"DELE ${item.number}")? }
+    }
+    pop_command(mut s,"QUIT")
+}
+
+priv fn fetch_pop(db: Store, account: Account) -> Result<Snapshot,str> needs { Platform } {
+    let s = account.sync.open()?
+    defer s.close()
+    let list = pop_list(mut s,account.sync)?
+    let loaded: Set<str> = Set.new()
+    let existing = db.query("SELECT json_extract(envelope,'$.uid') FROM messages WHERE account=?",[account.id.clone()])?
+    for uid in existing { let _ = loaded.insert(uid.clone()) }
+    let result = Snapshot {
+        partial: true
+        folders: [
+            Folder { name: "INBOX", role: "inbox" }
+            Folder { name: "Archive", role: "archive" }
+            Folder { name: "Trash", role: "trash" }
+            Folder { name: "Spam", role: "spam" }
+            Folder { name: "Sent", role: "sent" }
+        ]
+    }
+    for item in list {
+        if !account.sync.leave_on_server { result.discard_after_commit.push(item.uid.clone()) }
+        if loaded.contains(item.uid) { continue }
+        let bytes = pop_read(mut s,item.number)?
+        result.items.push(Incoming {
+            folder: "INBOX"
+            key: item.uid.clone()
+            uid: item.uid.clone()
+            raw: move bytes
+        })
+    }
+    pop_command(mut s,"QUIT")?
+    .Ok(move result)
+}
+
+priv fn pop_change(db: Store, account: Account, before: Envelope, after: Envelope, change: Change) -> Result<(),str> needs { Platform } {
+    if change.action == "trash" { pop_delete(account,[before.uid.clone()])? }
+    db.save_envelope(after)
+}
+
+test "POP3 dot unstuffing preserves literal dots and leaves the next response" {
+    provide { Platform } {
+        let s = Stream { fd: -1 }
+        s.buffer.push_str("..\r\n...a\r\n\r\n.\r\n+OK next\r\n")
+        assert pop_data(mut s) is .Ok(bytes) && std.text.from_utf8_lossy(bytes.view_of()) == ".\r\n..a\r\n\r\n"
+        assert pop_ok(mut s) is .Ok
+    }
+}

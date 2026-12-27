@@ -1,0 +1,35 @@
+namespace mxr
+
+priv fn owed_data(row:DeskRow) -> str needs { Platform } {
+    let pace=desk_pace(row).to_f64()
+    let fields:Vec<str> = [field("thread_id",row.thread),field("latest_inbound_msg_id",row.id),field("from_email",row.email),field("subject",row.subject),field("latest_inbound_at",format_date(row.since,0)),"\"waiting_days\":${std.json.encode(row.age.to_f64()/86400.0)}","\"expected_days\":${std.json.encode(pace/86400.0)}","\"overdue_score\":${std.json.encode(row.age.to_f64()/pace)}",field("account_id",row.account)]
+    add_text(mut fields,"from_name",row.name)
+    if row.samples>=2 { fields.push("\"usual_seconds\":${row.usual}") }
+    object(fields)
+}
+
+priv fn raw_owed(db:Store,account:str,since:i64,until:i64,limit:u64,now:i64) -> Result<Vec<str>,str> needs { Platform } {
+    let latest="SELECT thread,max(ts) AS last FROM mail_facts WHERE account=?1 AND outbound=0 GROUP BY thread HAVING max(ts) BETWEEN CAST(?2 AS INTEGER) AND CAST(?3 AS INTEGER)"
+    let pace="max(0.5,coalesce(nullif(c.cadence,0)/86400.0,(SELECT avg(cadence)/86400.0 FROM known_contacts WHERE account=?1),7.0))"
+    let ranked="SELECT f.*,m.rowid AS seq,$pace AS expected,(CAST(?4 AS INTEGER)-f.ts)/86400.0 AS age FROM latest l JOIN mail_facts f ON f.thread=l.thread AND f.ts=l.last AND f.account=?1 AND f.outbound=0 JOIN messages m ON m.id=f.id LEFT JOIN known_contacts c ON c.account=f.account AND c.email=f.sender LEFT JOIN sender_choices s ON s.account=f.account AND s.sender=f.sender WHERE coalesce(c.list_id,'')='' AND coalesce(s.choice,'')!='screened_out' AND NOT EXISTS(SELECT 1 FROM mail_facts r WHERE r.account=?1 AND r.thread=l.thread AND r.outbound=1 AND r.ts>l.last)"
+    let row="json_object('thread_id',thread,'latest_inbound_msg_id',id,'from_email',sender,'subject',subject,'latest_inbound_at',strftime('%Y-%m-%dT%H:%M:%SZ',ts,'unixepoch'),'waiting_days',age,'expected_days',expected,'overdue_score',age/expected,'account_id',account)"
+    db.query("WITH latest AS ($latest),ranked AS ($ranked) SELECT json_patch($row,json_object('from_name',display)) FROM ranked ORDER BY age/expected DESC,ts DESC,thread,seq LIMIT $limit",[account.clone(),"$since","$until","$now"])
+}
+
+priv fn owed_replies(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let owner=if account.is_empty() && e.cfg.accounts.len()==1 { e.cfg.accounts[0].id.clone() } else { account.clone() }
+    if owner.is_empty() { return .Err("Choose an account") }
+    let limit=numeric(req,"limit",50)
+    let now=Platform.seconds()
+    let since=now-std.num.min(4294967295u64,numeric(req,"within_days",4294967295)).to_i64()*86400
+    let until=now-std.num.min(4294967295u64,numeric(req,"older_than_days",0)).to_i64()*86400
+    if opt(req,"all") { return .Ok(payload("OwedReplies","rows",array(raw_owed(e.db,owner,since,until,limit,now)?))) }
+    let d=compose_desk(mut e,owner,now)?
+    let rows:Vec<str> = []
+    for r in d.owed {
+        if rows.len()>=limit { break }
+        if r.since<since || r.since>until && field_json(req,"older_than_days")!="null" { continue }
+        rows.push(owed_data(r))
+    }
+    .Ok(data("OwedReplies","\"rows\":${array(rows)},\"people\":${desk_split(d)}"))
+}

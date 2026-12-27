@@ -1,0 +1,84 @@
+namespace mxr
+
+priv fn comma_values(o:Options,option:str) -> Result<Vec<str>,str> {
+    let items:Vec<str> = []
+    if !o.values.contains(option) { return .Ok(move items) }
+    for part in o.get(option).split(",") {
+        let value=part.trim()
+        if value.is_empty() { return .Err("Expected nonempty $option values") }
+        items.push(move value)
+    }
+    .Ok(move items)
+}
+
+priv fn category_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1)
+    let target=o.word(2)
+    let format=o.get("--format")
+    let dry=o.flags.contains("--dry-run")
+    let args:Vec<str> = ["\"dry_run\":$dry"]
+    if o.values.contains("--account") { args.push(field("account_id",o.get("--account"))) }
+    let token=o.get("--preview-token")
+    let cmd=match action {
+        "" | "list" => "ListCategories"
+        "why" => {
+            args.push(field("message_id",target))
+            args.push(field("category_id",o.word(3)))
+            "ExplainCategoryMembership"
+        }
+        "show" => {
+            args.push(field("category_id",target))
+            args.push("\"limit\":${options_limit(o)?}")
+            args.push("\"offset\":${option_number(o,"--offset",0,4294967295)?}")
+            "ListCategoryMessages"
+        }
+        "create" | "rename" => {
+            let rename=action=="rename"
+            let name=if rename { o.word(3) } else { target.clone() }
+            if rename { args.push(field("category_id",target)) }
+            args.push(field(if rename && !dry { "new_name" } else { "name" },name))
+            if dry { "PreviewCategoryName" } else if rename { "RenameCategory" } else { "CreateCategory" }
+        }
+        "assign" => {
+            if !token.is_empty() {
+                if o.values.contains("--message-ids") || o.values.contains("--add") || o.values.contains("--remove") { return .Err("Apply the preview token without a new selection") }
+                args.push(field("preview_token",token))
+                "ApplyCategoryMembership"
+            } else {
+                args.push("\"message_ids\":${std.json.encode(comma_values(o,"--message-ids")?)}")
+                args.push("\"add_category_ids\":${std.json.encode(comma_values(o,"--add")?)}")
+                args.push("\"remove_category_ids\":${std.json.encode(comma_values(o,"--remove")?)}")
+                "PreviewCategoryMembership"
+            }
+        }
+        "delete" => {
+            if token.is_empty() { args.push(field("category_id",target)); "PreviewDeleteCategory" }
+            else {
+                if !target.is_empty() { return .Err("Use only the deletion preview token") }
+                args.push(field("preview_token",token))
+                "DeleteCategory"
+            }
+        }
+        "undo" => { args.push(field("mutation_id",target)); "UndoCategoryMembership" }
+        _ => return .Err("Unknown category action")
+    }
+    let raw=invoke(mut s,cmd,args)?
+    let c=std.json.Cursor.new(raw)
+    match arg(c,"kind") {
+        "Categories" => print_rows(field_json(c,"categories"),format)
+        "CategoryMessages" => {
+            let items=field_json(c,"envelopes")
+            if format=="json" { return output(object(["\"envelopes\":$items","\"total\":${field_json(c,"total")}","\"has_more\":${opt(c,"has_more")}"])) }
+            print_rows(items,format)
+        }
+        _ => output(raw)
+    }
+}
+
+test "Category name uniqueness uses compatibility normalization and full case folding" {
+    provide { Platform } {
+        assert normalized("Ｆｉｎａｎｃｅ",false) is .Ok("Finance")
+        assert normalized("Straße",true) is .Ok("strasse")
+        assert normalized("Cafe\u{301}",true) is .Ok("café")
+    }
+}

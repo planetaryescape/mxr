@@ -1,0 +1,70 @@
+namespace mxr
+
+priv fn product_words(text:str) -> Result<Vec<str>,str> needs { Platform } {
+    let out:Vec<str> = []
+    for (start,end) in match_ranges(r"[\p{L}\p{N}][\p{L}\p{N}+&'.]*",text,text.len())? {
+        let stop=end
+        while stop>start && (text.byte(stop-1)=='.' || text.byte(stop-1)==39) { stop-=1 }
+        if start<stop { out.push(text[start..stop].clone()) }
+    }
+    .Ok(move out)
+}
+
+priv fn billing_product(title:str,issuer:str) -> Result<str,str> needs { Platform } {
+    let ignored="a an and account annual annually available been bill billing charge charged confirmation confirmed dated due for from has id inv is invoice invoices membership month monthly new no number of on order paid payment payments plan processed purchase quarterly ready receipt receipts ref reference renewal renewed renews statement subscription subscriptions thank thanks the to week weekly year yearly you your mon monday tue tues tuesday wed wednesday thu thurs thursday fri friday sat saturday sun sunday".split_whitespace()
+    let company=product_words(std.text.lower(issuer))?
+    let parts:Vec<str> = []
+    for word in product_words(title)? {
+        let key=std.text.lower(word)
+        if ignored.contains(key) || month_number(key)>0 || company.contains(key) { continue }
+        let digits=0u64
+        let letters=0u64
+        for c in key.chars() {
+            if c>=48 && c<=57 { digits+=1 }
+            if std.text.is_alphabetic(c) { letters+=1 }
+        }
+        let ordinal=key.ends_with("st") || key.ends_with("nd") || key.ends_with("rd") || key.ends_with("th")
+        if digits>0 && (letters==0 || digits>=4 || (letters<=2 && ordinal)) { continue }
+        parts.push(word.clone())
+    }
+    .Ok(std.text.join(parts," "))
+}
+
+priv fn subscription_cancelled(subject:str) -> Result<bool,str> needs { Platform } {
+    let yes=r"(?i)\bcancell?ation (?:confirmed|confirmation|complete)\b|\byou(?:'ve| have) cancell?ed\b|\bsorry to see you go\b|\bwe'?ve cancell?ed your\b|\b(?:subscription|membership|plan|trial)\b[^.]{0,40}\b(?:has been |was |is )?(?:cancell?ed|ended|has ended|terminated)\b"
+    let no=r"(?i)\bwill be\b|\bunless\b|\bfail|\bdeclin|\bupdate your payment\b|\baction required\b|\babout to\b|\bsoon\b|\breminder\b|\bundo\b|\bbooking\b|\breservation\b|\border\b|\b(?:not|never)\b[^.]{0,40}\b(?:cancell?ed|ended|terminated)\b"
+    .Ok(matching(yes,subject)? && !matching(no,subject)?)
+}
+
+priv fn cycle_day(at:i64) -> Result<i64,str> needs { Platform } {
+    if at%86400==43200 || at%86400== -43200 { return .Ok(date_days(at)) }
+    .Ok(date_days(local_time(at)?))
+}
+
+priv fn next_charge_day(c:Cycle,day:i64,n:i64) -> i64 {
+    if c.months==0 { return day+7*n }
+    let next=std.time.add_months_checked(std.time.civil_from_days(day),n*c.months) ?? return day
+    std.time.days_from_civil(next)
+}
+
+priv fn charge_date(day:i64) -> str needs { Platform } {
+    let at=day*86400+43200
+    "${format_date(at,12).trim()} ${first_chars(format_date(at,11),4)}"
+}
+
+priv fn charge_month(day:i64) -> str needs { Platform } {
+    pair(charge_date(day)," ").1.clone()
+}
+
+test "a cancellation must end a subscription in the same sentence" {
+    provide { Platform } {
+        assert subscription_cancelled("Your subscription aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ended") is .Ok(true)
+        assert subscription_cancelled("Your subscription aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ended") is .Ok(false)
+        assert subscription_cancelled("Your subscription. Ended today") is .Ok(false)
+        assert subscription_cancelled("Subscription not yet cancelled") is .Ok(false)
+        assert subscription_cancelled("Subscription ended. Never renew again") is .Ok(true)
+        assert subscription_cancelled("Your subscription will be cancelled unless you pay") is .Ok(false)
+        assert subscription_cancelled("Cancellation confirmed for your order") is .Ok(false)
+        assert billing_product("Your Orbit Studio Pro receipt dated 19th Dec 2026","Orbit") is .Ok("Studio Pro")
+    }
+}

@@ -1,0 +1,191 @@
+namespace mxr
+
+priv service MailSyncProvider {
+    fn probe(a: Account) -> Result<(),str>
+    fn synchronize(db: Store, a: Account, i: u64) -> Result<Option<Watch>,str>
+    fn apply(db: Store, account: Account, before: Envelope, after: Envelope, change: Change, mutation_id: str) -> Result<(),str>
+    fn label(db: Store, account: Account, cmd: str, name: str, target: str) -> Result<(),str>
+}
+
+priv layer MailSyncProvider.Live: MailSyncProvider needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    fn probe(a: Account) -> Result<(),str> {
+        match a.sync.kind {
+            "fake" | "none" => .Ok(())
+            "imap" => {
+                let session=Imap.open(a.sync)?
+                defer session.close()
+                let _=session.folders()?
+                .Ok(())
+            }
+            "pop3" => {
+                let s=a.sync.open()?
+                defer s.close()
+                let _=pop_list(mut s,a.sync)?
+                pop_command(mut s,"QUIT")
+            }
+            "gmail" => { let _=gmail_profile(a)?; .Ok(()) }
+            "jmap" => { let _=jmap_session(a.sync)?; .Ok(()) }
+            _ => .Err("Account authorization is required")
+        }
+    }
+
+    fn synchronize(db: Store, a: Account, i: u64) -> Result<Option<Watch>,str> {
+        if a.sync.kind=="none" { return .Ok(.None) }
+        if a.sync.kind == "fake" { fake_sync(db,a)?; return .Ok(.None) }
+        let snapshot = pull(db,a)?
+        db.apply(a,snapshot)?
+        if a.sync.kind == "pop3" { pop_delete(a,snapshot.discard_after_commit)? }
+        if a.sync.kind == "imap" && start_watch(a,i) is .Ok(watch) { return .Ok(.Some(move watch)) }
+        .Ok(.None)
+    }
+
+    fn apply(db: Store, account: Account, before: Envelope, after: Envelope, change: Change, mutation_id: str) -> Result<(),str> {
+        match account.sync.kind {
+            "fake" => fake_change(db,before,after,mutation_id)
+            "pop3" => pop_change(db,account,before,after,change)
+            "gmail" => gmail_mutate(account,before,after)
+            "jmap" => jmap_mutate(account,before,after)
+            "imap" => imap_mutate(account,before,after,change)
+            _ => .Err("${account.sync.kind} does not support ${change.action}")
+        }
+    }
+
+    fn label(db: Store, account: Account, cmd: str, name: str, target: str) -> Result<(),str> {
+        match account.sync.kind {
+            "gmail" => gmail_folder(db,account,cmd,name,target)
+            "imap" => imap_folder(account,cmd,name,target)
+            "fake" => match cmd {
+                "CreateLabel" => db.exec("INSERT INTO labels(account,name) VALUES(?,?)",[account.id.clone(),name.clone()])
+                "RenameLabel" => db.exec("UPDATE labels SET name=? WHERE account=? AND name=?",[target.clone(),account.id.clone(),name.clone()])
+                "DeleteLabel" => db.exec("DELETE FROM labels WHERE account=? AND name=?",[account.id.clone(),name.clone()])
+                _ => .Err("Unknown label action")
+            }
+            _ => .Err("This provider cannot edit folders")
+        }
+    }
+}
+
+priv struct Delivery {
+    id:str=""
+    thread:str=""
+}
+
+priv service MailSendProvider {
+    fn submit(db: Store,account: Account, draft: Outgoing, list: Vec<str>, mime: str) -> Result<Delivery,str>
+    fn probe(a: Account) -> Result<(),str>
+    fn verify_draft(db: Store, a: Account, d: Outgoing) -> Result<(),str>
+    fn store_draft(db: Store, account: Account, d: Outgoing, mime: str, remove: bool) -> Result<(),str>
+}
+
+priv layer MailSendProvider.Live: MailSendProvider needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    fn probe(a: Account) -> Result<(),str> {
+        match a.send.kind {
+            "fake" | "none" => .Ok(())
+            "smtp" => {
+                let s=a.send.open()?
+                defer s.close()
+                let _=smtp_login(mut s,a.send)?
+                let _=smtp_exchange(mut s,"QUIT",221)?
+                .Ok(())
+            }
+            "gmail" => { let _=gmail_profile(a)?; .Ok(()) }
+            "jmap" => { let _=jmap_session(a.sync)?; .Ok(()) }
+            _ => .Err("Account authorization is required")
+        }
+    }
+
+    fn verify_draft(db: Store, a: Account, d: Outgoing) -> Result<(),str> {
+        if a.sync.kind=="gmail" { return gmail_remote(db,a,d,remote_draft(db,d.id)?) }
+        if a.sync.kind=="imap" { return check_imap_submission(a,remote_draft(db,d.id)?) }
+        .Ok(())
+    }
+
+    fn submit(db: Store,account: Account, draft: Outgoing, list: Vec<str>, mime: str) -> Result<Delivery,str> {
+        match account.send.kind {
+            "gmail" => return gmail_submit(db,account,draft,mime)
+            "jmap" => jmap_send(account,draft,list,mime)
+            "smtp" => smtp_send(account.send,account.email,list,mime)
+            "fake" => fake_send(draft,mime)
+            _ => return .Err("No supported send provider for this account")
+        }?
+        .Ok(Delivery {})
+    }
+
+    fn store_draft(db: Store, account: Account, d: Outgoing, mime: str, remove: bool) -> Result<(),str> {
+        match account.sync.kind {
+            "gmail" => gmail_store_draft(db,account,d,mime,remove)
+            "imap" => push_imap_draft(db,account,d.id,d.revision,mime,remove)
+            "fake" => {
+                if remove { return db.undefine("fake_drafts",d.id) }
+                db.define("fake_drafts",d.id,std.json.encode(d))?
+                save_remote(db,d.id,RemoteDraft { uid:"fake-draft-${d.id}",revision:d.revision })
+            }
+            _ => if remove { .Ok(()) } else { .Err("Server drafts are unavailable for this account") }
+        }
+    }
+}
+
+priv fn fetch_imap(account: Account) -> Result<Snapshot, str> needs { Platform } {
+    let session = Imap.open(account.sync)?
+    defer session.close()
+    session.snapshot()
+}
+
+priv fn start_watch(account: Account, index: u64) -> Result<Watch, str> needs { Platform } {
+    let session = Imap.open(account.sync)?
+    let started = session.idle()
+    if started is .Err(reason) {
+        session.close()
+        return .Err(reason.clone())
+    }
+    let .Ok(tag) = move started else { session.close(); return .Err("Failed to start IDLE") }
+    .Ok(Watch { stream: session.socket, account: index, tag: move tag })
+}
+
+priv fn pull(db: Store, account: Account) -> Result<Snapshot, str> needs { Platform, std.sys.Env, std.sys.Fs } {
+    match account.sync.kind {
+        "pop3" => fetch_pop(db,account)
+        "gmail" => fetch_gmail(db,account)
+        "jmap" => fetch_jmap(db,account)
+        "imap" => {
+            let first = fetch_imap(account)
+            if first is .Err(why) && (why.contains("closed") || why.contains("timed out")) { return fetch_imap(account) }
+            move first
+        }
+        _ => .Err("Unsupported sync provider ${account.sync.kind}")
+    }
+}
+
+priv fn validate_change(account: Account,before: Envelope,after: Envelope,change: Change) -> Result<(),str> {
+    if account.sync.kind=="imap" { let _=imap_label_targets(before,after,change)? }
+    .Ok(())
+}
+
+priv fn change_provider(db: Store, account: Account, before: Envelope, after: Envelope, change: Change, mutation_id: str) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSyncProvider.Live } { MailSyncProvider.apply(db,live_account(account)?,before,after,change,mutation_id) }
+}
+
+priv fn provider_send(db:Store,account: Account, draft: Outgoing, list: Vec<str>, mime: str) -> Result<Delivery,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSendProvider.Live } { MailSendProvider.submit(db,live_account(account)?,draft,list,mime) }
+}
+
+priv fn verify_server_draft(db: Store, a: Account,d: Outgoing) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSendProvider.Live } { MailSendProvider.verify_draft(db,live_account(a)?,d) }
+}
+
+priv fn server_draft(db: Store, account: Account, d: Outgoing, mime: str, remove: bool) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSendProvider.Live } { MailSendProvider.store_draft(db,live_account(account)?,d,mime,remove) }
+}
+
+priv fn provider_label(db: Store, account: Account, cmd: str, name: str, target: str) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSyncProvider.Live } { MailSyncProvider.label(db,live_account(account)?,cmd,name,target) }
+}
+
+priv fn synchronize(db: Store, account: Account, i: u64) -> Result<Option<Watch>,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    provide { MailSyncProvider.Live } { MailSyncProvider.synchronize(db,live_account(account)?,i) }
+}
+
+priv fn provider_probe(a: Account,send: bool) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    if send { return provide { MailSendProvider.Live } { MailSendProvider.probe(live_account(a)?) } }
+    provide { MailSyncProvider.Live } { MailSyncProvider.probe(live_account(a)?) }
+}

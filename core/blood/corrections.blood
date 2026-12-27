@@ -1,0 +1,129 @@
+namespace mxr
+
+priv struct MailCorrection {
+    account:str
+    scope:str
+    message:str=""
+    sender:str
+    before:str
+    after:str
+    source:str
+    rule:str=""
+    prior:str="{}"
+}
+
+priv fn store_correction(db:Store,c:MailCorrection) -> Result<str,str> needs { Platform } {
+    let sql="INSERT INTO mode_corrections(account,scope,message,sender,before_mode,after_mode,rule,source,created,prior) VALUES(?,?,?,?,?,?,nullif(?,''),?,unixepoch(),?) RETURNING id"
+    let id=db.one(sql,[c.account.clone(),c.scope.clone(),c.message.clone(),c.sender.clone(),c.before.clone(),c.after.clone(),c.rule.clone(),c.source.clone(),c.prior.clone()])? ?? return .Err("Could not save correction")
+    invalidate_assessments(db,c.account)?
+    .Ok(move id)
+}
+
+priv fn correction_query() -> str {
+    "SELECT json_object('id',id,'account_id',account,'scope',scope,'message_id',message,'sender_email',sender,'from_mode',before_mode,'to_mode',after_mode,'rule',rule,'source',source,'created_at',strftime('%FT%TZ',created,'unixepoch'),'undone_at',strftime('%FT%TZ',undone,'unixepoch'),'prior',json(prior)) FROM mode_corrections"
+}
+
+priv fn list_corrections(db:Store,account:str,n:u64) -> Result<str,str> needs { Platform } {
+    let rows:Vec<str> = []
+    let limit=std.num.max(1u64,std.num.min(1000u64,n))
+    for raw in db.query("${correction_query()} WHERE ?1='' OR account=?1 ORDER BY id DESC LIMIT $limit",[account.clone()])? {
+        let c=std.json.Cursor.new(raw)
+        let fields:Vec<str> = ["\"id\":${numeric(c,"id",0)}"]
+        for key in ["account_id","scope","message_id","sender_email","from_mode","to_mode","rule","source","created_at","undone_at"] { add_text(mut fields,key,arg(c,key)) }
+        rows.push(object(fields))
+    }
+    .Ok(payload("Corrections","corrections",array(rows)))
+}
+
+priv fn previous_sender(db:Store,account:str,sender:str) -> Result<str,str> needs { Platform } {
+    let decision="SELECT choice FROM sender_choices WHERE account=?1 AND sender=?2"
+    let stamp="SELECT decided FROM sender_choices WHERE account=?1 AND sender=?2"
+    let route="SELECT label FROM sender_routes WHERE account=?1 AND sender=?2"
+    let moves="SELECT json_group_array(json_array(message,mode,changed)) FROM mail_moves x JOIN mail_facts m ON m.id=x.message WHERE m.account=?1 AND lower(m.sender)=?2"
+    let sql="SELECT json_object('choice',($decision),'stamp',($stamp),'label',($route),'moves',json(($moves)))"
+    .Ok(db.one(sql,[account.clone(),sender.clone()])? ?? "{}")
+}
+
+priv fn sender_correction(db:Store,mut c:MailCorrection,automatic:bool) -> Result<str,str> needs { Platform } {
+    c.prior=previous_sender(db,c.account,c.sender)?
+    let prior=arg(std.json.Cursor.new(c.prior),"choice")
+    if automatic {
+        c.before=first_text([prior.clone(),"auto"])
+        let latest=db.one("${correction_query()} WHERE account=? AND sender=? AND scope='sender' AND undone IS NULL AND created>=unixepoch()-600 ORDER BY id DESC LIMIT 1",[c.account.clone(),c.sender.clone()])?
+        if latest is .Some(raw) {
+            let item=std.json.Cursor.new(raw)
+            let was=arg(std.json.Cursor.new(field_json(item,"prior")),"choice")
+            if first_text([was.clone(),"auto"])==c.after {
+                let id=field_json(item,"id")
+                restore_correction(db,id,item)?
+                return .Ok(move id)
+            }
+        }
+        if c.before==c.after { return .Ok("") }
+    }
+    if c.after=="auto" { db.exec("DELETE FROM sender_choices WHERE account=? AND sender=?",[c.account.clone(),c.sender.clone()])? }
+    else {
+        choose_sender(db,c.account,c.sender,c.after,.None)?
+        db.exec("DELETE FROM mail_moves WHERE message IN (SELECT id FROM mail_facts WHERE account=? AND lower(sender)=?)",[c.account.clone(),c.sender.clone()])?
+    }
+    store_correction(db,c)
+}
+
+priv fn restore_sender(db:Store,account:str,sender:str,prior:std.json.Cursor) -> Result<(),str> needs { Platform } {
+    let mode=arg(prior,"choice")
+    if mode.is_empty() { db.exec("DELETE FROM sender_choices WHERE account=? AND sender=?",[account.clone(),sender.clone()])? }
+    else {
+        let label=arg(prior,"label")
+        choose_sender(db,account,sender,mode,if label.is_empty() { .None } else { .Some(label.clone()) })?
+        db.exec("UPDATE sender_choices SET decided=? WHERE account=? AND sender=?",[field_json(prior,"stamp"),account.clone(),sender.clone()])?
+    }
+    db.exec("INSERT OR IGNORE INTO mail_moves SELECT value->>0,value->>1,value->>2 FROM json_each(?) WHERE value->>0 IN (SELECT id FROM messages)",[field_json(prior,"moves")])
+}
+
+priv fn restore_correction(db:Store,id:str,item:std.json.Cursor) -> Result<(),str> needs { Platform } {
+    let account=arg(item,"account_id")
+    let sender=arg(item,"sender_email")
+    let message=arg(item,"message_id")
+    let prior=std.json.Cursor.new(field_json(item,"prior"))
+    let after=arg(item,"to_mode")
+    let scope=arg(item,"scope")
+    let conflict="A newer move of this email stands. Undo that one first."
+    if scope=="sender" {
+        if db.scalar("SELECT count(*) FROM mode_corrections WHERE scope='sender' AND account=? AND sender=? AND undone IS NULL AND id>?",[account.clone(),sender.clone(),id.clone()])?>0 { return .Err(conflict) }
+        restore_sender(db,account,sender,prior)?
+    } else if after=="todo" {
+        let task=arg(prior,"aspect")
+        if db.one("SELECT data FROM todos WHERE id=? AND state='open'",[task.clone()])? is .Some(raw) {
+            let t=decode_todo(raw)?
+            let _=change_todo_state(mut t,"dismiss",format_date(Platform.seconds(),0))
+            save_todo(db,t)?
+        }
+    } else if after=="archive" {
+        dismiss_filed_record(db,arg(prior,"aspect"))?
+    } else if arg(item,"from_mode")!=after || arg(item,"source")!="not_sure" {
+        let sql="SELECT count(*) FROM mode_corrections WHERE scope='email' AND message=? AND undone IS NULL AND id>? AND (before_mode!=after_mode OR source!='not_sure') AND after_mode IN ('messages','updates','reading')"
+        if db.scalar(sql,[message.clone(),id.clone()])?>0 { return .Err(conflict) }
+        db.exec("DELETE FROM mail_moves WHERE message=?",[message.clone()])?
+        let mode=arg(prior,"mode")
+        if !mode.is_empty() {
+            db.exec("INSERT INTO mail_moves SELECT id,?,? FROM messages WHERE id=?",[mode.clone(),field_json(prior,"changed"),message.clone()])?
+        }
+    }
+    db.exec("UPDATE mode_corrections SET undone=unixepoch() WHERE id=?",[id.clone()])?
+    invalidate_assessments(db,account)
+}
+
+priv fn undo_move(mut e:Engine,id:str) -> Result<str,str> needs { Platform } {
+    let raw=e.db.one("${correction_query()} WHERE id=?",[id.clone()])? ?? return .Err("No correction $id.")
+    let item=std.json.Cursor.new(raw)
+    let copy="Already undone."
+    if arg(item,"undone_at").is_empty() {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(restore_correction(e.db,id,item))?
+        let before=arg(item,"from_mode")
+        let back=first_text([bucket_name(before),"where it was"])
+        copy="Moved back to $back."
+        publish(mut e.journal,"ModesChanged",field("account_id",arg(item,"account_id")))
+    }
+    .Ok(data("MoveUndone","\"correction_id\":${field_json(item,"id")},${field("copy",copy)}"))
+}

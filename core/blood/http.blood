@@ -1,0 +1,83 @@
+namespace mxr
+
+pub struct Http {
+    url: str
+    method: str = ""
+    headers: Vec<str> = []
+    authorization: str = ""
+    media_type: str = ""
+    ca: str = ""
+    limit: u64 = FRAME_LIMIT
+    public_only: bool = false
+    timeout_ms: u64 = 20000
+}
+
+priv fn http_target(url: str) -> Result<std.url.Url,str> {
+    if !header_safe(url) || url.contains("\\") || url.contains(" ") || url.len() > 16384 { return .Err("Invalid HTTP URL") }
+    let parsed = std.url.parse(url) ?? return .Err("Invalid HTTP URL")
+    if !parsed.userinfo.is_empty() || parsed.host.is_empty() || parsed.fragment is .Some { return .Err("Invalid HTTP target") }
+    if parsed.scheme != "https" && !(parsed.scheme == "http" && localhost(parsed.host)) {
+        return .Err("HTTP requires TLS outside loopback")
+    }
+    .Ok(move parsed)
+}
+
+pub struct HttpReply {
+    status:i64
+    headers:Vec<Header>
+    bytes:Vec<u8>
+}
+
+pub fn Http.exchange(h: Http, body: [u8]) -> Result<HttpReply,str> needs { Platform } {
+    match h.method {
+        "" | "GET" | "POST" | "OPTIONS" | "HEAD" | "PROPFIND" | "PUT" | "DELETE" | "PATCH" => ()
+        _ => return .Err("Invalid HTTP method")
+    }
+    for line in h.headers {
+        if !header_safe(line) || !line.contains(":") { return .Err("Invalid HTTP header") }
+    }
+    let target = http_target(h.url)?
+    let local = localhost(target.host)
+    if h.public_only && (target.scheme != "https" || (local && h.ca.is_empty())) {
+        return .Err("Blocked unsafe HTTP destination")
+    }
+    if !h.ca.is_empty() && !local { return .Err("Only a loopback connection can use this test certificate") }
+    let scope: i32 = if local { 1 } else if h.public_only { 0 } else { 2 }
+    let auth = if h.authorization.is_empty() { "" } else { "Authorization: ${h.authorization}" }
+    let kind = if h.media_type.is_empty() { "" } else { "Content-Type: ${h.media_type}" }
+    if !header_safe(auth) || !header_safe(kind) { return .Err("Invalid HTTP header") }
+    let handle = Platform.http(target.href(),kind,auth,body,h.ca,h.method,std.text.join(h.headers,"\n"),scope,h.limit,h.timeout_ms,0)
+    read_http_reply(handle)
+}
+
+priv fn read_http_reply(handle:i64) -> Result<HttpReply,str> needs { Platform } {
+    if handle == 0 { return .Err("HTTP transport failed, exceeded the size limit or blocked the destination") }
+    defer Platform.http_free(handle)
+    let status = Platform.http_status(handle)
+    let raw=std.bytes.Bytes.zeroed(16384)
+    let used=Platform.http_headers(handle,mut raw.slice_mut(0,16384))
+    let (headers,_)=parse_headers(raw.view_of()[0..used])
+    let n = Platform.http_size(handle)
+    let buffer = std.bytes.Bytes.zeroed(n)
+    if Platform.http_copy(handle,mut buffer.slice_mut(0,n)) != 0 { return .Err("Invalid HTTP response length") }
+    .Ok(HttpReply { status,headers:move headers,bytes:std.bytes.Bytes.into_vec(move buffer) })
+}
+
+pub fn Http.request(h: Http, body: [u8]) -> Result<Vec<u8>,str> needs { Platform } {
+    let result=h.exchange(body)?
+    if result.status<200 || result.status>=300 { return .Err("HTTP request failed (${result.status})") }
+    .Ok(result.bytes)
+}
+
+pub fn Http.text(h: Http, body: str) -> Result<str,str> needs { Platform } {
+    let bytes = h.request(body)?
+    let text = std.text.from_utf8_slice(bytes.view_of()) ?? return .Err("Invalid UTF-8 from HTTP server")
+    .Ok(move text)
+}
+
+test "URLs reject ambiguous authorities, downgraded connections and credentials" {
+    assert http_target("http://example.org") is .Err
+    assert http_target("https://a:b@example.org/") is .Err
+    assert http_target("https://a.example.org\\@localhost/") is .Err
+    assert http_target("http://127.0.0.1:8081/a") is .Ok
+}

@@ -1,0 +1,127 @@
+namespace mxr
+
+priv fn store_stats(e:Engine) -> Result<str,str> needs { Platform } {
+    let db=e.db
+    let count=e.cfg.accounts.len()
+    let stats:Vec<str> = ["\"accounts\":$count","\"sync_runtime_statuses\":$count"]
+    let n=db.scalar("SELECT count(*) FROM messages",[])?
+    let mail=db.one("SELECT json_object('unread_messages',count(*) FILTER(WHERE (json_extract(envelope,'$.flags')&1)=0),'starred_messages',count(*) FILTER(WHERE json_extract(envelope,'$.flags')&2),'messages_with_attachments',count(*) FILTER(WHERE json_extract(envelope,'$.has_attachments')),'attachments',coalesce(sum(json_array_length(envelope,'$.filenames')),0)) FROM messages",[])? ?? return .Err("No mail statistics")
+    for key in ["unread_messages","starred_messages","messages_with_attachments","attachments"] {
+        stats.push("\"$key\":${field_json(std.json.Cursor.new(mail),key)}")
+    }
+    for key in ["messages","bodies","messages_missing_semantic_chunks"] { stats.push("\"$key\":$n") }
+    for table in ["message_labels","drafts","event_log","sync_log"] { stats.push("\"$table\":${db.scalar("SELECT count(*) FROM $table",[])?}") }
+    for (key,collection) in [("rules","rules"),("rule_logs","rule_logs"),("saved_searches","saved"),("semantic_profiles","semantic_profiles"),("semantic_chunks","semantic_chunks"),("semantic_embeddings","semantic_embeddings"),("relationship_drifts","relationship_drifts")] {
+        let total=db.scalar("SELECT count(*) FROM named WHERE collection=?",[collection.clone()])?
+        stats.push("\"$key\":$total")
+    }
+    stats.push("\"semantic_chunks_missing_embeddings\":0")
+    stats.push("\"labels\":${db.scalar("SELECT (SELECT count(*) FROM folders)+(SELECT count(*) FROM labels)",[])?}")
+    stats.push("\"snoozed\":${db.scalar("SELECT count(*) FROM timers WHERE kind='snooze'",[])?}")
+    .Ok(object(stats))
+}
+
+priv fn doctor_finding(category:str,message:str,remedy:str) -> str {
+    object([field("severity","error"),field("category",category),field("message",message),"\"remediation\":[${quote(remedy)}]"])
+}
+
+priv fn doctor(e:Engine) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let path=std.path.join(e.data_dir,"mxr-blood.db")
+    let db=e.db
+    let database=std.sys.Fs.exists(path) ?? false
+    let socket=!e.socket_path.is_empty() && (std.sys.Fs.exists(e.socket_path) ?? false)
+    let stats=store_stats(e)?
+    let last=0i64
+    let findings:Vec<str> = []
+    let steps:Vec<str> = []
+    let summaries:Vec<str> = []
+    for a in e.cfg.accounts {
+        let h=history(e.db,a.id)?
+        summaries.push(sync_summary(e.db,a)?)
+        last=std.num.max(last,h.success)
+        if h.failures>0 {
+            let remediate="mxr accounts test ${a.key}"
+            findings.push(doctor_finding("sync","${a.name}: ${h.error}",remediate))
+            steps.push(move remediate)
+        }
+    }
+    let current=index_current(db)?
+    let healthy_store=database && db.query("PRAGMA quick_check(1)",[])?==["ok"]
+    if !current {
+        findings.push(doctor_finding("search_index","Search index does not match the mailbox","mxr doctor --reindex"))
+        steps.push("mxr doctor --reindex")
+    }
+    if !healthy_store {
+        findings.push(doctor_finding("storage","The mail database failed its integrity check","mxr recovery status"))
+        steps.push("mxr recovery status")
+    }
+    if !e.socket_path.is_empty() && !socket {
+        findings.push(doctor_finding("daemon","The IPC socket is missing","mxr daemon restart"))
+        steps.push("mxr daemon restart")
+    }
+    if e.activity_errors+e.history_errors>0 {
+        findings.push(doctor_finding("storage","${e.activity_errors} activity and ${e.history_errors} history writes failed","mxr doctor --store-stats"))
+        steps.push("mxr doctor --store-stats")
+    }
+    let healthy=findings.is_empty()
+    if healthy { steps.push("mxr status") }
+    let class=if !healthy_store { "repair_required" } else if healthy { "healthy" } else { "degraded" }
+    let freshness=if current { "current" } else { "stale" }
+    let page=db.scalar("PRAGMA page_size",[])?
+    let bytes=page*db.scalar("PRAGMA page_count",[])?
+    let index=db.scalar("SELECT coalesce(sum(pgsize),0) FROM dbstat WHERE name GLOB 'mail_index_*'",[]).unwrap_or(0)
+    let logs=db.scalar("SELECT coalesce(sum(pgsize),0) FROM dbstat WHERE name IN ('event_log','sync_log')",[]).unwrap_or(0)
+    let syncs=event_rows(db,Filter {expression:"category='sync'"},10,0)?
+    let errors=log_rows(db,Filter {expression:"level='error'"},10,false)?
+    let rebuild=std.num.parse_i64(db.get("last_reindex")?) ?? 0
+    let fields:Vec<str> = ["\"healthy\":$healthy",field("health_class",class),field("lexical_index_freshness",freshness),
+        "\"last_successful_sync_at\":${stamp_json(last)}","\"lexical_last_rebuilt_at\":${stamp_json(rebuild)}",
+        "\"semantic_enabled\":false,\"semantic_active_profile\":null,\"semantic_index_freshness\":\"disabled\",\"semantic_last_indexed_at\":null,\"feature_health\":null",
+        "\"data_stats\":$stats","\"data_dir_exists\":${std.sys.Fs.exists(e.data_dir) ?? false}","\"database_exists\":$database","\"index_exists\":$database",
+        "\"socket_exists\":$socket,\"socket_reachable\":$socket,\"stale_socket\":false,\"daemon_running\":true",
+        "\"daemon_pid\":${Platform.pid()},\"daemon_protocol_version\":$PROTOCOL,\"daemon_version\":\"0.6.402\",\"daemon_build_id\":\"blood\"",
+        "\"index_lock_held\":false,\"index_lock_error\":null,\"restart_required\":false,\"repair_required\":${!healthy_store}",
+        field("database_path",path),"\"database_size_bytes\":$bytes",field("index_path",path),"\"index_size_bytes\":$index",
+        field("log_path",path),"\"log_size_bytes\":$logs","\"sync_statuses\":${sync_states(e)?}","\"recent_sync_events\":${array(syncs)}",
+        "\"recent_error_logs\":${std.json.encode(errors)}","\"recommended_next_steps\":${std.json.encode(steps)}","\"findings\":${array(findings)}",
+        "\"sync_history\":${array(summaries)}","\"log_total_bytes\":$logs","\"history_retention_days\":${e.cfg.retention_days}","\"address_cache_stale\":false",
+        "\"html_helper\":{\"installed\":false,\"requests\":0,\"restarts\":0,\"timeouts\":0,\"deaths\":0,\"job_errors\":0,\"fallbacks\":0}"]
+    .Ok(object(fields))
+}
+
+priv fn bug_report(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Clock } {
+    let report=doctor(e)?
+    let c=std.json.Cursor.new(report)
+    let stats=c.field("data_stats") ?? return .Err("Missing diagnostic statistics")
+    let os=match std.os.target() { .MacOs => "macos",.Linux => "linux",.Windows => "windows",.Wasm => "wasm" }
+    let out="# mxr Bug Report\n\n## System\n\n- mxr version: 0.6.402 (Blood)\n- OS: $os\n- Protocol: $PROTOCOL\n"
+    out.push("\n## Configuration\n\n- Accounts: ${e.cfg.accounts.len()} configured\n- Sync interval: ${e.cfg.sync_interval}s\n")
+    out.push("- Search index size: ${numeric(c,"index_size_bytes",0)} bytes\n- Store size: ${numeric(c,"database_size_bytes",0)} bytes\n- Snoozed messages: ${numeric(stats,"snoozed",0)}\n")
+    out.push("\n## Daemon Status\n\n- Status: ${arg(c,"health_class")}\n- Uptime: ${Platform.seconds()-e.started}s\n- Total messages: ${numeric(stats,"messages",0)}\n")
+    out.push("\n## Account Health\n")
+    for i in 0..e.cfg.accounts.len() {
+        let a=e.cfg.accounts[i]
+        let h=history(e.db,a.id)?
+        let total=e.db.scalar("SELECT count(*) FROM messages WHERE account=?",[a.id.clone()])?
+        out.push("\n- Account ${i+1} ($total messages, ${h.failures} failed syncs): sync=${a.sync.kind}, send=${a.send.kind}")
+    }
+    let since=if arg(req,"since").is_empty() { 0i64 } else { activity_instant(arg(req,"since"),unix_ms())?/1000 }
+    let limit=if opt(req,"full_logs") { 10000u64 } else if opt(req,"verbose") { 100u64 } else { 10u64 }
+    out.push("\n\n## Recent Sync History\n\n")
+    let f=Filter {expression:"timestamp>=? AND category='sync'",args:["$since"]}
+    for row in event_rows(e.db,f,limit,0)? {
+        let item=std.json.Cursor.new(row)
+        let line=arg(item,"summary").replace(arg(item,"account_id"),"[account]")
+        let stamp=format_date(item.i64_or("timestamp",0) ?? 0,0)
+        out.push("- $stamp [${arg(item,"level")}:sync] $line")
+        if opt(req,"verbose") { out.push(" (${arg(item,"details")})") }
+        out.push("\n")
+    }
+    if opt(req,"verbose") {
+        out.push("\n## Store statistics\n\n")
+        out.push(json_text(stats)?)
+        out.push("\n")
+    }
+    out.push("\n## Steps to reproduce\n\n## Expected behaviour\n\n## Actual behaviour\n")
+    .Ok(payload("BugReport","content",quote(out)))
+}

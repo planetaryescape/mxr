@@ -1,0 +1,171 @@
+namespace mxr
+
+priv fn shell_words(command: str) -> Result<Vec<str>,str> {
+    let args: Vec<str> = []
+    let quoted=false
+    let double=false
+    let escape=false
+    let started=false
+    let word=""
+    for c in command.chars() {
+        if c==0 { return .Err("Invalid character in command") }
+        if escape {
+            if double && c!='"' && c!='\\' && c!='\u{24}' { word.push("\\") }
+            std.text.push_char(mut word,c)
+            escape=false
+        } else if c=='\\' && !quoted { escape=true }
+        else if c==39 && !double { quoted=!quoted }
+        else if c=='"' && !quoted { double=!double }
+        else if !quoted && !double && (c==' ' || c=='\t' || c=='\n') {
+            if started { args.push(word.clone()); word=""; started=false }
+            continue
+        } else { std.text.push_char(mut word,c) }
+        started=true
+    }
+    if escape || quoted || double { return .Err("Unclosed quote or trailing escape in command") }
+    if started { args.push(move word) }
+    if args.is_empty() || args[0].is_empty() { return .Err("Empty command") }
+    .Ok(move args)
+}
+
+priv fn input_utf8(limit: u64) -> Result<str,str> needs { std.sys.Stdio } {
+    let bytes=std.bytes.Bytes.new()
+    loop {
+        let chunk=std.bytes.Bytes.new()
+        let n=std.sys.Stdio.read_in_max(mut chunk,limit+1-bytes.len()) ?? return .Err("Cannot read stdin")
+        if n==0 { break }
+        if n+bytes.len()>limit { return .Err("Input exceeds the size limit") }
+        bytes.push_bytes(chunk.view_of())
+    }
+    let content=std.text.from_utf8_slice(bytes.view_of()) ?? return .Err("Expected UTF-8 text on stdin")
+    .Ok(move content)
+}
+
+priv fn text_bounded(path: str,limit: u64) -> Result<str,str> needs { std.sys.Fs } {
+    let bytes=std.sys.Fs.read_regular_bounded(path,limit) ?? return .Err("Cannot read $path or file exceeds the size limit")
+    let content=std.text.from_utf8_slice(bytes.view_of()) ?? return .Err("Expected UTF-8 text in $path")
+    .Ok(move content)
+}
+
+priv fn run_editor(path: str,line: u64) -> Result<(),str> needs { std.sys.Env,std.sys.Process,std.sys.Stdio } {
+    let editor=std.sys.Env.var_non_empty("EDITOR") ?? std.sys.Env.var_non_empty("VISUAL") ?? ""
+    if editor.is_empty() {
+        if !std.sys.Stdio.is_tty(0) { return .Err("Use --body or --body-stdin, or set EDITOR") }
+        editor="vi"
+    }
+    let args=shell_words(editor)?
+    let program=lower(basename(args[0]))
+    if program=="vi" || program.contains("vim") { args.push("+$line") }
+    if program=="hx" || program=="helix" { args.push("$path:$line") } else { args.push(path.clone()) }
+    let argv: Vec<std.bytes.Bytes> = []
+    for arg in args { argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(arg))) }
+    let opts=std.sys.SpawnOptions { stdin:.Inherit,stdout:.Inherit,stderr:.Inherit,own_group:false,reset_sigpipe:true }
+    let exit=std.sys.run_raw_inherit(std.sys.RawCommand.new(move argv),opts) ?? return .Err("Could not launch the editor")
+    if !(exit is .Code { code:0u8 }) { return .Err("The editor exited unsuccessfully") }
+    .Ok(())
+}
+
+priv fn needs_editor(o: Options) -> bool {
+    if o.flags.contains("--dry-run") || o.flags.contains("--check") || o.values.contains("--body") || o.values.contains("--html") { return false }
+    if o.word(0)=="drafts" {
+        if o.word(1)!="edit" || !o.attachments.is_empty() { return false }
+        for k in ["--from","--to","--cc","--bcc","--subject"] { if o.values.contains(k) { return false } }
+        return true
+    }
+    match o.word(0) {
+        "compose" | "reply" | "reply-all" | "forward" => true
+        _ => false
+    }
+}
+
+priv fn parse_editor(mut o: Options, content: str) -> Result<(),str> {
+    let text=content.replace("\r\n","\n").trim_start()
+    if !text.starts_with("---\n") { return .Err("Expected a YAML header between --- lines") }
+    let end=text.find_from("\n---\n",4) ?? return .Err("Missing --- after the draft headers")
+    let headers=text[4..end].clone()
+    let doc=yaml.parse_with(headers,yaml.Options { allow_duplicate_keys:false,max_depth:8,max_nodes:2048,max_alias_expansions:0 }) ?? return .Err("Invalid YAML draft headers")
+    let root=doc.root_id() ?? return .Err("Missing draft headers")
+    if doc.kind(root)!=.Map { return .Err("Draft headers must be a mapping") }
+    for key in ["from","to","cc","bcc","subject","signature"] {
+        if doc.get(root,key) is .Some(node) {
+            let value=doc.as_str(node) ?? return .Err("Expected text for $key")
+            if !header_safe(value) { return .Err("Invalid characters in $key") }
+            o.values.insert("--$key",move value)
+        } else if key=="subject" || key=="to" || key=="from" { return .Err("Missing $key in draft headers") }
+        else { let _=o.values.remove("--$key") }
+    }
+    o.attachments=[]
+    if doc.get(root,"attach") is .Some(files) {
+        if doc.kind(files)!=.Seq { return .Err("Expected a list of attachments") }
+        let node=doc.first_child(files)
+        while node is .Some(item) {
+            let path=doc.as_str(item) ?? return .Err("Expected an attachment path")
+            if path.is_empty() { return .Err("Empty attachment path") }
+            o.attachments.push(move path)
+            node=doc.next_sibling(item)
+        }
+    }
+    let (body,_)=pair(text[end+5..text.len()].clone(),"# --- context (stripped before sending) ---")
+    o.values.insert("--body",body.trim())
+    .Ok(())
+}
+
+priv fn editor_seed(mut s: Stream,mut o: Options) -> Result<str,str> needs { Platform } {
+    let name=o.word(0)
+    let context=""
+    let body=""
+    if name=="drafts" {
+        let response=rpc(mut s,8,object([field("type","Request"),field("cmd","GetDraft"),field("draft_id",o.word(2))]))?
+        let d=std.json.Cursor.new(response).field("draft") ?? return .Err("Missing draft")
+        if field_json(d,"body_html")!="null" { return .Err("Use an HTML editor for an HTML draft") }
+        body=arg(d,"body_markdown")
+        for key in ["to","cc","bcc"] { o.values.insert("--$key",std.text.join(addresses_json(d,key)?,", ")) }
+        if (d.opt_field("from") ?? return .Err("Invalid draft sender")) is .Some(sender) { o.values.insert("--from",arg(sender,"email")) }
+        o.values.insert("--subject",arg(d,"subject"))
+        o.values.insert("--expected-revision","${numeric(d,"revision",0)}")
+    } else if name!="compose" {
+        let forward=name=="forward"
+        let cmd=if forward { "PrepareForward" } else { "PrepareReply" }
+        let fields: Vec<str> = [field("type","Request"),field("cmd",cmd),field("message_id",o.word(1)),"\"reply_all\":${name=="reply-all"}"]
+        let response=rpc(mut s,8,object(fields))?
+        let c=std.json.Cursor.new(response).field("context") ?? return .Err("Missing message context")
+        if !o.values.contains("--from") { o.values.insert("--from",arg(c,"from")) }
+        if !o.values.contains("--to") && !forward { o.values.insert("--to",arg(c,"reply_to")) }
+        if !o.values.contains("--cc") && !forward { o.values.insert("--cc",arg(c,"cc")) }
+        let subject=arg(c,"subject")
+        if !o.values.contains("--subject") { o.values.insert("--subject",if forward { "Fwd: $subject" } else { reply_subject(subject) }) }
+        context=if forward { arg(c,"forwarded_content") } else { arg(c,"thread_context") }
+    }
+    if o.get("--from").is_empty() && name=="compose" {
+        let response=rpc(mut s,9,object([field("type","Request"),field("cmd","ResolveSendFrom"),field("account_id",o.get("--account"))]))?
+        let from=std.json.Cursor.new(response).field("from") ?? return .Err("Missing sender")
+        o.values.insert("--from",arg(from,"email"))
+    }
+    let text="---\n"
+    for key in ["to","cc","bcc","subject","from","signature"] {
+        if key=="signature" && !o.values.contains("--signature") { continue }
+        text.push("$key: ${quote(o.get("--$key"))}\n")
+    }
+    text.push("attach: ${std.json.encode(o.attachments)}\n---\n\n$body\n")
+    if !context.is_empty() {
+        text.push("\n# --- context (stripped before sending) ---\n")
+        for line in context.lines() { text.push("# $line\n") }
+    }
+    .Ok(move text)
+}
+
+priv fn edit_options(mut s: Stream,mut o: Options) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Process,std.sys.Stdio,std.sys.Clock,std.sys.Random,std.sys.Fs } {
+    let seed=editor_seed(mut s,mut o)?
+    let path="${std.sys.temp_dir()}/mxr-${new_id()?}.md"
+    write_new(path,seed)?
+    let line=if o.values.contains("--signature") { 11u64 } else { 10u64 }
+    if run_editor(path,line) is .Err(reason) { return .Err("$reason. Draft kept at $path") }
+    let source=text_bounded(path,FRAME_LIMIT)?
+    if parse_editor(mut o,source) is .Err(reason) { return .Err("$reason. Draft kept at $path") }
+    .Ok(move path)
+}
+
+test "editor commands preserve quotes and escapes without evaluating shell text" {
+    assert shell_words("code --wait 'a b' \"two words\" one\\ two") is .Ok(words) && words==["code","--wait","a b","two words","one two"]
+    assert shell_words("editor 'oops") is .Err
+}

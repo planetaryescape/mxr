@@ -1,0 +1,20 @@
+namespace mxr
+
+priv const FACT_GREETING_HEAD:str=r###"(?i)^(?:hi|hello|hey|dear|greetings)\b"###
+priv const FACT_SIGNOFF_HEAD:str=r###"(?i)^(?:thanks|thank\s+you|cheers|regards|best|sincerely)\b"###
+priv const FACT_BOILERPLATE_PHRASE:str=r###"(?ix)\b(?: (?:view|read|open)\s+(?:this|it|the\s+email|in\s+(?:your\s+)?(?:web\s+)?browser|online) | unsubscribe | (?:manage|update)\s+(?:your\s+)?(?:email\s+)?(?:preferences|notification\s+settings|settings) | (?:do\s+not|don'?t|please\s+do\s+not)\s+reply | this\s+(?:is\s+an?\s+)?(?:automated|automatic) | having\s+trouble\s+(?:viewing|reading) | privacy\s+policy|terms\s+of\s+(?:service|use)|all\s+rights\s+reserved )\b"###
+priv const FACT_URL:str=r###"https?://[^\s<>"')\]]+"###
+priv const FACT_LINK_CUE:str=r###"(?i)\b(view|open|see|track|details|review|check|read|status|report|dashboard|order|build|run|incident|activity)\b"###
+priv const FACT_LINK_NOISE:str=r###"(?i)(unsubscribe|preferences|opt-?out|privacy|terms|/help\b|support\.|/settings|\.(png|jpe?g|gif|svg)(\?|$)|/pixel|/open\?|/o/|mailto:)"###
+priv const FACT_PREFIX:str=r###"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*)+"###
+priv const FACT_GENERIC:str=r###"(?ix)^( (your\s+|a\s+|the\s+)?(new\s+|latest\s+|weekly\s+|daily\s+|monthly\s+)? (update|notification|summary|digest|report|activity|news|newsletter|alert|message|recap|roundup)s? (\s+(is\s+)?(here|ready|available|inside))? | you\s+have\s+(a\s+|\d+\s+)?(new\s+|unread\s+)?(notification|message|activity|alert|update)s? | (important\s+)?(account\s+)?(update|notice|information) | (there'?s|there\s+is)\s+(something\s+)?new.* | (hello|hi)\b.* | \(no\s+subject\) )[.!]?$"###
+priv const FACT_PAYMENT_FAILED_DIRECT:str=r###"(?i)(?:\bcard\s+(?:was\s+|has\s+been\s+)?declined\b|\b(?:couldn'?t|could\s+not|unable\s+to|were\s+unable\s+to)\s+(?:process|charge|collect|take)\s+(?:your\s+)?(?:latest\s+|recent\s+)?(?:payment|card))"###
+priv const FACT_PAYMENT_FAILED_SUBJECT:str=r###"(?i)\b(?:payment|payout|charge|transfer|direct\s+debit|renewal|invoice)\b"###
+priv const FACT_PAYMENT_FAILED_VERB:str=r###"(?i)^(?:failed|declined|unsuccessful|didn'?t\s+go\s+through|could\s+not\s+be\s+(?:processed|completed|collected)|was\s+returned|bounced)\b"###
+priv const FACT_ANOMALY:str=r###"(?i)\b(failed|failing|failure|down|outage|degraded|broken|declined|suspended|blocked|rejected|bounced|overdue|exceeded|critical|errored|could\s+not|couldn'?t|unable\s+to|action\s+required|attention\s+required|immediate\s+action)\b"###
+priv const FACT_BUILD:str=r###"(?i)\b(build|run|workflow|pipeline|deploy|deployment|checks?|job|ci|tests?)\b"###
+priv const FACT_INCIDENT:str=r###"(?i)\b(incident|outage|degraded|disruption|service\s+issue)\b|^\s*\[(investigating|identified|monitoring|resolved)\]"###
+priv const FACT_STATE:str=r###"(?i)\b(still\s+failing|passed|succeeded|successful|success|fixed|green|completed|resolved|recovered|failed|failing|failure|broken|errored|red|cancell?ed|investigating|identified|monitoring|scheduled|update)\b"###
+priv const FACT_MONEY_LINK:str=r###"(?i)(pay|billing|checkout|invoice|payment|wallet|bank)"###
+priv const FACT_NUMBER:str=r###"(?ix) (?P<cur>[£$€¥₹]|\bR\s?|\b(?:usd|gbp|eur|zar|cad|aud)\s?)? (?P<num>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?) (?P<unit>\s?%|\s?(?:usd|gbp|eur|zar)\b|\s?(?:km|kms|kilometres|kilometers|mi|miles|kg|kgs|lbs?|gb|mb|tb|ms|hrs?|hours|mins?|minutes|runs?|rides?|walks?|steps|visitors?|visits?|views?|pageviews|sign-?ups?|signups?|users?|subscribers?|followers?|orders?|deploys?|deployments?|builds?|issues?|commits?|stars?|downloads?|sessions?|clicks?|opens?|members?|messages?|calories|kcal|requests?|errors?|incidents?|tests?|points?)\b)?"###
+priv const MASK_MONTH:str = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"

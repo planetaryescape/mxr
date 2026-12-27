@@ -1,0 +1,115 @@
+namespace mxr
+
+priv struct ParcelBooks {
+    stages:Lexicon=Lexicon {}
+    things:Lexicon=Lexicon {}
+    dates:Lexicon=Lexicon {}
+    senders:Lexicon=Lexicon {}
+    carriers:Lexicon=Lexicon {}
+    strict:Lexicon=Lexicon {}
+}
+
+priv fn parcel_books() -> ParcelBooks {
+    let strict=lexicon(lexicon_strict(),[])
+    let groups=lexicon_carriers()
+    let other:Vec<(str,str)> = []
+    for (name,words) in groups { if !strict.names.contains(name) { other.push((name.clone(),words.clone())) } }
+    ParcelBooks {
+        stages:lexicon(lexicon_stages(),[]),
+        things:lexicon(lexicon_things(),["tracking","order","customer","product","phone","money"]),
+        dates:lexicon(lexicon_dates(),["arrives","collect","past","back","open","offer"]),
+        senders:lexicon(groups,[]),carriers:lexicon(other,[]),strict:move strict
+    }
+}
+
+priv fn courier_edge(c:std.text.Char) -> bool {
+    !parcel_character(c) || c>=0x1100 && c<=0x11ff || c>=0x2e80 && c<=0x2fdf ||
+    c>=0x3000 && c<=0x303f || c>=0x3130 && c<=0x318f || c>=0x31f0 && c<=0x31ff ||
+    c>=0xa960 && c<=0xa97f || c>=0xd7b0 && c<=0xd7ff || c>=0xf900 && c<=0xfaff ||
+    c>=0xff65 && c<=0xffdc || c>=0x1aff0 && c<=0x1b16f || c>=0x20000 && c<=0x3ffff
+}
+
+priv fn carrier_name(book:Lexicon,text:str) -> (u64,str) {
+    for (start,_) in text.char_indices() {
+        let node=0u64
+        let i=start
+        while i<text.len() {
+            node=book.tree.next.lookup(node*256+text.byte(i).to_u64()) ?? break
+            if i==start && !courier_edge(character_before(text,start)) { break }
+            i+=1
+            let idx=book.tree.end.lookup(node) ?? continue
+            if courier_edge(character_after(text,i)) {
+                let n=if start==0 { 0u64 } else { text[0..start].char_count()-1 }
+                return (n,book.names[book.tree.terms[idx-1].cue].clone())
+            }
+        }
+    }
+    (text.len()+1,"")
+}
+
+priv fn courier_from(book:ParcelBooks,source:str,sender:bool) -> str {
+    if source.trim().is_empty() { return "" }
+    let text=std.text.lower(source)
+    if sender { let (_,name)=carrier_name(book.senders,text); return move name }
+    let (at,name)=carrier_name(book.carriers,text)
+    let (pos,strict)=carrier_name(book.strict,source)
+    if !strict.is_empty() && (name.is_empty() || pos<at) { return move strict }
+    move name
+}
+
+priv fn bare_number(number:str) -> str {
+    let out=""
+    for i in 0..number.len() {
+        let b=number.byte(i)
+        if std.text.is_ascii_alnum(b) { std.text.push_char(mut out,std.text.Char(std.text.ascii_upper(b).to_u32())) }
+    }
+    move out
+}
+
+priv fn decimal_digits(number:str) -> bool {
+    for i in 0..number.len() { if !std.text.is_ascii_digit(number.byte(i)) { return false } }
+    !number.is_empty()
+}
+
+priv fn courier_number(raw:str) -> str {
+    let b=bare_number(raw)
+    let n=b.len()
+    if n<12 { return "" }
+    let first=b.byte(0)
+    if n==13 && std.text.is_ascii_upper(first) && std.text.is_ascii_upper(b.byte(1)) && decimal_digits(b[2..11]) {
+        return match b[11..13] {
+            "GB"=>"Royal Mail", "DE"=>"Deutsche Post", "FR"=>"La Poste", "NL"=>"PostNL",
+            "BE"=>"Bpost", "ES"=>"Correos", "IT"=>"Poste Italiane", "CH"=>"Swiss Post",
+            "AU"=>"Australia Post", "CA"=>"Canada Post", "JP"=>"Japan Post", _=>""
+        }
+    }
+    if n==18 && b.starts_with("1Z") { return "UPS" }
+    if n==14 && b.starts_with("DT") && decimal_digits(b[2..n]) { return "FedEx" }
+    if n>=18 && n<=20 && b.starts_with("JD00") && decimal_digits(b[4..n]) { return "Yodel" }
+    if n==16 && (first=='H' || first=='T' || std.text.is_ascii_upper(first) && decimal_digits(b[1..5]) && std.text.is_ascii_upper(b.byte(5))) && decimal_digits(b[6..n]) { return "Evri" }
+    if n<=15 && (b.starts_with("TBA") || b.starts_with("TBC") || b.starts_with("TBM")) && decimal_digits(b[3..n]) { return "Amazon" }
+    if n==12 && (first=='Q' || first=='B' || first=='A') && std.text.is_ascii_upper(b.byte(1)) && decimal_digits(b[2..n]) { return "Amazon" }
+    if n==18 && b.starts_with("YT") && decimal_digits(b[2..n]) { return "YunExpress" }
+    if n==22 && first=='9' && b.byte(1)>='2' && b.byte(1)<='5' && decimal_digits(b[2..n]) { return "USPS" }
+    if (n==14 || n==15) && b.starts_with("SF") && decimal_digits(b[2..n]) { return "SF Express" }
+    if n>=16 && n<=20 && b.starts_with("LP") && decimal_digits(b[2..n]) { return "Cainiao" }
+    if n>=13 && n<=19 && b.starts_with("4PX") { return "4PX" }
+    ""
+}
+
+priv fn tracking_shape(raw:str) -> bool {
+    if !courier_number(raw).is_empty() { return true }
+    let b=bare_number(raw)
+    b.len()>=19 && b.len()<=21 && b.starts_with("JJD00") && decimal_digits(b[5..b.len()])
+}
+
+test "Courier aliases respect case, word boundaries and Japanese text" {
+    let book=parcel_books()
+    assert courier_from(book,"Sent via DX Express then DHL",false)=="DX"
+    assert courier_from(book,"DHLでお届け",false)=="DHL"
+    assert courier_from(book,"bring parcels today",false)==""
+    assert courier_from(book,"Bring Parcels today",false)=="Bring"
+    assert courier_from(book,"myUPS",false)==""
+    assert courier_from(book,"UPSdelivery",false)==""
+    assert courier_number("xy123456789gb")=="Royal Mail"
+}

@@ -1,0 +1,151 @@
+namespace mxr
+
+priv fn caldav_url(url: str) -> Result<str,str> {
+    let parsed=http_target(url.trim())?
+    let base="${parsed.origin()}${parsed.path}"
+    if !base.ends_with("/") { base.push("/") }
+    .Ok(move base)
+}
+
+priv fn dav_filename(uid: str) -> str {
+    let result=""
+    for c in uid.trim().chars() {
+        if c<128 && (std.text.is_ascii_alnum(c.to_u8()) || c=='-' || c=='_' || c=='.' || c=='@') {
+            std.text.push_char(mut result,c)
+        } else { result.push("_") }
+        if result.len()==120 { break }
+    }
+    result=std.text.trim_matches(result,".")
+    if result.is_empty() { result="mxr-event" }
+    "$result.ics"
+}
+
+priv fn dav_target(base: str,uid: str,existing: str) -> Result<str,str> {
+    let collection=http_target(base)?
+    let name=if existing.is_empty() { dav_filename(uid) } else { existing.clone() }
+    let url=collection.resolve(name) ?? return .Err("Invalid CalDAV resource")
+    if url.origin()!=collection.origin() || !url.userinfo.is_empty() { return .Err("CalDAV resource changed origin") }
+    .Ok(url.href())
+}
+
+priv fn basic_auth(user: str,password: str) -> Result<str,str> {
+    if user.trim().is_empty() || password.is_empty() || user.contains(":") || !header_safe(user) { return .Err("Invalid username or password") }
+    .Ok("Basic ${std.enc.base64_str("$user:$password",.Standard)}")
+}
+
+priv fn check_dav_status(status: i64) -> Result<(),str> {
+    if status>=200 && status<300 { return .Ok(()) }
+    if status==401 || status==403 { return .Err("CalDAV authentication failed") }
+    if status==412 { return .Err("CalDAV conflict. The calendar has a different version of this event.") }
+    if status>=300 && status<400 { return .Err("CalDAV redirected the request. Use the final collection URL.") }
+    .Err("CalDAV request failed ($status)")
+}
+
+priv fn verify_calendar(url: str,auth: str) -> Result<(),str> needs { Platform } {
+    let client=Http { url:url.clone(),authorization:auth.clone(),method:"OPTIONS",limit:1048576 }
+    let options=client.exchange("")?
+    if options.status!=405 {
+        check_dav_status(options.status)?
+        for item in lower(header(options.headers,"dav")).split(",") {
+            if item.trim()=="calendar-access" { return .Ok(()) }
+        }
+    }
+    client.method="PROPFIND"
+    client.media_type="application/xml; charset=utf-8"
+    client.headers=["Depth: 0"]
+    let response=client.exchange(r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#)?
+    check_dav_status(response.status)?
+    if !lower(std.text.from_utf8_lossy(response.bytes.view_of())).contains("calendar") { return .Err("This collection does not advertise CalDAV") }
+    .Ok(())
+}
+
+priv fn dav_status(e: Engine) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let cfg=e.cfg
+    let connected=!cfg.caldav_url.is_empty() && !cfg.caldav_username.is_empty() && !read_credential(cfg,"mxr/caldav","password")?.is_empty()
+    let host=if connected { http_target(cfg.caldav_url)?.host } else { "" }
+    let count=e.db.one("SELECT count(*) FROM invites WHERE href IS NOT NULL",[])? ?? "0"
+    .Ok(payload("CalDavStatus","status",object(["\"connected\":$connected","\"url\":${optional_string(cfg.caldav_url)}",
+        "\"host\":${optional_string(host)}","\"username\":${optional_string(cfg.caldav_username)}","\"synced_events\":$count"])))
+}
+
+priv fn dav_connection(mut e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let user=""
+    let url=""
+    let password=""
+    let changes: Vec<toml.EditOp> = []
+    if (req.opt_field("connection") ?? return .Err("Invalid CalDAV settings")) is .Some(c) {
+        user=arg(c,"username").trim()
+        password=arg(c,"password").trim()
+        url=caldav_url(arg(c,"url"))?
+        verify_calendar(url,basic_auth(user,password)?)?
+        changes.push(config_text("calendar.caldav_url",url))
+        changes.push(config_text("calendar.caldav_username",user))
+    } else {
+        changes.push(drop_setting("calendar.caldav_url"))
+        changes.push(drop_setting("calendar.caldav_username"))
+    }
+    if !opt(req,"dry_run") {
+        save_config(e.cfg,changes,"mxr/caldav","password",password)?
+        e.cfg.caldav_url=move url
+        e.cfg.caldav_username=move user
+    }
+    dav_status(e)
+}
+
+priv fn dav_write(e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let base=e.cfg.caldav_url
+    if base.is_empty() { return .Err("Connect a CalDAV collection first") }
+    let auth=basic_auth(e.cfg.caldav_username,read_credential(e.cfg,"mxr/caldav","password")?)?
+    let id=arg(req,"message_id")
+    let item=get_invite(e,id)?
+    let c=item.calendar
+    if c.uid.is_empty() { return .Err("Missing event UID") }
+    let dry=opt(req,"dry_run")
+    let remove=arg(req,"cmd")=="DeleteCalendarEventCalDav"
+    let action=if remove { "delete" } else if item.href is .Some { "update" } else { "create" }
+    let target=dav_target(base,c.uid,item.href.clone() ?? "")?
+    let warnings: Vec<str> = []
+    let stage=calendar_stage(c)
+    let href=item.href.clone() ?? ""
+    let etag=item.etag.clone() ?? ""
+    let created=false
+    let size=if remove { 0u64 } else { c.raw.len() }
+    if remove && href.is_empty() { return .Err("This event is not on the connected calendar") }
+    if size>1000000 { return .Err("CalDAV payload exceeds 1 MB") }
+    if !remove {
+        if stage=="invited" || stage=="proposed" { warnings.push("Event is not confirmed or accepted.") }
+        if stage=="cancelled" { warnings.push("This event is cancelled.") }
+    }
+    if !dry {
+        let client=Http { url:target.clone(),authorization:auth.clone(),method:if remove { "DELETE" } else { "PUT" },limit:1048576 }
+        if !remove { client.media_type="text/calendar; charset=utf-8" }
+        if !opt(req,"force") {
+            if !etag.is_empty() { client.headers.push("If-Match: $etag") }
+            else if !remove { client.headers.push("If-None-Match: *") }
+        }
+        let body=if remove { "" } else { c.raw.clone() }
+        let result=client.exchange(body)?
+        if !remove || result.status!=404 { check_dav_status(result.status)? }
+        if remove { href=""; etag="" }
+        else {
+            href=target.clone()
+            created=result.status==201
+            etag=header(result.headers,"etag")
+            if etag.is_empty() {
+                let head=Http { url:target.clone(),authorization:move auth,method:"HEAD" }
+                if head.exchange("") is .Ok(r) && r.status>=200 && r.status<300 { etag=header(r.headers,"etag") }
+            }
+        }
+        e.db.exec("UPDATE invites SET href=nullif(?,''),etag=nullif(?,''),updated=? WHERE message=?",[href.clone(),etag.clone(),"${Platform.seconds()}",id.clone()])?
+    }
+    let reply=object([field("message_id",id),field("action",action),"\"dry_run\":$dry",field("uid",c.uid),field("title",c.summary),
+        field("stage",stage),field("source_kind","ics"),field("target_url",target),"\"href\":${optional_string(href)}","\"etag\":${optional_string(etag)}",
+        "\"created\":$created","\"ics_bytes\":$size","\"warnings\":${std.json.encode(warnings)}"])
+    .Ok(payload("CalDavWrite","result",reply))
+}
+
+test "CalDAV confines server writes to the configured origin and escapes UID path separators" {
+    assert dav_target("https://unit.test/c/","../foo/bar","") is .Ok(url) && url=="https://unit.test/c/_foo_bar.ics"
+    assert dav_target("https://unit.test/c/","event","//elsewhere.test/out") is .Err
+    assert caldav_url("http://unit.test/") is .Err
+}

@@ -1,0 +1,56 @@
+namespace mxr
+
+priv fn correct_task(e:Engine,req:std.json.Cursor,now:i64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let before=resolve_todo(e.db,arg(req,"todo_id"))?
+    let reason=arg(req,"reason")
+    let edits=field_json(req,"edits")
+    let empty=edits=="null" || json_items(edits)?.is_empty()
+    if (reason=="wrong_details")==empty { return .Err("Wrong details needs saved field edits; the other corrections take no edits") }
+    let after=before.clone()
+    let stamp=format_date(now,0)
+    match reason {
+        "wrong_details"=>edit_todo(mut after,req,now,e.cfg.hours)?
+        "not_a_todo" | "not_mine"=>{ after.state="dismissed"; after.dismissed_at=stamp.clone() }
+        "already_done"=>{ after.state="done"; after.done_at=stamp.clone() }
+        _=>return .Err("Invalid to-do correction")
+    }
+    let token=new_id()?
+    let dry=opt(req,"dry_run")
+    set_todo_field(mut after,"correction","user","$reason:$token",true)
+    after.user_touched=true
+    after.updated_at=move stamp
+    if !dry {
+        save_todo(e.db,after)?
+        e.db.exec("INSERT INTO todo_corrections(id,todo,reason,prior,expected,created) VALUES(?,?,?,?,?,?)",[token.clone(),before.id.clone(),reason.clone(),std.json.encode(before),std.json.encode(after),"$now"])?
+    }
+    todo_change_data(e.db,TodoChange {dry,action:move reason,word:"Corrected",changed:[move after],undo:if dry { "" } else { token.clone() }},now)
+}
+
+priv fn undo_task_correction(db:Store,req:std.json.Cursor,now:i64) -> Result<str,str> needs { Platform } {
+    let current=resolve_todo(db,arg(req,"todo_id"))?
+    let token=arg(req,"correction_id")
+    let row=db.one("SELECT json_object('prior',prior,'expected',expected) FROM todo_corrections WHERE id=?1 AND todo=?2 AND undone IS NULL AND rowid=(SELECT max(rowid) FROM todo_corrections WHERE todo=?2)",[token.clone(),current.id.clone()])? ?? return .Err("That correction is no longer the latest; refresh the to-do")
+    let c=std.json.Cursor.new(row)
+    if std.json.encode(current)!=arg(c,"expected") { return .Err("To-do changed after that correction; newer work was kept") }
+    let dry=opt(req,"dry_run")
+    let before=decode_todo(arg(c,"prior"))?
+    if !dry {
+        save_todo(db,before)?
+        db.exec("UPDATE todo_corrections SET undone=? WHERE id=?",["$now",token.clone()])?
+    }
+    todo_change_data(db,TodoChange {dry,action:"undo_correction",word:"Restored",changed:[move before]},now)
+}
+
+priv fn todo_transaction(db:Store,result:Result<str,str>) -> Result<str,str> needs { Platform } {
+    match result {
+        .Ok(response)=>{ db.finish(.Ok(()))?; .Ok(response.clone()) }
+        .Err(error)=>{ db.exec("ROLLBACK",[])?; .Err(error.clone()) }
+    }
+}
+
+priv fn task_correction(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let now=Platform.seconds()
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    let result=if arg(req,"cmd")=="CorrectTodo" { correct_task(e,req,now) } else { undo_task_correction(e.db,req,now) }
+    todo_transaction(e.db,result)
+}

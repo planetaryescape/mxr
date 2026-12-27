@@ -1,0 +1,111 @@
+namespace mxr
+
+priv const DECISION_PROMPT:str=r#"Extract decisions made in this email thread. Output STRICT JSON with the schema and nothing else:
+
+{"decisions": [{"decision": str, "rationale": str|null, "topic": str|null, "evidence_msg_ids": [str], "decided_at": str|null}]}
+
+Cite ONLY msg_id values that appear in the [msg_id=...] markers in the thread. Skip brainstorming threads where nothing was actually agreed -- return an empty array in that case. "decided_at" is the words in the thread that say when it was decided, copied exactly as written (for example "on Friday"), else null. Never work out a date yourself."#
+
+@derive(std.Json)
+priv struct DecisionGuess {
+    decision:str=""
+    rationale:Option<str> = .None
+    topic:Option<str> = .None
+    evidence_msg_ids:Vec<str> = []
+    decided_at:Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct ModelDecisions {
+    decisions:Vec<DecisionGuess> = []
+}
+
+priv fn decision_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS decisions(id TEXT PRIMARY KEY,account TEXT NOT NULL,thread TEXT NOT NULL,entry TEXT NOT NULL CHECK(json_valid(entry)),stamp INTEGER NOT NULL,source TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS decisions_by_account ON decisions(account,stamp)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS prune_decisions AFTER DELETE ON messages BEGIN DELETE FROM decisions WHERE thread=old.thread AND NOT EXISTS(SELECT 1 FROM json_each(entry,'$.evidence_msg_ids') j JOIN messages m ON m.id=j.value); END",[])
+}
+
+priv fn decision_messages(db:Store,account:str,cutoff:i64) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT DISTINCT m.thread FROM messages m WHERE m.account=? AND unixepoch(m.date)>=CAST(? AS INTEGER) AND (json_extract(m.envelope,'$.flags')&48)=0 AND NOT EXISTS(SELECT 1 FROM message_labels l WHERE l.message=m.id AND l.label IN ('TRASH','SPAM')) ORDER BY m.thread",[account.clone(),"$cutoff"])
+}
+
+priv fn extract_decisions(mut e:Engine,plan:ModelPlan,account:str,thread:str) -> Result<u64,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    if !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(0) }
+    let messages=model_thread(e.db,thread)?
+    let texts:Map<str,str> = Map.new()
+    let dates:Map<str,i64> = Map.new()
+    let transcript=""
+    let eligible=messages.len()>=3
+    for m in messages {
+        let body=first_text([e.db.mail(m.id)?.plain.clone(),m.snippet.clone()])
+        let text=read_letter(body,[],true)?.text
+        if !eligible && matching(r#"(?i)\b(decided|agreed|we['’]ll\s+use|settled|approved|go\s+with|chose|signed off)\b"#,text)? { eligible=true }
+        transcript.push("[msg_id=${m.id}]\nFrom: ${m.author.email}\nDate: ${m.date.replace("Z","+00:00")}\n$text\n\n")
+        texts.insert(m.id.clone(),move text)
+        dates.insert(m.id.clone(),datetime_seconds(m.date)?)
+    }
+    if !eligible { return .Ok(0) }
+    let input=ModelInput { system:"$DECISION_PROMPT\n\n$MAIL_GUARD",user:"THREAD:\n${mail_block(transcript)}\n\nReturn JSON only.",max_tokens:900 }
+    let answer=ask_model(mut e,plan,input)?
+    let batch=std.json.decode<ModelDecisions>(answer.text.trim()) ?? return .Err("DecisionLog: LLM returned non-JSON")
+    let now=Platform.seconds()
+    let extracted=0u64
+    for item in batch.decisions {
+        if item.decision.trim().is_empty() || item.evidence_msg_ids.is_empty() { continue }
+        let valid=true
+        for cited in item.evidence_msg_ids { if !texts.contains(cited) { valid=false; break } }
+        if !valid { continue }
+        let evidence=item.evidence_msg_ids.clone()
+        evidence.sort()
+        let ids=std.text.join(evidence,",")
+        let id=sha256("$account|$thread|${std.text.lower(item.decision.trim())}|$ids")?
+        let hash=sha256("${transcript.trim()}|$ids")?
+        let fields:Vec<str> = [field("id",id),field("account_id",account),field("thread_id",thread),field("decision",item.decision),"\"evidence_msg_ids\":${std.json.encode(item.evidence_msg_ids)}",field("extracted_at",format_date(now,0))]
+        if item.topic is .Some(value) { fields.push(field("topic",value)) }
+        if item.rationale is .Some(value) { fields.push(field("rationale",value)) }
+        let stamp=now
+        if item.decided_at is .Some(phrase) {
+            let msg=item.evidence_msg_ids[0]
+            let due=promise_due(texts.lookup(msg) ?? "",phrase,dates.lookup(msg) ?? now,"",e.cfg.hours)?
+            if due.resolution!="null" {
+                let at=arg(std.json.Cursor.new(due.resolution),"at")
+                fields.push(field("decided_at",at))
+                stamp=datetime_seconds(at)?
+            }
+        }
+        e.db.exec("INSERT OR REPLACE INTO decisions VALUES(?,?,?,?,?,?)",[id.clone(),account.clone(),thread.clone(),object(fields),"$stamp",move hash])?
+        extracted+=1
+    }
+    .Ok(extracted)
+}
+
+priv fn decision_request(mut e:Engine,c:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let cmd=arg(c,"cmd")
+    if cmd=="GetDecision" {
+        let row=e.db.one("SELECT entry FROM decisions WHERE id=?",[arg(c,"id")])? ?? "null"
+        return .Ok(payload("DecisionDetail","decision",row))
+    }
+    let owner=e.cfg.accounts[e.cfg.index(account)?].id.clone()
+    let rebuild=cmd=="RebuildDecisionLog"
+    let days=numeric(c,"since_days",if rebuild { 180 } else { 4294967295 })
+    let limit=numeric(c,"limit",50)
+    if days>4294967295 || limit>4294967295 { return .Err("Invalid decision log range") }
+    let cutoff=Platform.seconds()-days.to_i64()*86400
+    if rebuild {
+        let plan=model_plan(e.cfg,"decision_log")
+        let extracted=0u64
+        let skipped=0u64
+        let errors=0u64
+        for thread in decision_messages(e.db,owner,cutoff)? {
+            match extract_decisions(mut e,plan,owner,thread) {
+                .Ok(n)=>{ if n==0 { skipped+=1 } else { extracted+=n } }
+                .Err(_)=>errors+=1
+            }
+        }
+        return .Ok(data("DecisionLogRebuildSummary","\"extracted\":$extracted,\"skipped\":$skipped,\"errors\":$errors"))
+    }
+    let topic=arg(c,"topic")
+    let rows=e.db.query("SELECT entry FROM decisions WHERE account=?1 AND (?2='' OR json_extract(entry,'$.topic')=?2 COLLATE NOCASE) AND stamp>=?3 ORDER BY stamp DESC,id LIMIT $limit",[owner.clone(),topic.clone(),"$cutoff"])?
+    .Ok(payload("DecisionLog","decisions",array(rows)))
+}

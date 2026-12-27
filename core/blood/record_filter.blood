@@ -1,0 +1,94 @@
+namespace mxr
+
+priv struct Ledger {
+    cards:Vec<Card> = []
+    files:Set<str> = Set.new()
+    groups:Map<str,str> = Map.new()
+    months:Map<str,str> = Map.new()
+}
+
+priv fn records_for(db:Store,account:str) -> Result<Ledger,str> needs { Platform } {
+    let ledger=Ledger {}
+    let args:Vec<str> = [account.clone()]
+    let sql="SELECT card FROM record_index JOIN records r USING(id) WHERE (?1='' OR account=?1) AND dismissed IS NULL ORDER BY stamp DESC,id DESC"
+    for raw in db.query(sql,args)? {
+        let c=std.json.decode<Card>(raw) ?? return .Err("Invalid record in ledger")
+        ledger.months.insert(c.id.clone(),first_chars(format_date(local_time(c.stamp)?,11),7))
+        ledger.cards.push(move c)
+    }
+    for id in db.query("SELECT DISTINCT r.id FROM records r JOIN record_messages rm ON rm.record=r.id JOIN messages m ON m.id=rm.message JOIN json_each(m.mail,'$.attachments') p WHERE (?1='' OR r.account=?1) AND dismissed IS NULL AND json_extract(m.envelope,'$.has_attachments') AND (lower(json_extract(p.value,'$.mime_type'))='application/pdf' OR lower(json_extract(p.value,'$.filename')) LIKE '%.pdf')",args)? {
+        ledger.files.insert(id.clone())
+    }
+    for raw in db.query("SELECT json_object('record',m.record,'id',g.id,'kind',g.kind,'start',g.start,'finish',g.finish,'title',g.title) FROM record_groups m JOIN record_sets g ON g.id=m.collection WHERE (?1='' OR g.account=?1)",args)? {
+        ledger.groups.insert(arg(std.json.Cursor.new(raw),"record"),raw.clone())
+    }
+    .Ok(move ledger)
+}
+
+priv fn filter_data(filter:std.json.Cursor) -> str {
+    let fields:Vec<str> = []
+    let kinds=strings(filter,"kinds")
+    if !kinds.is_empty() { fields.push("\"kinds\":${std.json.encode(kinds)}") }
+    for key in ["issuer","year","min_amount_minor","max_amount_minor","has_pdf","checked","group_id"] {
+        let value=field_json(filter,key)
+        if value!="null" { fields.push("\"$key\":$value") }
+    }
+    object(fields)
+}
+
+priv fn filter_records(all:Ledger,filter:std.json.Cursor) -> Result<Vec<Card>,str> {
+    let kinds=strings(filter,"kinds")
+    for k in kinds { if !record_kinds().contains(k) { return .Err("Unknown record kind $k") } }
+    let issuer=std.text.lower(arg(filter,"issuer").trim())
+    let year=field_json(filter,"year")
+    let group=arg(filter,"group_id")
+    let min=field_json(filter,"min_amount_minor")
+    let max=field_json(filter,"max_amount_minor")
+    let checked=field_json(filter,"checked")
+    let files=field_json(filter,"has_pdf")
+    let selected:Vec<Card> = []
+    for c in all.cards {
+        if !kinds.is_empty() && !kinds.contains(c.kind) { continue }
+        if !issuer.is_empty() && issuer!=std.text.lower(c.issuer.trim()) { continue }
+        if !group.is_empty() {
+            let raw=all.groups.lookup(c.id) ?? continue
+            if arg(std.json.Cursor.new(raw),"id")!=group { continue }
+        }
+        if year!="null" && first_chars(all.months.lookup(c.id) ?? "",4)!=year { continue }
+        if files!="null" && (files=="true")!=all.files.contains(c.id) { continue }
+        if checked!="null" && (checked=="true")!=c.unchecked.is_empty() { continue }
+        if min!="null" || max!="null" {
+            let a=c.amount.clone() ?? continue
+            if min!="null" && a.minor<(std.num.parse_i64(min) ?? return .Err("Invalid minimum amount")) { continue }
+            if max!="null" && a.minor>(std.num.parse_i64(max) ?? return .Err("Invalid maximum amount")) { continue }
+        }
+        selected.push(c.clone())
+    }
+    .Ok(move selected)
+}
+
+priv fn resolve_record_id(db:Store,value:str) -> Result<str,str> needs { Platform } {
+    let raw=value.trim()
+    if raw.is_empty() { return .Err("Give a record id.") }
+    let prefix=if raw.starts_with("rec_") { raw.clone() } else { "rec_$raw" }
+    let found=db.query("SELECT id FROM records WHERE substr(id,1,length(?1))=?1 LIMIT 2",[prefix.clone()])?
+    if found.is_empty() { return .Err("No record matches $raw.") }
+    if found.len()!=1 { return .Err("$raw matches more than one record; use more of the id.") }
+    .Ok(found[0].clone())
+}
+
+priv fn get_record(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let id=resolve_record_id(db,arg(req,"record_id"))?
+    .Ok(payload("Record","record",record_data(db,load_card(db,id)?,true,Platform.seconds())?))
+}
+
+priv fn record_page(db:Store,cards:Vec<Card>,offset:u64,limit:u64,now:i64) -> Result<str,str> needs { Platform } {
+    let rows:Vec<str> = []
+    if offset<cards.len() {
+        for i in offset..cards.len() {
+            rows.push(record_data(db,cards[i],false,now)?)
+            if rows.len()>=limit { break }
+        }
+    }
+    .Ok(array(rows))
+}

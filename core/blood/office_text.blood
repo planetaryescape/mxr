@@ -1,0 +1,116 @@
+namespace mxr
+
+priv struct OfficeText {
+    strings:Vec<str> = []
+    output:str=""
+    row:Vec<str> = []
+    value:str=""
+    cell:bool=false
+    shared:bool=false
+}
+
+priv fn office_line(mut page:OfficeText,text:str) {
+    if text.trim().is_empty() { return }
+    if !page.output.is_empty() { page.output.push("\n") }
+    page.output.push(text.trim())
+}
+
+priv fn office_close(mut page:OfficeText,tag:str) -> bool {
+    if tag=="si" {
+        if page.strings.len()>=262144 { return false }
+        page.strings.push(page.value.clone())
+        page.value=""
+    } else if tag=="tc" || tag=="c" || tag=="table-cell" {
+        if page.shared {
+            let n=std.num.parse_u64(page.value.trim()) ?? return false
+            if n>=page.strings.len() { return false }
+            page.value=page.strings[n].clone()
+        }
+        if page.row.len()>16384 { return false }
+        if !page.value.trim().is_empty() { page.row.push(first_chars(page.value.trim(),4096)) }
+        page.value=""
+        page.cell=false
+        page.shared=false
+    } else if tag=="row" || tag=="tr" || tag=="table-row" {
+        if !page.row.is_empty() {
+            let line=if page.row.len()==2 { "${pay_trim_end(page.row[0],":")}: ${page.row[1]}" } else { std.text.join(page.row," | ") }
+            office_line(mut page,line)
+            page.row=[]
+        }
+    } else if tag=="p" {
+        if page.cell { page.value.push(" ") }
+        else {
+            let line=page.value.clone()
+            office_line(mut page,line)
+            page.value=""
+        }
+    }
+    true
+}
+
+priv fn read_office_part(mut page:OfficeText,raw:str,kind:str) -> bool {
+    let scanner=xml.Scanner.new()
+    scanner.try_push(raw) ?? return false
+    scanner.finish()
+    let parents:Vec<str> = []
+    let capture=0u64
+    loop {
+        let step=scanner.next() ?? return false
+        if page.output.len()>=65536 { return true }
+        match step {
+            .Eof=>return parents.is_empty()
+            .NeedMore=>return false
+            .Token(token)=>{
+                let buf=scanner.buffer()
+                match token.kind {
+                    .StartTag=>{
+                        let tag=std.text.from_utf8_lossy(token.local(buf))
+                        if parents.len()>=128 { return false }
+                        if tag=="c" || tag=="tc" || tag=="table-cell" {
+                            page.cell=true
+                            page.value=""
+                            if tag=="c" && token.attr(buf,"t") is .Some(attr) { page.shared=attr.value(buf)=="s" }
+                        }
+                        if tag=="t" || tag=="v" || (kind=="ods" && tag=="p") { capture+=1 }
+                        parents.push(move tag)
+                    }
+                    .EndTag=>{
+                        let tag=parents.pop() ?? return false
+                        if !token.named(buf,tag) { return false }
+                        if tag=="t" || tag=="v" || (kind=="ods" && tag=="p") { capture-=1 }
+                        if !office_close(mut page,tag) { return false }
+                    }
+                    .Text=>{ if capture>0 { page.value.push(xml.decode(token.content(buf))) } }
+                    .Cdata=>{ if capture>0 { page.value.push(std.text.from_utf8_lossy(token.content(buf))) } }
+                    .EmptyTag=>{
+                        let tag=std.text.from_utf8_lossy(token.local(buf))
+                        if tag=="tab" || tag=="br" || tag=="s" { page.value.push(" ") }
+                        if tag=="si" && !office_close(mut page,tag) { return false }
+                    }
+                    _=>()
+                }
+            }
+        }
+    }
+}
+
+priv fn office_text(bytes:[u8],kind:str) -> str {
+    let parts=office_entries(bytes,kind) ?? return ""
+    let page=OfficeText {}
+    for part in parts {
+        let text=office_part(bytes,part) ?? return ""
+        if !read_office_part(mut page,text,kind) { return "" }
+        if page.output.len()>=65536 { break }
+    }
+    page.output.clone()
+}
+
+test "Office text preserves separate paragraphs and resolves spreadsheet shared strings" {
+    let page=OfficeText {}
+    assert read_office_part(mut page,r#"<w:document><w:p><w:r><w:t>Invoice &amp; </w:t></w:r><w:r><w:t>terms</w:t></w:r></w:p><w:p><w:t>Total due: 50</w:t></w:p></w:document>"#,"docx")
+    assert page.output=="Invoice & terms\nTotal due: 50"
+    assert read_office_part(mut page,"<sst><si><t>Amount due</t></si></sst>","xlsx")
+    assert read_office_part(mut page,r#"<row><c t="s"><v>0</v></c><c><v>17.85</v></c></row>"#,"xlsx")
+    assert page.output.ends_with("Amount due: 17.85")
+    assert !read_office_part(mut page,r#"<row><c t="s"><v>77</v></c></row>"#,"xlsx")
+}

@@ -1,0 +1,57 @@
+namespace mxr
+
+priv fn renewal_cycle(db:Store,s:Subscription,today:i64,now:i64,morning:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if s.cycle.name!="yearly" || s.status!="active" { return .Ok(()) }
+    let due=s.expected ?? return .Ok(())
+    let ids=s.charges[s.charges.len()-1].ids.clone()
+    ids.sort()
+    let records=std.json.encode(ids)
+    let keys=db.query("SELECT DISTINCT dedup FROM renewal_cycles WHERE account=? AND record IN (SELECT value FROM json_each(?))",[s.account.clone(),records.clone()])?
+    if keys.len()>1 { return .Err("Renewal charge joins multiple existing cycles. Keeping their tasks unchanged.") }
+    let key=if keys.is_empty() { "record-renewal|${ids[0]}" } else { keys[0].clone() }
+    let old=db.one("SELECT data FROM todos WHERE account=? AND dedup=?",[s.account.clone(),key.clone()])?
+    if old is .None && (due<today || due>today+14) { return .Ok(()) }
+    let latest=db.one("SELECT rm.message FROM record_messages rm JOIN messages m ON m.id=rm.message WHERE record IN (SELECT value FROM json_each(?)) ORDER BY m.date DESC,m.id DESC LIMIT 1",[records.clone()])? ?? return .Ok(())
+    let message=db.message(latest)?
+    let estimate="Estimated renewal around ${charge_date(due)} from ${s.charges.len()} annual charges; check with the provider"
+    let title="Review ${s.title} renewal"
+    let at=arrival_local(due,43200)
+    let stamp=format_date(now,0)
+    let t=Todo {account_id:s.account.clone(),thread_id:message.thread_id.clone(),source_message_id:latest.clone(),source_date:message.date.clone(),kind:"renewal",verb:"review",title:title.clone(),counterparty:s.issuer.clone(),amount_minor:s.amount,currency:s.currency.clone(),due_at:move at,due_words:estimate.clone(),reason:estimate.clone(),dedup:key.clone(),created_at:stamp.clone(),updated_at:stamp.clone()}
+    let (act,_,surface,rule)=todo_timing(t,datetime_seconds(message.date)?,morning)?
+    t.act_by_at=move act
+    t.surface_at=move surface
+    set_todo_field(mut t,"title","rule",title,false)
+    set_todo_field(mut t,"due_at","rule",estimate,false)
+    set_todo_field(mut t,"act_by_at","rule","Review before the estimated renewal date",false)
+    set_todo_field(mut t,"surface_at","table",rule,true)
+    if s.amount is .Some(m) {
+        let currency=first_text([s.currency.clone(),"(currency unknown)"])
+        set_todo_field(mut t,"amount","rule","Estimated from the last charge: $m minor units $currency; the next price is not verified",false)
+    }
+    db.exec("INSERT OR IGNORE INTO renewal_cycles SELECT value,?,? FROM json_each(?)",[s.account.clone(),key.clone(),records.clone()])?
+    if old is .Some(raw) {
+        let prior=decode_todo(raw)?
+        if prior.user_touched || prior.state!="open" { return .Ok(()) }
+        if prior.title==title && prior.due_at==t.due_at && prior.amount_minor==t.amount_minor && prior.currency==t.currency && prior.source_message_id==latest && prior.reason==estimate { return .Ok(()) }
+    }
+    project_todo(db,mut t)
+}
+
+priv fn apply_renewals(e:Engine,today:i64,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let db=e.db
+    let rows=db.query("SELECT card FROM record_index JOIN records USING(id) WHERE dismissed IS NULL AND kind IN ('invoice','receipt') ORDER BY stamp DESC,id DESC",[])?
+    let cards:Vec<Card> = []
+    for row in rows { cards.push(std.json.decode<Card>(row) ?? return .Err("Invalid renewal record")) }
+    for s in find_subscriptions(db,cards,today)? { renewal_cycle(db,s,today,now,e.cfg.hours.morning)? }
+    db.exec("DELETE FROM renewal_checked",[])?
+    db.exec("INSERT INTO renewal_checked VALUES(?)",["$today"])
+}
+
+priv fn refresh_renewals(e:Engine,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if !e.cfg.records || !e.cfg.todos { return .Ok(()) }
+    let today=date_days(local_time(now)?)
+    if e.db.one("SELECT day FROM renewal_checked WHERE day=?",["$today"])? is .Some { return .Ok(()) }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(apply_renewals(e,today,now))
+}

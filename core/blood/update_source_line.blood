@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn update_source_setting(e:Engine,req:std.json.Cursor,selector:str) -> Result<str,str> needs { Platform } {
+    let source=arg(req,"source").trim()
+    if source.is_empty() { return .Err("Name a source, like github.com/acme/api or an address it sends from.") }
+    let key=if source.contains("@") { first_text([source_domain(source),lower(source)]) } else { lower(source) }
+    let account=selector.clone()
+    if account.is_empty() {
+        if e.cfg.accounts.is_empty() { return .Err("No account is set up.") }
+        if e.cfg.accounts.len()!=1 { return .Err("More than one account: name one with --account.") }
+        account=e.cfg.accounts[0].id.clone()
+    }
+    let prior=e.db.one("SELECT setting FROM source_settings WHERE account=? AND source=?",[account.clone(),key.clone()])? ?? "every_digest"
+    let setting=arg(req,"setting")
+    let effect=match setting {
+        "every_digest" => "in every digest"
+        "changes_only" => "only when something changes"
+        "muted" => "muted, its mail stays in Records and search"
+        "breakthrough" => "always at the top of Needs a look, with a suggested to-do"
+        _ => return .Err("Choose every_digest, changes_only, muted or breakthrough")
+    }
+    let dry=opt(req,"dry_run")
+    if !dry { e.db.exec("INSERT OR REPLACE INTO source_settings(account,source,setting) VALUES(?,?,?)",[account.clone(),key.clone(),setting.clone()])? }
+    .Ok(payload("UpdateSource","change",object(["\"dry_run\":$dry",field("account_id",account),field("source_key",key),field("setting",setting),field("prior",prior),field("copy","$key: $effect.")])))
+}
+
+priv fn alert_hold(cfg:Config,account:str) -> Result<(str,str),str> {
+    if !cfg.auto_alerts { return .Ok(("switched_off","automatic alert to-dos are switched off")) }
+    let provider=cfg.accounts[cfg.index(account)?].sync.kind
+    .Ok(match provider {
+        "imap" => ("imap_gives_no_verdict","your mail server doesn't give mxr a verified sender")
+        "outlook_personal" | "outlook_work" => ("imap_gives_no_verdict","Outlook doesn't give mxr a verified sender")
+        "gmail" => ("gmail_verdict_unproven","mxr could not verify Gmail’s receiver evidence for this message")
+        _ => ("not_recorded","it arrived before mxr kept sender checks")
+    })
+}
+
+priv fn source_line(cfg:Config,items:Vec<UpdateItem>,group:Vec<u64>,id:str,section:str,label:str,now:i64,since:bool) -> Result<DigestLine,str> needs { Platform } {
+    if group.is_empty() { return .Err("An update line requires a message") }
+    let latest=newest_update(items,group)
+    let strongest=update_signal(items,group)
+    let m=items[latest]
+    let index=if section=="changed" && m.fact.tracker.kind.is_empty() { leading_update(items,group,strongest,latest) } else { latest }
+    let lead=items[index]
+    let f=lead.fact
+    let brand=branded_name(f.name,f.host)
+    let name=if section=="needs_a_look" { brand.clone() } else { f.name.clone() }
+    let source=if m.corrected==1 { "you" } else { "rule" }
+    let line=DigestLine {id:id.clone(),section:section.clone(),account:m.account.clone(),key:f.key.clone(),name:move name,at:m.at,signal:move strongest,
+        fact:f.text.clone(),origin:f.origin.clone(),setting:m.setting.clone(),pinned:m.pinned!=0,numbers:f.numbers.clone(),title:f.title.clone(),link:link_record(f.link),
+        why:"Here because: ${m.reason} ($source). In the $label digest.",evidence:update_provenance(f,lead.delta)?}
+    let first=m.at
+    let code=""
+    let code_at=-62135596800i64
+    let alert=""
+    let important=""
+    let threads:Set<str> = Set.new()
+    for pos in group {
+        let row=items[pos]
+        first=std.num.min(first,row.at)
+        line.messages.push(row.id.clone())
+        if threads.insert(row.thread.clone()) { line.threads.push(row.thread.clone()) }
+        if line.todo.is_empty() && !row.todo.is_empty() { line.todo=row.todo.clone() }
+        if alert.is_empty() { alert=row.fact.alert.clone() }
+        if row.fact.expires>now && row.at>=code_at && !row.fact.code.is_empty() { code_at=row.at; code=row.fact.code.clone() }
+        if row.breakthrough!=0 && important.is_empty() && !row.importance.is_empty() {
+            let entry=std.json.Cursor.new(row.importance)
+            important="Important: ${arg(entry,"reason")} (${arg(entry,"source")})."
+        }
+    }
+    if !important.is_empty() { line.why=move important }
+    line.extras.push(field("latest_message_id",m.id))
+    line.extras.push(field("latest_thread_id",m.thread))
+    line.extras.push(field("fact_message_id",lead.id))
+    add_text(mut line.extras,"sender_email",m.email)
+    add_text(mut line.extras,"code",code)
+    if m.filed!=0 { line.extras.push(field("source_filed_at",format_date(m.filed,0))) }
+    if section=="needs_a_look" { line.extras.push(field("time_label",local_label(m.at)?)) }
+    if lead.delta is .Some(value) { line.extras.push("\"delta\":${std.json.encode(value)}") }
+    if !f.tracker.kind.is_empty() {
+        let t=f.tracker
+        let detail=count_words(group.len(),"email","emails")
+        if t.outcome=="bad" { detail.push(" since ${local_label(first)?}") }
+        line.tracker=object([field("kind",t.kind),field("state",t.state),field("state_label",t.state),field("outcome",t.outcome),field("detail",detail)])
+    }
+    if line.todo.is_empty() && !alert.is_empty() {
+        let (reason,because)=alert_hold(cfg,m.account)?
+        let text="Not created automatically: $because."
+        let note=object([field("state","not_created"),field("reason_code",reason),field("reason_text",text)])
+        line.extras.push("\"auto_todo\":$note")
+        line.suggestion="Suggested to-do: ${alert_reason(alert)} from $brand (rule). t adds it. $text"
+    }
+    if !since && m.setting=="breakthrough" {
+        line.section="needs_a_look"
+        if line.todo.is_empty() && line.suggestion.is_empty() { line.suggestion="Suggested to-do: you asked to see every ${line.name} message first. t adds it." }
+    }
+    .Ok(move line)
+}

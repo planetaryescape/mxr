@@ -1,0 +1,80 @@
+namespace mxr
+
+priv fn article_property(html:str,name:str) -> Result<str,str> needs { Platform } {
+    let matches=all_captures(r"(?i)<meta\b[^>]{1,4096}>",html,256)?
+    for row in matches {
+        let attrs=html_attributes(row[0][1..row[0].len()-1].clone())
+        if lower(header(attrs,"name"))==name || lower(header(attrs,"property"))==name {
+            return .Ok(header(attrs,"content").trim())
+        }
+    }
+    .Ok("")
+}
+
+priv fn article_title(html:str,site:str) -> Result<str,str> needs { Platform } {
+    let og=article_property(html,"og:title")?
+    if !og.is_empty() { return .Ok(move og) }
+    let matches=captures(r"(?is)<title\b[^>]*>(.*?)</title\s*>",html,0)?
+    let title=if matches.is_empty() { "" } else { read_collapse(read_html_text(matches[1])) }
+    let heading=captures(r"(?is)<h1\b[^>]*>(.*?)</h1\s*>",html,0)?
+    let first=if heading.is_empty() { "" } else { read_collapse(visible_page(heading[1],8192).text) }
+    if !first.is_empty() && (title.is_empty() || title.contains(first)) { return .Ok(move first) }
+    for divider in [" | "," - "," — "," – "] {
+        let (left,right)=pair(title,divider)
+        if !right.is_empty() && (right==site || read_words(left)>=4) { title=left.trim(); break }
+    }
+    .Ok(move title)
+}
+
+priv fn parse_article(page:ReaderPage,wpm:u64,now:i64) -> Result<str,str> needs { Platform } {
+    let html=reading_fragment(page.html,page.url,0)?
+    if html.is_empty() { return .Err("no article found on the page") }
+    let walk=read_html_walk(html)?
+    let list:Vec<ReadParagraph> = []
+    let words=0u64
+    for p in walk.paragraphs {
+        if p.text.is_empty() { continue }
+        words+=read_words(p.text)
+        list.push(p.clone())
+    }
+    if words<120 { return .Err("only $words words came through: probably a paywall or a page that needs a browser") }
+    let site=article_property(page.html,"og:site_name")?
+    let byline=article_property(page.html,"author")?
+    let title=article_title(page.html,site)?
+    let fields:Vec<str> = [field("title",title),field("final_url",page.url),"\"contacted\":${std.json.encode(page.hosts)}",
+        field("fetched_at",format_date(now,0)),"\"words\":$words","\"minutes\":${reading_minutes(words,wpm)}","\"paragraphs\":${std.json.encode(list)}",field("html",html)]
+    add_text(mut fields,"site_name",site)
+    add_text(mut fields,"byline",byline)
+    .Ok(object(fields))
+}
+
+priv fn article_result(key:str,domain:str,cached:bool,article:str,error:str) -> str {
+    let fields:Vec<str> = [field("item_key",key),field("domain",domain),"\"cached\":$cached"]
+    if !article.is_empty() { fields.push("\"article\":$article") }
+    add_text(mut fields,"error",error)
+    payload("ReadingArticle","fetch",object(fields))
+}
+
+priv fn article_request(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env } {
+    let n=newsletter(db,arg(req,"item_key"))?
+    if n.url.is_empty() { return .Err("this item has no linked article: the issue is the whole piece") }
+    let key="${n.mail.id}:${n.index}"
+    let wpm=reading_pace(db)?.0
+    if !opt(req,"refresh") {
+        let sql="SELECT json_set(article,'$.minutes',max(1,(words+?2-1)/CAST(?2 AS INTEGER))) FROM reading_articles WHERE item=?1 AND error=''"
+        if db.one(sql,[key.clone(),"$wpm"])? is .Some(saved) { return .Ok(article_result(key,n.domain,true,saved,"")) }
+    }
+    let page=fetch_page(n)
+    let now=Platform.seconds()
+    let result:Result<str,str> = match page {
+        .Ok(doc)=>parse_article(doc,wpm,now)
+        .Err(reason)=>.Err(reason.clone())
+    }
+    let (article,error)=match result {
+        .Ok(value)=>(value.clone(),"")
+        .Err(reason)=>("",reason.clone())
+    }
+    let words=numeric(std.json.Cursor.new(article),"words",0)
+    db.exec("INSERT OR REPLACE INTO reading_articles(item,message,words,article,error,fetched) VALUES(?,?,?,?,?,?)",[key.clone(),n.mail.id.clone(),"$words",article.clone(),error.clone(),"$now"])?
+    .Ok(article_result(key,n.domain,false,article,error))
+}

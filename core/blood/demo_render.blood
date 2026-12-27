@@ -1,0 +1,138 @@
+namespace mxr
+
+priv fn family_index(t: u64) -> u64 {
+    let slot = t%13
+    if slot == 5 && (t/13)%3 == 2 { return 13 }
+    if slot == 12 && (t/13)%2 == 1 { return 14 }
+    slot
+}
+
+priv fn thread_length(t: u64) -> u64 {
+    match t%13 {
+        1 | 4 => 5
+        2 | 7 | 10 | 11 | 12 => 1
+        8 => 3
+        _ => 2 + t%4
+    }
+}
+
+priv fn first_name(a: Address) -> str {
+    let (first,_) = pair(a.name.clone() ?? ""," ")
+    first
+}
+
+priv fn demo_fill(template: str, f: Family, speaker: Address, other: Address, topic: str, t: u64, date: i64) -> str needs { Platform } {
+    let pence = (t*17)%100
+    let suffix = if pence < 10 { "0$pence" } else { "$pence" }
+    let amount = "£${12+(t*31)%480}.$suffix"
+    let due = date+(f.due+(t%5).to_i64())*86400
+    template.replace("{name}",first_name(speaker))
+        .replace("{other}",first_name(other))
+        .replace("{topic}",topic)
+        .replace("{org}",speaker.name.clone() ?? "")
+        .replace("{ref}","${f.prefix}-${10000+(t*7919)%90000}")
+        .replace("{amount}",amount)
+        .replace("{date}",format_date(date,6).trim())
+        .replace("{due}",format_date(due,7).replace("  "," "))
+        .replace("{n}","${2+t%38}")
+}
+
+priv fn demo_unsubscribe(kind: str, t: u64) -> Unsubscribe {
+    if kind == "Promo" { return Unsubscribe { kind: "OneClick", url:"https://promo.demo.mxr.local/unsubscribe/$t" } }
+    if kind == "Lists" {
+        if t%2 == 0 { return Unsubscribe { kind:"OneClick", url:"https://lists.demo.mxr.local/unsubscribe/$t" } }
+        return Unsubscribe { kind:"Mailto", address:"unsubscribe@lists.demo.mxr.local", subject:"unsubscribe-$t" }
+    }
+    Unsubscribe {}
+}
+
+priv fn bulk_message(d: Demo, t: u64, j: u64, n: u64) -> DemoLetter needs { Platform } {
+    let length = thread_length(t)
+    let slot = family_index(t)
+    let f = d.families[slot]
+    let words = d.families[if slot == 1 || slot == 4 { 0 } else { slot }]
+    let sent = f.sent[j]
+    let mixed = (t+1).wrapping_mul(0x9e3779b97f4a7c15u64)
+    let variant = (mixed >> 33)%words.variants.len()
+    let v = words.variants[variant]
+    let peer = d.people[t%d.people.len()].clone()
+    let other = d.people[(t+3)%d.people.len()].clone()
+    let to = d.me.clone()
+    let cc: Vec<Address> = []
+    match f.mode {
+        "copied" => {
+            let alternate = d.people[(t+5)%d.people.len()].clone()
+            if j%2 == 0 { to = peer.clone(); peer = move alternate } else { to = move alternate }
+            other = to.clone()
+            cc.push(d.me.clone())
+        }
+        "people" => {
+            if sent { to = peer.clone() }
+            if f.copy { cc.push(other.clone()) }
+        }
+        "variant" => peer = f.pool[variant%f.pool.len()].clone()
+        _ => peer = f.pool[t%f.pool.len()].clone()
+    }
+    let minutes = (t*37)%525600
+    if f.asks { minutes = if (t/13)%30 == 29 { minutes%360 } else { 86400+minutes%432000 } }
+    let offset = -((minutes+(length-j)*47)*60).to_i64()
+    let date = d.now+offset
+    let topic = if f.subjects == "Pool" { d.topics[t%d.topics.len()].clone() } else { "" }
+    let subject = if f.subjects == "Pool" { topic.clone() } else {
+        let index = if f.subjects == "PerTurn" { j } else { 0u64 }
+        demo_fill(v.subjects[index],f,peer,other,topic,t,date)
+    }
+    if j != 0 && f.subjects != "PerTurn" { subject = "Re: $subject" }
+    let inbound: u64 = 0
+    for prev in 0..j { if !f.sent[prev] { inbound += 1 } }
+    let template = if sent { words.replies[(t+j)%words.replies.len()].clone() } else { v.bodies[inbound].clone() }
+    let body = demo_fill(template,f,peer,other,topic,t,date)
+    let unread = !sent && minutes <= 1440 && j+1 == length
+    let starred = t%29 == 0 || topic.contains("Security")
+    let archived = f.archived != 0 && t%f.archived == 0
+    let flags: u32 = if unread { 0 } else { 1 }
+    if sent { flags |= 8 }
+    if starred { flags |= 2 }
+    if archived { flags |= 64 }
+    if f.spam { flags |= 32 }
+    let folder = if sent { "SENT" } else if f.spam { "SPAM" } else if archived { "ARCHIVE" } else { "INBOX" }
+    let labels: Vec<str> = [move folder]
+    if unread { labels.push("UNREAD") }
+    if starred { labels.push("STARRED") }
+    if !f.label.is_empty() { labels.push(f.label.clone()) }
+    if f.waiting && !sent && j+1 == length { labels.push("waiting") }
+    let attached = match f.attachments {
+        "Always" => true
+        "FirstTurn" => j == 0
+        "EveryNth(8)" => t%8 == 0
+        _ => f.brief && t%41 == 0
+    }
+    let replies = j > 0 && f.headers
+    DemoLetter {
+        thread: "demo-thread-$t"
+        author: if sent { d.me.clone() } else { move peer }
+        to: [move to], cc: move cc, subject: move subject, text: move body
+        offset, flags, labels: move labels, style: f.style
+        reply: if replies { "<demo-${n-1}@mxr.local>" } else { "" }
+        refs: if replies { ["<demo-${n-j}@mxr.local>"] } else { [] }
+        files: if attached { demo_files(n,f.style,sent) } else { [] }
+        unsubscribe: demo_unsubscribe(f.unsubscribe,t)
+    }
+}
+
+test "the bulk demo keeps dates and thread members stable across pages" {
+    provide { Platform } {
+        let .Ok(d) = demo_profile("alex@demo.mxr.local",12,1768392000) else { assert false; return }
+        assert d.count == 7 && d.seed.is_empty()
+        let first = bulk_message(d,0,0,1)
+        assert first.subject == "Launch checklist for Project Aurora"
+        assert first.offset == -5640 && first.flags == 3 && first.author.email == "maya@orbit.example"
+        assert first.files.len() == 1 && first.files[0].name == "demo-brief-1.pdf"
+        let reply = bulk_message(d,0,1,2)
+        assert reply.reply == "<demo-1@mxr.local>" && reply.flags == 11
+        let .Ok(default_mail) = demo_profile("local@example.com",0,1768392000) else { assert false;return }
+        assert default_mail.count == 55
+        let .Ok(large) = demo_profile("local@example.com",200000,1768392000) else { assert false;return }
+        assert large.seed.len() == 106 && large.count == 200000
+    }
+}

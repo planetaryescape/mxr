@@ -1,0 +1,45 @@
+namespace mxr
+
+priv fn classification_sample(limit:u64) -> str {
+    "SELECT f.id AS id,a.entry AS entry,f.ts,a.home AS home,json_extract(a.entry,'$.facts') AS facts,json_extract(a.entry,'$.who') AS who,json_extract(a.entry,'$.deciding.rule') AS rule,json_extract(a.entry,'$.deciding.reason') AS reason,json_extract(a.entry,'$.fallback') AS fallback,json_extract(a.entry,'$.pending_body') AS pending FROM mail_facts f LEFT JOIN assessments a ON f.id=a.message AND json_extract(a.entry,'$.policy_version')=?2 WHERE f.outbound=0 AND (?1='' OR f.account=?1) ORDER BY f.ts DESC,f.id DESC LIMIT $limit"
+}
+
+priv fn classifier_report(db:Store,account:str,raw_limit:u64) -> Result<str,str> needs { Platform } {
+    let limit=std.num.max(1u64,std.num.min(raw_limit,10000u64))
+    let sample=classification_sample(limit)
+    let params:Vec<str> = [account.clone(),CLASSIFIER_VERSION]
+    let total=db.scalar("SELECT count(*) FROM (${classification_sample(limit+1)})",params)?
+    let counts=db.one("SELECT json_object('policy_version',?2,'examined',count(*),'missing',count(*)-count(entry),'stale',0,'pending_body',coalesce(sum(pending),0),'fallback',coalesce(sum(fallback),0)) FROM ($sample)",params)? ?? return .Err("Missing classification report")
+    let clusters=db.query("WITH cases AS ($sample), ranked AS (SELECT *,row_number() OVER (PARTITION BY home,who,rule,facts ORDER BY ts DESC,id DESC) AS rn FROM cases WHERE fallback) SELECT json_object('facts',json(facts),'home',home,'who',who,'rule',rule,'count',count(*),'examples',json_group_array(id ORDER BY rn) FILTER(WHERE rn<=3)) FROM ranked GROUP BY home,who,rule,facts ORDER BY count(*) DESC,home,who,rule,facts",params)?
+    let summary=set_json(counts,"truncated",if total>limit { "true" } else { "false" })?
+    set_json(summary,"clusters",array(clusters))
+}
+
+priv fn classifier_compare(db:Store,account:str,version:str,raw_limit:u64) -> Result<str,str> needs { Platform } {
+    let limit=std.num.max(1u64,std.num.min(raw_limit,10000u64))
+    let sample=classification_sample(limit)
+    let params:Vec<str> = [account.clone(),CLASSIFIER_VERSION]
+    let total=db.scalar("SELECT count(*) FROM (${classification_sample(limit+1)})",params)?
+    let prior="SELECT p.message,p.version,json_extract(p.entry,'$.home') AS previous FROM prior_assessments p JOIN messages m ON p.message=m.id WHERE (?1='' OR m.account=?1)"
+    let versions=db.query("SELECT version FROM ($prior) UNION SELECT json_extract(entry,'$.policy_version') FROM assessments WHERE ?1='' OR account=?1 ORDER BY 1",[account.clone()])?
+    let available=versions.contains(version)
+    let pending=db.scalar("SELECT count(*) FROM ($sample) WHERE entry IS NULL",params)?
+    let fresh=std.num.min(limit,total)-pending
+    let compared=0u64
+    let changes:Vec<str> = []
+    if available && version==CLASSIFIER_VERSION { compared=fresh }
+    else if available {
+        let sql="FROM ($sample) s JOIN ($prior) p ON s.id=p.message WHERE s.entry IS NOT NULL AND p.version=?3"
+        params.push(version.clone())
+        compared=db.scalar("SELECT count(*) $sql",params)?
+        changes=db.query("SELECT json_object('message_id',s.id,'previous_home',p.previous,'current_home',s.home,'deciding_reason',s.reason) $sql AND p.previous!=s.home ORDER BY s.ts DESC,s.id DESC",params)?
+    }
+    .Ok(object([field("current_version",CLASSIFIER_VERSION),field("requested_version",version),"\"available_versions\":${std.json.encode(versions)}","\"available\":$available","\"pending_assessments\":$pending","\"compared\":$compared","\"missing_previous_assessments\":${fresh-compared}","\"changes\":${array(changes)}","\"truncated\":${total>limit}"]))
+}
+
+priv fn classify_request(mut e:Engine,req:std.json.Cursor,account:str,compare:bool) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    owners(e)?
+    let limit=numeric(req,"limit",1000)
+    if compare { return .Ok(payload("ClassifyCompare","comparison",classifier_compare(e.db,account,arg(req,"policy_version"),limit)?)) }
+    .Ok(payload("ClassifyReport","report",classifier_report(e.db,account,limit)?))
+}

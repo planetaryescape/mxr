@@ -1,0 +1,30 @@
+namespace mxr
+
+priv fn classification_report_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let args:Vec<str> = ["\"limit\":${option_number(o,"--limit",1000,4294967295)?}"]
+    add_text(mut args,"account_id",o.get("--account"))
+    let report=field_json(std.json.Cursor.new(invoke(mut s,"ClassifyReport",args)?),"report")
+    if fmt=="json" { return output(report) }
+    let c=std.json.Cursor.new(report)
+    if fmt=="csv" { output("home,who,rule,count,facts,examples")? }
+    else if fmt!="ids" && fmt!="jsonl" {
+        let note=if opt(c,"truncated") { "; report limit reached" } else { "" }
+        output("${numeric(c,"fallback",0)} fallback decisions in ${numeric(c,"examined",0)} emails; ${numeric(c,"missing",0)} missing assessments; ${numeric(c,"stale",0)} stale assessments; ${numeric(c,"pending_body",0)} pending bodies$note")?
+    }
+    for row in json_items(field_json(c,"clusters"))? {
+        let item=std.json.Cursor.new(row)
+        let home=arg(item,"home")
+        let who=arg(item,"who")
+        let rule=arg(item,"rule")
+        let count=numeric(item,"count",0)
+        match fmt {
+            "jsonl"=>output(row)?
+            "csv"=>output("$home,$who,$rule,$count,${csv_cell(field_json(item,"facts"))},${csv_cell(field_json(item,"examples"))}")?
+            "ids"=>{ for id in strings(item,"examples") { output(id)? } }
+            _=>output("$count  $home  $who  $rule")?
+        }
+    }
+    if fmt=="jsonl" { output(object(["\"summary\":$report"]))? }
+    .Ok(())
+}

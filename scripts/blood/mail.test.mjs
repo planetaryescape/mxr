@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fixture } from "./daemon.mjs";
+
+test("mailboxes, thread windows and batch bodies refer to the same stored messages", async t => {
+  const daemon = await fixture();
+  t.after(daemon.stop);
+  const labels = await daemon.request("ListLabels", { account_id: null });
+  const work = labels.labels.find(x => x.name === "Work");
+  assert.equal(work.total_count, 7);
+  const selected = await daemon.request("ListEnvelopes", { limit: 20, offset: 0, label_id: work.id });
+  assert.equal(selected.envelopes.length, work.total_count);
+  const counts = await daemon.request("SystemMailboxCounts");
+  const inbox = counts.mailboxes.find(x => x.role === "inbox");
+  assert.equal(inbox.total, 4);
+  assert.equal(inbox.unread, 1);
+  const request = { limit: 20, offset: 0, label_role: "inbox" };
+  const threads = await daemon.request("ListThreads", request);
+  assert.equal(threads.threads.length, 2);
+  const thread = threads.threads.find(x => x.message_count === 5);
+  const ids = thread.message_ids;
+  const read = window => daemon.request("GetThread", { thread_id: thread.id, window });
+  const focused = await read({ limit: 2, focus: ids[2] });
+  assert.deepEqual(focused.messages.map(x => x.id), ids.slice(1, 3));
+  assert.equal(focused.thread.message_count, 5);
+  const body = await daemon.request("ListBodies", { message_ids: [ids[0], "00000000-0000-0000-0000-000000000000", ids[1]] });
+  assert.deepEqual(body.bodies.map(x => x.message_id), ids.slice(0, 2));
+  assert.equal(body.failures.length, 1);
+  const parent = await daemon.request("GetEnvelope", { message_id: ids[0] });
+  assert.match(parent.envelope.flags, /ANSWERED/);
+});
+
+test("archive preview, direct mutation and undo preserve intervening star changes", async t => {
+  const daemon = await fixture();
+  t.after(daemon.stop);
+  const query = "is:inbox is:unread";
+  const [selected] = await daemon.searchEnvelopes(query);
+  const before = await daemon.cli("archive", "--search", query, "--dry-run");
+  const message_ids = before.items.map(item => item.message_id);
+  assert.deepEqual(message_ids, [selected.id]);
+  assert.equal((await daemon.cli("count", query)).count, 1);
+  const applied = await daemon.request("Mutation", { mutation: "Archive", message_ids });
+  assert.equal(applied.result.succeeded, 1);
+  const mutation_id = applied.result.mutation_id;
+  assert.ok(mutation_id);
+  assert.equal((await daemon.cli("count", query)).count, 0);
+  await daemon.cli("star", selected.id, "--yes");
+  const check = await daemon.request("UndoPreview", { mutation_id });
+  assert.equal(check.preview.targets[0].message_id, selected.id);
+  assert.equal((await daemon.cli("count", query)).count, 0);
+  await daemon.request("UndoMutation", { mutation_id });
+  assert.equal((await daemon.cli("count", query + " is:starred")).count, 1);
+  await assert.rejects(daemon.request("UndoMutation", { mutation_id }));
+});
+
+test("label membership, read state, keyword replacement and flag safeguards agree", async t => {
+  const daemon = await fixture();
+  t.after(daemon.stop);
+  const [m] = await daemon.searchEnvelopes("is:unread");
+  const message_ids = [m.id];
+  await daemon.request("Mutation", { mutation: "ModifyLabels", message_ids, add: ["hiring"], remove: ["work"] });
+  const labels = (await daemon.request("ListLabels")).labels;
+  assert.equal(labels.find(x => x.name === "Hiring").unread_count, 1);
+  assert.equal(labels.find(x => x.name === "Work").total_count, 6);
+  await daemon.request("SetKeywords", { message_id: m.id, add: ["quarterly"], remove: [], replace: true });
+  assert.equal((await daemon.cli("count", "keyword:quarterly")).count, 1);
+  await assert.rejects(daemon.request("SetFlags", { message_id: m.id, flags: "SENT" }));
+  await daemon.request("SetFlags", { message_id: m.id, flags: "READ | STARRED" });
+  assert.equal((await daemon.cli("count", "is:starred label:hiring is:read")).count, 1);
+});

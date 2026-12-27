@@ -1,0 +1,139 @@
+namespace mxr
+
+priv struct SearchStep {
+    kind:str="basic"
+    sql:str=""
+    args:Vec<str> = []
+    field:str=""
+    phrase:Vec<str> = []
+    left:u64=0
+    right:u64=0
+    hidden:u32=0
+    slop:u64=0
+}
+
+priv const SEARCH_OWED:str="thread IN (WITH latest AS (SELECT account,thread,max(ts) AS stamp FROM mail_facts WHERE outbound=0 GROUP BY account,thread HAVING max(ts)<=unixepoch()) SELECT f.thread FROM latest l JOIN mail_facts f ON f.account=l.account AND f.thread=l.thread AND f.ts=l.stamp AND f.outbound=0 LEFT JOIN known_contacts c ON c.account=f.account AND c.email=f.sender LEFT JOIN sender_choices s ON s.account=f.account AND s.sender=f.sender WHERE coalesce(c.list_id,'')='' AND coalesce(s.choice,'')!='screened_out' AND NOT EXISTS (SELECT 1 FROM mail_facts r WHERE r.account=f.account AND r.thread=f.thread AND r.outbound=1 AND r.ts>l.stamp))"
+
+priv const USER_LABEL:str="id IN (SELECT message FROM message_labels WHERE upper(label) NOT GLOB 'CATEGORY_*' AND upper(label) NOT IN ('INBOX','SENT','DRAFT','DRAFTS','TRASH','DELETED','SPAM','JUNK','STARRED','UNREAD','IMPORTANT','CHAT','ARCHIVE','ARCHIVED','SNOOZED','MUTED','MUTE'))"
+
+priv fn label_term(value:str) -> SearchStep {
+    let hidden=match lower(value) { "trash"=>1u32, "spam"=>2u32, _=>0u32 }
+    SearchStep {sql:"id IN (SELECT message FROM message_labels WHERE label=? COLLATE NOCASE)",args:[value.clone()],hidden}
+}
+
+priv fn search_category(value:str) -> Result<SearchStep,str> {
+    let label=match lower(value) {
+        "personal" | "primary"=>"CATEGORY_PERSONAL"
+        "social"=>"CATEGORY_SOCIAL"
+        "promotions"=>"CATEGORY_PROMOTIONS"
+        "updates"=>"CATEGORY_UPDATES"
+        "forums"=>"CATEGORY_FORUMS"
+        "reservations"=>"CATEGORY_RESERVATIONS"
+        "purchases"=>"CATEGORY_PURCHASES"
+        _=>return .Err("Invalid search query: unknown filter: $value")
+    }
+    .Ok(label_term(label))
+}
+
+priv fn hint_terms(values:Vec<str>) -> SearchStep {
+    let terms:Vec<str> = []
+    for v in values { terms.push("\"$v\"") }
+    SearchStep {kind:"field",field:"hints",args:["hints:(${std.text.join(terms," OR ")})"]}
+}
+
+priv fn has_condition(value:str) -> Result<SearchStep,str> {
+    let links="json_extract(envelope,'$.link_count')"
+    let sql=match value {
+        "attachment" | "attachments"=>"json_extract(envelope,'$.has_attachments') = 1"
+        "calendar" | "invite" | "invites"=>"json_extract(mail,'$.calendar') IS NOT NULL"
+        "userlabels"=>USER_LABEL
+        "nouserlabels"=>"NOT ($USER_LABEL)"
+        "drive"=>return .Ok(hint_terms(["drive.google.com","docs.google.com","application/vnd.google-apps"]))
+        "document"=>return .Ok(hint_terms(["docs.google.com document","application/vnd.google-apps.document","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]))
+        "spreadsheet"=>return .Ok(hint_terms(["docs.google.com spreadsheets","application/vnd.google-apps.spreadsheet","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]))
+        "presentation"=>return .Ok(hint_terms(["docs.google.com presentation","application/vnd.google-apps.presentation","application/vnd.openxmlformats-officedocument.presentationml.presentation"]))
+        "youtube"=>return .Ok(hint_terms(["youtube.com","youtu.be"]))
+        "inline" | "image" | "inline-image" | "inline-images"=>return .Ok(hint_terms(["content-id","image"]))
+        "link" | "links"=>"$links>0"
+        "link-heavy" | "links-heavy" | "linkheavy"=>"$links>0 AND ($links>=5 OR $links*50>=json_extract(envelope,'$.body_word_count'))"
+        "link-none" | "no-link" | "no-links" | "linkfree" | "link-free"=>"coalesce($links,0)=0"
+        "yellow-star" | "orange-star" | "red-star" | "purple-star" | "blue-star" | "green-star" | "red-bang" | "orange-guillemet" | "yellow-bang" | "green-check" | "blue-info" | "purple-question"=>flag_filter("starred")
+        _=>return .Err("Invalid search query: unknown filter: $value")
+    }
+    .Ok(SearchStep {sql})
+}
+
+priv fn status_condition(key:str,value:str) -> Result<SearchStep,str> {
+    let name=lower(value).replace("_","-")
+    if name=="owed" || name=="owed-reply" { return .Ok(SearchStep {kind:"range",sql:SEARCH_OWED}) }
+    if name=="reply-later" { return .Ok(SearchStep {sql:flag_filter("reply-later")}) }
+    if key=="has" { return has_condition(name) }
+    if name.starts_with("\u{24}") && name.len()>1 { return .Ok(keyword_term(name)) }
+    if key=="in" && has_term([name.clone()],["anywhere","all","allmail","all-mail"]) { return .Ok(SearchStep {kind:"range",sql:"1",hidden:3}) }
+    if name=="inbox" || name=="important" || name=="muted" || key=="in" && name=="snoozed" { return .Ok(label_term(name)) }
+    if name=="archive" || name=="archived" {
+        return .Ok(SearchStep {sql:"id IN (SELECT message FROM message_labels WHERE label='ARCHIVE') OR ((json_extract(envelope,'$.flags') & 60)=0 AND id NOT IN (SELECT message FROM message_labels WHERE label='INBOX'))"})
+    }
+    let alternate=if name=="deleted" { "trash" } else if name=="replied" { "answered" } else { name.clone() }
+    let sql=flag_filter(alternate)
+    if sql.is_empty() || key=="in" && !has_term([alternate.clone()],["sent","draft","drafts","trash","spam","junk"]) {
+        return .Err("Invalid search query: unknown filter: $name")
+    }
+    let hidden=match alternate { "trash" | "trashed"=>1u32, "spam" | "junk"=>2u32, _=>0u32 }
+    .Ok(SearchStep {sql,hidden})
+}
+
+priv fn keyword_term(value:str) -> SearchStep {
+    SearchStep {sql:"EXISTS (SELECT 1 FROM json_each(envelope,'$.keywords') WHERE value=? COLLATE NOCASE)",args:[value.clone()]}
+}
+
+priv fn field_condition(key:str,value:str) -> Result<SearchStep,str> needs { Platform } {
+    let column=match key {
+        "subject"=>"subject"
+        "body"=>"body"
+        "filename" | "attachment"=>"filenames"
+        "from"=>"sender"
+        "to"=>"recipients"
+        "cc"=>"carbon"
+        "bcc"=>"blind"
+        "deliveredto"=>"delivered"
+        "list"=>"mailing"
+        "label"=>return .Ok(label_term(value))
+        "folder"=>return .Ok(SearchStep {sql:"folder=? COLLATE NOCASE",args:[value.clone()]})
+        "category"=>return search_category(value)
+        "is" | "in" | "has"=>return status_condition(key,value)
+        "size" | "larger" | "smaller"=>return search_size_condition(key,value)
+        "date" | "after" | "since" | "before" | "older" | "older_than" | "newer" | "newer_than"=>return search_date_condition(key,value)
+        "id" | "thread" | "account"=>return .Ok(SearchStep {sql:"$key=?",args:[value.clone()]})
+        "message-id" | "rfc822msgid"=>return .Ok(SearchStep {sql:"lower(trim(json_extract(envelope,'$.message_id_header'),'<>'))=?",args:[thread_key(value)]})
+        "keyword"=>return .Ok(keyword_term(value))
+        _=>return .Err("Invalid search query: unknown filter: $key")
+    }
+    if has_term([column.clone()],["sender","recipients","carbon","blind","delivered"]) {
+        return .Ok(SearchStep {kind:"field",args:["$column:\"${index_address(value)}\""],field:column.clone()})
+    }
+    let words=record_tokens(value)
+    if words.is_empty() { return .Ok(SearchStep {kind:"range",sql:"0"}) }
+    let term=std.text.join(words," ")
+    .Ok(SearchStep {kind:"field",args:["$column:\"$term\""],field:column.clone(),phrase:move words})
+}
+
+priv fn text_condition(value:str,quoted:bool,near:Option<u64>) -> SearchStep {
+    let words=record_tokens(value)
+    if words.is_empty() { return SearchStep {kind:"range",sql:"0"} }
+    let query=""
+    if near is .Some(distance) && words.len()>=2 && distance>0 {
+        let terms:Vec<str> = []
+        for w in words { terms.push("\"$w\"") }
+        query="$TEXT_COLUMNS (${std.text.join(terms," AND ")})"
+        return SearchStep {kind:"near",slop:distance,args:[move query]}
+    } else if quoted {
+        query="$TEXT_COLUMNS \"${std.text.join(words," ")}\""
+    } else {
+        let terms:Vec<str> = []
+        for w in words { terms.push("\"$w\"") }
+        query="$TEXT_COLUMNS (${std.text.join(terms," AND ")})"
+        if value.contains("@") { query="($query OR sender:\"${index_address(value)}\")" }
+    }
+    SearchStep {kind:"text",args:[move query],phrase:if quoted { move words } else { [] }}
+}

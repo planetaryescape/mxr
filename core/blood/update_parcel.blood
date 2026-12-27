@@ -1,0 +1,110 @@
+namespace mxr
+
+priv fn parcel_progress(state:str) -> (str,i64) {
+    match state {
+        "ordered" => ("ordered",0)
+        "info_received" => ("label created",0)
+        "in_transit" => ("on its way",1)
+        "out_for_delivery" => ("out for delivery",2)
+        "attempt_fail" => ("delivery attempt failed",-1)
+        "available_for_pickup" => ("ready to collect",-1)
+        "delivered" => ("delivered",3)
+        "exception" => ("delivery problem",-1)
+        "returned" => ("returned to sender",-1)
+        "expired" => ("tracking expired",-1)
+        "cancelled" => ("cancelled",-1)
+        _ => ("",-1)
+    }
+}
+
+priv fn parcel_detail(row:Shipment,name:str,outcome:str) -> Result<str,str> needs { Platform } {
+    let parts:Vec<str> = []
+    if outcome=="quiet" { parts.push("No recent update recorded in mxr") }
+    if outcome=="progress" {
+        let eta=first_text([row.eta_until.clone(),row.eta_from.clone()])
+        if !eta.is_empty() {
+            let seconds=Platform.date(eta)
+            let day=format_date(seconds+zone_offset("",seconds)?,13).replace("  "," ")
+            let prep=if row.eta_until.is_empty() { "from" } else { "by" }
+            parts.push("Expected $prep $day")
+        }
+    }
+    if !row.carrier.is_empty() && lower(name.trim())!=lower(row.carrier.trim()) && !std.text.lower(row.merchant).starts_with(std.text.lower(row.carrier)) {
+        parts.push(row.carrier.clone())
+    }
+    .Ok(std.text.join(parts," · "))
+}
+
+priv fn parcel_line(e:Engine,row:Shipment,now:i64,previous:i64) -> Result<Option<DigestLine>,str> needs { Platform } {
+    let (label,step)=parcel_progress(row.status)
+    if label.is_empty() { return .Ok(.None) }
+    let wrong=row.status=="exception" || row.status=="attempt_fail" || row.status=="returned"
+    let delivery=if row.delivered==0 && row.status=="delivered" { row.last } else { row.delivered }
+    let section="changed"
+    let outcome="progress"
+    if wrong {
+        if row.last<now-604800 { return .Ok(.None) }
+        section="needs_a_look"
+        outcome="bad"
+    } else if delivery!=0 {
+        if delivery<now-86400 { return .Ok(.None) }
+        outcome="good"
+        label="delivered"
+    } else if row.status=="expired" { return .Ok(.None) }
+    else if row.status=="cancelled" {
+        if quiet_at(row)<=now { return .Ok(.None) }
+        outcome="cancelled"
+    } else if quiet_at(row)<=now {
+        if quiet_at(row)<=previous { return .Ok(.None) }
+        outcome="quiet"
+        label="went quiet"
+    } else if row.last<=previous { section="routine" }
+    let name=first_text([row.merchant.clone(),row.carrier.clone(),"Your parcel"])
+    let detail=parcel_detail(row,name,outcome)?
+    let tracker:Vec<str> = [field("kind","parcel"),field("state",row.status),field("state_label",label),field("outcome",outcome),
+        r#""steps":["ordered","shipped","out for delivery","delivered"]"#]
+    if step>=0 { tracker.push("\"step\":$step") }
+    add_text(mut tracker,"detail",detail)
+    tracker.push(field("delivery_id",row.id))
+    if !row.items.is_empty() {
+        let raw=shipment_data(row,[])
+        tracker.push("\"items\":${field_json(std.json.Cursor.new(raw),"items")}")
+    }
+    add_text(mut tracker,"tracking_number",row.tracking)
+    add_text(mut tracker,"order_number",row.order)
+    let key="update|delivery|${row.id}|${row.status}"
+    let todo=e.db.one("SELECT id FROM todos WHERE account=? AND state='open' AND (dedup=? OR (thread=? AND thread!='')) ORDER BY changed,id LIMIT 1",[row.account.clone(),move key,row.thread.clone()])? ?? ""
+    let line=DigestLine {id:"parcel|${row.id}",account:row.account.clone(),key:"parcel:${row.id}",name:name.clone(),section:move section,at:row.last,
+        signal:if wrong { "needs_you" } else { "changed" },fact:if outcome=="quiet" { "Parcel from $name went quiet" } else { "Parcel $label" },
+        why:"Here because: a parcel with a tracking state (${row.source}). Leaves Notices when it ends.",title:"Check delivery from $name",
+        todo:move todo,tracker:object(tracker),link:link_record(row.url),evidence:[update_proof("state",row.source,"delivery status ${row.status}")]}
+    if !row.thread.is_empty() { line.threads.push(row.thread.clone()); line.extras.push(field("latest_thread_id",row.thread)) }
+    if wrong && line.todo.is_empty() {
+        let note=object([field("state","not_created"),field("reason_code","parcel_not_tied"),field("reason_text","Not created automatically: mxr can't tie this parcel to one verified email yet.")])
+        line.extras.push("\"auto_todo\":$note")
+    }
+    .Ok(.Some(move line))
+}
+
+priv fn digest_parcels(e:Engine,mut board:DigestBoard,items:Vec<UpdateItem>,account:str,now:i64,previous:i64) -> Result<(),str> needs { Platform } {
+    let active:Map<str,u64> = Map.new()
+    for i in 0..items.len() { if items[i].parcel!=0 { active.insert(items[i].id.clone(),i) } }
+    let rows=e.db.query("SELECT data FROM deliveries d WHERE (?1='' OR account=?1) AND dismissed=0 AND (NOT EXISTS(SELECT 1 FROM delivery_messages WHERE delivery=d.id) OR EXISTS(SELECT 1 FROM delivery_messages dm JOIN digest_mail h ON h.id=dm.message WHERE dm.delivery=d.id)) ORDER BY last DESC,id",[account.clone()])?
+    for raw in rows {
+        let row=decode_shipment(raw)?
+        let line=parcel_line(e,row,now,previous)? ?? continue
+        let ids=shipment_ids(e.db,row.id)?
+        let indices:Vec<u64> = []
+        for id in ids {
+            if active.lookup(id) is .Some(i) && items[i].account==row.account { indices.push(i) }
+        }
+        if indices.is_empty() && !ids.is_empty() { continue }
+        indices.sort()
+        for i in indices {
+            line.messages.push(items[i].id.clone())
+            line.why="Here because: ${items[i].reason}."
+        }
+        add_line(mut board,line)
+    }
+    .Ok(())
+}

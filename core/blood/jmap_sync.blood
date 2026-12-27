@@ -1,0 +1,197 @@
+namespace mxr
+
+priv struct JmapChanges {
+    updated: Vec<str> = []
+    removed: Vec<str> = []
+    state: str
+    partial: bool = false
+}
+
+priv fn array_strings(doc: std.json.Cursor, key: str) -> Result<Vec<str>,str> {
+    let values = std.json.decode<Vec<str>>(field_json(doc,key)) ?? return .Err("Invalid $key list")
+    .Ok(move values)
+}
+
+priv fn jmap_full(s: Jmap) -> Result<JmapChanges,str> needs { Platform } {
+    let status = s.one("Email/get",["\"ids\":[]","\"properties\":[\"id\"]"])?
+    let state = arg(std.json.Cursor.new(status),"state")
+    if state.is_empty() { return .Err("Missing JMAP state") }
+    let changes = JmapChanges { state: move state }
+    let seen: Set<str> = Set.new()
+    let last = ""
+    loop {
+        let position = changes.updated.len()
+        let result = s.one("Email/query",["\"position\":$position","\"limit\":500","\"calculateTotal\":true"])?
+        let reply = std.json.Cursor.new(result)
+        if numeric(reply,"position",position) != position { return .Err("JMAP paging position did not advance") }
+        let current = arg(reply,"queryState")
+        if !last.is_empty() && last != current { return .Err("Mailbox changed while paging. Sync again.") }
+        last = move current
+        let ids = array_strings(reply,"ids")?
+        for id in ids {
+            if id.is_empty() || !seen.insert(id.clone()) { return .Err("Invalid JMAP message ID list") }
+            changes.updated.push(id.clone())
+        }
+        let size = changes.updated.len()
+        let total = numeric(reply,"total",if ids.len() < 500 { size } else { size+1 })
+        if size >= total { break }
+        if size > 1000000 || ids.is_empty() { return .Err("Invalid JMAP page size") }
+    }
+    .Ok(move changes)
+}
+
+priv fn jmap_delta(s: Jmap, state: str) -> Result<JmapChanges,str> needs { Platform } {
+    if state.is_empty() { return jmap_full(s) }
+    let visited: Set<str> = Set.new()
+    let updated: Set<str> = Set.new()
+    let removed: Set<str> = Set.new()
+    let cursor = state.clone()
+    loop {
+        if !visited.insert(cursor.clone()) || visited.len() > 1000 { return .Err("JMAP changes did not advance") }
+        let raw = match s.one("Email/changes",[field("sinceState",cursor)]) {
+            .Ok(value) => move value
+            .Err(reason) => {
+                if reason.ends_with(": cannotCalculateChanges") { return jmap_full(s) }
+                return .Err(move reason)
+            }
+        }
+        let response = std.json.Cursor.new(raw)
+        if arg(response,"oldState") != cursor { return .Err("JMAP returned changes for the wrong state") }
+        cursor = arg(response,"newState")
+        if cursor.is_empty() { return .Err("Missing new JMAP state") }
+        for key in ["created","updated"] {
+            for id in array_strings(response,key)? {
+                let _ = removed.remove(id)
+                let _ = updated.insert(id.clone())
+            }
+        }
+        for id in array_strings(response,"destroyed")? {
+            let _ = updated.remove(id)
+            let _ = removed.insert(id.clone())
+        }
+        if !opt(response,"hasMoreChanges") { break }
+    }
+    .Ok(JmapChanges { state: move cursor, partial: true, updated: updated.items(), removed: removed.items() })
+}
+
+priv fn jmap_address_field(item: std.json.Cursor, key: str) -> str {
+    let rows = item.field(key) ?? return ""
+    let names: Vec<str> = []
+    while (rows.next_elem() ?? break) is .Some(row) {
+        let address = clean(arg(row,"email"))
+        let name = clean(arg(row,"name"))
+        if name.is_empty() { names.push(move address) }
+        else { names.push("${imap_quote(name)} <$address>") }
+    }
+    std.text.join(names,", ")
+}
+
+priv fn jmap_rfc822(s: Jmap, item: std.json.Cursor) -> Result<Vec<u8>,str> needs { Platform } {
+    let blob = arg(item,"blobId")
+    if !blob.is_empty() && !s.download.is_empty() {
+        let url = s.blob_url(s.download,blob,"message.eml","message/rfc822")?
+        let http = Http { url: move url, authorization: s.auth.clone(), limit: MESSAGE_LIMIT }
+        return http.request("")
+    }
+    let raw = ""
+    for key in ["from","to","cc","bcc","replyTo"] {
+        let value = jmap_address_field(item,key)
+        let name = if key == "replyTo" { "Reply-To" } else { key.clone() }
+        if !value.is_empty() { raw.push("$name: $value\r\n") }
+    }
+    for key in ["messageId","inReplyTo","references"] {
+        let name = match key {
+            "messageId" => "Message-ID"
+            "inReplyTo" => "In-Reply-To"
+            _ => "References"
+        }
+        let ids: Vec<str> = []
+        for id in strings(item,key) {
+            let clean_id = clean(id).replace("<","").replace(">","")
+            if !clean_id.is_empty() { ids.push("<$clean_id>") }
+        }
+        if !ids.is_empty() { raw.push("$name: ${std.text.join(ids," ")}\r\n") }
+    }
+    let sent = arg(item,"sentAt")
+    if !sent.is_empty() { raw.push("Date: ${clean(sent)}\r\n") }
+    raw.push("Subject: ${clean(arg(item,"subject"))}\r\nMIME-Version: 1.0\r\n")
+    let sections: Vec<str> = []
+    if (item.opt_field("bodyValues") ?? return .Err("Invalid JMAP body")) is .Some(values) {
+        let parts = values.clone()
+        while (parts.next_field() ?? return .Err("Invalid JMAP body values")) is .Some(part) {
+            if opt(part.value,"isTruncated") { return .Err("JMAP returned a truncated message") }
+            sections.push(arg(part.value,"value"))
+        }
+    }
+    raw.push(encode_content("text/plain; charset=utf-8",std.text.join(sections,"\n")))
+    .Ok(std.bytes.of_str(raw))
+}
+
+priv fn jmap_message(s: Jmap, item: std.json.Cursor) -> Result<Incoming,str> needs { Platform } {
+    let id = arg(item,"id")
+    let flags: u32 = 0
+    let labels: Vec<str> = []
+    let folder = ""
+    for key in object_keys(item,"mailboxIds")? {
+        let name = s.ids.lookup(key) ?? return .Err("Unknown JMAP mailbox")
+        for f in s.folders {
+            if f.name == name {
+                if folder.is_empty() || f.role == "inbox" { folder = name.clone() }
+                flags |= folder_flags(f.role)
+            }
+        }
+        labels.push(move name)
+    }
+    if id.is_empty() || folder.is_empty() { return .Err("JMAP message has no ID or mailbox") }
+    let keywords: Vec<str> = []
+    for word in object_keys(item,"keywords")? {
+        match lower(word) {
+            "\u{24}seen" => flags |= 1
+            "\u{24}flagged" => flags |= 2
+            "\u{24}draft" => flags |= 4
+            "\u{24}answered" => flags |= 128
+            _ => keywords.push(word.clone())
+        }
+    }
+    .Ok(Incoming {
+        key: id.clone()
+        external_id: id.clone()
+        uid: move id
+        folder: move folder
+        flags
+        labels: move labels
+        keywords: move keywords
+        native_thread: arg(item,"threadId")
+        internal_date: arg(item,"receivedAt")
+        raw: jmap_rfc822(s,item)?
+    })
+}
+
+priv fn fetch_jmap(db: Store, account: Account) -> Result<Snapshot,str> needs { Platform } {
+    let session = jmap_session(account.sync)?
+    session.mailboxes()?
+    let plan = jmap_delta(session,db.get("cursor:${account.id}")?)?
+    let snapshot = Snapshot { folders: session.folders.clone(), cursor: plan.state.clone(), partial: plan.partial }
+    for id in plan.removed { snapshot.removed.push(stable_id("${account.id}:jmap",id)?) }
+    let pos: u64 = 0
+    while pos < plan.updated.len() {
+        let end = std.num.min(pos + session.max_get,plan.updated.len())
+        let batch = plan.updated.slice(pos,end)
+        let raw = session.one("Email/get",[
+            "\"ids\":${std.json.encode(batch)}",
+            "\"properties\":[\"id\",\"threadId\",\"blobId\",\"mailboxIds\",\"keywords\",\"messageId\",\"inReplyTo\",\"references\",\"from\",\"to\",\"cc\",\"bcc\",\"replyTo\",\"subject\",\"receivedAt\",\"sentAt\",\"bodyValues\",\"textBody\",\"htmlBody\"]",
+            "\"fetchTextBodyValues\":true"
+        ])?
+        let reply = std.json.Cursor.new(raw)
+        let list = reply.field("list") ?? return .Err("Missing JMAP message list")
+        let found: Set<str> = Set.new()
+        while (list.next_elem() ?? return .Err("Invalid JMAP message list")) is .Some(row) {
+            let id = arg(row,"id")
+            if !batch.contains(id) || !found.insert(id.clone()) { return .Err("Unexpected JMAP message ID") }
+            snapshot.items.push(jmap_message(session,row)?)
+        }
+        if found.len() != batch.len() { return .Err("Incomplete JMAP sync. The mailbox changed during download.") }
+        pos = end
+    }
+    .Ok(move snapshot)
+}

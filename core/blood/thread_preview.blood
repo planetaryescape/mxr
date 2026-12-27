@@ -1,0 +1,47 @@
+namespace mxr
+
+priv fn thread_previews(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let ids=strings(req,"thread_ids")
+    if ids.is_empty() { return .Err("name thread_ids") }
+    let wanted:Vec<str> = []
+    for id in ids {
+        if !wanted.contains(id) { wanted.push(id.clone()) }
+        if wanted.len()>100 { return .Err("at most 100 threads at once") }
+    }
+    let query="WITH ranked AS (SELECT w.key AS idx,thread,account,sender,display,envelope,ts,min(subject) OVER t AS title,count(*) OVER t AS total,sum((flags&1)=0) OVER t AS unread,max(json_extract(envelope,'$.has_attachments')) OVER t AS parts,row_number() OVER(PARTITION BY thread ORDER BY ts DESC,m.id DESC) AS pos FROM json_each(?) w JOIN mail_facts m ON m.thread=w.value WINDOW t AS (PARTITION BY thread)) SELECT json_object('thread_id',thread,'subject',title,'sender_name',CASE WHEN trim(display)<>'' THEN display END,'sender_email',sender,'latest_at',ts,'message_count',total,'unread_count',unread,'snippet',json_extract(envelope,'$.snippet'),'has_attachments',json(CASE WHEN parts THEN 'true' ELSE 'false' END),'account_id',account) FROM ranked WHERE pos=1 ORDER BY idx"
+    .Ok(payload("ThreadPreviews","previews",array(db.query(query,[std.json.encode(wanted)])?)))
+}
+
+priv fn thread_preview_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let threads=more_words(o,1)
+    let raw=invoke(mut s,"GetThreadPreviews",["\"thread_ids\":${std.json.encode(threads)}"])?
+    let previews=field_json(std.json.Cursor.new(raw),"previews")
+    let format=o.get("--format")
+    if format=="json" || format=="jsonl" { return print_rows(previews,format) }
+    if format=="csv" { output("thread_id,subject,sender_name,sender_email,latest_at,message_count,unread_count,has_attachments,snippet")? }
+    for item in json_items(previews)? {
+        let row=std.json.Cursor.new(item)
+        let id=arg(row,"thread_id")
+        if format=="ids" { output(id)?; continue }
+        let subject=terminal_text(arg(row,"subject"))
+        let name=terminal_text(arg(row,"sender_name"))
+        let email=terminal_text(arg(row,"sender_email"))
+        let snippet=terminal_text(arg(row,"snippet"))
+        let date=field_json(row,"latest_at")
+        let count=numeric(row,"message_count",0)
+        let unread=numeric(row,"unread_count",0)
+        let attached=opt(row,"has_attachments")
+        if format=="csv" {
+            output("$id,${csv_cell(subject)},${csv_cell(name)},${csv_cell(email)},$date,$count,$unread,$attached,${csv_cell(snippet)}")?
+            continue
+        }
+        let by=if name.is_empty() { email.clone() } else { "$name <$email>" }
+        let ts=std.num.parse_i64(date) ?? return .Err("Invalid thread date")
+        let marks:Vec<str> = []
+        if unread>0 { marks.push("$unread unread") }
+        if attached { marks.push("attachment") }
+        let label=if marks.is_empty() { "" } else { " (${std.text.join(marks,", ")})" }
+        output("$subject\n  $by\n  ${format_date(ts,11)} ${format_date(ts,10)} · $count messages$label\n  $snippet")?
+    }
+    .Ok(())
+}

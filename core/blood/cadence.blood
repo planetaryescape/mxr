@@ -1,0 +1,102 @@
+namespace mxr
+
+priv fn cadence_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS cadence_watch(account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,since INTEGER NOT NULL,expected REAL,note TEXT,PRIMARY KEY(account,email))",[])?
+    if db.scalar("SELECT count(*) FROM pragma_table_info('cadence_watch') WHERE name='expected'",[])?==0 { db.exec("ALTER TABLE cadence_watch ADD COLUMN expected REAL",[])? }
+    if db.scalar("SELECT count(*) FROM pragma_table_info('cadence_watch') WHERE name='note'",[])?==0 { db.exec("ALTER TABLE cadence_watch ADD COLUMN note TEXT",[])? }
+    .Ok(())
+}
+
+priv fn cadence_request(db:Store,req:std.json.Cursor,cmd:str,account:str) -> Result<str,str> needs { Platform } {
+    let now=Platform.seconds()
+    let email=arg(req,"email")
+    let params:Vec<str> = [account.clone(),email.clone()]
+    if cmd=="ListCadenceWatch" {
+        let entries=db.query("SELECT json_patch(json_object('account_id',account,'email',email,'added_at',strftime('%Y-%m-%dT%H:%M:%SZ',since,'unixepoch')),json_object('expected_days',expected,'note',note)) FROM cadence_watch WHERE account=? ORDER BY since,rowid",[account.clone()])?
+        return .Ok(payload("CadenceWatchList","entries",array(entries)))
+    }
+    if cmd=="ListCadenceDrift" {
+        let people="SELECT w.email,c.display,c.last,coalesce(w.expected,c.cadence/86400.0,30.0) AS expected,c.inbound+c.outbound AS volume FROM cadence_watch w JOIN known_contacts c USING(account,email) WHERE w.account=?1"
+        let rows=db.query("WITH people AS ($people),ages AS (SELECT *, (CAST(?2 AS INTEGER)-last)/86400.0-expected AS drift FROM people) SELECT json_patch(json_object('email',email,'last_contact_at',strftime('%Y-%m-%dT%H:%M:%SZ',last,'unixepoch'),'expected_days',expected,'drift_days',drift,'total_volume',volume),json_object('display_name',display)) FROM ages WHERE drift>0 ORDER BY drift DESC,volume DESC",[account.clone(),"$now"])?
+        return .Ok(payload("CadenceDriftList","rows",array(rows)))
+    }
+    if email.trim().is_empty() { return .Err("Expected a contact email") }
+    if cmd=="UnwatchCadence" { db.exec("DELETE FROM cadence_watch WHERE account=? AND email=?",params)? }
+    else {
+        if !opt(req,"allow_list_sender") && db.scalar("SELECT count(*) FROM known_contacts WHERE account=? AND email=? AND list_id IS NOT NULL",params)?>0 {
+            return .Err("$email is a list sender; use --allow-list-sender to watch anyway")
+        }
+        let raw=field_json(req,"expected_days")
+        if raw!="null" && !std.f64.is_finite(std.num.parse_f64(raw) ?? return .Err("Expected a number of days")) { return .Err("Invalid cadence") }
+        db.exec("INSERT INTO cadence_watch(account,email,since,expected,note) VALUES(?,?,?,json_extract(?,'$'),json_extract(?,'$')) ON CONFLICT(account,email) DO UPDATE SET expected=excluded.expected,note=excluded.note",[account.clone(),email.clone(),"$now",raw,field_json(req,"note")])?
+    }
+    .Ok(data("Ack",""))
+}
+
+priv struct ReplyWindow {
+    weekday:u64
+    hour:u64
+    seconds:u64
+}
+
+priv fn reply_window_time(w:ReplyWindow) -> u64 { w.seconds }
+
+priv fn window_data(rows:Vec<ReplyWindow>) -> str {
+    let values:Vec<str> = []
+    for row in rows { values.push(object(["\"weekday\":${row.weekday}","\"hour_start\":${row.hour}","\"hour_end\":${row.hour+1}","\"expected_reply_seconds\":${row.seconds}"])) }
+    array(values)
+}
+
+priv fn send_time(db:Store,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let proposed=arg(req,"proposed_at")
+    let fields:Vec<str> = []
+    let slot=999u64
+    if !proposed.is_empty() {
+        let ts=datetime_seconds(proposed)?
+        let day=date_days(ts)
+        let weekday=day_of_week(day).to_u64()
+        let hour=((ts-day*86400)/3600).to_u64()
+        slot=weekday*24+hour
+        fields.push(field("proposed_at",format_date(ts,0)))
+        fields.push("\"proposed_weekday\":$weekday")
+        fields.push("\"proposed_hour\":$hour")
+    }
+    let overall:Vec<ReplyWindow> = []
+    let recipients:Vec<str> = []
+    let confidence="high"
+    let samples="SELECT (cast(strftime('%w',received,'unixepoch') AS INTEGER)+6)%7*24+cast(strftime('%H',received,'unixepoch') AS INTEGER) AS bucket,latency FROM reply_pairs WHERE account=? AND direction='they_replied' AND email=? COLLATE NOCASE AND latency>=0"
+    let ranked="SELECT *,row_number() OVER (PARTITION BY bucket ORDER BY latency) AS i,count(*) OVER (PARTITION BY bucket) AS n FROM samples"
+    let sql="WITH samples AS ($samples),ranked AS ($ranked) SELECT json_object('bucket',bucket,'n',n,'median',CAST(avg(latency) AS INTEGER)) FROM ranked WHERE i IN ((n+1)/2,(n+2)/2) GROUP BY bucket ORDER BY bucket"
+    for raw in strings(req,"recipients") {
+        let email=raw.trim()
+        if email.is_empty() { continue }
+        let windows:Vec<ReplyWindow> = []
+        let best:Option<u64> = .None
+        let row:Vec<str> = [field("email",email)]
+        let n=0u64
+        let hours=db.query(sql,[account.clone(),email.clone()])?
+        for raw_hour in hours {
+            let c=std.json.Cursor.new(raw_hour)
+            let bucket=numeric(c,"bucket",0)
+            let seconds=numeric(c,"median",0)
+            n+=numeric(c,"n",0)
+            if bucket==slot { row.push("\"proposed_expected_reply_seconds\":$seconds") }
+            if best is .Some(current) && seconds>current { continue }
+            if best is .None || best is .Some(prior) && seconds<prior { best=.Some(seconds); windows=[] }
+            windows.push(ReplyWindow {weekday:bucket/24,hour:bucket%24,seconds})
+        }
+        if best is .Some(delay) { row.push("\"best_expected_reply_seconds\":$delay") }
+        if n<8 { confidence="low" }
+        else if (n<20 || hours.len()<3) && confidence=="high" { confidence="medium" }
+        row.push("\"sample_count\":$n")
+        row.push("\"best_windows\":${window_data(windows)}")
+        recipients.push(object(row))
+        for w in windows { overall.push(w.clone()) }
+    }
+    if recipients.is_empty() { return .Err("at least one recipient is required") }
+    overall.sort_by_key(reply_window_time)
+    fields.push("\"recipient_rows\":${array(recipients)}")
+    fields.push("\"best_windows\":${window_data(overall)}")
+    fields.push(field("confidence",confidence))
+    .Ok(payload("SendTimeRecommendationResponse","recommendation",object(fields)))
+}

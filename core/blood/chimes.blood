@@ -1,0 +1,139 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+pub struct Chimes {
+    enabled:bool=false
+    volume:f64=0.35
+    new_mail:str="bell"
+    sent:str="sent"
+    archived:str="archive"
+    trashed:str="thud"
+    spam:str="alert"
+    snoozed:str="pop"
+    unsnoozed:str="glass"
+    reminder:str="bell"
+    error:str="alert"
+}
+
+priv fn chime_events() -> Vec<str> {
+    ["new_mail","sent","archived","trashed","spam","snoozed","unsnoozed","reminder","error"]
+}
+
+priv fn chime_keys() -> Vec<str> {
+    let keys:Vec<str> = ["enabled","volume"]
+    for k in chime_events() { keys.push(k.clone()) }
+    move keys
+}
+
+priv fn known_sound(name:str) -> bool {
+    let names:Vec<str> = ["none","bell","glass","pop","sent","archive","thud","alert"]
+    names.contains(name)
+}
+
+priv fn chime_settings(current:Chimes,patch:std.json.Cursor,replace:bool) -> Result<Chimes,str> {
+    let raw=std.json.encode(current)
+    let base=std.json.Cursor.new(raw)
+    let settings:Vec<str> = []
+    for k in chime_keys() {
+        let changed=field_json(patch,k)
+        if replace && changed=="null" { return .Err("Missing notifications.chimes.$k") }
+        let value=if changed=="null" { field_json(base,k) } else { move changed }
+        settings.push("\"$k\":$value")
+    }
+    let config=object(settings)
+    let c=std.json.Cursor.new(config)
+    for k in chime_events() {
+        if !known_sound(arg(c,k)) { return .Err("Invalid sound for notifications.chimes.$k") }
+    }
+    let next=std.json.decode<Chimes>(config) ?? return .Err("Invalid notification chime settings")
+    if !std.f64.is_finite(next.volume) || next.volume<0.0 || next.volume>1.0 { return .Err("notifications.chimes.volume must be between 0.0 and 1.0") }
+    .Ok(move next)
+}
+
+priv fn read_chimes(doc:toml.Value) -> Result<Chimes,str> {
+    let group=doc.get_table("notifications") ?? return .Ok(Chimes {})
+    let sounds=group.get_table("chimes") ?? return .Ok(Chimes {})
+    let raw=toml.encode_json(sounds,false)
+    chime_settings(Chimes {},std.json.Cursor.new(raw),false)
+}
+
+priv fn set_chimes(mut e:Engine,c:std.json.Cursor,replace:bool) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let change=planned(e.cfg)?
+    let next=chime_settings(e.cfg.chimes,c,replace)?
+    let raw=std.json.encode(next)
+    let config=std.json.Cursor.new(raw)
+    for key in chime_keys() {
+        change.edits.push(config_value("notifications.chimes.$key",field_json(config,key)))
+    }
+    let (profile,text)=prepare_config(e,change)?
+    if profile.chimes!=next { return .Err("Could not persist the chime settings") }
+    write_profile(std.path.join(e.cfg.directory,"config.toml"),change.config,text)?
+    e.cfg.chimes=move next
+    .Ok(())
+}
+
+priv fn chime_request(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    match arg(req,"cmd") {
+        "UpdateNotificationChimes" => set_chimes(mut e,child_json(req,"config"),true)?
+        "PatchNotificationChimes" => set_chimes(mut e,child_json(req,"patch"),false)?
+        "PreviewNotificationChime" => {
+            let event=arg(req,"event")
+            if !chime_events().contains(event) { return .Err("Unknown notification event") }
+            let sound=chime_sound(e.cfg.chimes,event)
+            let played=sound!="none"
+            if played { queue_sound(mut e.chimes,sound,e.cfg.chimes.volume) }
+            return .Ok(data("NotificationChimePreview","${field("event",event)},${field("sound",sound)},\"played\":$played"))
+        }
+        _ => ()
+    }
+    .Ok(payload("NotificationChimes","config",std.json.encode(e.cfg.chimes)))
+}
+
+priv fn chime_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1)
+    let event=o.word(2).replace("-","_")
+    let args:Vec<str> = []
+    let command=match action {
+        "" | "status" => "GetNotificationChimes"
+        "enable" | "disable" => {
+            args.push("\"patch\":{\"enabled\":${action=="enable"}}")
+            "PatchNotificationChimes"
+        }
+        "test" | "set" => {
+            if !chime_events().contains(event) { return .Err("Unknown notification event") }
+            if action=="test" {
+                args.push(field("event",event))
+                "PreviewNotificationChime"
+            } else {
+                let sound=o.word(3)
+                if !known_sound(sound) { return .Err("Unknown notification sound") }
+                args.push("\"patch\":{${field(event,sound)}}")
+                "PatchNotificationChimes"
+            }
+        }
+        _ => return .Err("Use chimes status, enable, disable, set or test")
+    }
+    let response=invoke(mut s,command,args)?
+    let result=std.json.Cursor.new(response)
+    let fmt=cli_output_format(o)
+    let machine=fmt=="json" || fmt=="jsonl"
+    if action=="test" {
+        let sound=arg(result,"sound")
+        let played=opt(result,"played")
+        if machine { return output(object([field("event",event),field("sound",sound),"\"played\":$played"])) }
+        return output("event=$event sound=$sound played=$played")
+    }
+    let raw=field_json(result,"config")
+    if machine { return output(raw) }
+    let c=std.json.Cursor.new(raw)
+    let items:Vec<str> = ["enabled=${opt(c,"enabled")}","volume=${field_json(c,"volume")}"]
+    for k in chime_events() { items.push("$k=${arg(c,k)}") }
+    output(std.text.join(items,"\n"))
+}
+
+priv fn chime_http(mut e:Engine,req:HttpRequest,edit:bool) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let reply=if edit { bridge_call(mut e,"PatchNotificationChimes",["\"patch\":${req.body}"])? } else { bridge_call(mut e,"GetNotificationChimes",[])? }
+    let config=field_json(std.json.Cursor.new(reply),"config")
+    let volume=std.f32.to_f64(std.f64.to_f32(e.cfg.chimes.volume))
+    .Ok(payload("NotificationChimes","config",set_json(config,"volume",std.json.encode(volume))?))
+}

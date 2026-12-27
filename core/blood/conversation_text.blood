@@ -1,0 +1,121 @@
+namespace mxr
+
+priv fn preview_line(text:str) -> str {
+    let flat=std.text.join(text.split_whitespace()," ")
+    if flat.char_count()<=140 { return move flat }
+    let cut=first_chars(flat,140)
+    let end=cut.rfind(" ") ?? cut.len()
+    while end>0 && (cut.byte(end-1)==',' || cut.byte(end-1)==';' || cut.byte(end-1)==':' || cut.byte(end-1)==' ') { end-=1 }
+    "${cut[0..end]}…"
+}
+
+priv struct TalkText {
+    m:Envelope
+    out:bool
+    text:ReaderText
+    attachments:Vec<str> = []
+}
+
+priv fn talk_texts(db:Store,t:TalkTopic,target:str) -> Result<Vec<TalkText>,str> needs { Platform } {
+    let params:Vec<str> = [std.json.encode(t.ids)]
+    let list=db.envelopes("SELECT envelope FROM json_each(?) j JOIN messages m ON m.id=j.value WHERE json_extract(envelope,'$.flags')&16=0 ORDER BY j.key",params)?
+    let sent=db.query("SELECT id FROM correspondence WHERE id IN (SELECT value FROM json_each(?)) AND outbound=1",params)?
+    let end=list.len()
+    if !target.is_empty() {
+        for i in 0..list.len() { if list[i].id==target { end=i+1; break } }
+    }
+    let read=if target.is_empty() { 20u64 } else { 9u64 }
+    let shown=if end>read { end-read } else { 0u64 }
+    let start=if shown>8 { shown-8 } else { 0u64 }
+    let bodies:Vec<str> = []
+    let results:Vec<TalkText> = []
+    for i in start..end {
+        let m=list[i]
+        let mail=db.mail(m.id)?
+        bodies.push(ask_body(mail))
+        if i<shown { continue }
+        let out=sent.contains(m.id)
+        let prior:Vec<PriorLetter> = []
+        let first=if i>8 { i-8 } else { 0u64 }
+        for n in first..i {
+            let earlier=list[n]
+            let same=!out && !sent.contains(earlier.id) && lower(m.author.email)==lower(earlier.author.email)
+            prior.push(PriorLetter {id:earlier.id.clone(),body:bodies[n-start].clone(),same})
+        }
+        let text=conversation_body(mail,bodies[i-start],prior)?
+        let attachments:Vec<str> = []
+        if target.is_empty() {
+            for p in mail.attachments {
+                if !p.is_inline {
+                    let size=if p.reported_size>0 { p.reported_size } else { p.size_bytes }
+                    attachments.push(object([field("attachment_id",p.id),field("filename",p.filename),"\"size_bytes\":$size"]))
+                }
+            }
+        }
+        results.push(TalkText {m:m.clone(),out,text:move text,attachments:move attachments})
+    }
+    .Ok(move results)
+}
+
+priv fn topic_preview(db:Store,t:TalkTopic) -> Result<str,str> needs { Platform } {
+    let target=if t.state=="your_turn" { t.reply.clone() } else { t.latest.clone() }
+    let texts=talk_texts(db,t,target)?
+    let i=texts.len()
+    while i>0 {
+        i-=1
+        let item=texts[i]
+        if item.text.only_quoted { continue }
+        let kind=if item.out { "you" } else { "latest" }
+        let text=preview_line(item.text.text)
+        return .Ok(object([field("kind",kind),field("message_id",item.m.id),field("text",if item.out { "You: $text" } else { text.clone() })]))
+    }
+    .Ok("")
+}
+
+priv fn conversation_draft(db:Store,account:str,topics:Vec<TalkTopic>) -> Result<str,str> needs { Platform } {
+    let ids:Vec<str> = []
+    for t in topics { ids.push(t.thread.clone()) }
+    let sql="SELECT data FROM drafts d WHERE account=?1 AND json_extract(data,'$.intent') IN ('reply','reply_all') AND json_extract(data,'$.in_reply_to')!='' AND json_extract(data,'$.thread') IN (SELECT value FROM json_each(?2)) ORDER BY json_extract(data,'$.created_at'),id"
+    let seen:Set<str> = Set.new()
+    let stamp=""
+    let best=""
+    for raw in db.query(sql,[account.clone(),std.json.encode(ids)])? {
+        let draft=std.json.decode<Outgoing>(raw) ?? return .Err("Invalid reply draft")
+        if draft.body.trim().is_empty() || blocked_draft(db,draft.id)? || !seen.insert(draft.thread.clone()) { continue }
+        if draft.updated_at<=stamp { continue }
+        stamp=draft.updated_at.clone()
+        best=object([field("draft_id",draft.id),field("thread_id",draft.thread),field("text",preview_line(draft.body)),"\"reply_all\":${draft.intent=="reply_all"}",field("updated_at",stamp)])
+    }
+    .Ok(move best)
+}
+
+priv fn conversation_message(item:TalkText) -> str {
+    let body=item.text
+    let blocks:u64=0
+    let lines:u64=0
+    let blank=true
+    for line in body.text.lines() {
+        if line.trim().is_empty() { blank=true; continue }
+        if blank { blocks+=1; blank=false }
+        lines+=(line.char_count()+71)/72
+    }
+    let trim=object(["\"quote\":${body.quote}","\"signature\":${body.signature}","\"footer\":${body.footer}"])
+    let fields:Vec<str> = [field("message_id",item.m.id),"\"from\":${std.json.encode(item.m.author)}","\"from_me\":${item.out}",field("date",item.m.date),field("text",body.text),"\"has_preserved_context\":${body.preserved}",field("source","stored_body"),"\"trimmed\":$trim","\"only_quoted\":${body.only_quoted}",field("layout",if lines<=3 { "compact" } else { "letter" }),"\"paragraphs\":$blocks"]
+    let labels:Vec<str> = []
+    if body.quote { labels.push("quote") }
+    if body.signature { labels.push("sig") }
+    if body.footer { labels.push("footer") }
+    if !labels.is_empty() { fields.push(field("trimmed_label","trimmed: ${std.text.join(labels,", ")}")) }
+    if !item.attachments.is_empty() { fields.push("\"attachments\":${array(item.attachments)}") }
+    object(fields)
+}
+
+priv fn conversation_data(db:Store,t:TalkTopic,to:str) -> Result<str,str> needs { Platform } {
+    let messages:Vec<str> = []
+    for item in talk_texts(db,t,"")? { messages.push(conversation_message(item)) }
+    let count=db.scalar("SELECT count(*) FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND json_extract(envelope,'$.flags')&16=0",[std.json.encode(t.ids)])?
+    let earlier=count-messages.len()
+    let group=t.key.starts_with("group:")
+    let composer=object([field("label","Reply to $to · ${t.subject}"),field("reply_to_message_id",t.reply),"\"reply_all\":$group"])
+    .Ok(object([field("account_id",t.account),field("thread_id",t.thread),field("subject",t.subject),field("state",t.state),field("shape",if group { "group" } else { "one_to_one" }),"\"messages\":${array(messages)}","\"earlier_count\":$earlier","\"composer\":$composer"]))
+}

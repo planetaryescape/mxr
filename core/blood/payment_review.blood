@@ -1,0 +1,156 @@
+namespace mxr
+
+priv fn pay_merge(mut unique:Vec<PayField>,row:PayField) {
+    for i in 0..unique.len() {
+        if unique[i].norm!=row.norm { continue }
+        if row.origin.kind=="attachment_pdf" && unique[i].origin.kind!="attachment_pdf" || row.rank>unique[i].rank {
+            unique[i]=row.clone()
+        }
+        return
+    }
+    unique.push(row.clone())
+}
+
+priv fn pay_link_warnings(mut scan:PaymentScan,field:PayField) -> bool needs { Platform } {
+    let parsed=std.url.parse(field.value) ?? return false
+    let host=lower(parsed.host)
+    let domain=first_text([base_domain(host),host.clone()])
+    let verified=field.verified
+    if host.starts_with("xn--") || host.contains(".xn--") {
+        scan.warnings.push("Payment link uses an internationalized domain ($host). Check carefully for lookalike spoofing before paying.")
+        verified=false
+    }
+    if payment_shortener_hosts().contains(domain) {
+        scan.warnings.push("Payment link uses a shortened URL ($host) that hides the final destination. Confirm where it leads before paying.")
+        verified=false
+    } else if !scan.sender_domain.is_empty() && domain!=scan.sender_domain {
+        if payment_known_payment_hosts().contains(domain) {
+            scan.warnings.push("Payment link uses hosted provider $host (sender domain is ${scan.sender_domain}). Check the payee name on the payment page.")
+        } else {
+            scan.warnings.push("Payment link domain $host does not match sender domain ${scan.sender_domain}. Confirm the URL before paying.")
+        }
+    }
+    verified
+}
+
+priv fn pay_output(f:PayField,label:str,verified:bool) -> str {
+    let fields:Vec<str> = [field("kind",f.kind),field("label",label),field("value",f.value),field("source_kind",f.origin.kind),field("source_label",f.origin.label)]
+    if f.origin.index!=0 { fields.push("\"attachment_index\":${f.origin.index}") }
+    if f.origin.page!=0 { fields.push("\"page\":${f.origin.page}") }
+    fields.push(field("quote",f.quote))
+    fields.push("\"verified\":$verified")
+    object(fields)
+}
+
+priv fn pay_display_amount(text:str) -> Option<(str,str)> {
+    let raw=text.trim()
+    for prefix in ["ZAR","GBP","EUR","USD","AUD","CAD","CHF","NZD","R","£","€",r"$"] {
+        if !raw.starts_with(prefix) { continue }
+        let number=raw[prefix.len()..raw.len()].clone().trim()
+        if !number.is_empty() && std.text.is_ascii_digit(number.byte(0)) { return payment_total(prefix,number) }
+    }
+    .None
+}
+
+priv fn payment_review(mut scan:PaymentScan) -> Vec<str> needs { Platform } {
+    if scan.changed_bank {
+        scan.warnings.push("Security warning: this email claims changed bank details. Verify the new account through a trusted phone number or known channel before paying.")
+    }
+    if scan.auto_collect {
+        scan.warnings.push("This email mentions automatic collection (Direct Debit, auto-pay, or already paid). Confirm a manual payment is needed before transferring money.")
+    }
+    let output:Vec<str> = []
+    let mismatch=""
+    let order=[("amount","Amount"),("reference","Payment reference"),("payee","Payee"),("bank_name","Bank"),("account_number","Account number"),("sort_code","Sort code"),("branch_code","Branch code"),("bsb","BSB"),("routing_number","Routing number"),("iban","IBAN"),("bic_swift","BIC / SWIFT"),("due_date","Due date"),("payment_url","Payment link")]
+    for (kind,label) in order {
+        let by_priority=kind=="amount" || kind=="reference"
+        let bank=has_term([kind.clone()],["account_number","iban","sort_code","branch_code","routing_number","bsb","payee"])
+        let threshold=0u64
+        if by_priority {
+            for f in scan.fields { if f.kind==kind { threshold=std.num.max(threshold,f.rank) } }
+        }
+        let unique:Vec<PayField> = []
+        for f in scan.fields {
+            if f.kind==kind && f.rank>=threshold { pay_merge(mut unique,f) }
+        }
+        let conflict=(bank || by_priority) && unique.len()>1
+        if conflict {
+            scan.conflict=true
+            let first=unique[0]
+            let other=unique[1]
+            scan.warnings.push("Conflicting ${lower(label)} values found: ${first.value} (${first.origin.label}) vs ${other.value} (${other.origin.label}). Confirm with the payee before paying.")
+        }
+        for f in unique {
+            let ok=if kind=="payment_url" { pay_link_warnings(mut scan,f) } else { f.verified && !conflict && !(bank && scan.changed_bank) }
+            if kind=="amount" && pay_display_amount(scan.todo_amount_display) is .Some((shown,norm)) && norm!=f.norm {
+                scan.conflict=true
+                ok=false
+                mismatch="Extracted amount (${f.value}) differs from the to-do amount ($shown). Confirm the right total in the original email or attachment before paying."
+            }
+            output.push(pay_output(f,label,ok))
+            if !conflict { break }
+        }
+    }
+    if !mismatch.is_empty() { scan.warnings.push(move mismatch) }
+    if output.is_empty() && scan.warnings.is_empty() {
+        scan.warnings.push("No bank details, payment reference, or payment link found in the email or readable attachments.")
+    }
+    move output
+}
+
+priv fn pay_label(s:str) -> bool {
+    payment_labels().contains(lower(pay_trim_end(s.trim(),":").trim()))
+}
+
+priv fn table_separator(s:str) -> bool {
+    !s.is_empty() && std.text.trim_matches(s,"|-: \t").is_empty()
+}
+
+priv fn pay_cells(s:str) -> Vec<str> {
+    let cells:Vec<str> = []
+    for cell in s.split("|") {
+        if !cell.trim().is_empty() { cells.push(cell.trim()) }
+    }
+    move cells
+}
+
+priv fn pay_page(mut scan:PaymentScan,source:PayOrigin,text:str) -> Result<(),str> needs { Platform } {
+    if matching(PAY_AUTO_COLLECT,text)? { scan.auto_collect=true }
+    if matching(PAY_BEC_BANK_CHANGE,text)? { scan.changed_bank=true }
+    let lines=text.split("\n")
+    let i=0u64
+    while i<lines.len() {
+        let raw=lines[i].trim()
+        i+=1
+        if raw.is_empty() || table_separator(raw) { continue }
+        let next=if i<lines.len() { lines[i].trim() } else { "" }
+        if raw.contains("|") {
+            let headers=pay_cells(raw)
+            if headers.len()>=2 && table_separator(next) {
+                i+=1
+                if headers.len()==2 && !(pay_label(headers[0]) && pay_label(headers[1])) { continue }
+                while i<lines.len() && lines[i].contains("|") && !table_separator(lines[i].trim()) {
+                    let cells=pay_cells(lines[i])
+                    for j in 0..std.num.min(cells.len(),headers.len()) {
+                        let pair="${pay_trim_end(headers[j],":")}: ${cells[j]}"
+                        pay_line(mut scan,source,pair,"${headers[j]}: ${cells[j]}")?
+                    }
+                    i+=1
+                }
+                continue
+            }
+            if headers.len()>=2 {
+                let column=0u64
+                while column+1<headers.len() {
+                    let pair="${pay_trim_end(headers[column],":")}: ${headers[column+1]}"
+                    pay_line(mut scan,source,pair,raw)?
+                    column+=2
+                }
+            }
+        } else if pay_label(raw) && !next.is_empty() {
+            pay_line(mut scan,source,"${pay_trim_end(raw,":")}: $next","$raw $next")?
+        }
+        pay_line(mut scan,source,raw,raw)?
+    }
+    .Ok(())
+}

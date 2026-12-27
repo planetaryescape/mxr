@@ -1,0 +1,75 @@
+namespace mxr
+
+priv fn doctor_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let dry=o.flags.contains("--dry-run")
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    let cmd=""
+    for (flag,action) in [("--compact","CompactStore"),("--reindex","RebuildSearchIndex"),("--recompute-link-counts","RecomputeLinkCounts"),("--refresh-contacts","RefreshContacts"),("--rebuild-analytics","RebuildAnalytics"),("--semantic-status","GetSemanticStatus"),("--reindex-semantic","ReindexSemantic"),("--backfill-semantic","BackfillSemantic")] {
+        if o.flags.contains(flag) {
+            if !cmd.is_empty() { return .Err("Run one maintenance action at a time") }
+            cmd=action.clone()
+        }
+    }
+    if !cmd.is_empty() {
+        let result=invoke(mut s,cmd,["\"dry_run\":$dry","\"force\":${o.flags.contains("--force")}"])?
+        let c=std.json.Cursor.new(result)
+        if arg(c,"kind")=="StoreCompaction" { return output(field_json(c,"report")) }
+        if json || arg(c,"kind")!="Ack" { return output(result) }
+        return output("Completed $cmd")
+    }
+    let result=invoke(mut s,"GetDoctorReport",[])?
+    let c=std.json.Cursor.new(result).field("report") ?? return .Err("Expected a diagnostic report")
+    let stats=c.field("data_stats") ?? return .Err("Missing store statistics")
+    if json { output(json_text(c)?)? }
+    else {
+        output("Daemon ${numeric(c,"daemon_pid",0)}  ${arg(c,"health_class")}")?
+        output("Store   ${numeric(stats,"messages",0)} messages, ${numeric(stats,"unread_messages",0)} unread, ${numeric(stats,"drafts",0)} drafts")?
+        output("Search  ${arg(c,"lexical_index_freshness")}")?
+        for row in json_items(field_json(c,"findings"))? {
+            let finding=std.json.Cursor.new(row)
+            output("${arg(finding,"severity")}  ${clean(arg(finding,"message"))}")?
+        }
+        if o.flags.contains("--verbose") || o.flags.contains("--store-stats") { output(json_text(stats)?)? }
+        if o.flags.contains("--verbose") || o.flags.contains("--index-stats") { output("Search index  ${numeric(c,"index_size_bytes",0)} bytes")? }
+        for command in strings(c,"recommended_next_steps") { output("  ${clean(command)}")? }
+    }
+    if o.flags.contains("--check") && !opt(c,"healthy") { return .Err("Daemon health check failed") }
+    .Ok(())
+}
+
+priv fn pipe_text(argv:Vec<str>,content:str) -> Result<(),str> needs { std.sys.Process } {
+    let child=std.sys.spawn_stdin(std.sys.argv_command(argv)) ?? return .Err("Cannot launch ${argv[0]}")
+    child.write_all(content) ?? { child.abort(); return .Err("Cannot write to ${argv[0]}") }
+    let exit=child.close_exit() ?? return .Err("Could not wait for ${argv[0]}")
+    if !(exit is .Code { code:0u8 }) { return .Err("${argv[0]} failed") }
+    .Ok(())
+}
+
+priv fn report_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let raw=invoke(mut s,"GenerateBugReport",["\"verbose\":${o.flags.contains("--verbose")}","\"full_logs\":${o.flags.contains("--full-logs")}",field("since",o.get("--since"))])?
+    let report=arg(std.json.Cursor.new(raw),"content")
+    if report.is_empty() { return .Err("Daemon returned an empty report") }
+    let edit=o.flags.contains("--edit")
+    let clipboard=o.flags.contains("--clipboard")
+    let open=o.flags.contains("--github")
+    if o.flags.contains("--stdout") {
+        std.sys.Stdio.write_out(report) ?? return .Err("Cannot write report")
+        if !edit && !clipboard && !open && !o.values.contains("--output") { return .Ok(()) }
+    }
+    let path=o.values.lookup("--output") ?? "${std.sys.temp_dir()}/mxr-bug-report-${new_id()?}.md"
+    write_new(path,report)?
+    if edit { run_editor(path,1)?; report=text_bounded(path,FRAME_LIMIT)? }
+    if clipboard {
+        if std.os.target() is .MacOs { pipe_text(["pbcopy"],report)? }
+        else if pipe_text(["wl-copy"],report) is .Err { pipe_text(["xclip","-selection","clipboard"],report)? }
+    }
+    if open {
+        let program=if std.os.target() is .MacOs { "open" } else { "xdg-open" }
+        let cmd=std.sys.argv_command([program.clone(),"https://github.com/planetaryescape/mxr/issues/new?template=bug_report.yml"])
+        let result=std.sys.run_bytes(cmd,1024) ?? return .Err("Cannot open the issue form")
+        if !(result.status is .Code { code:0u8 }) { return .Err("Cannot open the issue form") }
+    }
+    if o.get("--format")=="json" { return output(object([field("path",path)])) }
+    std.sys.Stdio.write_err_bytes("Report saved to $path\n") ?? return .Err("Cannot write report location")
+    .Ok(())
+}

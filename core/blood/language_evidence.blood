@@ -1,0 +1,174 @@
+namespace mxr
+
+priv fn model_object(answer:str) -> str {
+    let text=answer.trim()
+    let begin=text.find("{") ?? return text.clone()
+    let end=std.text.rfind(text,"}") ?? return text.clone()
+    if end<=begin { return text.clone() }
+    text[begin..end+1].clone()
+}
+
+priv fn evidence_fold(ch:std.text.Char) -> std.text.Char {
+    match ch {
+        '‘' | '’' | '‛' | '′'=>39
+        '“' | '”' | '‟' | '″'=>34
+        _=>std.text.lower_char(ch)
+    }
+}
+
+priv fn verbatim(source:str,model_words:str,max_chars:u64) -> str {
+    let wanted=pay_trim_end(model_words.trim(),".,;!")
+    let normalized=std.text.join(wanted.split_whitespace()," ")
+    if normalized.is_empty() || normalized.char_count()>max_chars { return "" }
+    let needle=""
+    for c in normalized.chars() { std.text.push_char(mut needle,evidence_fold(c)) }
+    let text=std.text.join(source.split_whitespace()," ")
+    let original=""
+    let folded=""
+    let offsets:Map<u64,u64> = Map.new()
+    for c in text.chars() {
+        offsets.insert(folded.len(),original.len())
+        std.text.push_char(mut original,c)
+        std.text.push_char(mut folded,evidence_fold(c))
+    }
+    let at=folded.find(needle) ?? return ""
+    let start=offsets.lookup(at) ?? return ""
+    let end=offsets.lookup(at+needle.len()) ?? original.len()
+    original[start..end].clone()
+}
+
+priv struct DuePhrase {
+    phrase:str=""
+    resolution:str="null"
+    instant:str=""
+}
+
+priv fn promise_due(text:str,words:str,stamp:i64,zone:str,h:Hours) -> Result<DuePhrase,str> needs { Platform } {
+    let due=DuePhrase {}
+    if words.trim().is_empty() { return .Ok(move due) }
+    due.phrase=verbatim(text,words,60)
+    if due.phrase.is_empty() { return .Ok(move due) }
+    let fillers:Vec<str> = ["by","on","before","until","till","no","later","than","at","the","this","for","sometime","around","within"]
+    let parts:Vec<str> = []
+    let today=((date_days(stamp+zone_offset(zone,stamp)?)+4)%7+7)%7
+    let same=false
+    for chunk in due.phrase.split_whitespace() {
+        let word=pay_trim_end(chunk,",.!?;")
+        let start=0u64
+        while start<word.len() && word.byte(start)<128 && ",.!?;".contains(word[start..start+1].clone()) { start+=1 }
+        if start==word.len() { continue }
+        let token=word[start..word.len()].clone()
+        let key=lower(token)
+        if weekday_number(key)==today || (key=="weekend" && h.day==today) { same=true }
+        parts.push(move token)
+    }
+    let first=0u64
+    while first<parts.len() && fillers.contains(lower(parts[first])) { first+=1 }
+    let within=first>0 && lower(parts[first-1])=="within"
+    for i in first..parts.len() {
+        let phrase=std.text.join(parts.slice(i,parts.len())," ")
+        if within && first==i { phrase="in $phrase" }
+        let raw=resolve_time(phrase,zone,stamp,h)?
+        let resolution=field_json(std.json.Cursor.new(raw),"resolution")
+        if resolution=="null" { continue }
+        let c=std.json.Cursor.new(resolution)
+        if !same && i==first && optional_items(c,"choices")?.len()==1 { due.instant=arg(c,"at") }
+        due.resolution=move resolution
+        break
+    }
+    .Ok(move due)
+}
+
+priv fn ai_provenance(answer:ModelAnswer,sources:Vec<str>) -> str {
+    object([field("model",answer.model),field("locality",if answer.local { "local" } else { "cloud" }),"\"sources\":${std.json.encode(sources)}"])
+}
+
+priv fn draft_reader(draft:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let raw=if field_json(draft,"body_html")=="null" { arg(draft,"body_markdown") }
+        else if !arg(draft,"body_text").is_empty() { arg(draft,"body_text") }
+        else { html_to_text(arg(draft,"body_html")) }
+    .Ok(read_letter(raw,[],true)?.text)
+}
+
+priv fn detect_intro(text:str) -> Result<bool,str> needs { Platform } {
+    matching(r#"(?i)\b(?:I['’]ll|I\s+will|I\s+can)\b"#,text)
+}
+
+priv fn promise_result(status:str,rows:Vec<str>,message:str,provenance:str) -> Result<str,str> {
+    let fields:Vec<str> = [field("status",status),"\"promises\":${array(rows)}"]
+    if !message.is_empty() { fields.push(field("message",message)) }
+    if !provenance.is_empty() { fields.push("\"provenance\":$provenance") }
+    .Ok(payload("Promises","detection",object(fields)))
+}
+
+@derive(std.Json)
+priv struct PromiseGuess {
+    what:str=""
+    due:Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct PromiseGuesses {
+    promises:Vec<PromiseGuess> = []
+}
+
+priv fn detect_promises(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let zone=arg(req,"time_zone")
+    let now=if arg(req,"now").is_empty() { Platform.seconds() } else { datetime_seconds(arg(req,"now"))? }
+    let _=zone_offset(zone,now)?
+    let source=child_json(req,"source")
+    let to:Vec<str> = []
+    let text=""
+    match arg(source,"kind") {
+        "draft"=>{
+            let draft=child_json(source,"draft")
+            let _=e.cfg.index(arg(draft,"account_id"))?
+            for key in ["to","cc"] {
+                for address in optional_items(draft,key)? { to.push(arg(std.json.Cursor.new(address),"email")) }
+            }
+            text=draft_reader(draft)?
+        }
+        "sent_message"=>{
+            let id=arg(source,"message_id")
+            let m=e.db.message(id)?
+            let a=e.cfg.accounts[e.cfg.index(m.account_id)?].clone()
+            if (m.flags&8)==0 || !owned_address(a,m.author.email) { return .Err("Message $id was not sent from this account, so it holds no promises of yours") }
+            for addr in m.to { to.push(addr.email.clone()) }
+            for addr in m.cc { to.push(addr.email.clone()) }
+            let mail=e.db.mail(id)?
+            text=read_letter(first_text([mail.plain.clone(),mail.html_text.clone()]),[],true)?.text
+        }
+        _=>return .Err("Expected a draft or sent message")
+    }
+    if !detect_intro(text)? { return promise_result("ready",[],"","") }
+    let plan=model_plan(e.cfg,"commitments")
+    if !plan.primary.enabled { return promise_result("disabled",[],"No language model is configured.","") }
+    if !plan.blocked.is_empty() { return promise_result("blocked",[],plan.blocked,"") }
+    let budget=plan.primary.request_timeout_secs
+    plan.primary.request_timeout_secs=std.num.min(budget,8u64)
+    let end=std.num.min(text.len(),8000u64)
+    while end<text.len() && end>0 && (text.byte(end)&192)==128 { end-=1 }
+    let block=mail_block("TO: ${std.text.join(to,", ")}\n\nEMAIL:\n${text[0..end]}")
+    let input=ModelInput { system:"$PROMISE_SYSTEM\n\n$MAIL_GUARD",user:"$block\n\nReturn JSON only.",max_tokens:400 }
+    let answer=match complete(mut e,plan,input) {
+        .Ok(value)=>value.clone()
+        .Err(reason)=>{
+            if budget>=8 && reason.starts_with("LLM request timed out") { return promise_result("timed_out",[],"The model took longer than 8 seconds, so there is no promise check this time.","") }
+            return promise_result("failed",[],reason,"")
+        }
+    }
+    let batch=std.json.decode<PromiseGuesses>(model_object(answer.text)) ?? return promise_result("failed",[],"The model's answer wasn't usable.","")
+    let rows:Vec<str> = []
+    let seen:Set<str> = Set.new()
+    for promise in batch.promises {
+        let what=verbatim(text,promise.what,120)
+        if what.is_empty() || !seen.insert(lower(what)) { continue }
+        let due=promise_due(text,promise.due ?? "",now,zone,e.cfg.hours)?
+        let fields:Vec<str> = [field("what",what)]
+        if !due.phrase.is_empty() { fields.push(field("due_phrase",due.phrase)) }
+        if due.resolution!="null" { fields.push("\"due\":${due.resolution}") }
+        rows.push(object(fields))
+        if rows.len()>=5 { break }
+    }
+    promise_result("ready",rows,"",ai_provenance(answer,["your_message"]))
+}

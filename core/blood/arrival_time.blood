@@ -1,0 +1,68 @@
+namespace mxr
+
+priv struct ArrivalClock {
+    hour:i64= -1
+    minute:i64=0
+    half:i64= -1
+}
+
+priv fn arrival_clock(raw:str) -> ArrivalClock {
+    let words=lower(raw)
+    let half=if words.contains("p") { 12i64 } else if words.contains("a") { 0i64 } else { -1i64 }
+    let parts=""
+    for c in words.chars() {
+        if c>='0' && c<='9' { std.text.push_char(mut parts,c) }
+        else { parts.push(" ") }
+    }
+    let values=std.text.split_whitespace(parts)
+    if values.is_empty() { return ArrivalClock {} }
+    let hour=std.num.parse_i64(values[0]) ?? return ArrivalClock {}
+    let minute=std.num.parse_i64(values.get_cloned(1) ?? "0") ?? return ArrivalClock {}
+    ArrivalClock {hour,minute,half}
+}
+
+priv fn arrival_seconds(clock:ArrivalClock) -> i64 {
+    if clock.hour<0 || clock.minute>=60 { return -1 }
+    let hour=if clock.half<0 { clock.hour } else { clock.hour%12+clock.half }
+    if hour>=24 { return -1 }
+    hour*3600+clock.minute*60
+}
+
+priv fn arrival_local(day:i64,seconds:i64) -> str needs { Platform } {
+    let wall=day*86400+seconds
+    if local_candidate("",wall) is .Ok(result) && result.local==wall { return format_date(result.at,0) }
+    ""
+}
+
+priv fn arrival_window(from:str,until:str) -> (i64,i64) {
+    let start=arrival_clock(from)
+    let end=arrival_clock(until)
+    if start.hour>=0 && start.hour<=12 && start.half<0 && end.half>=0 {
+        start.half=if start.hour%12<=end.hour%12 { end.half } else { 0 }
+    }
+    (arrival_seconds(start),arrival_seconds(end))
+}
+
+priv fn arrival_times(parcel:ParcelAssessment,received:i64) -> (str,str) needs { Platform } {
+    if parcel.day.is_empty() || parcel.stage=="collect" || parcel.stage=="delivered" || parcel.stage=="back" || parcel.stage=="cancelled" { return ("","") }
+    let offset=Platform.zone("",received)
+    if offset>86400 || offset< -86400 || received>LAST_SECOND || received< -62135596800 { return ("","") }
+    let sent=date_days(received+offset)
+    let (first,last)=arrival_span(parcel.day,sent) ?? return ("","")
+    if !parcel.last_day.is_empty() {
+        let (_,other)=arrival_span(parcel.last_day,sent) ?? return ("","")
+        if other<first { return ("","") }
+        last=other
+    }
+    let (from,until)=arrival_window(parcel.from_hour,parcel.until_hour)
+    let start=if from>=0 { arrival_local(first,from) } else if first<last { arrival_local(first,0) } else { "" }
+    let end=arrival_local(last,if until<0 || first==last && until<from { 86399 } else { until })
+    (move start,move end)
+}
+
+test "Arrival times infer am and pm without accepting invalid local hours" {
+    assert arrival_window("2","4pm")== (50400i64,57600i64)
+    assert arrival_window("10.30","2.30 p.m.")== (37800i64,52200i64)
+    assert arrival_window("11am","1 PM")== (39600i64,46800i64)
+    assert arrival_window("99:30","14:00")== (-1i64,50400i64)
+}

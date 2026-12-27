@@ -1,0 +1,124 @@
+namespace mxr
+
+priv struct KeyRow {
+    client:str
+    context:str
+    key:str
+    action:str
+    label:str
+    tui:str=""
+    mac:bool=false
+    custom:bool=false
+    off:bool=false
+}
+
+priv fn key_order(k:KeyRow) -> str { "${k.client}\u{0}${k.context}\u{0}${k.key}" }
+
+priv fn key_row_json(k:KeyRow) -> str {
+    let parts:Vec<str> = [field("client",k.client),field("context",k.context),field("key",k.key),field("action",k.action),field("label",k.label)]
+    if !k.tui.is_empty() { parts.push(field("tui_action",k.tui)) }
+    if k.mac { parts.push("\"mac_only\":true") }
+    if k.custom { parts.push("\"custom\":true") }
+    if k.off { parts.push("\"off\":true") }
+    object(parts)
+}
+
+priv fn key_row(map:Keymap,a:KeyAction,context:str,key:str,name:str,mac:bool) -> KeyRow {
+    let (first,_)=pair(key," ")
+    KeyRow {client:if name.is_empty() { "web" } else { "tui" },context:context.clone(),key:key.clone(),action:a.id.clone(),label:a.label.clone(),tui:name.clone(),mac,custom:map.remapped.contains(a.id),off:!map.single_keys && first.char_count()==1}
+}
+
+priv fn key_results(map:Keymap,o:Options) -> Result<Vec<KeyRow>,str> {
+    let context=key_context(o.get("--context"))
+    let client=o.get("--client")
+    let key=o.word(2)
+    if !client.is_empty() && client!="web" && client!="tui" { return .Err("Choose --client tui or web") }
+    if o.word(1)=="explain" && key.is_empty() { return .Err("Specify a key") }
+    let rows:Vec<KeyRow> = []
+    let global:Vec<KeyRow> = []
+    let web=false
+    for a in map.actions {
+        if client!="web" {
+            for b in a.tui { for ctx in b.contexts {
+                if !context.is_empty() && ctx!=context { continue }
+                for k in b.keys {
+                    if !key.is_empty() && k!=key { continue }
+                    rows.push(key_row(map,a,ctx,k,b.name,false))
+                }
+            } }
+        }
+        if client=="tui" { continue }
+        for ctx in a.scopes {
+            let fallback=!context.is_empty() && context!=ctx
+            if fallback && (ctx!="global" || key.is_empty() || context=="screener") { continue }
+            for mac in [false,true] {
+                let chords=if mac { a.mac_keys.clone() } else { a.keys.clone() }
+                for k in chords {
+                    if !key.is_empty() && k!=key { continue }
+                    let row=key_row(map,a,ctx,k,"",mac)
+                    if fallback { global.push(move row) } else { web=true; rows.push(move row) }
+                }
+            }
+        }
+    }
+    if !web { for row in global { rows.push(row.clone()) } }
+    rows.sort_by_key(key_order)
+    .Ok(move rows)
+}
+
+priv fn pad_column(value:str,width:u64) -> str {
+    let s=terminal_text(value)
+    let n=s.char_count()
+    while n<width { s.push(" "); n+=1 }
+    move s
+}
+
+priv fn key_table(map:Keymap,rows:Vec<KeyRow>) -> Result<(),str> needs { std.sys.Stdio } {
+    if rows.is_empty() { return output("No keys match.") }
+    if !map.single_keys { output("Single-character shortcuts are off (single_keys = false in keys.toml); keys marked (off) do nothing.")? }
+    let c:u64=0
+    let k:u64=0
+    let a:u64=0
+    for r in rows {
+        c=std.num.max(c,r.context.len())
+        k=std.num.max(k,r.key.char_count())
+        a=std.num.max(a,r.action.len())
+    }
+    for r in rows {
+        let line="${r.client}  ${pad_column(r.context,c)}  ${pad_column(r.key,k)}  ${pad_column(r.action,a)}  ${r.label}"
+        if !r.tui.is_empty() { line.push("  (${r.tui})") }
+        if r.mac { line.push("  (macOS)") }
+        if r.custom { line.push("  (yours)") }
+        if r.off { line.push("  (off)") }
+        output(terminal_text(line))?
+    }
+    .Ok(())
+}
+
+priv fn keys_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    if op=="set" || op=="reset" || op=="single-keys" { return key_edit_cli(mut s,o) }
+    if op!="" && op!="explain" { return .Err("Choose keys explain, check, set, reset or single-keys") }
+    let raw=invoke(mut s,"GetKeymap",[])?
+    let map=std.json.decode<Keymap>(field_json(std.json.Cursor.new(raw),"keymap")) ?? return .Err("Invalid shortcut response")
+    let rows=key_results(map,o)?
+    let format=o.get("--format")
+    if format!="json" && format!="jsonl" { return key_table(map,rows) }
+    let lines:Vec<str> = []
+    for row in rows { lines.push(key_row_json(row)) }
+    print_rows(array(lines),format)
+}
+
+priv fn check_keys_cli(dir:str,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs } {
+    let file=first_text([o.word(2),std.path.join(dir,"keys.toml")])
+    let exists=std.sys.Fs.exists(file) ?? return .Err("Cannot read $file")
+    let map=effective_keys(default_keys()?,profile_file(file)?)
+    let format=o.get("--format")
+    if format=="json" || format=="jsonl" {
+        output(object([field("file",file),"\"exists\":$exists","\"problems\":${std.json.encode(map.problems)}"]))?
+    } else if !exists { output("No ${terminal_text(file)}; every key is the default.")? }
+    else if map.problems.is_empty() { output("${terminal_text(file)} is fine.")? }
+    else { output("${terminal_text(file)}:")?; for p in map.problems { output("  ${terminal_text(p)}")? } }
+    if !map.problems.is_empty() { return .Err("${map.problems.len()} shortcut problems in ${terminal_text(file)}") }
+    .Ok(())
+}

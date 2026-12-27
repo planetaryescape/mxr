@@ -1,0 +1,49 @@
+namespace mxr
+
+priv struct MirrorSync {
+    directory:str
+    client:Marginalia
+}
+
+priv fn mirror_cycle(job:MirrorSync) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let db=Store.open(std.path.join(job.directory,"mxr-blood.db"))?
+    defer db.close()
+    db.exec("PRAGMA foreign_keys=ON",[])?
+    let _=mirror_all(db,job.client,"",true,job.directory)?
+    .Ok(())
+}
+
+priv fn reading_worker(queue:std.sync.Channel<MirrorSync>) needs { Platform,std.sys.Random,std.sys.Clock } {
+    loop {
+        let job=std.sync.Channel.recv(queue) ?? break
+        if Platform.stopped()!=0 || std.sync.Channel.is_closed(queue) { break }
+        let _=mirror_cycle(job)
+    }
+}
+
+priv fn reading_tick(e:Engine,queue:std.sync.Channel<MirrorSync>) -> Result<(),str> needs { Platform,std.sys.Fs } {
+    if e.cfg.disabled.contains("modes") || e.cfg.disabled.contains("newsletters") { return .Ok(()) }
+    let now=Platform.seconds()
+    if !e.cfg.marginalia_url.is_empty() && current_marginalia(e.cfg) is .Ok(client) {
+        if !mirror_list(e.db,client,"",true)?.is_empty() {
+            let _=std.sync.Channel.try_send(queue,MirrorSync {directory:e.data_dir.clone(),client:client.clone()})
+        }
+    }
+    let active:Set<str> = Set.new()
+    let expired:Set<str> = Set.new()
+    let windows:Map<str,i64> = Map.new()
+    refresh_released(e,"")?
+    for m in reading_inbox(e.db,"")? {
+        let key=periodical_id(m)
+        let window=windows.lookup(key) ?? 0
+        if window==0 {
+            window=periodical(e,m,now)?.window
+            windows.insert(move key,window)
+        }
+        let at=datetime_seconds(m.date)?
+        if at+window<=now { expired.insert(m.thread_id.clone()) }
+        else { active.insert(m.thread_id.clone()) }
+    }
+    let _=expire_issues(e.db,expired,active,now)?
+    .Ok(())
+}

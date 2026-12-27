@@ -1,0 +1,85 @@
+namespace mxr
+
+priv fn sweep_candidates() -> str {
+    let elsewhere="EXISTS(SELECT 1 FROM open_modes x WHERE x.id=m.id AND x.mode!=?1 AND x.mode IN ('messages','updates','reading'))"
+    "SELECT id,account,email,display,subject,ts,seq,pinned,$elsewhere AS held FROM open_modes m WHERE ${place_filter()} AND inbox=1"
+}
+
+priv fn sweep_params(scope:str) -> Result<Vec<str>,str> {
+    let c=std.json.Cursor.new(scope)
+    .Ok([place_mode(arg(c,"place"))?,arg(c,"account"),arg(c,"sender")])
+}
+
+priv fn eligible_sweep(mut e:Engine,scope:str,allowed:str) -> Result<Vec<str>,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let params=sweep_params(scope)?
+    let account=params[1].clone()
+    ensure_assessed(mut e,account)?
+    refresh_released(e,account)?
+    params.push(allowed.clone())
+    e.db.query("SELECT id FROM (${sweep_candidates()}) WHERE pinned=0 AND held=0 AND id IN (SELECT value FROM json_each(?4))",params)
+}
+
+priv fn sweep_selection(db:Store,scope:str,allow:str) -> Result<(Vec<str>,str),str> needs { Platform } {
+    let params=sweep_params(scope)?
+    let all=sweep_candidates()
+    let pinned=db.scalar("SELECT count(*) FROM ($all) WHERE pinned=1",params)?
+    let where="pinned=0"
+    if !allow.is_empty() {
+        params.push(allow.clone())
+        where.push(" AND id IN (SELECT value FROM json_each(?4))")
+    }
+    let held=db.scalar("SELECT count(*) FROM ($all) WHERE $where AND held=1",params)?
+    let selected="SELECT * FROM ($all) WHERE $where AND held=0 ORDER BY ts DESC,seq DESC"
+    let ids=db.query("SELECT id FROM ($selected)",params)?
+    let sample=db.query("SELECT subject FROM ($selected) LIMIT 5",params)?
+    let name="json_extract(json_group_array(display ORDER BY ts DESC,seq DESC) FILTER(WHERE trim(display)!=''),'\u{24}[0]')"
+    let groups="SELECT json_patch(json_object('account_id',account,'sender_email',email,'count',count(*)),json_object('sender_name',$name)) FROM ($selected) GROUP BY account,email ORDER BY count(*) DESC,email,account"
+    let senders=db.query(groups,params)?
+    let c=std.json.Cursor.new(scope)
+    let fields:Vec<str> = [field("place",arg(c,"place")),"\"count\":${ids.len()}","\"pinned_excluded\":$pinned","\"elsewhere_excluded\":$held","\"senders\":${array(senders)}","\"sample_subjects\":${std.json.encode(sample)}"]
+    add_text(mut fields,"sender_email",arg(c,"sender"))
+    .Ok((move ids,object(fields)))
+}
+
+priv fn queue_sweep(db:Store,scope:str,job:Job,ids:Vec<str>) -> Result<(),str> needs { Platform } {
+    enqueue_job(db,job,ids)?
+    db.exec("INSERT INTO sweep_guards(job,scope) VALUES(?,?)",[job.id.clone(),scope.clone()])
+}
+
+priv fn sweep_place(mut e:Engine,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let dry=opt(req,"dry_run")
+    let now=Platform.seconds()
+    let scope=object([field("place",arg(req,"place")),field("account",account),field("sender",lower(arg(req,"sender_email").trim()))])
+    let limit=""
+    e.db.exec("DELETE FROM sweep_previews WHERE created<=?",["${now-600}"])?
+    if !dry {
+        let token=arg(req,"preview_token")
+        if token.is_empty() { return .Err("sweep: preview it first (dry_run) and pass its preview_token") }
+        let original=e.db.one("SELECT scope FROM sweep_previews WHERE token=?",[token.clone()])? ?? return .Err("sweep: that preview expired or was already used; preview again")
+        if original!=scope { return .Err("sweep: the preview_token belongs to a different sweep") }
+        limit=e.db.one("DELETE FROM sweep_previews WHERE token=? RETURNING ids",[token.clone()])? ?? return .Err("sweep: missing preview")
+    }
+    let (ids,preview)=sweep_selection(e.db,scope,limit)?
+    let fields:Vec<str> = ["\"dry_run\":$dry"]
+    if dry && !ids.is_empty() {
+        let token=new_id()?
+        e.db.exec("DELETE FROM sweep_previews WHERE token IN (SELECT token FROM sweep_previews ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET 63)",[])?
+        e.db.exec("INSERT INTO sweep_previews VALUES(?,?,?,?)",[token.clone(),scope.clone(),std.json.encode(ids),"$now"])?
+        preview=set_json(preview,"preview_token",quote(token))?
+    } else if !ids.is_empty() {
+        let job=Job {id:new_id()?,token:new_id()?,change:Change {action:"archive"},total:ids.len(),started:now}
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(queue_sweep(e.db,scope,job,ids))?
+        e.job_pending=true
+        fields.push("\"job\":${job_data(job,true)}")
+    }
+    fields.push("\"preview\":$preview")
+    .Ok(data("PlaceSwept",std.text.join(fields,",")))
+}
+
+priv fn place_request(mut e:Engine,cmd:str,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_assessed(mut e,account)?
+    refresh_released(e,account)?
+    if cmd=="ListPlace" { return place_list(e.db,account,req) }
+    sweep_place(mut e,account,req)
+}

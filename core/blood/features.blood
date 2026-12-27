@@ -1,0 +1,39 @@
+namespace mxr
+
+priv fn feature_name(cmd:str,req:std.json.Cursor) -> str {
+    match cmd {
+        "SetModeDone"=>match arg(req,"mode") {
+            "todo"=>"todos"
+            "reading"=>"newsletters"
+            "updates"=>"notices"
+            "archive"=>"records"
+            "messages"=>"messages"
+            _=>"modes"
+        }
+        "GetNow" | "GetDesk" | "DismissDeskThreads" | "RestoreDeskThreads" | "ResolveDeskItems" | "ListPlace" | "SweepPlace" | "GetMessageKind" | "GetArrivals" | "ListArrivals" | "GetArrivalModes" | "GetModeGuide" | "GetModeMembership" | "SetModeRowSeen" | "MoveMessage" | "UndoMove" | "GetRail" | "GetFreshness" | "ClassifyReport" | "ClassifyCompare" | "ClassifyEval" | "ListCorrections" | "SetSenderKind" | "DismissImportance"=>"modes"
+        "ListMessages" | "GetPerson" | "ListMergeSuggestions" | "MergePeople" | "SplitPerson" | "AckMessage"=>"messages"
+        "GetTodoRunway" | "ListTodos" | "GetTodo" | "GetTodoPaymentDetails" | "GetTodoCatchup" | "SetTodoState" | "CorrectTodo" | "UndoTodoCorrection" | "ResolveTodoSuggestion" | "ScheduleTodo" | "UpdateTodo" | "CreateTodo" | "SetTodoCatchup" | "RecordPromise" | "GetMicrosoftTodoStatus" | "SendTodoToMicrosoft" | "SyncMicrosoftTodos"=>"todos"
+        "GetUpdatesDigest" | "LetGoDigest" | "SetUpdateSource"=>"notices"
+        "GetReadingEdition" | "GetReadingItem" | "SetReadingLater" | "RecordReadingEngagement" | "FetchArticle" | "SaveHighlight" | "UpdateHighlight" | "RemoveHighlight" | "ExportReadingHighlights" | "SetReadingSource" | "GetMarginaliaStatus" | "SetMarginaliaConnection" | "SendReadingToMarginalia" | "SyncMarginaliaHighlights"=>"newsletters"
+        "ListRecords" | "ListRecordSubscriptions" | "GetRecord" | "AnswerFromRecords" | "ExportRecords" | "SetRecordField" | "DismissRecord" | "FileRecord" | "SetRecordSender"=>"records"
+        "ListDeliveries" | "GetDelivery" | "ResolveDelivery" | "DismissDelivery" | "ReopenDelivery" | "ScanDeliveries"=>"deliveries"
+        "Snooze" | "Unsnooze" | "ListSnoozed"=>"snooze"
+        "SetAutoReminder" | "CancelAutoReminder" | "DeferThreads" | "ListReplyQueue" | "SetReplyLater" | "ListOwedReplies"=>"reminders"
+        "ListScreenerQueue" | "ListScreenerDecisions" | "SetScreenerDecision" | "ClearScreenerDecision"=>"screener"
+        "GetSenderProfile" | "ListSenders" | "GetRelationshipProfile" | "RebuildRelationshipProfile" | "RebuildRelationshipProfiles" | "ListCommitments" | "ResolveCommitment" | "ReopenCommitment" | "GetUserVoice" | "RebuildUserVoice" | "RefreshContacts" | "RebuildAnalytics" | "RecomputeLinkCounts" | "Wrapped" | "ListStaleThreads" | "ListContactAsymmetry" | "ListContactDecay" | "ListResponseTime" | "GetThreadBriefing" | "GetRecipientBriefing" | "SendTimeRecommendation" | "ListCadenceWatch" | "ListCadenceDrift" | "WatchCadence" | "UnwatchCadence"=>"relationships"
+        "GetAssistantAvailability" | "GetAssistantModels" | "SetAssistantModel" | "ListAssistantConversations" | "GetAssistantConversation" | "GetAssistantStepRows" | "AssistantSend" | "AssistantDecide" | "AssistantCancel" | "DeleteAssistantConversation" | "SetAssistantAutoApprove"=>"assistant"
+        "HumanizerScore" | "HumanizerRewrite"=>"humanizer"
+        "CheckDraftSafety"=>"safety"
+        _=>""
+    }
+}
+
+priv fn feature_enabled(cfg:Config,cmd:str,req:std.json.Cursor) -> Result<(),str> {
+    if cfg.disabled.is_empty() { return .Ok(()) }
+    let name=feature_name(cmd,req)
+    let mode=name=="messages" || name=="todos" || name=="notices" || name=="newsletters" || name=="records"
+    let module=if mode && cfg.disabled.contains("modes") { "modes" } else { name.clone() }
+    if !cfg.disabled.contains(module) { return .Ok(()) }
+    let key="$module.enabled"
+    .Err("The \u{60}$name\u{60} module is disabled in config (\u{60}$key = false\u{60}). Run \u{60}mxr config set $key true\u{60} and restart the daemon to enable it.")
+}

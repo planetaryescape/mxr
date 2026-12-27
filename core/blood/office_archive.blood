@@ -1,0 +1,88 @@
+namespace mxr
+
+priv struct OfficePart {
+    name:str
+    offset:u64
+    compressed:u64
+    size:u64
+    checksum:u32
+    method:u16
+}
+
+priv fn office_entry(kind:str,name:str) -> bool {
+    if kind=="docx" { return name=="word/document.xml" }
+    if kind=="ods" { return name=="content.xml" }
+    if kind=="pptx" { return name.starts_with("ppt/slides/slide") && name.ends_with(".xml") }
+    kind=="xlsx" && (name=="xl/sharedStrings.xml" || name.starts_with("xl/worksheets/sheet") && name.ends_with(".xml"))
+}
+
+priv fn part_order(a:OfficePart,b:OfficePart) -> std.Ordering {
+    if a.name==b.name { return .Equal }
+    if a.name=="xl/sharedStrings.xml" { return .Less }
+    if b.name=="xl/sharedStrings.xml" { return .Greater }
+    if a.name.len()<b.name.len() || (a.name.len()==b.name.len() && a.name<b.name) { return .Less }
+    .Greater
+}
+
+priv fn office_entries(bytes:[u8],kind:str) -> Option<Vec<OfficePart>> {
+    if bytes.len()<22 { return .None }
+    let end=bytes.len()-22
+    while std.bytes.load_u32_le(bytes,end)!=0x06054b50u32 || end+22+std.bytes.load_u16_le(bytes,end+20).to_u64()!=bytes.len() {
+        if end==0 || bytes.len()-end>65557 { return .None }
+        end-=1
+    }
+    if std.bytes.load_u32_le(bytes,end+4)!=0 { return .None }
+    let count=std.bytes.load_u16_le(bytes,end+10).to_u64()
+    let size=std.bytes.load_u32_le(bytes,end+12).to_u64()
+    let index=std.bytes.load_u32_le(bytes,end+16).to_u64()
+    if count>16384 || index+size!=end { return .None }
+    let at=index
+    let parts:Vec<OfficePart> = []
+    let total=0u64
+    for _ in 0..count {
+        if at+46>end || std.bytes.load_u32_le(bytes,at)!=0x02014b50u32 { return .None }
+        let name_len=std.bytes.load_u16_le(bytes,at+28).to_u64()
+        let next=at+46+name_len+std.bytes.load_u16_le(bytes,at+30).to_u64()+std.bytes.load_u16_le(bytes,at+32).to_u64()
+        if next>end { return .None }
+        let name=std.text.from_utf8_lossy(bytes[at+46..at+46+name_len])
+        if office_entry(kind,name) {
+            let method=std.bytes.load_u16_le(bytes,at+10)
+            let compressed=std.bytes.load_u32_le(bytes,at+20).to_u64()
+            let unpacked=std.bytes.load_u32_le(bytes,at+24).to_u64()
+            let start=std.bytes.load_u32_le(bytes,at+42).to_u64()
+            total+=unpacked
+            if total>33554432 || compressed>33554432 || start+30>index || parts.len()>=1024 { return .None }
+            if std.bytes.load_u16_le(bytes,at+8)&1!=0 || (method!=0 && method!=8) { return .None }
+            if std.bytes.load_u32_le(bytes,start)!=0x04034b50u32 || std.bytes.load_u16_le(bytes,start+8)!=method { return .None }
+            let length=std.bytes.load_u16_le(bytes,start+26).to_u64()
+            let offset=start+30+length+std.bytes.load_u16_le(bytes,start+28).to_u64()
+            if offset+compressed>index || length!=name_len || std.text.from_utf8_lossy(bytes[start+30..start+30+length])!=name { return .None }
+            parts.push(OfficePart { name:move name,offset,compressed,size:unpacked,checksum:std.bytes.load_u32_le(bytes,at+16),method })
+        }
+        at=next
+    }
+    if at!=end { return .None }
+    parts.sort_by(part_order)
+    .Some(move parts)
+}
+
+priv fn office_part(bytes:[u8],part:OfficePart) -> Option<str> {
+    if part.offset+part.compressed>bytes.len() { return .None }
+    let source=bytes[part.offset..part.offset+part.compressed]
+    if part.method==0 {
+        if part.compressed!=part.size || std.hash.crc32(source)!=part.checksum { return .None }
+        return .Some(std.text.from_utf8_lossy(source))
+    }
+    let xml_bytes=std.compress.deflate.inflate_raw(source,part.size) ?? return .None
+    if xml_bytes.len()!=part.size || std.hash.crc32(xml_bytes.view_of())!=part.checksum { return .None }
+    .Some(std.text.from_utf8_lossy(xml_bytes.view_of()))
+}
+
+test "only intact Office parts are decoded without writing any archive entries to disk" {
+    let .Ok(bytes)=unbase64("UEsDBBQAAAAIAAAAIVzs+E1eJwAAACoAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKbcqsLMptyqxC8kvScxRSClNtVIIDXZRMDTXMzCw0QfJgMgCOwBQSwECFAMUAAAACAAAACFc7PhNXicAAAAqAAAAEQAAAAAAAAAAAAAAgAEAAAAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAEAAQA/AAAAVgAAAAAA") else { assert false; return }
+    assert office_text(bytes.view_of(),"docx")=="Total due: USD 17.00"
+    assert office_text(bytes.view_of(),"pptx").is_empty()
+    for n in 0..bytes.len() { assert office_text(bytes.view_of()[..n],"docx").is_empty() }
+    bytes[52]=bytes[52]^4u8
+    assert office_text(bytes.view_of(),"docx").is_empty()
+}

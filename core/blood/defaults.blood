@@ -1,0 +1,165 @@
+namespace mxr
+
+priv const DEFAULT_SETTINGS: str = r###"[general]
+sync_interval = 60
+hook_timeout = 30
+attachment_dir = "attachments"
+download_dir = "Downloads"
+auto_download_attachments = false
+safety_policy = "full"
+locale = "en"
+
+[accounts]
+
+[agent_surfaces.profiles]
+
+[render]
+reader_mode = true
+show_reader_stats = true
+html_remote_content = true
+
+[search]
+default_sort = "date_desc"
+max_results = 50
+default_mode = "lexical"
+
+[search.semantic]
+enabled = true
+auto_download_models = true
+active_profile = "bge-small-en-v1.5"
+max_pending_jobs = 256
+query_timeout_ms = 1500
+
+[snooze]
+enabled = true
+morning_hour = 9
+evening_hour = 18
+weekend_day = "saturday"
+weekend_hour = 10
+
+[logging]
+level = "info"
+max_size_mb = 250
+max_files = 10
+stderr = true
+event_retention_days = 90
+
+[appearance]
+theme = "default"
+
+[bridge]
+enabled = true
+bind = "127.0.0.1"
+port = 42829
+cors_allowlist = []
+host_allowlist = []
+auto_local_token = true
+
+[transports.tcp]
+enabled = false
+bind = "127.0.0.1"
+port = 42830
+
+[llm]
+enabled = false
+base_url = "http://localhost:11434/v1"
+model = "qwen2.5:3b-instruct"
+api_key_env = ""
+context_window = 8192
+request_timeout_secs = 120
+background_request_timeout_secs = 45
+allow_cloud_relationship_data = false
+gist_concurrency = 1
+
+[llm.overrides]
+
+[humanizer]
+enabled = true
+score_threshold = 70
+auto_fix = true
+max_rewrite_iterations = 2
+apply_to_drafts = true
+
+[activity]
+enabled = true
+track_link_clicks = false
+track_subjects = true
+track_recipient_handles = true
+track_search_queries = true
+
+[activity.retention]
+ephemeral_days = 30
+standard_days = 90
+important_days = 365
+
+[deliveries]
+enabled = true
+
+[notifications.chimes]
+enabled = false
+volume = 0.35
+new_mail = "bell"
+sent = "sent"
+archived = "archive"
+trashed = "thud"
+spam = "alert"
+snoozed = "pop"
+unsnoozed = "glass"
+reminder = "bell"
+error = "alert"
+
+[todo]
+enabled = true
+catchup_days = 14
+
+[modes]
+enabled = true
+archive_on_last_done = true
+
+[messages]
+enabled = true
+large_thread_recipients = 10
+recent_days = 30
+
+[records]
+enabled = true
+pdf_prefetch = true
+pdf_budget_mb = 512
+pdf_max_file_mb = 15
+
+[updates]
+enabled = true
+cuts = [
+    "08:00",
+    "16:30",
+]
+auto_todo_alerts = true
+
+[reading]
+enabled = true
+
+[calendar]
+
+[safety]
+enabled = true
+
+[safety.recipients]
+internal_domains = []
+sensitive_domains = []
+warn_on_first_time_external = false
+
+[safety.tone]
+formality_delta_threshold = 0.4
+
+[screener]
+enabled = true
+
+[reminders]
+enabled = true
+
+[relationships]
+enabled = true
+
+[assistant]
+enabled = true
+"###

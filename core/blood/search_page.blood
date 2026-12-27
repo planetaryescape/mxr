@@ -1,0 +1,56 @@
+namespace mxr
+
+priv fn search_page(db:Store,query:str,account:str,limit:u64,offset:u64,order:str) -> Result<Vec<str>,str> needs { Platform } {
+    let filter=parse_filter(query,account)?
+    let score="CASE WHEN date>strftime('%Y-%m-%dT%H:%M:%SZ','now','+1 day') THEN 0 ELSE unixepoch(date) END"
+    let direction=if order=="date_asc" { "ASC" } else { "DESC" }
+    if order=="relevance" { return ranked_page(db,filter,limit,offset) }
+    let sql="SELECT json_object('message_id',id,'account_id',account,'thread_id',thread,'score',ranked,'mode','lexical') FROM (SELECT id,account,thread,($score) AS ranked FROM messages WHERE ${filter.expression} ORDER BY ranked $direction,rowid LIMIT $limit OFFSET $offset)"
+    db.query(sql,filter.args)
+}
+
+priv fn search_data(e:Engine,query:str,account:str,limit:u64,offset:u64) -> Result<str,str> needs { Platform } {
+    execute_search(e,std.json.Cursor.new("{}"),query,account,limit,offset)
+}
+
+priv fn execute_search(e:Engine,req:std.json.Cursor,query:str,account:str,requested:u64,offset:u64) -> Result<str,str> needs { Platform } {
+    let limit=if opt(req,"limit_from_config") { e.cfg.search_limit } else { requested }
+    if limit>100000 || offset>4294967295 { return .Err("Invalid search range") }
+    let mode=first_text([arg(req,"mode"),e.cfg.search_mode.clone()])
+    if !has_term([mode.clone()],["lexical","hybrid","semantic"]) { return .Err("Unknown search mode") }
+    let order=match first_text([arg(req,"sort"),e.cfg.search_sort.clone()]) {
+        "DateDesc" | "date_desc" | "date"=>"date_desc"
+        "DateAsc" | "date_asc"=>"date_asc"
+        "Relevance" | "relevance"=>"relevance"
+        _=>return .Err("Unknown search sort order")
+    }
+    let hybrid=mode!="lexical"
+    if hybrid { order="relevance" }
+    let n=if query.trim().is_empty() { 0u64 } else { e.db.count(query,account)? }
+    let rows:Vec<str> = []
+    let ranks:Vec<str> = []
+    let explain=opt(req,"explain")
+    if n>offset && limit>0 {
+        for raw in search_page(e.db,query,account,limit,offset,order)? {
+            let hit=std.json.Cursor.new(raw)
+            let score=if order=="relevance" { field_json(hit,"score") } else {
+                let ts=hit.i64_or("score",0) ?? 0
+                "${ts.to_f32().to_i64()}"
+            }
+            rows.push(set_json(raw,"score",score)?)
+            if explain {
+                let i=rows.len()
+                ranks.push(object(["\"rank\":$i",field("message_id",arg(hit,"message_id")),"\"final_score\":$score","\"lexical_rank\":$i","\"lexical_score\":$score","\"dense_rank\":null","\"dense_score\":null"]))
+            }
+        }
+    }
+    let end=offset+limit
+    let window=if hybrid { std.num.max(100,(end+1)*4) } else { limit }
+    let details=if explain {
+        let notes=if hybrid { "[\"semantic search unavailable in this binary\"]" } else { "[]" }
+        let candidates=if hybrid { std.num.min(window,n) } else { rows.len() }
+        object([field("requested_mode",mode),field("executed_mode","lexical"),"\"semantic_query\":null","\"lexical_window\":$window","\"dense_window\":null","\"lexical_candidates\":$candidates","\"dense_candidates\":0","\"final_results\":${rows.len()}","\"rrf_k\":null","\"notes\":$notes","\"results\":${array(ranks)}"])
+    } else { "null" }
+    let next=if n>end { ",\"next_offset\":$end" } else { "" }
+    .Ok(data("SearchResults","\"results\":${array(rows)},\"total\":$n,\"has_more\":${n>end}$next,\"limit\":$limit,\"explain\":$details"))
+}

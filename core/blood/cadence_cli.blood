@@ -1,0 +1,112 @@
+namespace mxr
+
+priv fn expected_interval(o:Options) -> Result<Option<f64>,str> needs { Platform } {
+    let days=o.values.contains("--expected-days")
+    let every=o.values.contains("--every")
+    if !days && !every { return .Ok(.None) }
+    if days && every { return .Err("use either --expected-days or --every, not both") }
+    let raw=lower(o.get(if days { "--expected-days" } else { "--every" }).trim())
+    if raw.is_empty() { return .Err("A cadence needs a number of days or weeks") }
+    let amount=raw.clone()
+    let unit=""
+    if every {
+        let parts=captures(r"^([0-9.]+)\s*(.*)$",raw,0)?
+        if parts.is_empty() { return .Err("--every must start with a number, e.g. 14d") }
+        amount=parts[1].clone()
+        unit=parts[2].clone()
+    }
+    let n=std.num.parse_f64(amount) ?? return .Err("Expected a number of days or weeks")
+    if every && n<=0.0 { return .Err("--every must be positive") }
+    match unit {
+        "" | "d" | "day" | "days"=>()
+        "w" | "week" | "weeks"=>n*=7.0
+        _=>return .Err("unsupported --every unit \u{60}$unit\u{60}; use days or weeks")
+    }
+    if !std.f64.is_finite(n) { return .Err("Invalid interval") }
+    .Ok(.Some(n))
+}
+
+priv fn cadence_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    let fmt=o.get("--format")
+    let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?)]
+    if op=="watch" || op=="unwatch" {
+        let email=o.word(2)
+        if email.is_empty() { return .Err("Give an email to $op") }
+        fields.push(field("email",email))
+        if op=="watch" {
+            if expected_interval(o)? is .Some(days) { fields.push("\"expected_days\":$days") }
+            add_text(mut fields,"note",o.get("--note"))
+            fields.push("\"allow_list_sender\":${o.flags.contains("--allow-list-sender")}")
+        }
+        let _=invoke(mut s,if op=="watch" { "WatchCadence" } else { "UnwatchCadence" },fields)?
+        return output(if op=="watch" { "watching" } else { "unwatched" })
+    }
+    if op!="list" && op!="drift" { return .Err("Expected cadence watch, unwatch, list or drift") }
+    let drift=op=="drift"
+    let response=invoke(mut s,if drift { "ListCadenceDrift" } else { "ListCadenceWatch" },fields)?
+    let rows=field_json(std.json.Cursor.new(response),if drift { "rows" } else { "entries" })
+    if fmt=="json" || fmt=="jsonl" { return print_rows(rows,fmt) }
+    if drift { output("${pad_column("email",32)}     drift  expected")? }
+    for raw in json_items(rows)? {
+        let c=std.json.Cursor.new(raw)
+        let name=pad_column(arg(c,"email"),32)
+        let days=style_number(c,"expected_days",1)
+        if drift { output("$name  ${align_number(style_number(c,"drift_days",1),6)}d  ${align_number(days,6)}d")? }
+        else {
+            let expected=if field_json(c,"expected_days")=="null" { "auto" } else { "${days}d" }
+            output("$name  expected=$expected  added=${pair(arg(c,"added_at"),"T").0}")?
+        }
+    }
+    .Ok(())
+}
+
+priv fn reply_delay(seconds:u64) -> str {
+    if seconds<60 { return "${seconds}s" }
+    if seconds<3600 { return "${seconds/60}m" }
+    if seconds<86400 { return "${seconds/3600}h" }
+    "${seconds/86400}d"
+}
+
+priv fn send_time_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let recipients:Vec<str> = []
+    for i in 1..o.words.len() {
+        for item in o.words[i].split(",") {
+            if !item.trim().is_empty() { recipients.push(item.trim().clone()) }
+        }
+    }
+    if recipients.is_empty() { return .Err("at least one recipient is required") }
+    let fields:Vec<str> = [field("account_id",cli_owner(mut s,o)?),"\"recipients\":${std.json.encode(recipients)}"]
+    let at=o.get("--at")
+    if !at.is_empty() {
+        let date=cli_moment(mut s,at)?.0
+        fields.push(field("proposed_at",date))
+    }
+    let response=invoke(mut s,"SendTimeRecommendation",fields)?
+    let rec=field_json(std.json.Cursor.new(response),"recommendation")
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(rec) }
+    let c=std.json.Cursor.new(rec)
+    let days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun","?"]
+    output("Confidence: ${capitalise(arg(c,"confidence"))}")?
+    if !at.is_empty() {
+        let day=days[std.num.min(numeric(c,"proposed_weekday",7),7u64)]
+        output("Proposed slot:  $day ${two_digits(numeric(c,"proposed_hour",0).to_i64())}:00")?
+    }
+    output("")?
+    for row in optional_items(c,"recipient_rows")? {
+        let p=std.json.Cursor.new(row)
+        output("Recipient: ${terminal_text(arg(p,"email"))} (samples: ${numeric(p,"sample_count",0)})")?
+        if optional_items(p,"best_windows")?.get_cloned(0) is .Some(raw) {
+            let window=std.json.Cursor.new(raw)
+            let day=days[std.num.min(numeric(window,"weekday",7),7u64)]
+            let first=two_digits(numeric(window,"hour_start",0).to_i64())
+            let last=two_digits(numeric(window,"hour_end",0).to_i64())
+            output("  Fastest: $day $first:00-$last:00 (p50 = ${reply_delay(numeric(p,"best_expected_reply_seconds",0))})")?
+        }
+        if !at.is_empty() {
+            let value=if field_json(p,"proposed_expected_reply_seconds")=="null" { "no historical data" } else { reply_delay(numeric(p,"proposed_expected_reply_seconds",0)) }
+            output("  Proposed p50: $value")?
+        }
+    }
+    .Ok(())
+}

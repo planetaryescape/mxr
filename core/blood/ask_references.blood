@@ -1,0 +1,149 @@
+namespace mxr
+
+priv struct AskReference {
+    span:AskSpan
+    start:u64
+    kind:str
+    value:str
+    labelled:bool
+}
+
+priv fn reference_matches(text:str) -> Result<Vec<AskReference>,str> needs { Platform } {
+    let values:Vec<AskReference> = []
+    let cursor=0u64
+    while cursor<text.len() {
+        let (start,pos)=find_range(ASK_REF_PREFIX,text,cursor)? ?? break
+        let found=find_range(r"\G[A-Za-z0-9](?:[A-Za-z0-9/-]|\.[a-zA-Z0-9]){1,40}(?: +[0-9]{2,12})*\b",text,pos)?
+        if found is .Some(hit) {
+            let (_,end)=hit
+            let prefix=lower(text[start..pos].clone().trim_end())
+            let kind="reference"
+            for name in ["account","invoice","policy","order"] {
+                if prefix.starts_with(name) { kind=name.clone(); break }
+            }
+            let labelled=kind!="reference" && prefix.len()>kind.len()
+            values.push(AskReference {span:AskSpan {start,end},start:pos,kind:move kind,value:lower(text[pos..end].clone()),labelled})
+            cursor=end
+        } else { cursor=ceil_byte(text,start+1) }
+    }
+    .Ok(move values)
+}
+
+priv fn bank_blocks(text:str) -> Result<Vec<AskSpan>,str> needs { Platform } {
+    let blocks:Vec<AskSpan> = []
+    let at=0u64
+    let start=0u64
+    let in_block=false
+    for line in text.split("\n") {
+        if !in_block && matching(ASK_BANK_DETAILS_HEAD,line.trim_start())? { in_block=true; start=at }
+        if in_block && line.trim().is_empty() { blocks.push(AskSpan {start,end:at}); in_block=false }
+        at+=line.len()+1
+    }
+    if in_block { blocks.push(AskSpan {start,end:text.len()}) }
+    .Ok(move blocks)
+}
+
+priv fn is_bank_line(text:str,pos:u64,blocks:Vec<AskSpan>) -> Result<bool,str> needs { Platform } {
+    for block in blocks { if block.start<=pos && block.end>pos { return .Ok(true) } }
+    let start=0u64
+    let i=text[0..pos].rfind("\n") ?? pos
+    if i<pos { start=i+1 }
+    matching(ASK_BANK_WORD,text[start..pos].clone())
+}
+
+priv fn money_overlaps_ref(m:Money,ref:AskReference) -> bool {
+    m.start<ref.span.end && ref.start<m.start+m.text.len()
+}
+
+priv fn money_in_ref(m:Money,ref:AskReference) -> bool {
+    if m.start<ref.start || m.start+m.text.len()>ref.span.end { return false }
+    let end=m.text.len()
+    if end>=3 && (m.text.byte(end-3)=='.' || m.text.byte(end-3)==',') && std.text.is_ascii_digit(m.text.byte(end-2)) && std.text.is_ascii_digit(m.text.byte(end-1)) { return false }
+    true
+}
+
+priv fn reference_has_id(ref:AskReference) -> bool {
+    if ref.labelled { return true }
+    for c in ref.value.chars() { if c>='0' && c<='9' { return true } }
+    false
+}
+
+priv fn ask_references(text:str,mut amounts:Vec<Money>) -> Result<Vec<AskReference>,str> needs { Platform } {
+    let refs:Vec<AskReference> = []
+    let blocks=bank_blocks(text)?
+    for ref in reference_matches(text)? {
+        if !reference_has_id(ref) || (ref.kind=="account" && is_bank_line(text,ref.span.start,blocks)?) { continue }
+        let overlaps=false
+        for m in amounts {
+            if money_overlaps_ref(m,ref) && !money_in_ref(m,ref) { overlaps=true; break }
+        }
+        if overlaps || has_term([ref.value.clone()],["amount","due","total","payment","your","our","the","this","none"]) { continue }
+        refs.push(ref.clone())
+    }
+    let kept:Vec<Money> = []
+    for amount in amounts {
+        let found=false
+        for ref in refs {
+            if ref.span.start<=amount.start && ref.span.end>=amount.start+amount.text.len() { found=true; break }
+        }
+        if !found { kept.push(amount.clone()) }
+    }
+    amounts=move kept
+    .Ok(move refs)
+}
+
+priv fn states_amount(text:str) -> Result<bool,str> needs { Platform } {
+    let refs=reference_matches(text)?
+    for m in money_matches(text)? {
+        let inside=false
+        for ref in refs { if money_overlaps_ref(m,ref) && money_in_ref(m,ref) { inside=true; break } }
+        if !inside { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn due_terms(text:str) -> Result<Vec<str>,str> needs { Platform } {
+    let pattern=std.text.join([r"(?i)(?aW:\b)(?:",DUE_TRIGGER,r")(?:\s*(?:on|is|date|by|:|-))*\s*"],"")
+    let terms:Vec<str> = []
+    for (_,start) in match_ranges(pattern,text,text.len())? {
+        let values=captures(DUE_DATE,text[start..ceil_byte(text,start+48)].clone(),0)?
+        if !values.is_empty() { terms.push(lower(values[0])) }
+    }
+    .Ok(move terms)
+}
+
+priv fn states_due(text:str) -> Result<bool,str> needs { Platform } {
+    .Ok(!due_terms(text)?.is_empty() || matching(ASK_RELATIVE_DUE,text)?)
+}
+
+priv fn billing_terms(text:str) -> Result<Vec<Vec<str>>,str> needs { Platform } {
+    let amounts:Vec<str> = []
+    let references:Vec<str> = []
+    for m in money_matches(text)? { amounts.push("${m.currency}${m.minor}") }
+    for ref in reference_matches(text)? { if reference_has_id(ref) { references.push("${ref.kind}:${ref.value}") } }
+    .Ok([move amounts,move references,due_terms(text)?])
+}
+
+priv fn billing_conflict(before:str,after:str) -> Result<bool,str> needs { Platform } {
+    let left=billing_terms(before)?
+    let right=billing_terms(after)?
+    for i in 0..left.len() {
+        if left[i].is_empty() { continue }
+        for term in right[i] { if !left[i].contains(term) { return .Ok(true) } }
+    }
+    .Ok(false)
+}
+
+test "bank details and references are distinct from the balance owed" {
+    provide { Platform } {
+        let text="Invoice number R10012\nAccount no. 55 1234 5678\nAmount due R199.50\nBank details\nAccount no. 98765432"
+        if money_matches(text) is .Ok(found) {
+            let amounts=found.clone()
+            assert ask_references(text,mut amounts) is .Ok(refs) && refs.len()==2 && refs[0].value=="r10012" && refs[1].value=="55 1234 5678"
+            assert amounts.len()==1 && amounts[0].minor==19950
+        } else { assert false }
+        assert billing_conflict("Invoice A1234 due 3/4/26","Invoice B1234 due 3/4/26") is .Ok(true)
+        assert states_amount("Invoice R19271") is .Ok(false)
+        assert states_amount("Invoice R192.71") is .Ok(true)
+    }
+}

@@ -1,0 +1,126 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DeliverySignal {
+    decision:str="reject"
+    confidence:f32=0.0
+    source:str="heuristic"
+    stage:str=""
+    carrier:str=""
+    tracking:Vec<Tracking> = []
+    url:str=""
+    order:str=""
+    shipment:str=""
+    merchant:str=""
+    eta_from:str=""
+    eta_until:str=""
+    items:Vec<DeliveryItem> = []
+    key:str=""
+    noise:bool=false
+    uncertain:bool=false
+    enrich:bool=false
+    signals:Vec<str> = []
+}
+
+priv fn tracking_primary(signal:DeliverySignal) -> str {
+    if signal.tracking.is_empty() { return "" }
+    signal.tracking[0].number.clone()
+}
+
+priv fn shipment_key(tracking:str,merchant:str,order:str,shipment:str) -> str {
+    if !tracking.trim().is_empty() { return std.text.upper(tracking.trim()) }
+    if merchant.trim().is_empty() || order.trim().is_empty() { return "" }
+    let key=std.text.lower("${merchant.trim()}|${order.trim()}")
+    if !shipment.trim().is_empty() { key.push("|${std.text.lower(shipment.trim())}") }
+    move key
+}
+
+priv fn decide_delivery(input:DeliveryInput,schema:DeliverySchema,signal:DeliverySignal,e:DeliveryEvidence,parcel:ParcelAssessment,valid:bool,subject:str,body:str) -> str {
+    let names=schema.delivery && !e.noise
+    if e.review || reject_delivery(input,subject,body,!signal.tracking.is_empty(),names) { return "reject" }
+    let probability=parcel.kind_odds[0]
+    let noisy=e.noise || e.promo || e.subscription
+    if probability>=0.7 || names {
+        if !signal.key.is_empty() || names || !noisy && (probability>=0.88 || e.carrier_sender) { return "create" }
+        if !noisy { return "shortlist" }
+    }
+    if noisy || !schema.present && parcel.kind!="parcel" && probability<0.25 && !(e.carrier_sender && valid) { return "reject" }
+    if probability>=0.30 || e.score>=0.5 || e.carrier_sender && valid || !signal.stage.is_empty() && (!signal.order.is_empty() || e.carrier_sender || e.shop) { return "shortlist" }
+    "reject"
+}
+
+priv fn detect_delivery(book:ParcelBooks,input:DeliveryInput) -> Result<DeliverySignal,str> needs { Platform } {
+    let subject=std.text.lower(input.subject)
+    let body=input.body.clone()
+    if body.trim().is_empty() { for text in input.texts { if !text.trim().is_empty() { body=text.clone(); break } } }
+    let content=std.text.lower(body)
+    let e=delivery_evidence(input,subject,std.text.lower(input.body))?
+    let schema=delivery_schema(input.html)?
+    let links=delivery_links(input.html)?
+    let texts:Vec<str> = if input.texts.is_empty() { [input.body.clone()] } else { input.texts.clone() }
+    let parcel=assess_parcel(book,"${input.name} ${input.domain}",input.subject,texts)?
+    let sure=parcel.kind_odds[0]>=0.7
+    let hint=first_text([schema.carrier.clone(),carrier_code(parcel.courier),links.carrier.clone(),e.carrier.clone()])
+    let checked=extract_tracking("${input.subject}\n$body",hint)?
+    for t in links.tracking { push_tracking(mut checked,t,links.url) }
+    let signal=DeliverySignal {carrier:hint.clone(),tracking:parcel_tracking(parcel,checked),shipment:links.shipment.clone(),items:schema.items.clone()}
+    if !schema.number.trim().is_empty() {
+        let unique=true
+        for t in signal.tracking { if std.text.eq_ignore_ascii_case(t.number.trim(),schema.number.trim()) { unique=false; break } }
+        if unique {
+            let value=Tracking {number:schema.number.trim(),carrier:schema.carrier.clone(),url:schema.url.clone()}
+            signal.tracking.insert(0,move value) ?? return .Err("Invalid shipment index")
+        }
+    }
+    let valid=!checked.is_empty() || !schema.number.is_empty()
+    if schema.present { signal.source="schema"; evidence(mut e,1.0,"schema_org") }
+    if valid { evidence(mut e,0.5,"valid_tracking_number") }
+    signal.url=first_text([schema.url.clone(),links.url.clone()])
+    for t in signal.tracking {
+        if signal.url.is_empty() { signal.url=t.url.clone() }
+        if signal.carrier.is_empty() { signal.carrier=t.carrier.clone() }
+    }
+    if !signal.url.is_empty() { evidence(mut e,0.3,"tracking_url") }
+    signal.stage=first_text([schema.stage.clone(),if sure { parcel_status(parcel.stage) } else { "" },e.subject.clone(),e.body.clone(),if valid { "in_transit" } else { "" }])
+    if schema.stage.is_empty() {
+        if signal.stage=="in_transit" && e.body=="out_for_delivery" && contains_any(content,["arriving today","delivering today"]) && !contains_any(content,["when we have it","we'll be in touch"]) { signal.stage="out_for_delivery" }
+        if (signal.stage=="info_received" || signal.stage=="in_transit") && signal.tracking.is_empty() && order_not_shipped(subject,content) { signal.stage="ordered" }
+    }
+    let number=first_text([schema.number.clone(),tracking_primary(signal)])
+    let order=if parcel.order.is_empty() && parcel.tracking.len()<8 { parcel.tracking.clone() } else { parcel.order.clone() }
+    signal.order=first_text([schema.order.clone(),if sure { order.clone() } else { "" },e.order.clone()])
+    signal.merchant=first_text([schema.merchant.clone(),e.merchant.clone()])
+    signal.eta_from=schema.eta_from.clone()
+    signal.eta_until=schema.eta_until.clone()
+    if signal.eta_from.is_empty() && signal.eta_until.is_empty() && sure {
+        let (a,b)=arrival_times(parcel,input.received)
+        signal.eta_from=move a
+        signal.eta_until=move b
+    }
+    if signal.eta_from.is_empty() && signal.eta_until.is_empty() { signal.eta_until=e.eta.clone() }
+    signal.key=shipment_key(number,first_text([signal.merchant.clone(),signal.carrier.clone()]),signal.order,signal.shipment)
+    signal.confidence=parcel.kind_odds[0]
+    if !sure && e.score>signal.confidence { signal.confidence=if e.score>1.0 { 1.0 } else { e.score } }
+    signal.decision=decide_delivery(input,schema,signal,e,parcel,valid,subject,content)
+    signal.noise=e.noise && !sure
+    signal.uncertain=sure && schema.stage.is_empty() && parcel.margin<0.25
+    signal.enrich=signal.decision=="create" && signal.items.is_empty() && !schema.present
+    signal.signals=e.reasons.clone()
+    .Ok(move signal)
+}
+
+test "Delivery detection distinguishes confirmations, real updates, digital keys and surveys" {
+    provide { Platform } {
+        let books=parcel_books()
+        let shop=DeliveryInput {name:"Northside Goods",domain:"northside.example",subject:"Order #4606 confirmed",body:"Thank you for your purchase!\nWe're getting your order ready to be shipped. We will notify you when it has been sent.\nOrder summary\nCeramic Mug x 1\nShipping £4.99"}
+        assert detect_delivery(books,shop) is .Ok(a) && a.decision=="create" && a.stage=="ordered"
+        let survey=DeliveryInput {name:"Evri",domain:"evri.com",subject:"How did your courier do?",body:"Your courier delivered your parcel yesterday. Rate your courier for this delivery. Tracking number: H04GMA0008431271"}
+        assert detect_delivery(books,survey) is .Ok(b) && b.decision=="reject"
+        let footer=DeliveryInput {name:"Northside Goods",domain:"northside.example",subject:"Your parcel has been delivered",body:"Good news, your order #4606 was delivered today.\nTracking number: 1Z5R89390357567127\nLeave a review on our website."}
+        assert detect_delivery(books,footer) is .Ok(c) && c.decision=="create" && c.stage=="delivered"
+        let key=DeliveryInput {name:"Game Store",domain:"gamestore.example",subject:"Order confirmed!",body:"Your order #991827 has been confirmed. PC-DIG-QUEST-STANDARD-WW Platform: PC Quantity: 1"}
+        assert detect_delivery(books,key) is .Ok(d) && d.decision=="reject"
+        let ups=DeliveryInput {name:"UPS",domain:"ups.com",subject:"Your package has shipped",body:"Tracking: 1Z5R89390357567127"}
+        assert detect_delivery(books,ups) is .Ok(f) && f.decision=="create" && f.stage=="in_transit" && f.carrier=="ups" && f.key=="1Z5R89390357567127" && !f.url.is_empty()
+    }
+}

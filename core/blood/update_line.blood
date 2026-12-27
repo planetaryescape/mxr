@@ -1,0 +1,153 @@
+namespace mxr
+
+priv struct DigestLine {
+    id:str
+    account:str
+    key:str
+    name:str
+    section:str
+    at:i64
+    signal:str
+    fact:str
+    origin:str="rule"
+    why:str
+    title:str
+    setting:str="every_digest"
+    messages:Vec<str> = []
+    threads:Vec<str> = []
+    pinned:bool=false
+    todo:str=""
+    suggestion:str=""
+    tracker:str="null"
+    link:str="null"
+    numbers:Vec<QuotedNumber> = []
+    evidence:Vec<str> = []
+    extras:Vec<str> = []
+}
+
+priv fn add_text(mut fields:Vec<str>,key:str,value:str) {
+    if !value.is_empty() { fields.push(field(key,value)) }
+}
+
+priv fn link_record(url:str) -> str needs { Platform } {
+    if url.is_empty() { return "null" }
+    let (_,rest)=pair(url,"://")
+    let (authority,_)=pair(rest.replace("?","/").replace("#","/"),"/")
+    let parts=authority.split("@")
+    if parts.is_empty() { return "null" }
+    let (host,_)=pair(parts[parts.len()-1],":")
+    let domain=lower(host.trim().trim_matches("."))
+    if domain.is_empty() { return "null" }
+    object([field("url",url),field("domain",first_text([base_domain(domain),domain.clone()]))])
+}
+
+priv fn update_proof(key:str,source:str,evidence:str) -> str {
+    object([field("field",key),field("source",source),field("evidence",evidence)])
+}
+
+priv fn update_provenance(f:UpdateFact,delta:Option<NumberDelta>) -> Result<Vec<str>,str> needs { Platform } {
+    let source=if f.origin=="subject" { "the subject, cleaned" } else { "the first line of the body; the subject says nothing" }
+    let evidence:Vec<str> = [update_proof("fact","rule",source)]
+    if !f.numbers.is_empty() {
+        let values:Vec<str> = []
+        for n in f.numbers { values.push(n.raw.clone()) }
+        evidence.push(update_proof("numbers","rule","quoted from the email: ${std.text.join(values,", ")}"))
+    }
+    if delta is .Some(d) {
+        let at=Platform.date(d.against)
+        let date=format_date(at+zone_offset("",at)?,12).trim()
+        evidence.push(update_proof("delta","code","${d.raw} against ${d.previous_raw} on $date"))
+    }
+    if !f.window.kind.is_empty() { evidence.push(update_proof("window",f.window.source,f.window.evidence)) }
+    if !f.tracker.kind.is_empty() { evidence.push(update_proof("state","rule","\"${f.tracker.state}\" in the subject")) }
+    if !f.link.is_empty() { evidence.push(update_proof("link","rule","the first link named by the words around it")) }
+    .Ok(move evidence)
+}
+
+priv fn quoted_data(numbers:Vec<QuotedNumber>) -> str {
+    let data:Vec<str> = []
+    for n in numbers {
+        let value=std.json.encode(n.value)
+        if !value.contains(".") && !value.contains("e") && !value.contains("E") { value.push(".0") }
+        data.push(object([field("raw",n.raw),"\"value\":$value",field("unit",n.unit)]))
+    }
+    array(data)
+}
+
+priv fn line_json(db:Store,line:DigestLine) -> Result<str,str> needs { Platform } {
+    let ids=line.messages.clone()
+    ids.sort()
+    let numbers=quoted_data(line.numbers)
+    let revision=sha256(array([std.json.encode(ids),quote(line.fact),numbers.clone(),line.tracker.clone(),line.link.clone()]))?
+    let unread=row_unread(db,line.account,"updates",line.id,revision)?
+    let fields:Vec<str> = [field("id",line.id),field("section",line.section),field("account_id",line.account),field("source_key",line.key),field("source_name",line.name),
+        field("fact",line.fact),field("fact_source",line.origin),field("signal",line.signal),"\"count\":${line.messages.len()}","\"message_ids\":${std.json.encode(line.messages)}",
+        "\"thread_ids\":${std.json.encode(line.threads)}","\"latest_message_pinned\":${line.pinned}","\"unread\":$unread",field("seen_revision",revision),
+        field("latest_at",format_date(line.at,0)),field("todo_title",line.title),field("why",line.why),field("setting",line.setting),"\"provenance\":${array(line.evidence)}"]
+    if !line.numbers.is_empty() { fields.push("\"numbers\":$numbers") }
+    if line.link!="null" { fields.push("\"link\":${line.link}") }
+    if line.tracker!="null" { fields.push("\"tracker\":${line.tracker}") }
+    if !line.todo.is_empty() { fields.push(field("todo_id",line.todo)); fields.push(field("in_todo","already in Todos")) }
+    add_text(mut fields,"todo_suggestion",line.suggestion)
+    for extra in line.extras { fields.push(extra.clone()) }
+    .Ok(object(fields))
+}
+
+priv fn line_order(a:DigestLine,b:DigestLine) -> std.Ordering {
+    if a.section=="routine" {
+        if a.messages.len()!=b.messages.len() { return if a.messages.len()>b.messages.len() { .Less } else { .Greater } }
+        return std.text.cmp(std.text.lower(a.name),std.text.lower(b.name))
+    }
+    if a.suggestion.is_empty()!=b.suggestion.is_empty() { return if a.suggestion.is_empty() { .Greater } else { .Less } }
+    if a.at!=b.at { return if a.at>b.at { .Less } else { .Greater } }
+    std.text.cmp(a.id,b.id)
+}
+
+priv fn line_time(item:DigestLine) -> i64 { -item.at }
+
+priv fn signal_rank(signal:str) -> u64 {
+    match signal {
+        "needs_you" => 4
+        "anomaly" => 3
+        "new_source" => 2
+        "changed" => 1
+        _ => 0
+    }
+}
+
+priv fn signal_section(strength:u64) -> str {
+    if strength>2 { "needs_a_look" } else if strength>0 { "changed" } else { "routine" }
+}
+
+priv fn update_signal(items:Vec<UpdateItem>,group:Vec<u64>) -> str {
+    let signal="routine"
+    for index in group {
+        if signal_rank(items[index].signal)>signal_rank(signal) { signal=items[index].signal.clone() }
+    }
+    move signal
+}
+
+priv fn newest_update(items:Vec<UpdateItem>,group:Vec<u64>) -> u64 {
+    let newest=group[0]
+    for index in group {
+        if items[index].at>items[newest].at || items[index].at==items[newest].at && items[index].id>items[newest].id { newest=index }
+    }
+    newest
+}
+
+priv fn leading_update(items:Vec<UpdateItem>,group:Vec<u64>,strongest:str,newest:u64) -> u64 {
+    let lead=newest
+    let any=false
+    let moved=false
+    for index in group {
+        let m=items[index]
+        if m.signal!=strongest && m.delta is .None { continue }
+        let different=m.delta is .Some(d) && d.change!=0.0
+        if !any || different && !moved || different==moved && m.at>=items[lead].at {
+            lead=index
+            moved=different
+            any=true
+        }
+    }
+    lead
+}

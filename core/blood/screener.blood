@@ -1,0 +1,75 @@
+namespace mxr
+
+priv fn screener_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS sender_routes(account TEXT NOT NULL,sender TEXT NOT NULL COLLATE NOCASE,label TEXT NOT NULL,PRIMARY KEY(account,sender),FOREIGN KEY(account,sender) REFERENCES sender_choices(account,sender) ON DELETE CASCADE)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS sender_chosen AFTER INSERT ON sender_choices BEGIN INSERT INTO classify_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS sender_changed AFTER UPDATE OF choice ON sender_choices BEGIN INSERT INTO classify_pending VALUES(new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS sender_forgotten AFTER DELETE ON sender_choices BEGIN INSERT INTO classify_pending VALUES(old.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS written_to AS SELECT DISTINCT account,lower(json_extract(r.value,'$.email')) AS email FROM mail_facts f JOIN json_each(f.recipients) r WHERE f.outbound=1 AND json_extract(r.value,'$.email') IS NOT NULL",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS people_links(account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,person TEXT NOT NULL,PRIMARY KEY(account,email))",[])
+}
+
+priv fn screener_queue(db:Store,account:str,all:bool,limit:u64,now:i64) -> Result<Vec<str>,str> needs { Platform } {
+    let where=if all { "" } else { "HAVING NOT EXISTS(SELECT 1 FROM known_contacts k WHERE k.account=?1 AND k.email=lower(m.sender) AND k.first<CAST(?2 AS INTEGER)) AND max(CASE WHEN EXISTS(SELECT 1 FROM message_labels l WHERE l.message=m.id AND l.label='INBOX') THEN ts END)>=CAST(?2 AS INTEGER)" }
+    let cap=if all { std.num.max(1u64,std.num.min(limit,500u64)) } else { 0 }
+    let bound=if all { "LIMIT $cap" } else { "" }
+    let sql="WITH sent AS MATERIALIZED (SELECT email FROM written_to WHERE account=?1), senders AS (SELECT lower(sender) AS email,sender,display,subject,count(*) AS n,max(ts) AS latest FROM mail_facts m WHERE account=?1 AND outbound=0 GROUP BY lower(sender) $where) SELECT json_patch(json_object('sender_email',sender,'message_count',n,'latest_subject',subject,'latest_at',strftime('%Y-%m-%dT%H:%M:%SZ',latest,'unixepoch')),json_object('display_name',display)) FROM senders s WHERE email NOT IN sent AND NOT EXISTS(SELECT 1 FROM sender_choices c WHERE c.account=?1 AND c.sender=s.email AND c.choice!='') ORDER BY latest DESC,email $bound"
+    let params:Vec<str> = [account.clone()]
+    if !all { params.push("${now-14*86400}") }
+    db.query(sql,params)
+}
+
+priv fn sender_disposition(home:str) -> str {
+    match home {
+        "messages"=>"allow"
+        "updates"=>"paper_trail"
+        "reading"=>"feed"
+        "screened_out"=>"deny"
+        _=>"unknown"
+    }
+}
+
+priv fn list_decisions(db:Store,account:str) -> Result<Vec<str>,str> needs { Platform } {
+    let records=db.query("SELECT json_object('sender',sender,'choice',choice,'label',label,'at',strftime('%Y-%m-%dT%H:%M:%SZ',decided,'unixepoch')) FROM sender_choices LEFT JOIN sender_routes USING(account,sender) WHERE account=? ORDER BY sender",[account.clone()])?
+    let result:Vec<str> = []
+    for raw in records {
+        let row=std.json.Cursor.new(raw)
+        let parts:Vec<str> = [field("account_id",account),field("sender_email",arg(row,"sender")),field("disposition",sender_disposition(arg(row,"choice"))),field("decided_at",arg(row,"at"))]
+        if field_json(row,"label")!="null" { parts.push(field("route_label",arg(row,"label"))) }
+        result.push(object(parts))
+    }
+    .Ok(move result)
+}
+
+priv fn choose_sender(db:Store,account:str,email:str,home:str,label:Option<str>) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO sender_choices(account,sender,choice,decided) VALUES(?,?,?,unixepoch()) ON CONFLICT(account,sender) DO UPDATE SET choice=excluded.choice,decided=excluded.decided",[account.clone(),email.clone(),home.clone()])?
+    if label is .Some(s) {
+        db.exec("INSERT INTO sender_routes VALUES(?,?,?) ON CONFLICT(account,sender) DO UPDATE SET label=excluded.label",[account.clone(),email.clone(),s.clone()])
+    } else { db.exec("DELETE FROM sender_routes WHERE account=? AND sender=?",[account.clone(),email.clone()]) }
+}
+
+priv fn screen_request(e:Engine,cmd:str,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let owner=if account.is_empty() && e.cfg.accounts.len()==1 { e.cfg.accounts[0].id.clone() } else { account.clone() }
+    if owner.is_empty() { return .Err("Choose an account for the screener") }
+    if cmd=="ListScreenerQueue" {
+        owners(e)?
+        let entries=screener_queue(e.db,owner,opt(req,"all_senders"),numeric(req,"limit",50),Platform.seconds())?
+        return .Ok(payload("ScreenerQueue","entries",array(entries)))
+    }
+    if cmd=="ListScreenerDecisions" { return .Ok(payload("ScreenerDecisions","decisions",array(list_decisions(e.db,owner)?))) }
+    let email=arg(req,"sender_email")
+    if email.trim().is_empty() { return .Err("sender email cannot be empty") }
+    if cmd=="ClearScreenerDecision" {
+        if !opt(req,"dry_run") { e.db.exec("DELETE FROM sender_choices WHERE account=? AND sender=?",[owner.clone(),email.clone()])? }
+    } else {
+        let d=arg(req,"disposition")
+        let home=kind_home(d)
+        if sender_disposition(home)!=d { return .Err("Invalid sender decision") }
+        let label:Option<str> = if field_json(req,"route_label")=="null" { .None } else { .Some(arg(req,"route_label")) }
+        if !opt(req,"dry_run") {
+            e.db.exec("BEGIN IMMEDIATE",[])?
+            e.db.finish(choose_sender(e.db,owner,email,home,label))?
+        }
+    }
+    .Ok(data("Ack",""))
+}

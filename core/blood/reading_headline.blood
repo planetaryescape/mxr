@@ -1,0 +1,76 @@
+namespace mxr
+
+priv fn read_collapse(text:str) -> str {
+    std.text.join(text.split_whitespace()," ")
+}
+
+priv fn read_words(text:str) -> u64 {
+    let n=0u64
+    for word in text.split_whitespace() {
+        for c in word.chars() { if std.text.is_alphanumeric(c) { n+=1; break } }
+    }
+    n
+}
+
+priv fn read_clip(text:str,limit:u64) -> Result<str,str> needs { Platform } {
+    if text.char_count()<=limit { return .Ok(text.clone()) }
+    let out=""
+    for word in text.split_whitespace() {
+        if out.char_count()+word.char_count()+2>limit { break }
+        if !out.is_empty() { out.push(" ") }
+        out.push(word)
+    }
+    .Ok("${substitute(r"[,;:\-–—.]+$",out,"")?}…")
+}
+
+priv fn strip_reading_source(text:str,source:str) -> Result<str,str> needs { Platform } {
+    let wanted=std.text.lower(source.trim())
+    if wanted.len()<3 { return .Ok(text.clone()) }
+    let folded=std.text.lower(text)
+    if folded.starts_with(wanted) {
+        let first=first_chars(text,source.trim().char_count())
+        let rest=text[first.len()..text.len()].trim().clone()
+        if starts_any(rest,[":","|","-","–","—","·"]) || matching(READ_LEADING_NUMBER,rest)? { return .Ok(move rest) }
+    }
+    if folded.ends_with(wanted) && text.char_count()>=source.trim().char_count() {
+        let head=first_chars(text,text.char_count()-source.trim().char_count()).trim()
+        if matching(r"[:|\-–—·]$",head)? { return .Ok(head.clone()) }
+    }
+    .Ok(text.clone())
+}
+
+priv fn read_decoration(text:str) -> Result<str,str> needs { Platform } {
+    let chars=r"[\s\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}\x{20E3}|\-–—·:]"
+    substitute("^$chars+|$chars+\u{24}",text,"")
+}
+
+priv fn reading_headline(subject:str,source:str) -> Result<str,str> needs { Platform } {
+    let original=read_collapse(subject)
+    let title=original.clone()
+    for _ in 0..3 {
+        let before=title.clone()
+        title=substitute(r"^\s*[\[(][^\])]{1,40}[\])]\s*[:|\-–·]?\s*",title,"")?
+        title=substitute(READ_LEADING_NUMBER,title,"")?
+        title=substitute(READ_LEADING_ROUNDUP_DIRECT,title,"")?
+        title=substitute(r"(?i)^\s*(?:this week|today|this month) in [^:|\-–—]{1,30}\s*[:|\-–—]\s+",title,"")?
+        title=read_decoration(strip_reading_source(title,source)?)?
+        if title==before { break }
+    }
+    title=read_collapse(title)
+    if title!=original { title=capitalise(title) }
+    if match_ranges(r"[\p{L}\p{N}]",title,4)?.len()<4 {
+        title=first_text([read_collapse(read_decoration(original)?),original.clone()])
+    }
+    .Ok(move title)
+}
+
+test "reading headlines strip issue numbers and source tags within the length limit" {
+    provide { Platform } {
+        assert reading_headline("[AINews] Reflection ships an open model","") is .Ok("Reflection ships an open model")
+        assert reading_headline("Vol. 3, Issue 7 - Shipping a sync engine","") is .Ok("Shipping a sync engine")
+        assert reading_headline("Local-first Links #41: six things worth your time","Local-first Links") is .Ok("Six things worth your time")
+        assert reading_headline("This week in Rust: async closures land","") is .Ok("Async closures land")
+        assert reading_headline("Shipping a sync engine | Platform Weekly","Platform Weekly") is .Ok("Shipping a sync engine")
+        assert reading_headline("[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] Update","") is .Ok("[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] Update")
+    }
+}

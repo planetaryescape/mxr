@@ -1,0 +1,93 @@
+namespace mxr
+
+priv fn direct_request(text:str) -> bool {
+    for prefix in ["can you ","could you ","would you ","will you ","please "] {
+        if !text.starts_with(prefix) { continue }
+        for verb in ["reply","respond","confirm","review","send","share","decide","choose","approve","check","tell me","provide","let me know"] {
+            let request="$prefix$verb"
+            if text==request || text.starts_with(request) && starts_any(text[request.len()..text.len()],[" ","?",".","!"]) { return true }
+        }
+    }
+    false
+}
+
+priv fn drop_markers(text:str,markers:str) -> str {
+    let start=0u64
+    while start<text.len() && text.byte(start)<128 && markers.contains(text[start..start+1]) { start+=1 }
+    text[start..text.len()].clone()
+}
+
+priv fn greeting_name(text:str) -> str {
+    for p in ["good morning ","good afternoon ","good evening ","hi ","hello ","hey ","dear "] {
+        if text.starts_with(p) { return drop_markers(text[p.len()..text.len()],"@") }
+    }
+    drop_markers(text,"@")
+}
+
+priv fn greeting_request(text:str) -> str {
+    for p in ["good morning","good afternoon","good evening","hope you're well","hope you are well","hope all is well","i hope you're well","i hope you are well","thank you","thanks again","thanks","hello","hey","hi","dear"] {
+        if !text.starts_with(p) { continue }
+        let rest=text[p.len()..text.len()].clone()
+        if rest.is_empty() || starts_any(rest,[",",":","!","."]) { return drop_markers(rest,",:!. ") }
+        if direct_request(rest.trim_start()) { return rest.trim_start() }
+    }
+    text.clone()
+}
+
+priv fn named_opening(text:str) -> bool {
+    let name=greeting_name(text)
+    let end=name.len()
+    for p in [",",":","!"] { end=std.num.min(end,name.find(p) ?? name.len()) }
+    if name==text && end==name.len() { return false }
+    let part=name[0..end].trim()
+    if part.is_empty() || part.split_whitespace().len()>3 || direct_request(part) { return false }
+    for c in part.chars() {
+        if !(std.text.is_alphabetic(c) || std.text.is_whitespace(c) || c=='@' || c=='.' || c=='-' || c==39) { return false }
+    }
+    true
+}
+
+priv fn directed_to_owner(a:Account,m:Envelope,text:str) -> bool {
+    let names:Vec<str> = []
+    for addr in m.to {
+        if !owned_address(a,addr.email) { continue }
+        let (local,_)=pair(addr.email,"@")
+        let name=addr.name.clone() ?? local.clone()
+        for value in [name.clone(),name.split_whitespace().get_cloned(0) ?? "",local.clone()] {
+            if value.len()>=2 { names.push(std.text.lower(value)) }
+        }
+    }
+    let opening=greeting_request((text.trim().split("\n").get_cloned(0) ?? "").trim())
+    let person=greeting_name(opening)
+    let own=false
+    for name in names {
+        if person.starts_with(name) {
+            let rest=person[name.len()..person.len()].clone()
+            if rest.trim().is_empty() || starts_any(rest,[",",":","!"]) || direct_request(rest.trim_start()) { own=true }
+        }
+    }
+    let sole=m.to.len()==1 && !named_opening(opening)
+    for raw in text.split("\n") {
+        let line=greeting_request(drop_markers(raw.trim(),", "))
+        if contains_any(line,["no need to","don't ","do not ","not asking","you don't need","you not "]) { continue }
+        if (own || sole) && direct_request(line) { return true }
+        let named=greeting_name(line)
+        for name in names {
+            if named.starts_with(name) && direct_request(drop_markers(named[name.len()..named.len()],",: ")) { return true }
+        }
+    }
+    false
+}
+
+priv fn judge_relationship(a:Account,m:Envelope,t:JudgeText,h:JudgeHeaders,written:bool,repeating:bool,conversation:bool) -> Relationship {
+    let you=Relationship {written,repeating,answers:conversation,recipients:m.to.len()+m.cc.len()}
+    for recipient in m.to { if owned_address(a,recipient.email) { you.addressed=true; break } }
+    for recipient in m.cc { if owned_address(a,recipient.email) { you.copied=true; break } }
+    let (_,domain)=pair(lower(m.author.email),"@")
+    if !domain.is_empty() {
+        if lower(a.email).ends_with("@$domain") { you.same=true }
+        for alias in a.aliases { if lower(alias).ends_with("@$domain") { you.same=true } }
+    }
+    you.asks=you.addressed && !h.generated && !h.list && directed_to_owner(a,m,t.authored)
+    move you
+}

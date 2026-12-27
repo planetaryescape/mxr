@@ -1,0 +1,108 @@
+namespace mxr
+
+priv fn record_detail(c:Card,now:i64) -> Result<str,str> needs { Platform } {
+    let lines:Vec<str> = []
+    if c.dates.lookup("span_start") is .Some(start) {
+        let line=record_date_label(start,false)?
+        if c.dates.lookup("span_end") is .Some(end) {
+            if date_days(end)!=date_days(start) { line.push(" to ${record_date_label(end,true)?}") }
+        }
+        lines.push(move line)
+    }
+    if c.dates.lookup("return_by") is .Some(end) {
+        let suffix=if end<now { " (passed)" } else { "" }
+        lines.push("Return by ${record_date_label(end,true)?}$suffix")
+    }
+    if c.dates.lookup("warranty_until") is .Some(end) { lines.push("Warranty to ${record_date_label(end,false)?}") }
+    if c.dates.lookup("valid_until") is .Some(end) { lines.push("Valid until ${record_date_label(end,false)?}") }
+    .Ok(std.text.join(lines," · "))
+}
+
+priv fn record_stage_line(c:Card,stages:Vec<str>) -> Result<str,str> needs { Platform } {
+    if stages.len()<2 || (c.kind!="order" && c.kind!="booking" && c.kind!="ticket") { return .Ok("") }
+    let keys=["confirmation","booking","invoice","statement","receipt","change","shipped","delivered","return","refund","cancellation"]
+    let words=["ordered","booked","invoiced","statement","paid","changed","shipped","delivered","returned","refunded","cancelled"]
+    let parts:Vec<str> = []
+    for i in 0..keys.len() {
+        if !stages.contains(keys[i]) { continue }
+        let label=words[i].clone()
+        if keys[i]=="delivered" {
+            if c.dates.lookup("delivered_at") is .Some(at) { label.push(" ${record_date_label(at,true)?}") }
+        }
+        parts.push(move label)
+    }
+    if parts.len()<2 { return .Ok("") }
+    .Ok(std.text.join(parts," · "))
+}
+
+priv fn record_why(c:Card,now:i64) -> Result<str,str> needs { Platform } {
+    let status=if c.unchecked.is_empty() { "checked" } else { "unchecked" }
+    let text="Here because: ${c.reason} ($status)."
+    if c.dates.lookup("return_by") is .Some(at) {
+        if at>=now { text.push(" Return window closes ${format_date(local_time(at)?,13).replace("  "," ")}.") }
+    }
+    .Ok(move text)
+}
+
+priv fn record_group_json(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    let sql="SELECT json_object('id',g.id,'kind',g.kind,'title',g.title,'count',(SELECT count(*) FROM record_groups a WHERE a.collection=g.id),'span_start',strftime('%Y-%m-%dT%H:%M:%SZ',g.start,'unixepoch'),'span_end',strftime('%Y-%m-%dT%H:%M:%SZ',g.finish,'unixepoch')) FROM record_groups m JOIN record_sets g ON g.id=m.collection WHERE m.record=?"
+    .Ok(db.one(sql,[id.clone()])? ?? "")
+}
+
+priv fn record_files(db:Store,id:str) -> Result<Vec<str>,str> needs { Platform } {
+    let sql="SELECT json_object('message_id',m.id,'attachment_id',coalesce(json_extract(p.value,'$.id'),''),'filename',json_extract(p.value,'$.filename'),'mime_type',json_extract(p.value,'$.mime_type'),'size_bytes',coalesce(nullif(json_extract(p.value,'$.reported_size'),0),json_extract(p.value,'$.size_bytes')),'index',p.key,'is_pdf',json(CASE WHEN lower(json_extract(p.value,'$.mime_type'))='application/pdf' OR lower(json_extract(p.value,'$.filename')) LIKE '%.pdf' THEN 'true' ELSE 'false' END),'on_disk',json(CASE WHEN coalesce(json_extract(p.value,'$.reported_size'),0)=0 AND json_extract(p.value,'$.data')!='' THEN 'true' ELSE 'false' END)) AS doc FROM record_messages rm JOIN messages m ON m.id=rm.message JOIN json_each(m.mail,'$.attachments') p WHERE rm.record=? ORDER BY json_extract(doc,'$.is_pdf') DESC,m.date DESC,json_extract(doc,'$.filename')"
+    let out:Vec<str> = []
+    for raw in db.query(sql,[id.clone()])? {
+        let p=std.json.Cursor.new(raw)
+        let key=arg(p,"attachment_id")
+        if key.is_empty() { key=stable_id(arg(p,"message_id"),field_json(p,"index"))? }
+        out.push(object([field("attachment_id",key),field("message_id",arg(p,"message_id")),field("filename",arg(p,"filename")),field("mime_type",arg(p,"mime_type")),"\"size_bytes\":${numeric(p,"size_bytes",0)},\"is_pdf\":${opt(p,"is_pdf")},\"on_disk\":${opt(p,"on_disk")}"]))
+    }
+    .Ok(move out)
+}
+
+priv fn record_data(db:Store,c:Card,full:bool,now:i64) -> Result<str,str> needs { Platform } {
+    render_record(db,c,full,full,false,now)
+}
+
+priv fn render_record(db:Store,c:Card,full:bool,with_count:bool,restoring:bool,now:i64) -> Result<str,str> needs { Platform } {
+    let sources=db.query("SELECT json_object('message_id',m.id,'thread_id',m.thread,'stage',rm.stage,'date',m.date,'subject',json_extract(m.envelope,'$.subject'),'filed_by',rm.filed_by) FROM record_messages rm JOIN messages m ON m.id=rm.message WHERE rm.record=? ORDER BY m.date,m.id",[c.id.clone()])?
+    let documents=record_files(db,c.id)?
+    let group=record_group_json(db,c.id)?
+    let dismissed=!restoring && db.scalar("SELECT count(*) FROM records WHERE id=? AND dismissed IS NOT NULL",[c.id.clone()])?>0
+    let stages:Vec<str> = []
+    let message=""
+    for row in sources {
+        let source=std.json.Cursor.new(row)
+        stages.push(arg(source,"stage"))
+        message=arg(source,"message_id")
+    }
+    let fields:Vec<str> = []
+    for f in c.facts { fields.push(record_field_data(c.kind,f)?) }
+    let bits:Vec<str> = [field("id",c.id),field("account_id",c.account),field("kind",c.kind),field("kind_label",capitalise(c.kind)),field("reference_label",record_label(c.kind,"reference")),field("date",format_date(c.stamp,0)),field("why",record_why(c,now)?),field("origin",c.origin),"\"dismissed\":$dismissed,\"checked\":${c.unchecked.is_empty()},\"document_count\":${documents.len()},\"source_count\":${sources.len()}"]
+    add_text(mut bits,"issuer",c.issuer)
+    add_text(mut bits,"title",c.title)
+    add_text(mut bits,"reference",c.reference)
+    add_text(mut bits,"place",c.place)
+    add_text(mut bits,"stage_line",record_stage_line(c,stages)?)
+    add_text(mut bits,"detail_line",record_detail(c,now)?)
+    add_text(mut bits,"thread_id",c.thread)
+    add_text(mut bits,"message_id",message)
+    if !c.unchecked.is_empty() { bits.push("\"unchecked_fields\":${std.json.encode(c.unchecked)}") }
+    bits.push("\"fields\":${array(fields)}")
+    if c.amount is .Some(m) { bits.push("\"amount\":${money_data(m.minor,m.currency)}") }
+    for key in ["span_start","span_end","delivered_at","return_by","warranty_until","valid_until"] {
+        if c.dates.lookup(key) is .Some(at) { bits.push(field(key,format_date(at,0))) }
+    }
+    if !documents.is_empty() && opt(std.json.Cursor.new(documents[0]),"is_pdf") { bits.push("\"pdf\":${documents[0]}") }
+    if !group.is_empty() { bits.push("\"group\":$group") }
+    if full {
+        if !sources.is_empty() { bits.push("\"sources\":${array(sources)}") }
+        if !documents.is_empty() { bits.push("\"documents\":${array(documents)}") }
+        if with_count && !c.issuer.is_empty() {
+            let count=db.scalar("SELECT count(*) FROM records WHERE account=? AND issuer=? COLLATE NOCASE AND dismissed IS NULL AND id!=?",[c.account.clone(),c.issuer.clone(),c.id.clone()])?
+            bits.push("\"issuer_records\":$count")
+        }
+    }
+    .Ok(object(bits))
+}

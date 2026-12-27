@@ -1,0 +1,215 @@
+namespace mxr
+
+priv const VOTE_NEEDS_ATTENTION:str=r###"(?i)(?aW:\b)(?:requires?|needs?)\s+(?:some\s+|your\s+)?attention(?aW:\b)"###
+priv const VOTE_REQUEST:str=r###"(?i)(?aW:\b)(?:please|kindly|can you|could you|would you|will you|you must|need you to|you need to)(?aW:\b)"###
+priv const VOTE_PROMISE:str=r###"(?i)(?aW:\b)(?:i(?:['\x{2019}]ll| will)|we(?:['\x{2019}]ll| will)|i promise to|i can commit to|and will)\s+(?:send|provide|upload|sign|pay|book|contact|return|prepare|complete|deliver|go through|update|reply|respond|get back|follow up|check|attempt|try|look into|forward)(?aW:\b)"###
+priv const VOTE_BARE_PROMISE:str=r###"(?i)^will\s+(?:attempt|try|check|look into|send|reply|respond|get back|follow up|update|fix|do|share|upload|sign|pay|provide|return|complete|review|forward|make sure)(?aW:\b)"###
+priv const VOTE_AND_WILL_PROMISE:str=r###"(?i)(?aW:\b)and\s+will\s+(?:forward|share|send|reply|respond|follow up|update|check|attempt|try|get back)(?aW:\b)"###
+priv const VOTE_LET_ME_PROMISE:str=r###"(?i)^(?:ok(?:ay)?,?\s+|sure,?\s+)?let\s+me\s+(?:check|look into|try|review|get back|send|follow up|see|ask|test|verify|confirm)(?aW:\b)"###
+priv const VOTE_ORDER_SHIPPING_NOTICE:str=r###"(?i)(?aW:\b)(?:order confirmation|thank you for your order|package ships|track your order|once (?:your|the) (?:order|package|item|parcel|shipment) (?:ships|is shipped|has shipped|dispatches|arrives))(?aW:\b)"###
+priv const VOTE_OFFER_SPEAKER:str=r###"(?i)(?aW:\b)(?:i|we) (?:can|could)\s+"###
+priv const VOTE_FUTURE_SPEAKER:str=r###"(?i)(?aW:\b)(?:i|we)(?:'ll| will)\s+"###
+priv const VOTE_CANCELLED:str=r###"(?i)(?aW:\b)(?:do not|don't|no longer (?:need|require)|cancelled|canceled|not required|need not|no need to|not necessary)(?aW:\b)"###
+priv const VOTE_CONDITIONAL:str=r###"(?i)(?:^if(?aW:\b)|(?aW:\b)(?:might|maybe|perhaps|would have|could have|(?:don't|do not) hesitate to|should you (?:have|need|wish|want|require)|in case (?:of|you|it|they|this|that))(?aW:\b)|(?aW:\b)let (?:me|us) know if you have (?:any )?(?:other |further |additional |more )?(?:questions?|queries|concerns)(?aW:\b))"###
+priv const VOTE_FEEL_FREE:str=r###"(?i)(?aW:\b)feel free to(?aW:\b)"###
+priv const VOTE_PLEASE_FEEL_FREE:str=r###"(?i)(?aW:\b)(?:please|kindly)\s+feel free to(?aW:\b)"###
+priv const VOTE_NONPAYMENT_CONSEQUENCE:str=r###"(?i)(?aW:\b)(?:if we (?:don['\x{2019}]t|do not) receive|unless we receive)\s+(?:your )?payment(?aW:\b)"###
+priv const VOTE_SECURITY_COMPROMISE_SECTION:str=r###"(?i)(?aW:\b)(?:if this was not you|if you did not (?:make|request|initiate) this|if you didn['\x{2019}]t (?:make|request|initiate) this|treat your account as compromised|account has been temporarily suspended)(?aW:\b)"###
+priv const VOTE_PROMO_BOOK:str=r###"(?i)(?aW:\b)book (?:a |your )?(?:free )?(?:consultation|demo|discovery call|intro call)(?aW:\b)"###
+priv const VOTE_SPEAKER_OFFER_QUESTION:str=r###"(?i)(?aW:\b)(?:would you like me to|do you want me to|shall i)\s+$"###
+priv const VOTE_IF_WORD:str=r###"(?i)(?aW:\b)(?:if|unless)(?aW:\b)"###
+priv const VOTE_QUESTION_IF:str=r###"(?i)(?aW:\b)(?:let (?:me|us) know|tell (?:me|us)|confirm|see|check|(?:do|would) you mind|even)\s+if(?aW:\b)"###
+priv const VOTE_DONE:str=r###"(?i)(?aW:\b)(?:i(?:'ve| have) (?:sent|paid|signed|uploaded|provided)|already (?:sent|paid|signed|done)|has been (?:signed|completed))(?aW:\b)"###
+priv const VOTE_PLEASANTRY:str=r###"(?i)^(?:hi(?aW:\b)|hello(?aW:\b)|dear(?aW:\b)|thanks?(?aW:\b)|thank you(?aW:\b)|how are you(?aW:\b)|hope you(?:'re| are) well(?aW:\b))"###
+priv const VOTE_SIGN:str=r###"(?i)(?aW:\b)(?:sign (?:the|your|this|our|my|a) (?:[a-z]+\s+){0,2}(?:form|contract|agreement|waiver|document|lease|nda)|signature (?:required|requested)|awaiting your signature|please sign(?aW:\b)|review and sign(?aW:\b)|(?:form|document|contract|agreement) must be signed)(?aW:\b)|^sign:\s*\S+"###
+priv const VOTE_SIGN_REQUIREMENT:str=r###"(?i)(?aW:\b)(?:signature (?:required|requested)|awaiting your signature|(?:form|document|contract|agreement) must be signed)(?aW:\b)|^(?:a|the|your) document to review and sign(?aW:\b)|(?aW:\b)sent you (?:a |the |your )?document(?: \S+){0,3} to review and sign(?aW:\b)"###
+priv const VOTE_SIGN_PHRASAL_TAIL:str=r###"(?i)^\s+(?:(?:out|up|off)(?aW:\b)|in(?:\s+(?:to|with|at|on|here|now|again)(?aW:\b)|[.,!?;:\s]*$)|on\s+to(?aW:\b))"###
+priv const VOTE_SUPPORT_CONTACT:str=r###"(?i)(?:^\s*contact\s+us(?:\s*(?:[:|(\[<]|at\b|for more\b|for details\b|$))|(?aW:\b)contact (?:me|us) (?:with|for|about|regarding) (?:any )?(?:questions|queries|more details|further details|help|support)(?aW:\b)|(?aW:\b)contact our (?:support|customer|help|sales|team|call centre|call center|adviser|advisor|friendly)(?aW:\b))"###
+priv const VOTE_FORM_RECEIPT_SUBJECT:str=r###"(?i)^(?:thanks for (?:filling out|submitting|completing)|copy of your response|your response to|form submission receipt)(?aW:\b)"###
+priv const VOTE_SHIPPING_SUBJECT:str=r###"(?i)(?aW:\b)(?:(?:dispatch|shipping|shipment|delivery|tracking)\s+(?:notification|update|confirmation|notice)|has shipped|out for delivery|on its way)(?aW:\b)"###
+priv const VOTE_DELIVERY_SIGNATURE_ONLY:str=r###"(?i)^\s*signature\s+required[.!:\s]*$"###
+priv const VOTE_VERIFY:str=r###"(?i)(?aW:\b)(?:verify|confirm|activate) (?:your |the |this )?(?:[a-z0-9-]+\s+){0,2}(?:email(?: address)?|identity|account|phone number|registration)(?aW:\b)"###
+priv const VOTE_VERIFY_REQUESTED:str=r###"(?i)(?aW:\b)(?:requested that you|action\(s\):\s*verify email|activate your .{1,30} account)(?aW:\b)"###
+priv const VOTE_SEND:str=r###"(?i)(?aW:\b)send (?:me |us |you |the |your |a |an |my |our |in |over |it(?aW:\b)|that(?aW:\b)|them(?aW:\b)|this(?aW:\b)|everything(?aW:\b)|back(?aW:\b)|(?:clear |updated |signed )?(?:photos?|photographs?|pictures?|images?|copies|docs?|documents?|details|info|information)(?aW:\b))"###
+priv const VOTE_PROVIDE:str=r###"(?i)(?aW:\b)(?:provide (?:me |us |the |your |a |an )|confirm your delivery address(?aW:\b))"###
+priv const VOTE_UPLOAD:str=r###"(?i)(?aW:\b)upload (?:the |your |a |an )"###
+priv const VOTE_BOOK:str=r###"(?i)(?aW:\b)book (?:the |your |a |an )"###
+priv const VOTE_REVIEW:str=r###"(?i)(?aW:\b)(?:(?:review|go through|update) (?:the |your |this |my |our |a )|take a look(?aW:\b))"###
+priv const VOTE_PAY_PROMISE:str=r###"(?i)(?aW:\b)pay (?:the |your |my |our |a |invoice(?aW:\b)|[£$€R])"###
+priv const VOTE_QUESTION:str=r###"(?i)^(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))(?aW:\b)"###
+priv const VOTE_COLON_QUESTION:str=r###"(?i):\s*(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))(?aW:\b)"###
+priv const VOTE_WH_CLAUSE_QUESTION:str=r###"(?i),\s*(?:(?:at|in|on|by|for|to|from|with|about)\s+)?(?:what|when|where|who|which|how|must we|should we|shall we)(?aW:\b)"###
+priv const VOTE_BARE_INTERROGATIVE:str=r###"(?i)^(?:how (?:much|many)|what (?:is|are|was|were|will|would|should|does|do|did)|when (?:is|are|will|was|were|did|can)|where (?:is|are|can|did|was)|who (?:is|are|was|were|can|will|should)|which \S+ (?:is|are|should|would|do|did|will))(?aW:\b)"###
+priv const VOTE_CONTACT:str=r###"(?i)(?aW:\b)contact (?:the |your |our |me(?aW:\b)|us(?aW:\b))"###
+priv const VOTE_REPLY:str=r###"(?i)(?aW:\b)(?:reply|respond|let me know|let us know|what do you think|are you available|does (?:this|that) work|(?:can|could|would) you confirm|(?:please|kindly) (?:confirm|advise)|tell me (?:if|whether)|(?:share|send)(?: me| us)? your availability|would you have|shall we|are you (?:around|free))(?aW:\b)"###
+priv const VOTE_SURVEY_INVITE:str=r###"(?i)(?aW:\b)(?:complete a (?:short |quick |brief )?survey|take (?:a |our )?(?:short |quick |brief )?survey|customer satisfaction survey|spare a few moments to share your feedback|to add additional comments,?\s*reply to this email|please type your reply above this line)(?aW:\b)"###
+priv const VOTE_RECIPIENT_ROLE:str=r###"(?i)^(?:valued )?(?:customer|member|ratepayer|subscriber|resident|tenant|account holder|card ?holder|policy ?holder)$"###
+priv const VOTE_REPLY_WITHDRAWAL:str=r###"(?i)^(?:no need to|do not|don't|need not) (?:reply|respond|confirm)(?: to (?:me|us|this (?:email|message|question)))?[.!]?$"###
+priv const VOTE_PURPOSE:str=r###"(?i)\s+so (?:that )?(?:i|we) (?:can|will|know)(?aW:\b)"###
+priv const VOTE_CHANGE:str=r###"(?i)(?aW:\b)(?:make the change(?aW:\b)|(?:check|correct|fix|amend|update|remove|delete|ask) (?:the|your|this|my|our|their) |try )"###
+priv const VOTE_OUTBOUND_INTEREST:str=r###"(?i)(?aW:\b)(?:interested in (?:seeing|getting|receiving|having|reviewing)|would (?:like|love) to see)(?:\s+your|\s+the|\s+a)?\s+(?:portfolio|pricing|rates|quote|proposal|samples|examples|reviews|details|deck|brochure|catalog|catalogue|info|information)(?aW:\b)"###
+priv const VOTE_EXPIRING_CREDENTIAL:str=r###"(?i)(?aW:\b)(?:personal access tokens?|access tokens?|api (?:keys?|tokens?)|ssh keys?|deploy keys?|(?:ssl|tls) certificates?|oauth (?:tokens?|apps?)|signing (?:keys?|certificates?)|client secrets?)\s+(?:will expire|is expiring|are expiring|expires?\s+in)(?aW:\b)"###
+priv const VOTE_PERSONAL_LETS:str=r###"(?i)(?aW:\b)let(?:['\x{2019}]s| us)\s+(?:have|get|set up|schedule|book|meet|test|share|review|send|do|try|check|move|start|launch|ship|run|ask|include|add)\s+\S+"###
+priv const VOTE_RENEW_DEADLINE:str=r###"(?i)(?aW:\b)renew (?:your (?:subscription|plan|membership|domain|policy|licence|license) )?by\s+\S+"###
+priv const VOTE_DEADLINE_CONTACT:str=r###"(?i)(?aW:\b)(?:final reminder to contact support|you have until .{1,30} to contact support|left to contact support|reply to this email by .{1,30} to get help)(?aW:\b)"###
+priv const VOTE_PUBLIC_EVENT:str=r###"(?i)(?aW:\b)(?:product webinar|marketing webinar|sales webinar|product demo|promotional event)(?aW:\b)"###
+priv const VOTE_RSVP:str=r###"(?i)(?aW:\b)rsvp(?aW:\b)"###
+priv const DOC_COMPLETE:str=r###"(?i)(?aW:\b)(?:payment (?:received|confirmed|successful|complete)|has been paid|already paid|nothing outstanding|nothing to pay|no arrears|not in arrears|we have since taken it|no (?:payment|amount) (?:is )?due|now resolved|successfully retried)(?aW:\b)"###
+priv const DOC_CREDIT:str=r###"(?i)(?aW:\b)(?:credit note|refund|credit balance|in credit)(?aW:\b)"###
+priv const DOC_OFFER:str=r###"(?i)(?aW:\b)(?:special offer|discount|sale|save [0-9]+%|why not|if you(?:'d| would) like|set up (?:a |your )?direct debit|register (?:for|with) (?:our|the) app)(?aW:\b)"###
+priv const DOC_AUTO:str=r###"(?i)(?aW:\b)(?:will be (?:collected|taken|debited|charged)|we(?:'ll| will) collect|automatically (?:paid|collected)|autopay|scheduled (?:direct debit|payment|for automatic payment)|automatic payment (?:reminder|on)|direct debit (?:will|is scheduled))(?aW:\b)"###
+priv const DOC_FAILED_DIRECT:str=r###"(?i)(?aW:\b)(?:(?:payment|payout) (?:has )?(?:failed|declined|was declined|was unsuccessful)|card (?:was )?declined|unpaid direct debit)(?aW:\b)"###
+priv const DOC_UPDATE_PAYMENT_DIRECT:str=r###"(?i)(?aW:\b)update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)(?aW:\b)"###
+priv const DOC_UPDATE_PAYMENT_ADVICE:str=r###"(?i)(?:^\s*to update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)|(?aW:\b)(?:how to update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)|(?:sign|log) in to your account to (?:review your payment or )?update your (?:card|payment details|payment method|payment information|bank details|billing)|always go directly|never click|avoid clicking|phishing|scam|fraud))(?aW:\b)"###
+priv const DOC_FAILED_OF_PREFIX:str=r###"(?i)(?aW:\b)(?:payment|payout) of "###
+priv const DOC_FAILED_OF_SUFFIX:str=r###"(?i)^ (?:has )?(?:failed|declined|was declined|was unsuccessful)(?aW:\b)"###
+priv const DOC_PAST:str=r###"(?i)(?aW:\b)(?:last month|previously|used to|had failed|was resolved)(?aW:\b)"###
+priv const DOC_BILL_DIRECT:str=r###"(?i)(?aW:\b)(?:invoice|bill|arrears of|settle (?:the |your |this )?(?:current |outstanding )?(?:arrears|balance|account|amount)|amount (?:due|owed|outstanding)|(?:payment|balance) is (?:now )?(?:due|payable)|you owe|(?aW:\b)eft(?aW:\b)|send me your half|balance (?:due|outstanding)|payment (?:is )?(?:due|overdue)|minimum (?:monthly )?payment|please pay|pay (?:by|now)|past due)(?aW:\b)"###
+priv const DOC_BILL_OF_PREFIX:str=r###"(?i)(?aW:\b)(?:payment|balance) of "###
+priv const DOC_BILL_OF_SUFFIX:str=r###"(?i)^ is (?:now )?(?:due|payable)(?aW:\b)"###
+priv const DOC_STATEMENT:str=r###"(?i)(?aW:\b)(?:statement|minimum (?:monthly )?payment)(?aW:\b)"###
+priv const DOC_MINIMUM:str=r###"(?i)(?aW:\b)minimum (?:monthly )?(?:payment|amount)(?aW:\b)"###
+priv const DOC_OVERDUE_BILL:str=r###"(?i)(?aW:\b)(?:pay your bill by|your payment is overdue|payment is past due|(?:subscription|account).{0,40}will be deleted.{0,40}(?:receive (?:your )?payment|pay))(?aW:\b)"###
+priv const DOC_NOW:str=r###"(?i)(?aW:\b)(?:(?:due|payable|pay|required|needed|owed)\s+now|now\s+(?:due|payable|overdue)|immediately|overdue|past due)(?aW:\b)"###
+priv const DOC_PERSONAL_PAYMENT:str=r###"(?i)(?aW:\b)(?:could you|can you|please) (?:eft|pay|transfer|send me your half)(?aW:\b)"###
+priv const DOC_ON_SITE_PAYMENT:str=r###"(?i)(?aW:\b)pay (?:at the (?:meter|door|gate|desk|counter|venue|till)|on (?:arrival|delivery|the day))(?aW:\b)"###
+priv const ASK_RELATIVE_DUE:str=r###"(?i)(?aW:\b)(?:within\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)|expire(?:s|ing)?\s+(?P<in_rel>in\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)))(?aW:\b)"###
+priv const ASK_REF_PREFIX:str=r###"(?i)(?aW:\b)(?:(?:account|invoice|policy|order)(?aW:\b)|(?:(?:payment|customer|beneficiary|your)\s+)?ref(?:erence)?(?aW:\b)\.?)\s*(?:(?:number|no\.?|reference|ref\.?|\#|:)\s*[:\#]?\s*)?"###
+priv const ASK_BANK_DETAILS_HEAD:str=r###"(?i)^(?:(?:banking|bank|payment)\s+(?:details|information|info)(?aW:\b)|pay(?:ments?)?\s+(?:in)?to(?aW:\b)|(?:bank|branch(?:\s+code)?|sort\s+code|beneficiary|payee|account\s+(?:holder|name)|swift|iban)(?aW:\b))"###
+priv const ASK_BANK_WORD:str=r###"(?i)(?aW:\b)(?:bank|branch|sort\s+code|iban|swift|beneficiary|payee|bacs|eft|deposit(?:ed)?|into)(?aW:\b)"###
+priv const ASK_NEXT_ACTION:str=r###"(?i)\s+(?:and|then|but|however)\s+(?P<next>(?:please\s+)?(?:pay|sign|verify|send|provide|upload|book|contact)\b)"###
+priv const ASK_INLINE_QUOTED_HEADER:str=r###"(?i)\s+on\s+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+[0-9]{1,2}|[0-9]{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*),?\s+[0-9]{4}(?:,\s+at|\s+at)\s+[0-9]{1,2}:[0-9]{2}\b[^<\n]{0,120}(?:<[^>]+>|&lt;[^&]+&gt;)\s+wrote:"###
+priv const COMPLETE_REQUIRED_TAIL_ANY:str=r###"(?i)\s+(?:must|needs to|is required to)\s+be\s+(?:completed|finished|submitted)(?aW:\b)"###
+priv const COMPLETE_REQUIRED_HEAD:str=r###"(?i)(?aW:\b)(?:the|your|this|our|my)\s+"###
+priv const COMPLETE_REQUIRED_TAIL:str=r###"(?i)^\s+(?:must|needs to|is required to)\s+be\s+(?P<verb>completed|finished|submitted)(?aW:\b)"###
+priv const COMPLETE_FOLLOWUP:str=r###"(?i)^(?:please\s+)?(?:finish|complete|submit)\s+(?:it|this|that)\b"###
+priv const COMPLETE_DELIVERY:str=r###"(?i)^(?:send|provide|upload|return)\s+(?:(?:me|us)\s+)?(?:the|a|your|its)\s+(?:certificate|confirmation|proof|copy|results?)\b"###
+priv const COMPLETE_LINK:str=r###"(?i)\s+(?:and|then)\s+"###
+priv const RPLY_SUBJECT:str=r###"(?i)^(i|we|he|she|they)\b(.*)$"###
+priv const RPLY_ADDRESSED:str=r###"(?i)\byou\b"###
+priv const RPLY_NOMINAL_REQUEST:str=r###"(?i)^\s+(?:(?:need|require|want|request)\s+|(?:would\s+)?appreciate\s+)(?:a|an|the|your)\s+(?:\p{L}+\s+)*$"###
+priv const RPLY_COMMITMENT:str=r###"(?i)(?:^(?:['\x{2019}]ll|\s+(?:will|(?:am|are|is) going to|promise to|can commit to))|\band\s+(?:(?:i|we)(?:['\x{2019}]ll|\s+will)|will))\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$"###
+priv const RPLY_OFFER:str=r###"(?i)^\s+(?:can|could)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$"###
+priv const RPLY_DECLINED:str=r###"(?i)^\s+(?:will not|won't|cannot|can't)\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$"###
+priv const RPLY_EXPERIENCE:str=r###"(?i)^how (?:was|were|did)\b"###
+priv const RPLY_FEEDBACK:str=r###"(?i)^(?:i|we)(?:'d| would) (?:love|welcome|appreciate) (?:your|some|any) feedback[.!]?$"###
+priv const MONEY_OWED:str=r###"(?i)(amount\s+(?:due|owed|outstanding|to\s+pay|payable)|total\s+(?:due|to\s+pay|payable)|balance\s+(?:due|to\s+pay|outstanding)|payment\s+(?:of|due)|minimum\s+payment|you\s+owe|to\s+pay|due\s*:|outstanding)"###
+priv const MONEY_PRICED:str=r###"(?i)(total|amount\s*:|renewal\s+(?:price|premium|cost)|premium|price|balance)"###
+priv const MONEY_PAST:str=r###"(?i)(?aW:\b)(?:previous|last\s+(?:month|bill|statement|payment)|paid|credit|refund(?:ed)?|was|saved?)(?aW:\b)"###
+priv const MONEY_NUMBER:str=r###"[+-]?(?:[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{1,2}|[0-9]{1,3}(?:[\x20\x{00a0}\x{202f}][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)"###
+priv const MONEY_CODES:str=r###"GBP|USD|EUR|ZAR|CAD|AUD|NZD|CHF|SEK|NOK|DKK|INR|JPY"###
+priv const DUE_NUMERIC:str=r###"^([0-9]{1,2})[/.]([0-9]{1,2})[/.]([0-9]{2,4})$"###
+priv const DUE_ISO:str=r###"^([0-9]{4})-([0-9]{2})-([0-9]{2})$"###
+priv const DUE_ORDINAL:str=r###"(?i)(?aW:\b)([0-9]{1,2})(?:st|nd|rd|th)(?aW:\b)"###
+priv const DUE_HAS_YEAR:str=r###"(?aW:\b)[0-9]{4}(?aW:\b)"###
+priv const DUE_LIFETIME:str=r###"(?i)(?aW:\b)(?:expires?|expiring|valid|active|good)\s+(?:in|for|within)\s+(?:the\s+next\s+)?([0-9]{1,3}|an?|one|two|three|seven)\s+(minutes?|mins?|hours?|hrs?|days?)(?aW:\b)"###
+priv const DUE_DATE:str=r###"(?i)^(?:(?:(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:r(?:s)?)?|fri|sat(?:ur)?|sun)(?:day)?),?\s+)?(?:[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:,?\s+[0-9]{4})?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+[0-9]{1,2}(?:st|nd|rd|th)?(?:,?\s+[0-9]{4})?|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}[/.][0-9]{1,2}[/.][0-9]{2,4}|today|tomorrow|(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:r(?:s)?)?|fri|sat(?:ur)?|sun)(?:day)?)(?aW:\b)"###
+priv const DUE_WEEK:str=r###"(?i)^(?:(?:mon|tue(?:s)?|wed(?:nes)?|thu(?:r(?:s)?)?|fri|sat(?:ur)?|sun)(?:day)?),?\s+(?=[0-9]|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?))"###
+
+test "task and date patterns compile for UTF-8 mail" {
+    provide { Platform } {
+        assert matching(VOTE_NEEDS_ATTENTION,"mail") is .Ok
+        assert matching(VOTE_REQUEST,"mail") is .Ok
+        assert matching(VOTE_PROMISE,"mail") is .Ok
+        assert matching(VOTE_BARE_PROMISE,"mail") is .Ok
+        assert matching(VOTE_AND_WILL_PROMISE,"mail") is .Ok
+        assert matching(VOTE_LET_ME_PROMISE,"mail") is .Ok
+        assert matching(VOTE_ORDER_SHIPPING_NOTICE,"mail") is .Ok
+        assert matching(VOTE_OFFER_SPEAKER,"mail") is .Ok
+        assert matching(VOTE_FUTURE_SPEAKER,"mail") is .Ok
+        assert matching(VOTE_CANCELLED,"mail") is .Ok
+        assert matching(VOTE_CONDITIONAL,"mail") is .Ok
+        assert matching(VOTE_FEEL_FREE,"mail") is .Ok
+        assert matching(VOTE_PLEASE_FEEL_FREE,"mail") is .Ok
+        assert matching(VOTE_NONPAYMENT_CONSEQUENCE,"mail") is .Ok
+        assert matching(VOTE_SECURITY_COMPROMISE_SECTION,"mail") is .Ok
+        assert matching(VOTE_PROMO_BOOK,"mail") is .Ok
+        assert matching(VOTE_SPEAKER_OFFER_QUESTION,"mail") is .Ok
+        assert matching(VOTE_IF_WORD,"mail") is .Ok
+        assert matching(VOTE_QUESTION_IF,"mail") is .Ok
+        assert matching(VOTE_DONE,"mail") is .Ok
+        assert matching(VOTE_PLEASANTRY,"mail") is .Ok
+        assert matching(VOTE_SIGN,"mail") is .Ok
+        assert matching(VOTE_SIGN_REQUIREMENT,"mail") is .Ok
+        assert matching(VOTE_SIGN_PHRASAL_TAIL,"mail") is .Ok
+        assert matching(VOTE_SUPPORT_CONTACT,"mail") is .Ok
+        assert matching(VOTE_FORM_RECEIPT_SUBJECT,"mail") is .Ok
+        assert matching(VOTE_SHIPPING_SUBJECT,"mail") is .Ok
+        assert matching(VOTE_DELIVERY_SIGNATURE_ONLY,"mail") is .Ok
+        assert matching(VOTE_VERIFY,"mail") is .Ok
+        assert matching(VOTE_VERIFY_REQUESTED,"mail") is .Ok
+        assert matching(VOTE_SEND,"mail") is .Ok
+        assert matching(VOTE_PROVIDE,"mail") is .Ok
+        assert matching(VOTE_UPLOAD,"mail") is .Ok
+        assert matching(VOTE_BOOK,"mail") is .Ok
+        assert matching(VOTE_REVIEW,"mail") is .Ok
+        assert matching(VOTE_PAY_PROMISE,"mail") is .Ok
+        assert matching(VOTE_QUESTION,"mail") is .Ok
+        assert matching(VOTE_COLON_QUESTION,"mail") is .Ok
+        assert matching(VOTE_WH_CLAUSE_QUESTION,"mail") is .Ok
+        assert matching(VOTE_BARE_INTERROGATIVE,"mail") is .Ok
+        assert matching(VOTE_CONTACT,"mail") is .Ok
+        assert matching(VOTE_REPLY,"mail") is .Ok
+        assert matching(VOTE_SURVEY_INVITE,"mail") is .Ok
+        assert matching(VOTE_RECIPIENT_ROLE,"mail") is .Ok
+        assert matching(VOTE_REPLY_WITHDRAWAL,"mail") is .Ok
+        assert matching(VOTE_PURPOSE,"mail") is .Ok
+        assert matching(VOTE_CHANGE,"mail") is .Ok
+        assert matching(VOTE_OUTBOUND_INTEREST,"mail") is .Ok
+        assert matching(VOTE_EXPIRING_CREDENTIAL,"mail") is .Ok
+        assert matching(VOTE_PERSONAL_LETS,"mail") is .Ok
+        assert matching(VOTE_RENEW_DEADLINE,"mail") is .Ok
+        assert matching(VOTE_DEADLINE_CONTACT,"mail") is .Ok
+        assert matching(VOTE_PUBLIC_EVENT,"mail") is .Ok
+        assert matching(VOTE_RSVP,"mail") is .Ok
+        assert matching(DOC_COMPLETE,"mail") is .Ok
+        assert matching(DOC_CREDIT,"mail") is .Ok
+        assert matching(DOC_OFFER,"mail") is .Ok
+        assert matching(DOC_AUTO,"mail") is .Ok
+        assert matching(DOC_FAILED_DIRECT,"mail") is .Ok
+        assert matching(DOC_UPDATE_PAYMENT_DIRECT,"mail") is .Ok
+        assert matching(DOC_UPDATE_PAYMENT_ADVICE,"mail") is .Ok
+        assert matching(DOC_FAILED_OF_PREFIX,"mail") is .Ok
+        assert matching(DOC_FAILED_OF_SUFFIX,"mail") is .Ok
+        assert matching(DOC_PAST,"mail") is .Ok
+        assert matching(DOC_BILL_DIRECT,"mail") is .Ok
+        assert matching(DOC_BILL_OF_PREFIX,"mail") is .Ok
+        assert matching(DOC_BILL_OF_SUFFIX,"mail") is .Ok
+        assert matching(DOC_STATEMENT,"mail") is .Ok
+        assert matching(DOC_MINIMUM,"mail") is .Ok
+        assert matching(DOC_OVERDUE_BILL,"mail") is .Ok
+        assert matching(DOC_NOW,"mail") is .Ok
+        assert matching(DOC_PERSONAL_PAYMENT,"mail") is .Ok
+        assert matching(DOC_ON_SITE_PAYMENT,"mail") is .Ok
+        assert matching(ASK_RELATIVE_DUE,"mail") is .Ok
+        assert matching(ASK_REF_PREFIX,"mail") is .Ok
+        assert matching(ASK_BANK_DETAILS_HEAD,"mail") is .Ok
+        assert matching(ASK_BANK_WORD,"mail") is .Ok
+        assert matching(ASK_NEXT_ACTION,"mail") is .Ok
+        assert matching(ASK_INLINE_QUOTED_HEADER,"mail") is .Ok
+        assert matching(COMPLETE_REQUIRED_TAIL_ANY,"mail") is .Ok
+        assert matching(COMPLETE_REQUIRED_HEAD,"mail") is .Ok
+        assert matching(COMPLETE_REQUIRED_TAIL,"mail") is .Ok
+        assert matching(COMPLETE_FOLLOWUP,"mail") is .Ok
+        assert matching(COMPLETE_DELIVERY,"mail") is .Ok
+        assert matching(COMPLETE_LINK,"mail") is .Ok
+        assert matching(RPLY_SUBJECT,"mail") is .Ok
+        assert matching(RPLY_ADDRESSED,"mail") is .Ok
+        assert matching(RPLY_NOMINAL_REQUEST,"mail") is .Ok
+        assert matching(RPLY_COMMITMENT,"mail") is .Ok
+        assert matching(RPLY_OFFER,"mail") is .Ok
+        assert matching(RPLY_DECLINED,"mail") is .Ok
+        assert matching(RPLY_EXPERIENCE,"mail") is .Ok
+        assert matching(RPLY_FEEDBACK,"mail") is .Ok
+        assert matching(MONEY_OWED,"mail") is .Ok
+        assert matching(MONEY_PRICED,"mail") is .Ok
+        assert matching(MONEY_PAST,"mail") is .Ok
+        assert matching(DUE_NUMERIC,"mail") is .Ok
+        assert matching(DUE_ISO,"mail") is .Ok
+        assert matching(DUE_ORDINAL,"mail") is .Ok
+        assert matching(DUE_HAS_YEAR,"mail") is .Ok
+        assert matching(DUE_LIFETIME,"mail") is .Ok
+        assert matching(DUE_DATE,"mail") is .Ok
+        assert matching(DUE_WEEK,"mail") is .Ok
+    }
+}

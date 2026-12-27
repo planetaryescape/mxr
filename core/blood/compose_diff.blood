@@ -1,0 +1,139 @@
+namespace mxr
+
+priv struct WordSequence {
+    words:Vec<str> = []
+    offsets:Vec<u64> = [0]
+}
+
+priv struct WordMatch {
+    old:u64
+    fresh:u64
+    count:u64
+}
+
+priv fn word_sequence(text:str) -> Result<WordSequence,str> needs { Platform } {
+    let sequence=WordSequence {}
+    for (start,end) in match_ranges(r"\s+|\S+",text,text.len())? {
+        sequence.words.push(text[start..end].clone())
+        sequence.offsets.push(end)
+    }
+    .Ok(move sequence)
+}
+
+priv fn word_midpoint(a:WordSequence,b:WordSequence,first:u64,last:u64,left:u64,right:u64) -> (u64,u64) {
+    let n=(last-first).to_i64()
+    let m=(right-left).to_i64()
+    let delta=n-m
+    let odd=(n+m)%2==1
+    let center=(n+m+1)/2+1
+    let forward=Vec.filled((center*2+1).to_u64(),0i64)
+    let backward=Vec.filled((center*2+1).to_u64(),0i64)
+    let depth=0i64
+    while depth<center {
+        let diagonal=depth
+        while diagonal>=-depth {
+            let i=(center+diagonal).to_u64()
+            let x=if diagonal==-depth || (diagonal!=depth && forward[i-1]<forward[i+1]) { forward[i+1] } else { forward[i-1]+1 }
+            let y=x-diagonal
+            let start=x
+            while x<n && y<m && a.words[first+x.to_u64()]==b.words[left+y.to_u64()] { x+=1; y+=1 }
+            forward[i]=x
+            let other=delta-diagonal
+            if odd && other<depth && other> -depth && x+backward[(center+other).to_u64()]>=n {
+                return (first+start.to_u64(),left+(start-diagonal).to_u64())
+            }
+            diagonal-=2
+        }
+        diagonal=depth
+        while diagonal>=-depth {
+            let i=(center+diagonal).to_u64()
+            let x=if diagonal==-depth || (diagonal!=depth && backward[i-1]<backward[i+1]) { backward[i+1] } else { backward[i-1]+1 }
+            let y=x-diagonal
+            while x<n && y<m && a.words[last-1-x.to_u64()]==b.words[right-1-y.to_u64()] { x+=1; y+=1 }
+            backward[i]=x
+            let other=delta-diagonal
+            if !odd && other<=depth && other>=-depth && x+forward[(center+other).to_u64()]>=n {
+                return (last-x.to_u64(),right-y.to_u64())
+            }
+            diagonal-=2
+        }
+        depth+=1
+    }
+    (first,left)
+}
+
+priv fn word_matches(a:WordSequence,b:WordSequence,first:u64,last:u64,left:u64,right:u64,mut matches:Vec<WordMatch>) {
+    let before=0u64
+    let max=std.num.min(last-first,right-left)
+    while before<max && a.words[first+before]==b.words[left+before] { before+=1 }
+    if before>0 { matches.push(WordMatch { old:first,fresh:left,count:before }) }
+    let after=0u64
+    while before+after<max && a.words[last-1-after]==b.words[right-1-after] { after+=1 }
+    if before+after<max {
+        let (x,y)=word_midpoint(a,b,first+before,last-after,left+before,right-after)
+        if (x!=first+before || y!=left+before) && (x!=last-after || y!=right-after) {
+            word_matches(a,b,first+before,x,left+before,y,mut matches)
+            word_matches(a,b,x,last-after,y,right-after,mut matches)
+        }
+    }
+    if after>0 { matches.push(WordMatch { old:last-after,fresh:right-after,count:after }) }
+}
+
+priv fn edit_segment(mut changes:Vec<DraftSpan>,kind:str,start:u64,end:u64) {
+    if start==end { return }
+    if !changes.is_empty() {
+        let last=changes.len()-1
+        if changes[last].label==kind && changes[last].end==start { changes[last].end=end; return }
+    }
+    changes.push(DraftSpan { start,end,label:kind.clone() })
+}
+
+priv fn edit_script(original:str,proposal:str,restrict:bool,start:u64,end:u64) -> Result<str,str> needs { Platform } {
+    let a=word_sequence(original)?
+    let b=word_sequence(proposal)?
+    let matched:Vec<WordMatch> = []
+    word_matches(a,b,0,a.words.len(),0,b.words.len(),mut matched)
+    matched.push(WordMatch { old:a.words.len(),fresh:b.words.len(),count:0 })
+    let cursor=0u64
+    let at=0u64
+    let changes:Vec<DraftSpan> = []
+    let out=""
+    for chunk in matched {
+        let from=a.offsets[chunk.old]
+        let to=a.offsets[chunk.old+chunk.count]
+        let index=b.offsets[chunk.fresh]
+        if restrict {
+            if start<=cursor && from<=end { out.push(proposal[at..index]) }
+            else { out.push(original[cursor..from]) }
+            out.push(original[from..to])
+        } else {
+            edit_segment(mut changes,"removed",cursor,from)
+            edit_segment(mut changes,"added",at,index)
+            edit_segment(mut changes,"kept",from,to)
+        }
+        cursor=to
+        at=b.offsets[chunk.fresh+chunk.count]
+    }
+    if restrict { return .Ok(move out) }
+    let rows:Vec<str> = []
+    for change in changes {
+        let text=if change.label=="added" { proposal[change.start..change.end].clone() } else { original[change.start..change.end].clone() }
+        rows.push(object([field("kind",change.label),field("text",text)]))
+    }
+    .Ok(array(rows))
+}
+
+priv fn restrict_selection(original:str,proposal:str,start:u64,end:u64) -> Result<str,str> needs { Platform } {
+    let prefix=original[..start]
+    let suffix=original[end..]
+    let head=prefix.trim_start()
+    let tail=suffix.trim_end()
+    if proposal.len()>=head.len()+tail.len() && proposal.starts_with(head) && proposal.ends_with(tail) {
+        let lead=prefix[..prefix.len()-head.len()]
+        let trail=suffix[tail.len()..]
+        return .Ok("$lead$proposal$trail")
+    }
+    let text=edit_script(original,proposal,true,start,end)?
+    if text.len()<prefix.len()+suffix.len() || !text.starts_with(prefix) || !text.ends_with(suffix) { return .Ok(original.clone()) }
+    .Ok(move text)
+}

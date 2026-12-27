@@ -1,0 +1,45 @@
+namespace mxr
+
+priv const TRIAGE_VERSION:str="summarize-v3:triage-v1"
+
+priv fn triage_verdict(text:str) -> Result<(str,str,str),str> {
+    let line=pair(text,"\n").0.trim().clone()
+    if line.is_empty() { return .Err("LLM triage response was empty") }
+    let (key,reason)=pair(line," — ")
+    if !reason.is_empty() {
+        let token=match key { "ACTION REQUIRED" | "ACTION"=>"ACTION","FYI"=>"FYI","ROUTINE"=>"ROUTINE",_=>"" }
+        if !token.is_empty() { return .Ok((move token,move line,reason.trim().clone())) }
+    }
+    .Err("LLM triage response did not start with ACTION/FYI/ROUTINE verdict: ${quote(line)}")
+}
+
+priv fn triage_search(mut e:Engine,req:std.json.Cursor,query:str,account:str,limit:u64,offset:u64) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let page=execute_search(e,req,query,account,limit,offset)?
+    let result=std.json.Cursor.new(page)
+    if field_json(result,"degraded")!="null" { return .Err("Triage needs the full index.") }
+    let plan=model_plan(e.cfg,"summarize")
+    let count=0u64
+    let rows:Vec<str> = []
+    for raw in optional_items(result,"results")? {
+        let hit=std.json.Cursor.new(raw)
+        let id=arg(hit,"message_id")
+        let m=e.db.message(id)?
+        let owner=owner_block(e.cfg.accounts[e.cfg.index(m.account_id)?])
+        let message=message_prompt(e.db,m,1,1)?
+        let hash=sha256("$TRIAGE_VERSION:${m.thread_id}:$owner:$message")?
+        let saved=model_note(e.db,"triage",id,hash)?
+        let cached=saved is .Some(_)
+        let value=if saved is .Some(note) { note.clone() } else {
+            let prompt="$owner\nClassify this single search result. Return the strict first-line triage verdict, then a blank line, then at most one short summary sentence.\n\n${mail_block(message)}\n"
+            let answer=ask_model(mut e,plan,ModelInput { system:"$SUMMARY_SYSTEM\n\n$MAIL_GUARD",user:move prompt,max_tokens:220 })?
+            let (token,line,reason)=triage_verdict(answer.text)?
+            let note=object([field("message_id",id),field("account_id",m.account_id),field("thread_id",m.thread_id),field("verdict",token),field("verdict_token",token),field("verdict_line",line),field("reason",reason),field("model",answer.model),field("generated_at",format_date(Platform.seconds(),0))])
+            store_model_note(e.db,"triage",id,m.account_id,hash,note)?
+            count+=1
+            move note
+        }
+        rows.push(set_json(set_json(value,"cached","$cached")?,"score",field_json(hit,"score"))?)
+    }
+    let next=if field_json(result,"next_offset")!="null" { ",\"next_offset\":${field_json(result,"next_offset")}" } else { "" }
+    .Ok(data("TriageResults","\"messages\":${array(rows)},\"total\":${field_json(result,"total")},\"has_more\":${opt(result,"has_more")}$next,\"llm_calls\":$count,${field("prompt_version",TRIAGE_VERSION)}"))
+}

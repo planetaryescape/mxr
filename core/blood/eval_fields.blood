@@ -1,0 +1,136 @@
+namespace mxr
+
+priv const EVAL_COLUMNS:Vec<str> = ["amount","due","counterparty","quote","actor","state"]
+
+priv struct EvalFact {
+    item:EvalItem
+    day:Option<i64> = .None
+    party:str
+    order:str
+}
+
+priv struct EvalCheck {
+    verdict:str
+    wanted:str
+    got:str
+}
+
+priv fn eval_date(w:EvalItem,sent:i64,stored:bool) -> Result<Option<i64>,str> needs { Platform } {
+    if !w.has_due { return .Ok(.None) }
+    if stored { return .Ok(.Some(date_days(local_time(datetime_seconds(w.due)?)?))) }
+    if w.due.is_empty() { return .Ok(.Some(date_days(sent+w.hours*3600))) }
+    if due_day(w.due,local_time(sent)?,false,false)? is .Some(day) { return .Ok(.Some(day.0)) }
+    .Ok(.None)
+}
+
+priv fn eval_fact(item:EvalItem,sent:i64,stored:bool) -> Result<EvalFact,str> needs { Platform } {
+    let name=substitute(r"[^\p{L}\p{N}]+",std.text.lower(item.party)," ")?.trim()
+    let due=if !item.has_due { if stored { "" } else { "None" } }
+        else if item.due.is_empty() { "AfterSent(${item.hours})" }
+        else if stored { item.due.clone() } else { "Words(${item.due})" }
+    .Ok(EvalFact {item:item.clone(),day:eval_date(item,sent,stored)?,party:name.clone(),order:"${item.currency}\t$due\t$name"})
+}
+
+priv fn eval_order(a:EvalFact,b:EvalFact) -> std.Ordering {
+    if a.item.money!=b.item.money { return if a.item.money { .Greater } else { .Less } }
+    if a.item.minor!=b.item.minor { return if a.item.minor<b.item.minor { .Less } else { .Greater } }
+    std.text.cmp(a.order,b.order)
+}
+
+priv fn eval_due_text(w:EvalItem) -> str {
+    if !w.has_due { return "none" }
+    if !w.due.is_empty() { return w.due.clone() }
+    let dir=if w.hours<0 { "before" } else { "after" }
+    let n=if w.hours<0 { (0-w.hours).to_u64() } else { w.hours.to_u64() }
+    let parts:Vec<str> = []
+    if n>=24 { parts.push(count_words(n/24,"day","days")) }
+    if n%24!=0 || n==0 { parts.push(count_words(n%24,"hour","hours")) }
+    "${std.text.join(parts," ")} $dir it was sent"
+}
+
+priv fn eval_money(item:EvalItem) -> str {
+    if !item.money { return "none" }
+    let part=item.minor%100
+    if part<0 { part=0-part }
+    let pad=if part<10 { "0" } else { "" }
+    "${item.minor/100}.$pad$part ${item.currency}"
+}
+
+priv fn eval_compare(want:bool,got:bool,same:bool,left:str,right:str) -> EvalCheck {
+    let v=if want!=got { if want { "missing" } else { "spurious" } }
+        else if !want || same { "exact" } else { "wrong" }
+    EvalCheck {verdict:v,wanted:if want { left.clone() } else { "none" },got:if got { right.clone() } else { "none" }}
+}
+
+priv fn eval_field(key:str,w:EvalFact,g:EvalFact) -> EvalCheck {
+    let a=w.item
+    let b=g.item
+    match key {
+        "amount"=>eval_compare(a.money,b.money,a.minor==b.minor && lower(a.currency)==lower(b.currency),eval_money(a),eval_money(b))
+        "due"=>{
+            let got="a date"
+            if w.day is .Some(left) && g.day is .Some(right) {
+                let span=if left>right { left-right } else { right-left }
+                let dir=if left>right { "earlier" } else { "later" }
+                got=if span==0 { "on the expected day" } else { "${count_words(span.to_u64(),"day","days")} $dir than expected" }
+            } else if a.has_due && b.has_due { return EvalCheck {verdict:"present",wanted:eval_due_text(a),got:move got} }
+            eval_compare(a.has_due,b.has_due,w.day==g.day,eval_due_text(a),got)
+        }
+        "quote"=>eval_compare(true,true,a.quote==b.quote,a.quote,b.quote)
+        "actor"=>eval_compare(true,true,a.actor==b.actor,a.actor,b.actor)
+        "state"=>eval_compare(true,true,a.state==b.state,a.state,b.state)
+        _=>eval_compare(!a.party.is_empty(),!b.party.is_empty(),w.party==g.party,a.party,b.party)
+    }
+}
+
+priv fn eval_agreement(a:EvalFact,b:EvalFact) -> u64 {
+    if a.item.kind!=b.item.kind || a.item.direction!=b.item.direction { return 0 }
+    let score=100u64
+    let n=if a.item.quote.is_empty() { 3u64 } else { 6u64 }
+    for k in 0..n { if eval_field(EVAL_COLUMNS[k],a,b).verdict=="exact" { score+=1 } }
+    score
+}
+
+priv struct EvalAssignment {
+    score:u64=0
+    taken:Vec<u64> = []
+}
+
+priv fn eval_assign(scores:Vec<Vec<u64>>,i:u64,prior:EvalAssignment,mut best:EvalAssignment,exact:bool) {
+    if i==scores.len() {
+        if prior.score>best.score || best.taken.is_empty() { best=prior.clone() }
+        return
+    }
+    let row=scores[i]
+    let top=0u64
+    let slot=row.len()
+    for j in 0..row.len() {
+        if row[j]==0 || prior.taken.contains(j) { continue }
+        if row[j]>top { top=row[j]; slot=j }
+        if !exact { continue }
+        let next=prior.clone()
+        next.score+=row[j]
+        next.taken.push(j)
+        eval_assign(scores,i+1,next,mut best,true)
+    }
+    let next=prior.clone()
+    if exact { next.taken.push(row.len()) }
+    else { next.taken.push(slot); next.score+=top }
+    eval_assign(scores,i+1,next,mut best,exact)
+}
+
+priv fn eval_pairs(wants:Vec<EvalFact>,rows:Vec<EvalFact>) -> Vec<u64> {
+    let scores:Vec<Vec<u64>> = []
+    for w in wants {
+        let row:Vec<u64> = []
+        for g in rows { row.push(eval_agreement(w,g)) }
+        scores.push(move row)
+    }
+    let best=EvalAssignment {}
+    eval_assign(scores,0,EvalAssignment {},mut best,wants.len()<=6 && rows.len()<=6)
+    best.taken
+}
+
+priv fn eval_name(item:EvalItem) -> str {
+    if item.direction=="you_promised" { "${item.kind} (you promised)" } else { item.kind.clone() }
+}

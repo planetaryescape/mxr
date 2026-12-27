@@ -1,0 +1,78 @@
+namespace mxr
+
+priv fn record_change(dry:bool,action:str,rows:Vec<str>,message:str,undo:str,ids:Vec<str>,fields:Vec<str>) -> str {
+    let parts:Vec<str> = ["\"dry_run\":$dry",field("action",action),"\"records\":${array(rows)}",field("message",message)]
+    if !dry && !undo.is_empty() {
+        let entry:Vec<str> = [field("kind",undo),"\"record_ids\":${std.json.encode(ids)}"]
+        if !fields.is_empty() { entry.push("\"fields\":${std.json.encode(fields)}") }
+        parts.push("\"undo\":${object(entry)}")
+    }
+    payload("RecordChange","change",object(parts))
+}
+
+priv fn file_record(e:Engine,req:std.json.Cursor,dry:bool,now:i64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    let db=e.db
+    let m=db.message(arg(req,"message_id"))?
+    let doc=manual_document(e,m,arg(req,"kind"))?
+    if dry { db.exec("SAVEPOINT manual_record",[])? }
+    let saved=save_record(db,m,doc,"manual","",now)?
+    let c=load_card(db,saved.id)?
+    if dry { db.exec("ROLLBACK TO manual_record",[])? }
+    else { regroup_records(db,m.account_id)? }
+    let row=render_record(db,c,true,!dry,saved.restored,now)?
+    let title=if !c.issuer.is_empty() && !c.title.is_empty() { "${c.issuer}, ${c.title}" } else { first_text([c.issuer.clone(),c.title.clone(),c.kind.clone()]) }
+    let new_here=saved.inserted || saved.restored
+    let message=if dry && saved.restored { "You marked this not a record; filing it brings it back: $title." }
+        else if dry && saved.inserted { "Would file in Records: $title." }
+        else if new_here { "Filed in Records." }
+        else { "Already in Records: $title." }
+    .Ok(record_change(dry,"file",[row.clone()],message,if new_here { "dismiss" } else { "" },[saved.id.clone()],[]))
+}
+
+priv fn dismiss_records(db:Store,req:std.json.Cursor,dry:bool,now:i64) -> Result<str,str> needs { Platform } {
+    let raw=strings(req,"record_ids")
+    if raw.is_empty() { return .Err("Give at least one record id.") }
+    let restore=opt(req,"restore")
+    let ids:Vec<str> = []
+    let accounts:Set<str> = Set.new()
+    for value in raw {
+        let id=resolve_record_id(db,value)?
+        if ids.contains(id) { continue }
+        let dismissed=db.scalar("SELECT dismissed IS NOT NULL FROM records WHERE id=?",[id.clone()])?!=0
+        if dismissed!=restore { continue }
+        ids.push(id.clone())
+        accounts.insert(load_card(db,id)?.account.clone())
+    }
+    let set=if restore { "NULL" } else { "$now" }
+    db.exec("UPDATE records SET dismissed=$set WHERE id IN (SELECT value FROM json_each(?))",[std.json.encode(ids)])?
+    let rows:Vec<str> = []
+    for id in ids { rows.push(record_data(db,load_card(db,id)?,false,now)?) }
+    for account in accounts.items_view() { regroup_records(db,account)? }
+    let n=rows.len()
+    let amount=count_words(n,"record","records")
+    let message=if n==0 { "Nothing to change." }
+        else if dry && restore { "Would bring back $amount." }
+        else if restore { "$amount back in Records." }
+        else if dry { "Would mark $amount not a record. The emails stay as they are." }
+        else if n==1 { "Not a record. Removed from Records; the email is untouched." }
+        else { "$n marked not a record. The emails are untouched." }
+    let undo=if n==0 { "" } else if restore { "dismiss" } else { "restore" }
+    .Ok(record_change(dry,if restore { "restore" } else { "dismiss" },rows,message,undo,ids,[]))
+}
+
+priv fn change_record(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    let dry=opt(req,"dry_run")
+    let now=Platform.seconds()
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    let result:Result<str,str> = match arg(req,"cmd") {
+        "FileRecord"=>file_record(e,req,dry,now)
+        "SetRecordField"=>edit_record(e,req,dry,now)
+        "SetRecordSender"=>set_record_sender(e,req,dry,now)
+        "DismissRecord"=>dismiss_records(e.db,req,dry,now)
+        _=>.Err("Unknown record change")
+    }
+    if dry { e.db.exec("ROLLBACK",[])?; return move result }
+    let data=finish_text(e.db,result)?
+    publish(mut e.journal,"ModesChanged","\"account_id\":null")
+    .Ok(move data)
+}

@@ -1,0 +1,221 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DraftConflict {
+    remote_revision: Option<str> = .None
+    remote_deleted: bool = false
+    remote_sent: bool = false
+    detected_at: str
+    subject: Option<str> = .None
+    to: Vec<Address> = []
+    cc: Vec<Address> = []
+    bcc: Vec<Address> = []
+    body_text: Option<str> = .None
+    body_html: Option<str> = .None
+    attachment_names: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct DraftStatus {
+    draft_id: str
+    account_id: str
+    state: str = "local_only"
+    provider_draft_id: Option<str> = .None
+    provider_draft_revision: Option<str> = .None
+    synced_local_revision: Option<u64> = .None
+    last_synced_at: Option<str> = .None
+    sync_error: Option<str> = .None
+    conflict: Option<DraftConflict> = .None
+}
+
+priv fn draft_sync_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS draft_sync(id TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,entry TEXT NOT NULL,due INTEGER NOT NULL DEFAULT 0)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS conflicting_mail(id TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,revision TEXT NOT NULL,body TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS draft_sync_due ON draft_sync(due) WHERE due>0",[])
+}
+
+priv fn sync_supported(a: Account) -> bool {
+    a.sync.kind=="imap" || a.sync.kind=="fake" || a.sync.kind=="gmail" || a.sync.kind.starts_with("outlook_")
+}
+
+priv fn draft_status(db: Store, d: Outgoing) -> Result<DraftStatus,str> needs { Platform } {
+    let stored=db.one("SELECT entry FROM draft_sync WHERE id=?",[d.id.clone()])?
+    if stored is .Some(raw) {
+        let record=std.json.decode<DraftStatus>(raw) ?? return .Err("Invalid draft sync metadata")
+        return .Ok(move record)
+    }
+    .Ok(DraftStatus { draft_id:d.id.clone(),account_id:d.account_id.clone() })
+}
+
+priv fn write_draft_status(mut e: Engine,record: DraftStatus,due: i64) -> Result<(),str> needs { Platform } {
+    e.db.exec("INSERT INTO draft_sync(id,entry,due) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET entry=excluded.entry,due=excluded.due",
+        [record.draft_id.clone(),std.json.encode(record),"$due"])?
+    publish(mut e.journal,"DraftSyncUpdated","${field("draft_id",record.draft_id)},${field("account_id",record.account_id)},${field("state",record.state)}")
+    .Ok(())
+}
+
+priv fn queue_draft(mut e: Engine,a: Account,d: Outgoing) -> Result<(),str> needs { Platform } {
+    let status=draft_status(e.db,d)?
+    if status.state=="conflicted" || !sync_supported(a) { return .Ok(()) }
+    if a.sync.kind=="fake" && status.provider_draft_id is .None { return .Ok(()) }
+    status.state="syncing"
+    status.sync_error=.None
+    write_draft_status(mut e,status,Platform.seconds()+2)
+}
+
+priv fn submit_draft_sync(mut e: Engine,a: Account,d: Outgoing,mime: str) -> Result<DraftStatus,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let record=draft_status(e.db,d)?
+    if record.state=="conflicted" { return .Err("Resolve the draft conflict before retrying") }
+    if !sync_supported(a) { return .Err("Account does not support provider draft sync") }
+    let prior=e.db.get("sent:${d.account_id}:${d.id}")?
+    if prior=="pending" || prior=="sent" { return .Err("This draft has already been submitted") }
+    record.state="syncing"
+    record.sync_error=.None
+    write_draft_status(mut e,record,Platform.seconds()+60)?
+    if server_draft(e.db,a,d,mime,false) is .Err(why) {
+        if why=="The remote draft changed" {
+            let conflict=draft_status(e.db,d)?
+            write_draft_status(mut e,conflict,0)?
+            return .Err(move why)
+        }
+        record.state="failed"
+        record.sync_error=.Some(why.clone())
+        let retry=Platform.seconds()+300
+        if why.contains("UIDVALIDITY changed") || why.contains("linked draft disappeared") {
+            record.state="conflicted"
+            record.conflict=.Some(DraftConflict { remote_deleted:true,detected_at:format_date(Platform.seconds(),0) })
+            retry=0
+        }
+        if lower(why).contains("quota") { retry=0 }
+        write_draft_status(mut e,record,retry)?
+        return .Err(move why)
+    }
+    let remote=remote_draft(e.db,d.id)?
+    record.provider_draft_id=.Some(if remote.folder.is_empty() { remote.uid.clone() } else { "${remote.folder}:${remote.validity}:${remote.uid}" })
+    record.provider_draft_revision=.Some(remote.remote_revision ?? "${remote.revision}")
+    record.synced_local_revision=.Some(d.revision)
+    record.last_synced_at=.Some(format_date(Platform.seconds(),0))
+    record.state="synced"
+    write_draft_status(mut e,record,0)?
+    .Ok(move record)
+}
+
+priv fn retry_draft_sync(mut e: Engine,d: Outgoing) -> Result<DraftStatus,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let a=e.cfg.accounts[e.cfg.index(d.account_id)?].clone()
+    if !d.sender.is_empty() { a.email=sender_for(a,d.sender,"")?.email }
+    let mime=wire_message(a,resolve_resources(e.db,d)?,true)?
+    submit_draft_sync(mut e,a,d,mime)
+}
+
+priv fn flush_drafts(mut e: Engine,now: i64) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let sql="SELECT id FROM draft_sync WHERE due>0 AND due<=? ORDER BY due,id LIMIT 1"
+    if e.db.one(sql,["$now"])? is .Some(id) {
+        let d=draft_from_store(e.db,id)?
+        if retry_draft_sync(mut e,d) is .Err(why) {
+            let status=draft_status(e.db,d)?
+            if status.state=="syncing" {
+                status.state="failed"
+                status.sync_error=.Some(move why)
+                write_draft_status(mut e,status,0)?
+            }
+        }
+    }
+    .Ok(())
+}
+
+priv fn draft_management(mut e: Engine, req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    if cmd=="ListOrphanedDrafts" || cmd=="ListDraftSyncStatuses" {
+        let results: Vec<str> = []
+        let sql="SELECT data FROM drafts WHERE (?='' OR account=?) ORDER BY json_extract(data,'$.updated_at') DESC,id"
+        for row in e.db.query(sql,[account.clone(),account.clone()])? {
+            let d=std.json.decode<Outgoing>(row) ?? return .Err("Invalid draft in store")
+            if cmd=="ListOrphanedDrafts" {
+                if submission(e.db,"draft:${d.id}")? is .Some(s) && s.state=="unknown" && s.started<Platform.seconds()-3600 {
+                    results.push(draft_json(d))
+                }
+            } else { results.push(std.json.encode(draft_status(e.db,d)?)) }
+        }
+        if cmd=="ListOrphanedDrafts" { return .Ok(payload("Drafts","drafts",array(results))) }
+        return .Ok(payload("DraftSyncStatuses","statuses",array(results)))
+    }
+    let id=arg(req,"draft_id")
+    let d=draft_from_store(e.db,id)?
+    if !account.is_empty() && d.account_id!=account { return .Err("Draft belongs to another account") }
+    if cmd=="ResetOrphanedDraft" {
+        if e.db.get("sent:${d.account_id}:$id")?=="pending" { return .Err("Send outcome uncertain. Check Sent before sending again.") }
+        return .Ok(data("Ack",""))
+    }
+    let info=draft_status(e.db,d)?
+    if cmd=="ResolveDraftConflict" {
+        if numeric(req,"expected_revision",d.revision)!=d.revision { return .Err("Draft revision changed") }
+        if info.state!="conflicted" { return .Err("Draft is not in a conflicted sync state") }
+        let conflict=info.conflict ?? return .Err("Missing conflict metadata")
+        let resolution=arg(req,"resolution")
+        if resolution!="keep_remote" && resolution!="keep_local" { return .Err("Unknown conflict resolution") }
+        if !conflict.remote_deleted && !conflict.remote_sent {
+            let revision=conflict.remote_revision ?? return .Err("Missing the conflicting draft revision")
+            let link=remote_draft(e.db,id)?
+            link.remote_revision=.Some(revision.clone())
+            if resolution=="keep_remote" {
+                let remote=remote_value(e.db,d,revision)?
+                if opt(req,"dry_run") { return .Ok(payload("Draft","draft",draft_json(remote))) }
+                link.revision=remote.revision
+                info.state="synced"
+                info.conflict=.None
+                info.sync_error=.None
+                info.provider_draft_revision=.Some(revision.clone())
+                info.synced_local_revision=.Some(remote.revision)
+                info.last_synced_at=.Some(format_date(Platform.seconds(),0))
+                e.db.exec("BEGIN IMMEDIATE",[])?
+                let result=accept_remote(mut e,remote,link,info)
+                e.db.finish(result)?
+                return .Ok(payload("Draft","draft",draft_json(remote)))
+            }
+            if opt(req,"dry_run") { return .Ok(payload("Draft","draft",draft_json(d))) }
+            link.revision=0
+            save_remote(e.db,id,link)?
+            info.state="syncing"
+            info.conflict=.None
+            write_draft_status(mut e,info,0)?
+            info=retry_draft_sync(mut e,d)?
+            e.db.exec("DELETE FROM conflicting_mail WHERE id=?",[id.clone()])?
+            return .Ok(payload("DraftSyncStatus","status",std.json.encode(info)))
+        }
+        if opt(req,"dry_run") { return .Ok(payload("Draft","draft",draft_json(d))) }
+        if resolution=="keep_remote" {
+            e.db.exec("DELETE FROM drafts WHERE id=?",[id.clone()])?
+            return .Ok(data("Ack",""))
+        }
+        e.db.exec("UPDATE drafts SET remote='' WHERE id=?",[id.clone()])?
+        info=DraftStatus { draft_id:id.clone(),account_id:d.account_id.clone() }
+        write_draft_status(mut e,info,0)?
+    }
+    if cmd!="GetDraftSyncStatus" && !opt(req,"dry_run") { info=retry_draft_sync(mut e,d)? }
+    .Ok(payload("DraftSyncStatus","status",std.json.encode(info)))
+}
+
+priv fn remote_value(db:Store,d:Outgoing,revision:str) -> Result<Outgoing,str> needs { Platform } {
+    let raw=db.one("SELECT body FROM conflicting_mail WHERE id=? AND revision=?",[d.id.clone(),revision.clone()])? ?? return .Err("The conflicting revision is unavailable")
+    let mail=std.json.decode<Mail>(raw) ?? return .Err("Malformed conflicting draft")
+    let copy=d.clone()
+    copy.subject=decode_words(header(mail.headers,"subject"))
+    copy.to=addresses(header(mail.headers,"to"))
+    copy.cc=addresses(header(mail.headers,"cc"))
+    copy.bcc=addresses(header(mail.headers,"bcc"))
+    copy.body=mail.plain.clone()
+    copy.html=.None
+    if !mail.html.is_empty() { check_html(mail.html)?; copy.html=.Some(mail.html.clone()) }
+    copy.attachments=mail.attachments.clone()
+    copy.managed=[]
+    copy.revision+=1
+    copy.updated_at=format_date(Platform.seconds(),0)
+    .Ok(move copy)
+}
+
+priv fn accept_remote(mut e:Engine,d:Outgoing,link:RemoteDraft,status:DraftStatus) -> Result<(),str> needs { Platform } {
+    e.db.exec("UPDATE drafts SET data=?,revision=? WHERE id=?",[std.json.encode(d),"${d.revision}",d.id.clone()])?
+    save_remote(e.db,d.id,link)?
+    e.db.exec("DELETE FROM conflicting_mail WHERE id=?",[d.id.clone()])?
+    write_draft_status(mut e,status,0)
+}

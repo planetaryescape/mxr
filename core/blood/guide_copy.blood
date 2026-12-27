@@ -1,0 +1,111 @@
+namespace mxr
+
+priv fn guide_catalog() -> Vec<Guide> {
+    [
+        Guide {
+            mode:"now",
+            name:"Now",
+            header:"The few things that need you now, from every mode.",
+            never_had_any:"Now fills in as mxr sorts your mail, newest first. People waiting on you, things due soon and the latest updates show here.",
+            add_one:"",
+            clear_for_now:"Clear.",
+            lands_here:"People waiting on you, things due soon, the latest updates and, after 17:00, one thing to read.",
+            about:"Now shows at most ten things: people waiting on you, things due soon, the latest updates and, after 17:00, one thing to read. Acting on a row here does it in that row's own mode.",
+            why_template:"Here because: {evidence}.",
+            first_run_line:"",
+            keys:[("now.open","open in its mode"),("now.done","done here"),("now.to-do","make it a to-do"),("now.reply","reply"),("now.open-email","open the email"),("now.let-go-digest","let go of digest"),("now.reply-all","reply all"),("now.forward","forward"),("mail.undo","undo"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"now.from_mode",anchor:"The first row, and its reason in the status bar",text:"Each row comes from a mode; {key} opens it there.",action:"now.open",verb:"open in its mode"},
+                GuideHint {id:"done_here",anchor:"The toast after the first e (done here) on a conversation",text:"Done here ({key}) only clears this mode; it stays in Todos until done there.",action:"now.done",verb:"done here"},
+                GuideHint {id:"updates.let_go",anchor:"The first \"Let go of this digest\" button",text:"{key} lets go of this digest only; new mail arrives in the next one.",action:"now.let-go-digest",verb:"let go of digest"}
+            ]
+        },
+        Guide {
+            mode:"messages",
+            name:"Messages",
+            header:"Conversations that need your attention. Reply or mark done.",
+            never_had_any:"When someone writes to you and you've written to them, they show up here, one row per person, with what they asked you.",
+            add_one:"",
+            clear_for_now:"Nobody is waiting on you.",
+            lands_here:"Unanswered directed requests and due explicit reminders, grouped by person or conversation. Recent, unread and pinned mail is not attention by itself. All conversations includes history.",
+            about:"Messages shows only conversations that need your attention: unanswered directed requests and due reminders you set, grouped by person or conversation. Replying, Got it or Done clears resolved attention; All conversations opens history.",
+            why_template:"Here because: {evidence} ({source}).",
+            first_run_line:"People you talk with",
+            keys:[("messages.cycle-filter","cycle views"),("messages.open","open the person"),("messages.reply","reply"),("messages.reply-all","reply all"),("messages.got-it","got it"),("messages.done","done here"),("messages.to-do","make it a to-do"),("messages.reply-later","not now"),("messages.pin","pin"),("messages.new-topic","new topic"),("messages.prev-topic","previous topic"),("messages.next-topic","next topic"),("messages.person-page","person page"),("messages.as-sent","show as sent"),("mail.undo","undo"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"messages.topics",anchor:"The first topic list on a person's page",text:"Every conversation with this person, yours to answer first; {key} and {key:messages.prev-topic} step through them.",action:"messages.next-topic",verb:"next topic"},
+                GuideHint {id:"messages.got_it",anchor:"Got it, the first time it has focus",text:"Got it ({key}) sends a short note that you've seen it and takes them off Your turn.",action:"messages.got-it",verb:"got it"},
+                GuideHint {id:"done_here",anchor:"The toast after the first e (done here) on a conversation",text:"Done here ({key}) only clears this mode; it stays in Todos until done there.",action:"messages.done",verb:"done here"}
+            ]
+        },
+        Guide {
+            mode:"todo",
+            name:"Todos",
+            header:"Things email asked you to do, ordered by when to act.",
+            never_had_any:"When an email asks you to pay, sign, reply by a date or confirm something, it shows up here as one line: what to do and when to act.",
+            add_one:"Press `t` on any email to add one yourself.",
+            clear_for_now:"Nothing needs you.",
+            lands_here:"Bills, failed payments, renewals, invites to answer, links to verify, forms to sign and promises you made.",
+            about:"Each row is one thing to do, written as what to do, not the email's subject. Act by the first date; e ticks it off, Space peeks at why it is here and o opens the email it came from.",
+            why_template:"Here because: \"{evidence}\" ({source}).",
+            first_run_line:"What email asked you to do",
+            keys:[("todo.primary","do it"),("todo.done","tick off"),("todo.schedule","schedule"),("todo.edit","edit"),("todo.dismiss","correct to-do"),("todo.open-email","open the email"),("todo.details","peek"),("mail.undo","undo"),("todo.catchup","catch up"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"todo.runway",anchor:"The first row",text:"Press {key} to tick this off, or {key:todo.open-email} to open the email it came from.",action:"todo.done",verb:"tick off"},
+                GuideHint {id:"todo.catchup",anchor:"The first catch-up line",text:"These came in before mxr sorted your mail. {key} goes through them: keep or let go of each.",action:"todo.catchup",verb:"catch up"}
+            ]
+        },
+        Guide {
+            mode:"updates",
+            name:"Notices",
+            header:"Notifications gathered twice a day. Read the digest, then let go.",
+            never_had_any:"Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.",
+            add_one:"",
+            clear_for_now:"Nothing new since {cut}. Next digest at {next}.",
+            lands_here:"Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.",
+            about:"Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.",
+            why_template:"Here because: {evidence} ({source}). In the {cut} digest.",
+            first_run_line:"Notifications, twice a day",
+            keys:[("updates.let-go-all","let go of digest"),("updates.let-go-source","let go of this source"),("updates.pin","pin latest email"),("updates.needs-me","this needs me"),("updates.tune","tune a source"),("updates.link","open the link"),("updates.copy-code","copy the code"),("updates.open-email","open the email"),("mail.undo","undo"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"updates.suggestion",anchor:"The first suggested to-do in Needs a look",text:"Nothing becomes a to-do on its own; {key} adds this one to Todos.",action:"updates.needs-me",verb:"this needs me"},
+                GuideHint {id:"updates.source",anchor:"The first source line",text:"{key} lets go of this source only; the rest of the digest stays.",action:"updates.let-go-source",verb:"let go of this source"},
+                GuideHint {id:"updates.let_go",anchor:"The first \"Let go of this digest\" button",text:"{key} lets go of this digest only; new mail arrives in the next one.",action:"updates.let-go-all",verb:"let go of digest"}
+            ]
+        },
+        Guide {
+            mode:"reading",
+            name:"Newsletters",
+            header:"The ones you chose, as an edition. Read when you like.",
+            never_had_any:"Newsletters and posts you subscribed to land here, with the ones you read most first. Nothing here is owed: there's no unread count, and items fade unless you keep them.",
+            add_one:"",
+            clear_for_now:"Nothing new.",
+            lands_here:"Newsletters, digests and posts from writers: mail with an unsubscribe link that isn't a person or a notification.",
+            about:"The newsletters you chose, as an edition, with the sources you read most first. Nothing here is owed: items fade after a while unless you press b to keep them for later.",
+            why_template:"Here because: {evidence} ({source}). {fades}",
+            first_run_line:"Newsletters, when you like",
+            keys:[("reading.read","read"),("reading.later","later"),("reading.let-go","let go"),("reading.article","fetch the linked article"),("reading.unsubscribe","unsubscribe"),("reading.original","original layout"),("reading.let-go-all","let go of everything shown"),("reading.reader-highlight","highlight, while reading"),("reading.open-email","open the email"),("mail.undo","undo"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"reading.fading",anchor:"The first Fading band",text:"These go within a day; {key} keeps one on Later, which never fades.",action:"reading.later",verb:"later"},
+                GuideHint {id:"reading.link",anchor:"The first link under a digest",text:"Each link is its own item; {key} fetches its article, and only then does mxr contact that site.",action:"reading.article",verb:"fetch the linked article"}
+            ]
+        },
+        Guide {
+            mode:"archive",
+            name:"Records",
+            header:"Receipts, orders, bookings and documents. Ask for what you need.",
+            never_had_any:"Receipts, orders, bookings, bills and documents are filed here as records, one card per thing, not per email. Type what you remember, like \"lisbon booking\", and it answers with the field.",
+            add_one:"Press `T` on any email and pick Records to file it yourself.",
+            clear_for_now:"Records stay. Ask for one, or browse by month.",
+            lands_here:"Receipts, orders, bookings, bills, tickets, contracts and warranties, filed from your mail without you sorting anything. Receipts that come every month or year show as subscriptions, with the next charge and what they cost a year.",
+            about:"One card per order, trip or bill, built from your mail. Ask a question and it answers with the field you need, like a booking reference.",
+            why_template:"Here because: {evidence} ({source}).",
+            first_run_line:"Receipts, orders, bookings",
+            keys:[("archive.ask","ask"),("archive.copy-reference","copy reference"),("archive.copy-amount","copy amount"),("archive.open-document","open document"),("archive.open-email","the email"),("archive.issuer","issuer page"),("archive.prev-year","previous year"),("archive.next-year","next year"),("archive.edit","fix a field or mark it checked"),("archive.dismiss","not a record"),("archive.make-todo","make a to-do"),("shell.help","what is this")],
+            hints:[
+                GuideHint {id:"archive.record",anchor:"The first record row",text:"Each row is one order, trip or bill, not an email; {key} opens the email it came from.",action:"archive.open-email",verb:"the email"},
+                GuideHint {id:"archive.answer",anchor:"The first answer to a question",text:"{key} copies what this answer found; {key:archive.open-document} opens the document.",action:"archive.copy-reference",verb:"copy reference"}
+            ]
+        }
+    ]
+}

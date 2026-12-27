@@ -1,0 +1,159 @@
+namespace mxr
+
+priv fn string_condition(pattern:std.json.Cursor,text:str) -> Result<bool,str> needs { Platform } {
+    let value=pattern.field("value") ?? return .Err("Missing rule value")
+    let s=value.as_str() ?? return .Err("Invalid rule pattern")
+    match arg(pattern,"type") {
+        "contains" => .Ok(std.text.lower(text).contains(std.text.lower(s)))
+        "exact" => .Ok(text==s)
+        "regex" => matching(s,text)
+        "glob" => match Platform.glob(s,text) {
+            0 => .Ok(false)
+            1 => .Ok(true)
+            _ => .Err("Invalid wildcard pattern")
+        }
+        _ => .Err("Unsupported pattern")
+    }
+}
+
+priv fn check_condition(node:std.json.Cursor,header_only:bool,depth:u32) -> Result<(),str> needs { Platform } {
+    if depth>64 { return .Err("Rule nesting exceeds 64 levels") }
+    match arg(node,"type") {
+        "and" | "or" => {
+            let children=json_items(field_json(node,"conditions"))?
+            if children.is_empty() { return .Err("A condition group needs at least one condition") }
+            for child in children { check_condition(std.json.Cursor.new(child),header_only,depth+1)? }
+            return .Ok(())
+        }
+        "not" => return check_condition(node.field("condition") ?? return .Err("Missing negated condition"),header_only,depth+1)
+        "field" => {}
+        _ => return .Err("Invalid rule condition")
+    }
+    let name=arg(node,"field")
+    if header_only && (name=="body_contains" || name=="link_density") { return .Err("Sorting rules support header conditions only") }
+    match name {
+        "from" | "to" | "cc" | "subject" | "body_contains" => {
+            let pattern=node.field("pattern") ?? return .Err("Missing rule pattern")
+            let _=string_condition(pattern,"")?
+        }
+        "has_attachment" | "has_unsubscribe" | "is_unread" | "is_starred" => {}
+        "has_label" => if arg(node,"label").trim().is_empty() { return .Err("Missing label") }
+        "date_after" | "date_before" => { let _=datetime_seconds(arg(node,"date"))? }
+        "size_greater_than" | "size_less_than" => {
+            let bytes=node.field("bytes") ?? return .Err("Missing rule size")
+            let _=bytes.as_u64() ?? return .Err("Invalid rule size")
+        }
+        "link_density" => match arg(node,"match_kind") {
+            "any" | "none" | "heavy" => {}
+            _ => return .Err("Invalid link density")
+        }
+        _ => return .Err("Unknown rule condition '$name'")
+    }
+    .Ok(())
+}
+
+priv fn rule_test(db:Store,node:std.json.Cursor,m:Envelope,depth:u32) -> Result<bool,str> needs { Platform } {
+    if depth>64 { return .Err("Invalid rule nesting") }
+    let kind=arg(node,"type")
+    match kind {
+        "not" => {
+            let value=node.field("condition") ?? return .Err("Missing negated condition")
+            return .Ok(!rule_test(db,value,m,depth+1)?)
+        }
+        "and" | "or" => {
+            let all=kind=="and"
+            let parts=node.field("conditions") ?? return .Err("Missing rule group")
+            while (parts.next_elem() ?? return .Err("Invalid group")) is .Some(child) {
+                if rule_test(db,child,m,depth+1)?!=all { return .Ok(!all) }
+            }
+            return .Ok(all)
+        }
+        "field" => {}
+        _ => return .Err("Invalid rule condition")
+    }
+    let name=arg(node,"field")
+    match name {
+        "from" | "to" | "cc" | "subject" | "body_contains" => {
+            let pattern=node.field("pattern") ?? return .Err("Missing pattern")
+            if name=="from" { return string_condition(pattern,m.author.email) }
+            if name=="subject" { return string_condition(pattern,m.subject) }
+            if name=="body_contains" {
+                let mail=db.mail(m.id)?
+                if !mail.plain.is_empty() && string_condition(pattern,mail.plain)? { return .Ok(true) }
+                return .Ok(!mail.html.is_empty() && string_condition(pattern,mail.html)?)
+            }
+            if name=="to" {
+                for addr in m.to { if string_condition(pattern,addr.email)? { return .Ok(true) } }
+            } else {
+                for addr in m.cc { if string_condition(pattern,addr.email)? { return .Ok(true) } }
+            }
+            .Ok(false)
+        }
+        "has_label" => .Ok(m.label_provider_ids.contains(arg(node,"label")))
+        "has_attachment" => .Ok(m.has_attachments)
+        "has_unsubscribe" => .Ok(m.unsubscribe.kind!="None")
+        "is_unread" => .Ok(m.flags&1==0)
+        "is_starred" => .Ok(m.flags&2!=0)
+        "size_greater_than" => .Ok(m.size_bytes>numeric(node,"bytes",0))
+        "size_less_than" => .Ok(m.size_bytes<numeric(node,"bytes",0))
+        "date_after" => .Ok(datetime_seconds(m.date)?>datetime_seconds(arg(node,"date"))?)
+        "date_before" => .Ok(datetime_seconds(m.date)?<datetime_seconds(arg(node,"date"))?)
+        "link_density" => {
+            let heavy=m.link_count>=5 || (m.link_count>0 && m.link_count*50>=m.body_word_count)
+            .Ok(match arg(node,"match_kind") { "heavy" => heavy,"any" => m.link_count>0,_ => m.link_count==0 })
+        }
+        _ => .Err("Unsupported rule condition")
+    }
+}
+
+priv fn condition_text(node:std.json.Cursor,depth:u32) -> Result<str,str> {
+    if depth>64 { return .Err("Invalid rule nesting") }
+    let kind=arg(node,"type")
+    match kind {
+        "and" | "or" => {
+            let parts:Vec<str> = []
+            for raw in json_items(field_json(node,"conditions"))? {
+                let part=condition_text(std.json.Cursor.new(raw),depth+1)?
+                parts.push("($part)")
+            }
+            return .Ok(std.text.join(parts,if kind=="and" { " AND " } else { " OR " }))
+        }
+        "not" => {
+            let inner=node.field("condition") ?? return .Err("Missing negated condition")
+            let value=condition_text(inner,depth+1)?
+            if arg(inner,"field")=="date_before" { return .Ok(value.replace("before:","after:")) }
+            return .Ok("NOT ($value)")
+        }
+        "field" => {}
+        _ => return .Err("Invalid rule condition")
+    }
+    let name=arg(node,"field")
+    match name {
+        "from" | "to" | "cc" | "subject" | "body_contains" => {
+            let p=node.field("pattern") ?? return .Err("Missing pattern")
+            let value=arg(p,"value")
+            if name=="body_contains" && arg(p,"type")=="regex" {
+                let start="(?i)(?:^|[^\\p{Alphabetic}\\p{N}])"
+                let end="(?:\u{24}|[^\\p{Alphabetic}\\p{N}])"
+                if value.starts_with(start) && value.ends_with(end) && value.len()>start.len()+end.len() {
+                    let term=value[start.len()..value.len()-end.len()].clone()
+                    let word=term.replace("\\","")
+                    if escaped_pattern(word)==term { return .Ok("+$word") }
+                }
+            }
+            if arg(p,"type")!="contains" { return .Err("This pattern cannot be edited as a form") }
+            .Ok(if name=="body_contains" { value.clone() } else { "$name:$value" })
+        }
+        "date_before" | "date_after" => {
+            let date=arg(node,"date")
+            if date.len()<10 { return .Err("Invalid date") }
+            .Ok("${name[5..name.len()]}:${date[0..10]}")
+        }
+        "has_label" => .Ok("label:${arg(node,"label")}")
+        "has_attachment" => .Ok("has:attachment")
+        "is_unread" => .Ok("is:unread")
+        "is_starred" => .Ok("is:starred")
+        "link_density" => .Ok(match arg(node,"match_kind") { "heavy" => "has:link-heavy","any" => "has:link",_ => "has:link-none" })
+        _ => .Err("This condition cannot be edited as a form")
+    }
+}

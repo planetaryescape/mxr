@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn mboxrd(text: str) -> str {
+    let output = ""
+    for line in text.lines() {
+        let i: u64 = 0
+        while i < line.len() && line.byte(i) == '>' { i += 1 }
+        if line[i..line.len()].starts_with("From ") { output.push(">") }
+        output.push(line)
+        output.push("\r\n")
+    }
+    output
+}
+
+priv fn export_message_json(m: Envelope, mail: Mail) -> str {
+    let names: Vec<str> = []
+    let attachments: Vec<str> = []
+    for a in m.to { names.push(a.email.clone()) }
+    for file in mail.attachments {
+        attachments.push(object([field("filename",file.filename),"\"size_bytes\":${file.size_bytes}"]))
+    }
+    object([
+        field("id",m.id),"\"from\":${std.json.encode(m.author)}","\"to\":${std.json.encode(names)}",
+        field("date",m.date),field("subject",m.subject),field("body_text",mail.plain),"\"attachments\":${array(attachments)}"
+    ])
+}
+
+priv fn export_thread(db: Store, id: str, format: str) -> Result<str,str> needs { Platform } {
+    let messages = db.thread(id)?
+    if messages.is_empty() { return .Err("Thread not found") }
+    let participants: Vec<str> = []
+    for m in messages {
+        if !participants.contains(m.author.email) { participants.push(m.author.email.clone()) }
+    }
+    let subject = messages[0].subject.clone()
+    let out = match format {
+        "Markdown" => "# Thread: $subject\n\n"
+        "LlmContext" => "Thread: $subject\nParticipants: ${std.text.join(participants,", ")}\nMessages: ${messages.len()}\n"
+        "Mbox" | "Json" => ""
+        _ => return .Err("Invalid export format")
+    }
+    let rows: Vec<str> = []
+    for m in messages {
+        let stamp = Platform.date(m.date)
+        if format == "Mbox" {
+            let sender = if mailbox_address(m.author.email) { m.author.email.clone() } else { "MAILER-DAEMON" }
+            let raw = db.raw(m.id)?
+            let text = std.text.from_utf8_slice(raw.view_of()) ?? return .Err("Cannot export non-UTF-8 raw mail over a text frame")
+            out.push("From $sender ${format_date(stamp,2)}\r\n${mboxrd(text)}\r\n")
+            continue
+        }
+        let mail = db.mail(m.id)?
+        if format == "Json" { rows.push(export_message_json(m,mail)); continue }
+        let attachments: Vec<str> = []
+        for file in mail.attachments { attachments.push("${file.filename} (${file.size_bytes / 1024}KB)") }
+        if format == "Markdown" {
+            let sender = m.author.name ?? m.author.email.clone()
+            out.push("## $sender — ${format_date(stamp,4)}\n\n${mail.plain.trim()}\n\n")
+            if !attachments.is_empty() { out.push("**Attachments:**\n- ${std.text.join(attachments,"\n- ")}\n\n") }
+        } else {
+            out.push("\n---\n[${m.author.email}, ${format_date(stamp,5)}]\n${mail.plain.trim()}\n")
+            if !attachments.is_empty() { out.push("\nAttachments: ${std.text.join(attachments,", ")}\n") }
+        }
+        if out.len() > FRAME_LIMIT { return .Err("Export exceeds one IPC frame. Narrow the search.") }
+    }
+    if format == "Json" {
+        return .Ok(object([field("thread_id",id),field("subject",subject),"\"participants\":${std.json.encode(participants)}","\"message_count\":${rows.len()}","\"messages\":${array(rows)}"]))
+    }
+    if format == "Markdown" {
+        out.push("---\nExported from mxr | ${messages.len()} messages | ${participants.len()} participants\n")
+    }
+    .Ok(move out)
+}
+
+priv fn export_data(db: Store, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform } {
+    let format = arg(req,"format")
+    let content = ""
+    if arg(req,"cmd") == "ExportThread" {
+        content = export_thread(db,arg(req,"thread_id"),format)?
+    } else {
+        let filter = parse_filter(arg(req,"query"),account)?
+        let ids = db.query("SELECT thread FROM messages WHERE ${filter.expression} GROUP BY thread ORDER BY max(date) DESC,thread",filter.args)?
+        let as_array = format == "Json" && ids.len() != 1
+        if as_array { content.push("[") }
+        for i in 0..ids.len() {
+            if as_array && i > 0 { content.push(",") }
+            content.push(export_thread(db,ids[i],format)?)
+            if format != "Json" { content.push("\n") }
+            if content.len() > FRAME_LIMIT { return .Err("Export exceeds one IPC frame. Narrow the search.") }
+        }
+        if as_array { content.push("]") }
+    }
+    .Ok(data("ExportResult",field("content",content)))
+}
+
+test "mboxrd quotes every From separator even after earlier escaping" {
+    assert mboxrd("From here\r\n>From here\r\n>>From here\r\nFromage") == ">From here\r\n>>From here\r\n>>>From here\r\nFromage\r\n"
+}

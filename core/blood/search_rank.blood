@@ -1,0 +1,64 @@
+namespace mxr
+
+priv fn inverse_document_frequency(n:u64,matching:u64) -> f32 {
+    if n<matching { return 0.0 }
+    std.f32.ln(1.0+((n-matching).to_f32()+0.5)/(matching.to_f32()+0.5))
+}
+
+priv fn phrase_score(db:Store,q:SearchStep,total:u64,score:str) -> Result<str,str> needs { Platform } {
+    if q.phrase.len()<2 { return .Ok(score.clone()) }
+    let boosts:Vec<str> = []
+    for col in ["id","subject","sender","recipients","body","filenames","author","snippet","carbon","blind","delivered","mailing","hints"] {
+        let weight=0.0f32
+        if q.field==col || q.field.is_empty() && has_term([col.clone()],["subject","author","snippet","body","filenames"]) {
+            for w in q.phrase {
+                let n=db.scalar("SELECT count(*) FROM mail_index WHERE mail_index MATCH ?",["$col:\"$w\""])?
+                weight+=inverse_document_frequency(total,n)
+            }
+        }
+        boosts.push(std.json.encode(weight*2.2))
+    }
+    .Ok("${score[0..score.len()-1]},${std.text.join(boosts,",")})")
+}
+
+priv fn rank_clause(db:Store,q:SearchStep,total:u64) -> Result<str,str> needs { Platform } {
+    let left="s${q.left}"
+    let right="s${q.right}"
+    match q.kind {
+        "AND"=>return .Ok("SELECT a.rid,CASE WHEN a.all_rows THEN b.weight WHEN b.all_rows THEN a.weight ELSE a.weight+b.weight END AS weight,a.all_rows AND b.all_rows AS all_rows FROM $left a JOIN $right b ON a.rid=b.rid")
+        "OR"=>return .Ok("SELECT rid,sum(weight) AS weight,0 AS all_rows FROM (SELECT * FROM $left UNION ALL SELECT * FROM $right) GROUP BY rid")
+        "NOT"=>return .Ok("SELECT rowid AS rid,1.0 AS weight,NOT EXISTS(SELECT 1 FROM $left) AS all_rows FROM messages WHERE rowid NOT IN (SELECT rid FROM $left)")
+        "near"=>return .Ok("SELECT * FROM (SELECT rowid AS rid,field_near(mail_index,${q.slop},0,3,2,1,0.5,0.75,2,1,1,1,1,1,1) AS weight,0 AS all_rows FROM mail_index WHERE mail_index MATCH ?) WHERE weight>0")
+        "text" | "field"=>{
+            let score=if q.kind=="text" { FIELD_SCORE } else { UNWEIGHTED_SCORE }
+            let rank=phrase_score(db,q,total,score)?
+            return .Ok("SELECT rowid AS rid,$rank AS weight,0 AS all_rows FROM mail_index WHERE mail_index MATCH ?")
+        }
+        _=>()
+    }
+    let weight="1.0"
+    if q.kind=="basic" {
+        let count=db.scalar("SELECT count(*) FROM messages WHERE ${q.sql}",q.args)?
+        weight=std.json.encode(inverse_document_frequency(total,count))
+    }
+    let all_rows=if q.kind=="hidden" { "NOT EXISTS(SELECT 1 FROM messages WHERE NOT (${q.sql}))" } else if q.sql=="1" { "1" } else { "0" }
+    .Ok("SELECT rowid AS rid,$weight AS weight,$all_rows AS all_rows FROM messages WHERE ${q.sql}")
+}
+
+priv fn ranked_page(db:Store,filter:Filter,limit:u64,offset:u64) -> Result<Vec<str>,str> needs { Platform } {
+    if filter.steps.is_empty() { return .Ok([]) }
+    let total=db.scalar("SELECT count(*) FROM messages",[])?
+    let ctes:Vec<str> = []
+    let args:Vec<str> = []
+    let owed=0u64
+    for step in filter.steps {
+        args.append_cloned(step.args)
+        if step.sql==SEARCH_OWED { owed=1 }
+        let source=rank_clause(db,step,total)?
+        ctes.push("s${ctes.len()} AS MATERIALIZED ($source)")
+    }
+    let top="s${ctes.len()-1}"
+    let page="SELECT rid,weight+$owed AS weight FROM $top ORDER BY weight DESC,rid LIMIT $limit OFFSET $offset"
+    let select="SELECT json_object('message_id',id,'account_id',account,'thread_id',thread,'score',weight,'mode','lexical') FROM ($page) q JOIN messages ON messages.rowid=q.rid ORDER BY weight DESC,rid"
+    db.query("WITH ${std.text.join(ctes,",")} $select",args)
+}

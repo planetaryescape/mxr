@@ -1,0 +1,118 @@
+namespace mxr
+
+priv struct TalkFilter {
+    view:str
+    unread:bool
+    pace:bool
+}
+
+priv fn talk_filter(req:std.json.Cursor) -> Result<TalkFilter,str> {
+    let filters=std.json.Cursor.new(field_json(req,"filter"))
+    let view=first_text([arg(filters,"turn"),arg(req,"turn")])
+    if view!="" && view!="all" && view!="mine" && view!="theirs" { return .Err("Invalid messages turn") }
+    .Ok(TalkFilter {view:move view,unread:opt(filters,"unread"),pace:opt(filters,"past_pace")})
+}
+
+priv fn talk_empty(f:TalkFilter,count:u64) -> str {
+    if !f.unread && !f.pace {
+        if f.view=="all" { return "When someone writes to you and you've written to them, they show up here, one row per person, with what they asked you." }
+        if f.view=="theirs" { return "Nobody you're waiting to hear from." }
+        return "Nobody is waiting on you."
+    }
+    let sentence=if f.unread && f.pace { "No unread messages from people past your usual pace." }
+        else if f.unread { "No unread messages from people." } else { "Nobody is past your usual pace." }
+    if !f.view.is_empty() {
+        let name=if f.view=="mine" { "Your turn" } else if f.view=="all" { "All conversations" } else { "Waiting on them" }
+        sentence="In $name, n${sentence[1..sentence.len()]}"
+    }
+    let still=if count==0 { "Your turn is clear." } else if count==1 { "Your turn still has 1 person." } else { "Your turn still has $count people." }
+    "$sentence\n$still"
+}
+
+priv struct TalkBands {
+    mine:Vec<TalkRow> = []
+    pinned:Vec<TalkRow> = []
+    recent:Vec<TalkRow> = []
+    quiet:Vec<TalkRow> = []
+}
+
+priv fn talk_groups(g:Talk,view:str) -> Vec<(str,Vec<TalkTopic>)> {
+    let keys:Map<str,u64> = Map.new()
+    let groups:Vec<(str,Vec<TalkTopic>)> = []
+    for t in g.topics {
+        if view=="theirs" && t.state!="waiting" { continue }
+        if view!="theirs" && view!="all" && t.state!="your_turn" { continue }
+        let index=keys.lookup(t.key) ?? groups.len()
+        if index==groups.len() { keys.insert(t.key.clone(),index); groups.push((t.key.clone(),[])) }
+        groups[index].1.push(t.clone())
+    }
+    if view=="all" {
+        for primary in g.pins {
+            let id="person:$primary"
+            if keys.lookup(id) is .None { groups.push((move id,[])) }
+        }
+    }
+    move groups
+}
+
+priv fn account_messages(e:Engine,a:Account,f:TalkFilter,turns:Vec<DeskRow>,now:i64,mut bands:TalkBands) -> Result<(),str> needs { Platform } {
+    let threads:Vec<str> = []
+    if f.view=="all" || f.view=="theirs" {
+        let since=if f.view=="all" { -62135596800i64 } else { now-e.cfg.recent_days*86400 }
+        threads=e.db.query("SELECT DISTINCT thread FROM mail_facts WHERE account=? AND ts>=CAST(? AS INTEGER)",[a.id.clone(),"$since"])?
+    }
+    for r in turns { if r.account==a.id && !threads.contains(r.thread) { threads.push(r.thread.clone()) } }
+    let g=gather_talk(e.db,a,turns,threads,now,e.cfg.large_thread)?
+    for (key,topics) in talk_groups(g,f.view) {
+        let row=talk_row(e.db,a,g,key,topics,now)?
+        if (f.unread && !row.unread) || (f.pace && !row.overdue) { continue }
+        if row.pinned {
+            let face=row.clone()
+            face.band="pinned"
+            bands.pinned.push(move face)
+        }
+        if row.band=="your_turn" { bands.mine.push(move row) }
+        else if !row.pinned && row.band=="recent" { bands.recent.push(move row) }
+        else if !row.pinned { bands.quiet.push(move row) }
+    }
+    .Ok(())
+}
+
+priv fn talk_list(db:Store,rows:Vec<TalkRow>,limit:u64,mut matches:Set<str>) -> Result<str,str> needs { Platform } {
+    let items:Vec<str> = []
+    for row in rows {
+        let _=matches.insert("${row.account}:${row.id}")
+        if items.len()<limit { items.push(talk_row_data(db,row,true)?) }
+    }
+    .Ok(array(items))
+}
+
+priv fn list_messages(mut e:Engine,account:str,req:std.json.Cursor,limit:u64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if !e.cfg.conversations { return .Err("Messages is disabled") }
+    let f=talk_filter(req)?
+    let now=Platform.seconds()
+    let desk=compose_desk(mut e,account,now)?
+    let turns=talk_turns(desk)
+    let bands=TalkBands {}
+    for a in e.cfg.accounts {
+        if account.is_empty() || account==a.id { account_messages(e,a,f,turns,now,mut bands)? }
+    }
+    bands.mine.sort_by(talk_row_order)
+    bands.recent.sort_by(talk_row_order)
+    bands.quiet.sort_by(talk_row_order)
+    bands.pinned.sort_by(talk_row_order)
+    if bands.pinned.len()>9 { bands.pinned.truncate(9) }
+    let matches:Set<str> = Set.new()
+    let mine=talk_list(e.db,bands.mine,bands.mine.len(),mut matches)?
+    let pinned=talk_list(e.db,bands.pinned,9,mut matches)?
+    let recent=talk_list(e.db,bands.recent,limit,mut matches)?
+    let quiet=talk_list(e.db,bands.quiet,limit,mut matches)?
+    let suggestions=merge_suggestions(e.db,account)?
+    let header=if f.view=="all" { "All conversations, including archived and sent-only history." } else { "Conversations that need your attention. Reply or mark done." }
+    let filter:Vec<str> = ["\"unread\":${f.unread}","\"past_pace\":${f.pace}"]
+    add_text(mut filter,"turn",f.view)
+    let count=desk.write_with+desk.others
+    let fields:Vec<str> = [field("generated_at",format_date(now,0)),field("header",header),"\"your_turn\":$mine","\"your_turn_split\":${desk_split(desk)}","\"pinned\":$pinned","\"recent\":$recent","\"quiet\":$quiet","\"recent_total\":${bands.recent.len()}","\"quiet_total\":${bands.quiet.len()}","\"filter\":${object(filter)}","\"matched\":${matches.len()}","\"row_count\":$count","\"thread_count\":${turns.len()}","\"merge_suggestion_count\":${suggestions.len()}"]
+    if matches.is_empty() { fields.push(field("empty_state",talk_empty(f,count))) }
+    .Ok(payload("Messages","messages",object(fields)))
+}

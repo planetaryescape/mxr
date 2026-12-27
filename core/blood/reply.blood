@@ -1,0 +1,186 @@
+namespace mxr
+
+priv fn reply_sender(a: Account,m: Envelope,mail: Mail) -> str {
+    for h in mail.headers {
+        let key=lower(h.name)
+        if key!="delivered-to" && key!="x-original-to" && key!="envelope-to" { continue }
+        for addr in addresses(h.value) {
+            if owned_address(a,addr) && sender_for(a,addr,"") is .Ok(match_address) { return match_address.email }
+        }
+    }
+    let choice=""
+    for group in [m.to.clone(),m.cc.clone()] {
+        for addr in group {
+            if !owned_address(a,addr.email) { continue }
+            if !choice.is_empty() && lower(choice)!=lower(addr.email) { return a.email.clone() }
+            choice=addr.email.clone()
+        }
+    }
+    if !choice.is_empty() && sender_for(a,choice,"") is .Ok(selected) { return selected.email }
+    a.email.clone()
+}
+
+priv fn reply_audience(a: Account,m: Envelope,mail: Mail,all: bool) -> (Vec<str>,Vec<str>) {
+    let to: Vec<str> = []
+    let cc: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    if !owned_address(a,m.author.email) {
+        let target=addresses(header(mail.headers,"reply-to")).get_cloned(0) ?? m.author.email.clone()
+        if !target.is_empty() { let _=seen.insert(lower(target)); to.push(move target) }
+        if all { for addr in m.to { add_other(mut cc,mut seen,a,addr.email) } }
+    } else {
+        for addr in m.to { add_other(mut to,mut seen,a,addr.email) }
+        if to.is_empty() { for addr in m.cc { add_other(mut to,mut seen,a,addr.email) } }
+        if to.is_empty() {
+            for addr in m.to { if seen.insert(lower(addr.email)) { to.push(addr.email.clone()) } }
+        }
+        if to.is_empty() { to.push(m.author.email.clone()) }
+    }
+    if all { for addr in m.cc { add_other(mut cc,mut seen,a,addr.email) } }
+    (move to,move cc)
+}
+
+priv fn unique_audience(list: Vec<str>,mut used: Set<str>) -> Vec<str> {
+    let result: Vec<str> = []
+    for email in list { if used.insert(lower(email)) { result.push(email.clone()) } }
+    result
+}
+
+priv fn keep_explicit(mut list: Vec<str>,current: Vec<str>,old: Vec<str>) {
+    let implicit: Set<str> = Set.new()
+    for address in old { let _=implicit.insert(lower(address)) }
+    for address in current { if !implicit.contains(lower(address)) { list.push(address.clone()) } }
+}
+
+priv fn blocked_draft(db: Store,id: str) -> Result<bool,str> needs { Platform } {
+    let sql="SELECT 1 FROM timers WHERE kind='send' AND target=? UNION SELECT 1 FROM submissions WHERE draft=?"
+    .Ok(db.one(sql,[id.clone(),id.clone()])? is .Some)
+}
+
+priv fn reply_source(db: Store,d: Outgoing) -> Result<Envelope,str> needs { Platform } {
+    if d.in_reply_to.is_empty() { return .Err("Draft is not a reply") }
+    let rows=db.envelopes("SELECT m.envelope FROM messages m JOIN correspondence c ON m.id=c.id WHERE m.account=? AND c.header=?",[d.account_id.clone(),thread_key(d.in_reply_to)])?
+    let first=rows.get_cloned(0) ?? return .Err("Reply source no longer exists")
+    for m in rows {
+        if m.thread_id!=first.thread_id || m.author!=first.author || m.to!=first.to || m.cc!=first.cc { return .Err("Reply source is ambiguous") }
+    }
+    .Ok(move first)
+}
+
+priv fn set_audience(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform } {
+    let id=arg(req,"draft_id")
+    let d=draft_from_store(e.db,id)?
+    if !account.is_empty() && d.account_id!=account { return .Err("Draft outside selected account") }
+    if d.revision!=numeric(req,"expected_revision",0) { return .Err("Draft revision changed") }
+    if d.intent!="reply" && d.intent!="reply_all" { return .Err("Choose a reply draft") }
+    if blocked_draft(e.db,id)? { return .Err("Draft is held by send recovery or scheduled") }
+    let m=reply_source(e.db,d)?
+    let a=e.cfg.accounts[e.cfg.index(d.account_id)?]
+    let mail=e.db.mail(m.id)?
+    let all=opt(req,"reply_all")
+    let (old_to,old_cc)=reply_audience(a,m,mail,d.intent=="reply_all")
+    let (to,cc)=reply_audience(a,m,mail,all)
+    keep_explicit(mut to,d.to,old_to)
+    keep_explicit(mut cc,d.cc,old_cc)
+    let seen: Set<str> = Set.new()
+    d.bcc=unique_audience(d.bcc,mut seen)
+    d.to=unique_audience(to,mut seen)
+    d.cc=unique_audience(cc,mut seen)
+    d.intent=if all { "reply_all" } else { "reply" }
+    if !opt(req,"dry_run") {
+        d.updated_at=format_date(Platform.seconds(),0)
+        d.revision+=1
+        e.db.exec("UPDATE drafts SET data=?,revision=revision+1 WHERE id=?",[std.json.encode(d),id.clone()])?
+    }
+    .Ok(payload("Draft","draft",draft_json(d)))
+}
+
+priv fn reply_context(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    if cmd=="SetReplyDraftAudience" { return set_audience(e,req,account) }
+    let id=arg(req,"message_id")
+    let m=e.db.message(id)?
+    if !account.is_empty() && account!=m.account_id { return .Err("Message outside selected account") }
+    let a=e.cfg.accounts[e.cfg.index(m.account_id)?]
+    let mail=e.db.mail(id)?
+    let sender=reply_sender(a,m,mail)
+    if cmd=="PrepareForward" { return prepare_forward(e.db,m,mail,sender) }
+    let all=opt(req,"reply_all")
+    let (to,cc)=reply_audience(a,m,mail,all)
+    let stamp=format_date(Platform.seconds(),0)
+    let d=Outgoing { id:new_id()?,account_id:a.id.clone(),sender:sender.clone(),original:m.id.clone(),thread:m.thread_id.clone(),
+        intent:if all { "reply_all" } else { "reply" },created_at:stamp.clone(),updated_at:stamp.clone(),subject:reply_subject(m.subject) }
+    reply_headers(mut d,m)
+    if cmd=="PrepareReply" {
+        let fields: Vec<str> = [field("account_id",a.id),field("in_reply_to",d.in_reply_to),"\"references\":${std.json.encode(d.references)}",
+            field("reply_to",std.text.join(to,", ")),field("cc",std.text.join(cc,", ")),field("subject",m.subject),
+            field("from",sender),field("thread_context",mail.plain),"\"thread_id\":null"]
+        return .Ok(payload("ReplyContext","context",object(fields)))
+    }
+    if d.in_reply_to.is_empty() { return .Err("Cannot prepare a reply without a Message-ID") }
+    let sql="SELECT data FROM drafts WHERE account=? AND json_extract(data,'$.intent') IN ('reply','reply_all') ORDER BY (trim(json_extract(data,'$.body'))=''),json_extract(data,'$.created_at'),id"
+    for row in e.db.query(sql,[a.id.clone()])? {
+        let draft=std.json.decode<Outgoing>(row) ?? return .Err("Invalid reply draft")
+        if blocked_draft(e.db,draft.id)? { continue }
+        if reply_source(e.db,draft) is .Ok(parent) && parent.thread_id==m.thread_id {
+            return .Ok(payload("Draft","draft",draft_json(draft)))
+        }
+    }
+    d.to=move to
+    d.cc=move cc
+    if !opt(req,"dry_run") {
+        e.db.exec("INSERT INTO drafts(id,account,data) VALUES(?,?,?)",[d.id.clone(),d.account_id.clone(),std.json.encode(d)])?
+    }
+    .Ok(payload("Draft","draft",draft_json(d)))
+}
+
+priv fn reply_subject(subject: str) -> str {
+    if lower(subject).starts_with("re:") { subject.clone() } else { "Re: $subject" }
+}
+
+priv fn address_text(list: Vec<Address>) -> str {
+    let items: Vec<str> = []
+    for addr in list {
+        if addr.name is .Some(name) { items.push("$name <${addr.email}>") } else { items.push(addr.email.clone()) }
+    }
+    std.text.join(items,", ")
+}
+
+priv fn forward_headers(m: Envelope) -> str needs { Platform } {
+    let raw="---------- Forwarded message ----------\nFrom: ${address_text([m.author.clone()])}\nDate: ${format_date(Platform.date(m.date),1)}\nSubject: ${m.subject}\nTo: ${address_text(m.to)}\n"
+    if !m.cc.is_empty() { raw.push("Cc: ${address_text(m.cc)}\n") }
+    raw.push("\n")
+    raw
+}
+
+priv fn preformatted(text: str) -> str {
+    "<pre>${text.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")}</pre>"
+}
+
+priv fn prepare_forward(db: Store,m: Envelope,mail: Mail,sender: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let headers=forward_headers(m)
+    let body=if mail.plain.is_empty() { html_to_text(mail.html) } else { mail.plain.clone() }
+    if body.is_empty() && mail.attachments.is_empty() { return .Err("Cannot forward a message with no available content") }
+    let text="$headers$body"
+    let html=if mail.html.is_empty() { preformatted(body) } else { mail.html.clone() }
+    let draft_id=new_id()?
+    let files: Vec<Resource> = []
+    for part in mail.attachments {
+        let bytes=unbase64(part.data)?
+        if bytes.len()!=part.size_bytes { return .Err("Forwarded attachment length mismatch") }
+        let item=Resource {id:new_id()?,draft_id:draft_id.clone(),account_id:m.account_id.clone(),filename:basename(part.filename),
+            mime_type:part.mime_type.clone(),length_bytes:bytes.len(),sha256:sha256(bytes.view_of())?}
+        if !part.content_id.is_empty() { item.content_id=.Some(part.content_id.trim().replace("<","").replace(">","")) }
+        if !part.location.is_empty() { item.content_location=.Some(part.location.clone()) }
+        valid_resource(item)?
+        files.push(move item)
+    }
+    if !files.is_empty() {
+        db.exec("BEGIN IMMEDIATE",[])?
+        db.finish(import_forward(db,files,mail.attachments))?
+    }
+    let content=object([field("body_html","${preformatted(headers)}\n$html"),field("body_text",text)])
+    let source=object([field("draft_id",draft_id),field("account_id",m.account_id),field("message_id",m.id),"\"content\":$content","\"attachments\":${std.json.encode(files)}"])
+    let context=object([field("account_id",m.account_id),field("subject",m.subject),field("from",sender),field("forwarded_content",text),"\"source\":$source"])
+    .Ok(payload("ForwardContext","context",context))
+}

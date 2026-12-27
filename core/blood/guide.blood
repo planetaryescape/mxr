@@ -1,0 +1,105 @@
+namespace mxr
+
+priv struct GuideHint {
+    id:str
+    anchor:str
+    text:str
+    action:str
+    verb:str
+}
+
+priv struct Guide {
+    mode:str
+    name:str
+    header:str
+    never_had_any:str
+    add_one:str
+    clear_for_now:str
+    lands_here:str
+    about:str
+    why_template:str
+    keys:Vec<(str,str)>
+    first_run_line:str
+    hints:Vec<GuideHint>
+}
+
+priv fn guide_mode(mode:str) -> str {
+    let wanted=""
+    for c in lower(mode).chars() {
+        if c>='a' && c<='z' || c>='0' && c<='9' { std.text.push_char(mut wanted,c) }
+    }
+    match wanted {
+        "msgs" | "message"=>"messages"
+        "todos"=>"todo"
+        "update" | "notices" | "notice" | "papertrail"=>"updates"
+        "read" | "newsletters" | "newsletter" | "feed"=>"reading"
+        "records" | "record"=>"archive"
+        _=>wanted.clone()
+    }
+}
+
+priv fn guide_key_json(key:str,verb:str) -> str {
+    object([field("key",key),field("verb",verb)])
+}
+
+priv fn hint_data(db:Store,map:Keymap,h:GuideHint) -> Result<str,str> needs { Platform } {
+    let key=guide_shortcut(map,h.action)
+    let text=h.text.replace("{key}",key)
+    for m in all_captures(r"\{key:([^}]+)\}",text,20)? { text=text.replace(m[0],guide_shortcut(map,m[1])) }
+    let fields:Vec<str> = [field("id",h.id),field("anchor",h.anchor),field("text",text),"\"key\":${guide_key_json(key,h.verb)}"]
+    if db.one("SELECT seen FROM hints WHERE id=?",[h.id.clone()])? is .Some(when) {
+        fields.push("\"seen\":true")
+        fields.push(field("seen_at",when))
+    } else { fields.push("\"seen\":false") }
+    .Ok(object(fields))
+}
+
+priv fn guide_data(db:Store,map:Keymap,g:Guide) -> Result<str,str> needs { Platform } {
+    let keys:Vec<str> = []
+    for pair in g.keys {
+        let (id,verb)=pair
+        let key=guide_shortcut(map,id)
+        if !key.is_empty() { keys.push(guide_key_json(key,verb)) }
+    }
+    let hints:Vec<str> = []
+    for h in g.hints { hints.push(hint_data(db,map,h)?) }
+    .Ok(object([field("mode",g.mode),field("name",g.name),field("header",g.header),field("never_had_any",g.never_had_any),field("add_one",g.add_one),field("clear_for_now",g.clear_for_now),field("lands_here",g.lands_here),field("about",g.about),field("why_template",g.why_template),"\"keys\":${array(keys)}",field("first_run_line",g.first_run_line),"\"hints\":${array(hints)}"]))
+}
+
+priv fn mark_hint(db:Store,id:str,seen:bool) -> Result<bool,str> needs { Platform } {
+    if !seen { db.exec("DELETE FROM hints WHERE id=?",[id.clone()])?; return .Ok(false) }
+    db.exec("INSERT OR IGNORE INTO hints VALUES(?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))",[id.clone()])?
+    .Ok(db.scalar("SELECT changes()",[])?!=0)
+}
+
+priv fn guide_request(db:Store,cmd:str,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let map=default_keys()?
+    let id=arg(req,"hint")
+    let seen=opt(req,"seen")
+    let mode=guide_mode(arg(req,"mode"))
+    let update=cmd=="SetHintSeen"
+    if update && id.starts_with("next-time.") {
+        let action=id[10..id.len()]
+        if shortcut_index(map,action) is .None { return .Err("No action \"$action\" in the key definition. Run mxr keys to list them.") }
+        return .Ok(data("HintSeen","${field("hint",id)},\"newly_seen\":${mark_hint(db,id,seen)?}"))
+    }
+    let rows:Vec<str> = []
+    let known:Vec<str> = []
+    for g in guide_catalog() {
+        if update {
+            let found=false
+            for h in g.hints {
+                if h.id==id { found=true }
+                known.push(h.id.clone())
+            }
+            if !found { continue }
+            if rows.is_empty() { let _=mark_hint(db,id,seen)? }
+        } else if field_json(req,"mode")!="null" && g.mode!=mode { continue }
+        rows.push(guide_data(db,map,g)?)
+    }
+    if rows.is_empty() {
+        if update { return .Err("No hint \"$id\". Hints: ${std.text.join(known,", ")}.") }
+        return .Err("No mode \"${arg(req,"mode")}\". Modes so far: now, messages, todo, updates, reading, archive.")
+    }
+    .Ok(payload("ModeGuides","guides",array(rows)))
+}

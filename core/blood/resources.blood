@@ -1,0 +1,176 @@
+namespace mxr
+
+priv const DRAFT_LIMIT: u64 = 26214400
+priv const CHUNK_LIMIT: u64 = 262144
+
+@derive(std.Json,Eq)
+priv struct Resource {
+    id: str
+    draft_id: str
+    account_id: str
+    filename: str
+    mime_type: str
+    content_id: Option<str> = .None
+    length_bytes: u64
+    content_location: Option<str> = .None
+    sha256: str
+}
+
+@derive(std.Json)
+priv struct Upload {
+    row: i64
+    metadata: Resource
+    written: u64
+    ready: i64
+}
+
+priv fn attachment_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS resources(id TEXT PRIMARY KEY,draft TEXT NOT NULL,created INTEGER NOT NULL DEFAULT (unixepoch()),account TEXT NOT NULL,metadata TEXT NOT NULL,written INTEGER NOT NULL DEFAULT 0,ready INTEGER NOT NULL DEFAULT 0,bytes BLOB NOT NULL)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS release_resources AFTER DELETE ON drafts BEGIN DELETE FROM resources WHERE draft=old.id; END",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS draft_resources ON resources(draft)",[])
+}
+
+priv fn valid_resource(m: Resource) -> Result<(),str> {
+    let _=std.Uuid.parse(m.id) ?? return .Err("Invalid attachment resource ID")
+    if m.length_bytes>DRAFT_LIMIT { return .Err("Attachment exceeds 25 MiB") }
+    if m.filename.len()>200 || m.filename.is_empty() || basename(m.filename)!=m.filename || !header_safe(m.filename) { return .Err("Invalid filename") }
+    if m.mime_type.len()>200 || !header_safe(m.mime_type) { return .Err("Invalid media type") }
+    if m.sha256.len()!=64 { return .Err("Invalid attachment hash") }
+    for c in m.sha256.chars() { if !(c>='0' && c<='9' || c>='a' && c<='f') { return .Err("Expected lowercase SHA-256") } }
+    if m.content_id is .Some(cid) {
+        if cid.is_empty() { return .Err("Empty Content-ID") }
+        for c in cid.chars() {
+            if c<=32 || c>=127 || c=='<' || c=='>' || c=='"' || c=='\\' { return .Err("Invalid Content-ID") }
+        }
+    }
+    if m.content_location is .Some(loc) && (loc.is_empty() || loc.len()>2048 || !header_safe(loc)) { return .Err("Invalid Content-Location") }
+    .Ok(())
+}
+
+priv fn find_upload(db: Store,id: str) -> Result<Option<Upload>,str> needs { Platform } {
+    let raw=db.one("SELECT json_object('row',rowid,'metadata',json(metadata),'written',written,'ready',ready) FROM resources WHERE id=?",[id.clone()])? ?? return .Ok(.None)
+    let item=std.json.decode<Upload>(raw) ?? return .Err("Invalid managed attachment")
+    .Ok(.Some(move item))
+}
+
+priv fn upload_owner(db: Store,draft: str,account: str) -> Result<(),str> needs { Platform } {
+    if db.one("SELECT id FROM drafts WHERE id=? AND account=?",[draft.clone(),account.clone()])? is .None { return .Err("Save the owner draft before uploading") }
+    let sent=db.get("sent:$account:$draft")?
+    if sent=="pending" || sent=="sent" { return .Err("Attachments cannot change after submission") }
+    .Ok(())
+}
+
+priv fn new_resource(db: Store,m: Resource) -> Result<(),str> needs { Platform } {
+    valid_resource(m)?
+    upload_owner(db,m.draft_id,m.account_id)?
+    if find_upload(db,m.id)? is .Some(upload) {
+        if upload.metadata!=m { return .Err("Resource ID already has a different declaration or owner") }
+        return .Ok(())
+    }
+    db.exec("INSERT INTO resources(id,draft,account,metadata,bytes) VALUES(?,?,?,?,zeroblob(?))",[m.id.clone(),m.draft_id.clone(),m.account_id.clone(),std.json.encode(m),"${m.length_bytes}"])
+}
+
+priv fn read_upload(db: Store,r: Upload,offset:u64,n:u64) -> Result<std.bytes.Bytes,str> needs { Platform } {
+    if offset>r.written || n>r.written-offset || r.written>DRAFT_LIMIT { return .Err("Invalid attachment range") }
+    let bytes=std.bytes.Bytes.zeroed(n)
+    if n>0 && Platform.blob_read(db.db,r.row,offset.to_u32(),mut bytes.slice_mut(0,n))!=0 { return .Err("Cannot read managed attachment") }
+    .Ok(move bytes)
+}
+
+priv fn write_upload(db: Store,r: Upload,bytes: [u8]) -> Result<(),str> needs { Platform } {
+    if Platform.blob_write(db.db,r.row,r.written.to_u32(),bytes)!=0 { return .Err("Cannot persist attachment") }
+    db.exec("UPDATE resources SET written=? WHERE rowid=?",["${r.written+bytes.len}","${r.row}"])
+}
+
+priv fn store_chunk(db: Store,r: Upload,offset: u64,encoded: str) -> Result<(),str> needs { Platform } {
+    if encoded.len()>std.enc.base64_encoded_len(CHUNK_LIMIT,.Standard) { return .Err("Attachment chunk exceeds 256 KiB") }
+    let bytes=std.enc.base64_decode_vec_with(encoded,.Standard,.Strict) ?? return .Err("Malformed base64 chunk")
+    let n=bytes.len()
+    if n==0 || n>CHUNK_LIMIT || offset>r.metadata.length_bytes || n>r.metadata.length_bytes-offset { return .Err("Invalid chunk length or offset") }
+    if offset<r.written {
+        if offset+n>r.written { return .Err("Attachment chunk overlaps the end of the upload") }
+        let old=read_upload(db,r,offset,n)?
+        if !std.crypto.ct_eq(old.view_of(),bytes.view_of()) { return .Err("Chunk conflicts with the original data") }
+        return .Ok(())
+    }
+    if offset!=r.written || r.ready!=0 { return .Err("Write contiguous chunks before finalizing") }
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(write_upload(db,r,bytes.view_of()))
+}
+
+priv fn checked_upload(db: Store,r: Upload) -> Result<std.bytes.Bytes,str> needs { Platform } {
+    if r.written!=r.metadata.length_bytes { return .Err("Incomplete attachment") }
+    let bytes=read_upload(db,r,0,r.written)?
+    if sha256(bytes.view_of())?!=r.metadata.sha256 { return .Err("Attachment SHA-256 mismatch") }
+    .Ok(move bytes)
+}
+
+priv fn attachment_upload(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform } {
+    let cmd=arg(req,"cmd")
+    if cmd=="PreviewDraftAttachment" || cmd=="BeginDraftAttachment" {
+        let m=std.json.decode<Resource>(field_json(req,"metadata")) ?? return .Err("Invalid resource metadata")
+        valid_resource(m)?
+        let _=e.cfg.index(m.account_id)?
+        if !account.is_empty() && account!=m.account_id { return .Err("Invalid attachment account") }
+        if cmd=="BeginDraftAttachment" { new_resource(e.db,m)? }
+        return .Ok(payload("DraftAttachment","metadata",std.json.encode(m)))
+    }
+    let id=arg(req,"resource_id")
+    let r=find_upload(e.db,id)? ?? return .Err("Unknown resource")
+    let draft=arg(req,"draft_id")
+    if r.metadata.draft_id!=draft || r.metadata.account_id!=account { return .Err("Attachment belongs to another draft") }
+    upload_owner(e.db,draft,account)?
+    if cmd=="WriteDraftAttachmentChunk" {
+        let offset=std.json.decode<u64>(field_json(req,"offset")) ?? return .Err("Invalid offset")
+        store_chunk(e.db,r,offset,arg(req,"data_base64"))?
+        return .Ok(data("Ack",""))
+    }
+    let _=checked_upload(e.db,r)?
+    if r.ready==0 { e.db.exec("UPDATE resources SET ready=1 WHERE id=?",[id.clone()])? }
+    .Ok(payload("DraftAttachment","metadata",std.json.encode(r.metadata)))
+}
+
+priv fn resolve_resources(db: Store,d: Outgoing) -> Result<Outgoing,str> needs { Platform } {
+    let ids: Set<str> = Set.new()
+    let cids: Set<str> = Set.new()
+    let resolved=d.clone()
+    for m in d.managed {
+        valid_resource(m)?
+        if m.draft_id!=d.id || m.account_id!=d.account_id { return .Err("Attachment belongs to another draft") }
+        if !ids.insert(m.id.clone()) { return .Err("Duplicate attachment resource ID") }
+        if m.content_id is .Some(cid) && !cids.insert(cid.clone()) { return .Err("Duplicate attachment Content-ID") }
+        let r=find_upload(db,m.id)? ?? return .Err("Unknown managed attachment")
+        if r.ready!=1 || r.metadata!=m { return .Err("Attachment must be finalized and match the original declaration") }
+        let bytes=checked_upload(db,r)?
+        let part=Part { filename:m.filename.clone(),mime_type:m.mime_type.clone(),data:std.enc.base64_str(bytes.view_of(),.Standard),
+            size_bytes:m.length_bytes,id:m.id.clone(),content_id:m.content_id.clone() ?? "",is_inline:m.content_id is .Some,
+            location:m.content_location.clone() ?? "" }
+        resolved.attachments.push(move part)
+    }
+    .Ok(move resolved)
+}
+
+priv fn managed_set(db: Store,mut d: Outgoing,input: std.json.Cursor) -> Result<(),str> needs { Platform } {
+    if field_json(input,"managed_attachments")=="null" {
+        if !d.managed.is_empty() || db.one("SELECT id FROM drafts WHERE id=? AND json_array_length(data,'$.managed')>0",[d.id.clone()])? is .Some {
+            return .Err("This draft has invisible attachments. Please upgrade your client.")
+        }
+        return .Ok(())
+    }
+    d.managed=std.json.decode<Vec<Resource>>(field_json(input,"managed_attachments")) ?? return .Err("Invalid managed attachments")
+    .Ok(())
+}
+
+
+priv fn import_forward(db: Store,files: Vec<Resource>,parts: Vec<Part>) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM resources WHERE created<? AND NOT EXISTS(SELECT id FROM drafts WHERE id=resources.draft)",["${Platform.seconds()-86400}"])?
+    for i in 0..files.len() {
+        let m=files[i]
+        db.exec("INSERT INTO resources(id,draft,account,metadata,bytes) VALUES(?,?,?,?,zeroblob(?))",[m.id.clone(),m.draft_id.clone(),m.account_id.clone(),std.json.encode(m),"${m.length_bytes}"])?
+        let r=find_upload(db,m.id)? ?? return .Err("Attachment was not saved")
+        let bytes=unbase64(parts[i].data)?
+        if !bytes.is_empty() { write_upload(db,r,bytes.view_of())? }
+        db.exec("UPDATE resources SET ready=1 WHERE id=?",[m.id.clone()])?
+    }
+    .Ok(())
+}

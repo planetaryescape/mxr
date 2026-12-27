@@ -1,0 +1,208 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct ReadParagraph {
+    kind:str
+    text:str
+}
+
+priv struct ReadAnchor {
+    text:str=""
+    href:str
+    paragraph:u64=0
+    heading:bool=false
+    strong:bool=false
+}
+
+priv struct ReadWalk {
+    paragraphs:Vec<ReadParagraph> = []
+    anchors:Vec<ReadAnchor> = []
+    blocks:Vec<str> = []
+    bold:u64=0
+    text:str=""
+    pending:Vec<ReadAnchor> = []
+    active:bool=false
+    alt:str=""
+}
+
+priv const READ_URL:str=r###"https?://[^\s<>()"']+[^\s<>()"'.,;:!?\]]"###
+
+priv fn read_text_walk(text:str) -> Result<ReadWalk,str> needs { Platform } {
+    let out=ReadWalk {}
+    for block in text.replace("\r\n","\n").split("\n\n") {
+        let index=out.paragraphs.len()
+        let parts:Vec<str> = []
+        let prior=""
+        let kind=""
+        for raw in block.split("\n") {
+            let line=raw.trim()
+            if line.is_empty() { continue }
+            if kind.is_empty() { kind=if starts_any(line,["-","*","•"]) { "list_item" } else { "text" } }
+            let stripped=read_collapse(substitute(READ_URL,line," ")?)
+            let content=substitute(r"^[\s\-–—:*•·()\[\]<>]+|[\s\-–—:*•·()\[\]<>]+$",stripped,"")?
+            let urls=match_ranges(READ_URL,line,line.len())?
+            for (start,end) in urls {
+                let title=if read_words(content)>=2 { content.clone() } else { prior.clone() }
+                out.anchors.push(ReadAnchor {text:move title,href:line[start..end].clone(),paragraph:index,heading:true})
+            }
+            if !content.is_empty() { parts.push(content.clone()) }
+            prior=if urls.is_empty() { substitute(r"^[\s\-–—:*•·]+|[\s\-–—:*•·]+$",line,"")? } else { "" }
+        }
+        if !kind.is_empty() { out.paragraphs.push(ReadParagraph {kind:move kind,text:read_collapse(std.text.join(parts," "))}) }
+    }
+    .Ok(move out)
+}
+
+priv fn read_block_kind(w:ReadWalk) -> str {
+    for tag in w.blocks {
+        if tag=="h1" || tag=="h2" || tag=="h3" || tag=="h4" || tag=="h5" || tag=="h6" { return "heading" }
+    }
+    if w.blocks.contains("li") { return "list_item" }
+    let i=w.blocks.len()
+    while i>0 {
+        i-=1
+        match w.blocks[i] {
+            "blockquote"=>return "quote"
+            "p" | "td" | "div" | "th"=>return "text"
+            _=>{}
+        }
+    }
+    "text"
+}
+
+priv fn read_end_anchor(mut w:ReadWalk) {
+    if !w.active { return }
+    let i=w.pending.len()-1
+    let text=read_collapse(w.pending[i].text)
+    w.pending[i].text=if text.is_empty() { read_collapse(w.alt) } else { text.clone() }
+    w.active=false
+    w.alt=""
+}
+
+priv fn flush_read_block(mut w:ReadWalk) -> Result<(),str> needs { Platform } {
+    if w.text.is_empty() && w.pending.is_empty() { return .Ok(()) }
+    read_end_anchor(mut w)
+    let kind=read_block_kind(w)
+    let first=w.paragraphs.len()
+    for part in w.text.split("\n\n") {
+        let text=substitute(r"^[§¶#]+",read_collapse(part),"")?.trim().clone()
+        if !text.is_empty() { w.paragraphs.push(ReadParagraph {kind:kind.clone(),text:move text}) }
+    }
+    let empty=w.paragraphs.len()==first
+    for a in w.pending {
+        let anchor=a.clone()
+        anchor.paragraph=first
+        if empty {
+            anchor.paragraph=w.paragraphs.len()
+            w.paragraphs.push(ReadParagraph {kind:kind.clone(),text:""})
+        } else if !a.text.is_empty() {
+            for i in first..w.paragraphs.len() {
+                if w.paragraphs[i].text.contains(a.text) { anchor.paragraph=i; break }
+            }
+        }
+        w.anchors.push(move anchor)
+    }
+    w.text=""
+    w.pending=[]
+    .Ok(())
+}
+
+priv fn read_hidden(attrs:Vec<Header>) -> Result<bool,str> needs { Platform } {
+    for a in attrs {
+        if a.name=="hidden" { return .Ok(true) }
+        if a.name=="class" && lower(a.value).split_whitespace().contains("preheader") { return .Ok(true) }
+        if a.name=="style" && matching(READ_HIDDEN_STYLE,a.value)? { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn read_html_text(raw:str) -> str {
+    if !raw.contains("&") { return raw.clone() }
+    let start=0u64
+    let out=""
+    while start<raw.len() {
+        let i=raw.find_from("&",start) ?? break
+        out.push(raw[start..i])
+        let end=i+1
+        while end<raw.len() && end-i<16 && raw.byte(end)!=';' && raw.byte(end)<128 { end+=1 }
+        if end<raw.len() && raw.byte(end)==';' {
+            let scalar=page_entity(raw[i+1..end].clone())
+            if scalar<0x110000 && !(scalar>=0xd800 && scalar<=0xdfff) {
+                std.text.push_char(mut out,std.text.Char(scalar))
+                start=end+1
+                continue
+            }
+        }
+        out.push("&")
+        start=i+1
+    }
+    out.push(raw[start..raw.len()])
+    move out
+}
+
+priv fn read_html_walk(html:str) -> Result<ReadWalk,str> needs { Platform } {
+    let w=ReadWalk {}
+    let ascii=lower(html)
+    let skip:Vec<str> = ["script","style","head","title","noscript","template","svg","button","form","select","input","textarea","iframe","object"]
+    let extra:Vec<str> = ["tbody","thead","tfoot","main","dd","dt","dl","figure","figcaption","aside","nav","address"]
+    let empty:Vec<str> = ["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"]
+    let i=0u64
+    while i<html.len() {
+        if html.byte(i)!='<' {
+            let end=html.find_from("<",i) ?? html.len()
+            let text=read_html_text(html[i..end].clone())
+            w.text.push(text)
+            if w.active { w.pending[w.pending.len()-1].text.push(text) }
+            i=end
+            continue
+        }
+        if i+4<=html.len() && html.byte(i+1)=='!' && html.byte(i+2)=='-' && html.byte(i+3)=='-' {
+            i=(html.find_from("-->",i+4) ?? break)+3
+            continue
+        }
+        let end=page_tag_end(ascii,i+1)
+        if end>=html.len() { break }
+        let closing=html.byte(i+1)=='/'
+        let start=if closing { i+2 } else { i+1 }
+        let stop=start
+        while stop<end && std.text.is_ascii_alnum(ascii.byte(stop)) { stop+=1 }
+        let name=ascii[start..stop].clone()
+        let raw=html[i+1..end].clone()
+        i=end+1
+        if name.is_empty() { continue }
+        let attrs=html_attributes(raw)
+        if !closing && (skip.contains(name) || read_hidden(attrs)?) {
+            if !empty.contains(name) && !raw.ends_with("/") { i=element_end(ascii,name,i) }
+            continue
+        }
+        if name=="br" { w.text.push("\n"); continue }
+        if name=="img" {
+            if w.active && w.alt.is_empty() { w.alt=header(attrs,"alt") }
+            continue
+        }
+        if name=="a" {
+            read_end_anchor(mut w)
+            let href=header(attrs,"href")
+            if !closing && !href.is_empty() {
+                w.pending.push(ReadAnchor {href:href.clone(),heading:read_block_kind(w)=="heading",strong:w.bold>0})
+                w.active=true
+            }
+        }
+        if name=="b" || name=="strong" {
+            if !closing { w.bold+=1 }
+            else if w.bold>0 { w.bold-=1 }
+        }
+        if !page_block(name) && !extra.contains(name) { continue }
+        flush_read_block(mut w)?
+        if closing {
+            if w.blocks.contains(name) {
+                while !w.blocks.is_empty() { if (w.blocks.pop() ?? break)==name { break } }
+            }
+        } else if !empty.contains(name) {
+            if !w.blocks.is_empty() && page_close(w.blocks[w.blocks.len()-1],name,false) { let _=w.blocks.pop() ?? "" }
+            if w.blocks.len()<512 { w.blocks.push(name.clone()) }
+        }
+    }
+    flush_read_block(mut w)?
+    .Ok(move w)
+}

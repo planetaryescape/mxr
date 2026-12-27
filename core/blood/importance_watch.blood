@@ -1,0 +1,90 @@
+namespace mxr
+
+priv struct ModelBatch {
+    active:str=""
+    next:i64=0
+    start:i64=0
+    calls:u64=0
+}
+
+priv fn importance_due(db:Store,id:str,next:i64) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR REPLACE INTO importance_checks SELECT id,$next FROM messages WHERE id=?",[id.clone()])
+}
+
+priv fn dispatch_importance(mut e:Engine,work:std.sync.Channel<ModelTask>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Random,std.sys.Clock,std.sys.Process } {
+    let now=Platform.seconds()
+    if !e.watch.active.is_empty() || e.watch.next>now { return .Ok(()) }
+    e.watch.next=now+30
+    let plan=model_plan(e.cfg,"commitments")
+    if !plan.primary.enabled || !plan.blocked.is_empty() || e.language.pause_until>now { return .Ok(()) }
+    if now-e.watch.start>=15 { e.watch.start=now; e.watch.calls=0 }
+    if e.watch.calls>=8 { e.watch.next=e.watch.start+15; return .Ok(()) }
+    ensure_assessed(mut e,"")?
+    let allowed="f.inbox=1 AND f.outbound=0 AND f.flags&60=0 AND f.snoozed=0 AND f.ts>=$now-2592000 AND NOT EXISTS(SELECT 1 FROM sender_choices s WHERE s.account=f.account AND s.sender=f.email AND s.choice='screened_out')"
+    let due="NOT EXISTS(SELECT 1 FROM importance_checks t WHERE t.message=f.id AND t.retry>$now) AND NOT EXISTS(SELECT 1 FROM mail_importance i WHERE i.message=f.id AND (i.dismissed IS NOT NULL OR json_extract(i.detail,'$.source')='model'))"
+    let fields="json_object('id',f.id,'home',f.home,'unsure',json_extract(f.entry,'$.not_sure') IS NOT NULL,'sent',coalesce(c.outbound,0),'received',coalesce(c.inbound,0))"
+    let rows=e.db.query("SELECT $fields FROM visible_mail f LEFT JOIN known_contacts c ON c.account=f.account AND c.email=f.email WHERE $allowed AND $due ORDER BY f.ts DESC,f.id DESC LIMIT 32",[])?
+    if rows.len()==32 { e.watch.next=now }
+    for row in rows {
+        let c=std.json.Cursor.new(row)
+        let id=arg(c,"id")
+        let m=e.db.message(id)?
+        let home=arg(c,"home")
+        let uncertain=numeric(c,"unsure",0)!=0
+        let (urgent,detail)=rule_importance(id,home,m.subject)?
+        let body=stakes_body(e.db,m)?
+        if m.flags&1!=0 && !uncertain && !urgent || ordinary_promo(home,uncertain,m.subject,body) {
+            e.db.exec("INSERT OR IGNORE INTO mail_importance VALUES(?,${if urgent { 1u64 } else { 0u64 }},?,NULL)",[id.clone(),detail.clone()])?
+            importance_due(e.db,id,LAST_SECOND)?
+            continue
+        }
+        let prompt=stakes_prompt(m,body,home,uncertain,numeric(c,"sent",0),numeric(c,"received",0))?
+        let job=model_task(e,"importance",id,sha256(body)?,plan,prompt)?
+        e.watch.next=now+1
+        if std.sync.Channel.try_send(work,move job) is .Ok {
+            e.watch.active=id.clone()
+            e.watch.calls+=1
+        }
+        break
+    }
+    .Ok(())
+}
+
+priv fn save_importance(mut e:Engine,m:Envelope,d:ImportanceDecision,model:str,now:i64) -> Result<(),str> needs { Platform } {
+    let fields:Vec<str> = [field("message_id",m.id),field("level",d.level),"\"breakthrough\":${d.breakthrough}",field("reason",d.reason),field("source","model"),field("model",model)]
+    if d.act_by!=0 { fields.push("\"act_by_at\":${d.act_by}") }
+    let already=e.db.scalar("SELECT EXISTS(SELECT 1 FROM mail_importance WHERE message=? AND breakthrough=1)",[m.id.clone()])?>0
+    let bit=if d.breakthrough { 1u64 } else { 0u64 }
+    e.db.exec("INSERT INTO mail_importance VALUES(?,$bit,?,NULL) ON CONFLICT(message) DO UPDATE SET detail=excluded.detail,breakthrough=excluded.breakthrough WHERE dismissed IS NULL",[m.id.clone(),object(fields)])?
+    if d.breakthrough || already { publish(mut e.journal,"ModesChanged",field("account_id",m.account_id)) }
+    if d.breakthrough && !already && m.flags&1==0 && datetime_seconds(m.date)?>=now-21600 && d.act_by<=now+1209600 {
+        let values:Vec<str> = [field("account_id",m.account_id),field("message_id",m.id),field("thread_id",m.thread_id),field("sender_email",m.author.email),field("subject",m.subject),field("level",d.level),field("reason",d.reason)]
+        if m.author.name is .Some(name) { values.push(field("sender_name",name)) }
+        publish(mut e.journal,"ImportantBreakthrough",std.text.join(values,","))
+    }
+    .Ok(())
+}
+
+priv fn accept_importance(mut e:Engine,reply:ModelReply) -> Result<(),str> needs { Platform } {
+    e.watch.active=""
+    let now=Platform.seconds()
+    e.watch.next=now
+    let plan=model_plan(e.cfg,"commitments")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(()) }
+    observe_worker(mut e,reply)
+    let id=reply.id.clone()
+    if e.db.one("SELECT id FROM visible_mail WHERE id=? AND inbox=1 AND outbound=0 AND flags&60=0 AND snoozed=0 AND NOT EXISTS(SELECT 1 FROM mail_importance i WHERE i.message=visible_mail.id AND i.dismissed IS NOT NULL)",[id.clone()])? is .None { return .Ok(()) }
+    if reply.answer is .Ok(answer) {
+        let m=e.db.message(id)?
+        if reply.hash!=sha256(stakes_body(e.db,m)?)? { return .Ok(()) }
+        if decide_stakes(answer.text,datetime_seconds(m.date)?,now) is .Some(d) {
+            save_importance(mut e,m,d,answer.model,now)?
+            return .Ok(())
+        }
+    }
+    if e.db.one("SELECT home FROM visible_mail WHERE id=?",[id.clone()])? is .Some(home) {
+        let (urgent,detail)=rule_importance(id,home,e.db.message(id)?.subject)?
+        e.db.exec("INSERT OR IGNORE INTO mail_importance VALUES(?,${if urgent { 1u64 } else { 0u64 }},?,NULL)",[id.clone(),detail.clone()])?
+    }
+    importance_due(e.db,id,now+600)
+}

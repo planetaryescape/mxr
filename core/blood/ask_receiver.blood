@@ -1,0 +1,98 @@
+namespace mxr
+
+priv struct AlignedSender {
+    header:str
+    receiver:str
+    method:str
+    domain:str
+}
+
+priv fn receiver_tokens(raw:str) -> Option<str> {
+    let start=0u64
+    let depth=0u64
+    let escape=false
+    let quoted=false
+    let text=""
+    for i in 0..raw.len() {
+        let b=raw.byte(i)
+        if escape { escape=false; continue }
+        if b==92 && (quoted || depth>0) { escape=true; continue }
+        if b==34 && depth==0 { quoted=!quoted; continue }
+        if quoted { continue }
+        if b==40 {
+            if depth==0 { text.push(raw[start..i].clone()); text.push(" ") }
+            depth+=1
+        } else if b==41 {
+            if depth==0 { return .None }
+            depth-=1
+            start=i+1
+        }
+    }
+    if quoted || depth!=0 || escape { return .None }
+    text.push(raw[start..raw.len()].clone())
+    .Some(move text)
+}
+
+priv fn aligned_sender(headers:Vec<Header>,trusted:Vec<str>,sender:str) -> Result<Option<AlignedSender>,str> needs { Platform } {
+    if trusted.is_empty() { return .Ok(.None) }
+    let host=base_domain(lower(pair(sender,"@").1))
+    if host.is_empty() { return .Ok(.None) }
+    for header in headers {
+        if lower(header.name)=="received" { break }
+        if lower(header.name)!="authentication-results" { continue }
+        let raw=receiver_tokens(header.value) ?? return .Ok(.None)
+        let (receiver,results)=pair(raw,";")
+        let words=receiver.split_whitespace()
+        if words.is_empty() { return .Ok(.None) }
+        let accept=false
+        for name in trusted { if lower(words[0])==lower(name) { accept=true; break } }
+        if !accept { continue }
+        if words.len()>2 || (words.len()==2 && words[1]!="1") || results.is_empty() { return .Ok(.None) }
+        let selected:Option<AlignedSender> = .None
+        for result in split_fields(results,';') {
+            let fields=captures(r"(?is)^\s*([a-z][\w-]*)(?:/\d+)?\s*=\s*([\w-]+)(.*)$",result,0)?
+            if fields.is_empty() { return .Ok(.None) }
+            let method=lower(fields[1])
+            let properties=fields[3].trim()
+            let params:Map<str,str> = Map.new()
+            while !properties.is_empty() {
+                let item=captures(r###"(?is)^([\w.-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"]+))(?:\s+|$)"###,properties,0)?
+                if item.is_empty() { return .Ok(.None) }
+                let key=lower(item[1])
+                if params.lookup(key) is .Some { return .Ok(.None) }
+                params.insert(move key,first_text([item[2].clone(),item[3].clone()]))
+                properties=properties[item[0].len()..properties.len()].clone()
+            }
+            if lower(fields[2])!="pass" { continue }
+            let domain=""
+            if method=="dkim" {
+                domain=params.lookup("header.d") ?? pair(params.lookup("header.i") ?? "","@").1
+            } else if method=="spf" && selected is .None {
+                let identity=params.lookup("smtp.mailfrom") ?? continue
+                domain=if identity.contains("@") { pair(identity,"@").1 } else { identity.clone() }
+            } else { continue }
+            if !matching(r"(?i)^[a-z0-9][a-z0-9.-]*[a-z0-9]$",domain)? || base_domain(lower(domain))!=host { continue }
+            if selected is .Some(prior) && prior.method=="dkim" { continue }
+            selected=.Some(AlignedSender {header:header.value.clone(),receiver:words[0].clone(),method:move method,domain:move domain})
+        }
+        return .Ok(move selected)
+    }
+    .Ok(.None)
+}
+
+test "only the first trusted report may authenticate structured mail" {
+    provide { Platform } {
+        let pass=Header {name:"Authentication-Results",value:"mx.example.net; dkim=pass header.d=example.org"}
+        let fail=Header {name:"Authentication-Results",value:"mx.example.net; dkim=fail header.d=example.org"}
+        let trusted:Vec<str> = ["mx.example.net"]
+        assert aligned_sender([pass.clone()],trusted,"bill@example.org") is .Ok(.Some(a)) && a.method=="dkim"
+        assert aligned_sender([pass.clone()],[],"bill@example.org") is .Ok(.None)
+        assert aligned_sender([fail.clone(),pass.clone()],trusted,"bill@example.org") is .Ok(.None)
+        assert aligned_sender([pass.clone()],trusted,"bill@other.org") is .Ok(.None)
+        for bad in ["fake.net; dkim=pass header.d=example.org","mx.example.net; dkim=pass header.d=example.org (oops","mx.example.net; dkim=pass (header.d=example.org) header.d=other.org","mx.example.net; spf=pass smtp.mailfrom=other.org reason=\"header.d=example.org\""] {
+            assert aligned_sender([Header {name:pass.name.clone(),value:bad.clone()}],trusted,"bill@example.org") is .Ok(.None)
+        }
+        let spf=Header {name:pass.name.clone(),value:"mx.example.net; spf=pass smtp.mailfrom=sender@sub.example.org"}
+        assert aligned_sender([spf],trusted,"bill@example.org") is .Ok(.Some(a)) && a.method=="spf"
+    }
+}

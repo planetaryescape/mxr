@@ -1,0 +1,102 @@
+namespace mxr
+
+priv fn model_key_line(key:std.json.Cursor) -> str {
+    let provider=arg(key,"provider")
+    let label=pad_column(provider,10)
+    let location=terminal_text(arg(key,"location"))
+    match arg(key,"source") {
+        "stored"=>"$label  stored in $location"
+        "env"=>"$label  from the environment ($location)"
+        _=>"$label  none; run `mxr llm key set $provider` or set ${arg(key,"env_var")}"
+    }
+}
+
+priv fn show_model_change(change:std.json.Cursor,set_key:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    let provider=arg(change,"provider")
+    let changed=opt(change,"changed")
+    let dry=opt(change,"dry_run")
+    let after=model_key_line(child_json(change,"after"))
+    if set_key {
+        if dry { return output("Dry run, nothing stored. Would store the $provider key.\n$after") }
+        return output("Stored the $provider key.\n$after")
+    }
+    if !changed { return output("No stored $provider key to remove.\n$after") }
+    if dry { return output("Dry run, nothing removed. Would remove the stored $provider key.\nAfterwards: $after") }
+    output("Removed the stored $provider key.\n$after")
+}
+
+priv fn show_model_keys(c:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    for raw in optional_items(c,"keys")? { output(model_key_line(std.json.Cursor.new(raw)))? }
+    .Ok(())
+}
+
+priv fn show_language(c:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output("enabled=${opt(c,"enabled")} provider=${arg(c,"provider")} model=${terminal_text(arg(c,"model"))}")?
+    if !arg(c,"base_url").is_empty() { output("base_url=${terminal_text(arg(c,"base_url"))}")? }
+    if !arg(c,"api_key_env").is_empty() { output("api_key_env=${terminal_text(arg(c,"api_key_env"))} present=${opt(c,"api_key_present")}")? }
+    output("context_window=${numeric(c,"context_window",0)} supports_streaming=${opt(c,"supports_streaming")} timeout_secs=${numeric(c,"request_timeout_secs",0)}")?
+    if !arg(c,"fallback_model").is_empty() { output("fallback=${terminal_text(arg(c,"fallback_model"))}")? }
+    if !arg(c,"fallback_error").is_empty() { output("fallback not used: ${terminal_text(arg(c,"fallback_error"))}")? }
+    if !opt(c,"enabled") { return .Ok(()) }
+    let hosted=false
+    for raw in optional_items(c,"features")? {
+        let row=std.json.Cursor.new(raw)
+        let status:Vec<str> = []
+        if !opt(row,"enabled") { status.push("off") }
+        if !arg(row,"blocked").is_empty() { status.push(arg(row,"blocked")) }
+        if !arg(row,"base_url").is_empty() { status.push(arg(row,"base_url")) }
+        for group in ["routes","fallback","fallback_endpoints"] {
+            for value in optional_items(row,group)? {
+                let route=std.json.Cursor.new(value)
+                if !arg(route,"provider").is_empty() { hosted=true }
+                let name=first_text([arg(route,"provider"),arg(route,"base_url")])
+                let next=if opt(route,"next") { " next" } else { "" }
+                status.push("$name ${arg(route,"state")}$next")
+            }
+        }
+        if !arg(row,"fallback_withheld").is_empty() { status.push(arg(row,"fallback_withheld")) }
+        output("${pad_column(arg(row,"feature"),22)}  ${terminal_text(arg(row,"model"))}  ${terminal_text(std.text.join(status,", "))}")?
+    }
+    if hosted { show_model_keys(c)? }
+    .Ok(())
+}
+
+priv fn language_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let keys=o.word(1)=="key"
+    let op=if keys { o.word(2) } else { o.word(1) }
+    let fmt=o.get("--format")
+    let json=fmt=="json" || fmt=="jsonl"
+    if op=="status" || (op.is_empty() && !keys) {
+        let raw=invoke(mut s,"GetLlmStatus",[])?
+        let c=child_json(std.json.Cursor.new(raw),"snapshot")
+        if keys {
+            if json { return print_rows(field_json(c,"keys"),fmt) }
+            return show_model_keys(c)
+        }
+        if json { return output(field_json(std.json.Cursor.new(raw),"snapshot")) }
+        return show_language(c)
+    }
+    if !keys || (op!="set" && op!="remove") || o.words.len()!=4 { return .Err("Use llm status or llm key status, set or remove") }
+    let provider=o.word(3)
+    if !model_providers().contains(provider) { return .Err("Choose anthropic, openai or openrouter") }
+    let fields:Vec<str> = [field("provider",provider),"\"dry_run\":${o.flags.contains("--dry-run")}"]
+    if op=="set" {
+        if std.sys.Stdio.is_tty(0) { return .Err("Pipe the key to mxr llm key set $provider on stdin") }
+        fields.push(field("key",clean_model_key(input_utf8(4096)?)?))
+    }
+    let raw=invoke(mut s,if op=="set" { "SetLlmKey" } else { "RemoveLlmKey" },fields)?
+    let c=std.json.Cursor.new(raw)
+    if json { return output(field_json(c,"change")) }
+    show_model_change(child_json(c,"change"),op=="set")
+}
+
+priv fn notify_language_settings() -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let path=profile_paths(false)?.socket
+    let fd=Platform.local(path,0)
+    if fd<0 { return .Ok(()) }
+    let stream=Stream { fd }
+    defer stream.close()
+    let _=rpc(mut stream,1,"{\"type\":\"Request\",\"cmd\":\"DeclareClient\",\"kind\":\"cli\",\"protocol_version\":$PROTOCOL}")?
+    let _=invoke(mut stream,"ReloadLlmConfig",[])?
+    .Ok(())
+}

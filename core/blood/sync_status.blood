@@ -1,0 +1,136 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct SyncHistory {
+    attempted: i64 = 0
+    success: i64 = 0
+    retry: i64 = 0
+    failures: u64 = 0
+    category: str = ""
+    error: str = ""
+    count: u64 = 0
+}
+
+priv fn history(db: Store,id: str) -> Result<SyncHistory,str> needs { Platform } {
+    let raw = db.get("history:$id")?
+    if raw.is_empty() { return .Ok(SyncHistory {}) }
+    let saved = std.json.decode<SyncHistory>(raw) ?? return .Err("Invalid sync history")
+    .Ok(move saved)
+}
+
+priv fn stamp_json(stamp: i64) -> str needs { Platform } {
+    if stamp <= 0 { return "null" }
+    quote(format_date(stamp,0))
+}
+
+priv fn sync_failure(reason: str) -> (str,str) {
+    let detail = lower(reason)
+    if detail.contains("rate limit") || detail.contains("http 429") { return ("rate_limit","Provider rate limited sync") }
+    if detail.contains("auth") || detail.contains("credentials") || detail.contains("password") || detail.contains("unauthorized") { return ("auth","The account needs authentication") }
+    if detail.contains("socket") || detail.contains("connect") || detail.contains("timed out") || detail.contains("peer") { return ("network","Cannot reach provider") }
+    if detail.contains("sqlite") || detail.contains("database") { return ("store_index","Local store error") }
+    ("protocol","Provider could not complete sync")
+}
+
+priv fn sync_status(e: Engine, a: Account) -> Result<str,str> needs { Platform } {
+    let h = history(e.db,a.id)?
+    let busy = e.pending_sync.contains(a.id)
+    let cursor = e.db.get("cursor:${a.id}")?
+    let summary = if h.success > 0 { "synced" } else if cursor.is_empty() { "initial" } else { "backfill" }
+    let healthy = h.success > 0 && h.failures == 0
+    .Ok(object([field("account_id",a.id),field("account_name",a.name),
+        "\"last_attempt_at\":${stamp_json(h.attempted)}","\"last_success_at\":${stamp_json(h.success)}",
+        "\"last_error\":${optional_string(h.error)}","\"failure_class\":${optional_string(h.category)}",
+        "\"consecutive_failures\":${h.failures}","\"backoff_until\":${stamp_json(h.retry)}",
+        "\"sync_in_progress\":$busy",field("current_cursor_summary",summary),
+        "\"last_synced_count\":${h.count}","\"healthy\":$healthy","\"progress\":null"]))
+}
+
+priv fn sync_states(e: Engine) -> Result<str,str> needs { Platform } {
+    let statuses: Vec<str> = []
+    for a in e.cfg.accounts { statuses.push(sync_status(e,a)?) }
+    .Ok(array(statuses))
+}
+
+priv fn track_sync(mut e: Engine, i: u64) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let id = e.cfg.accounts[i].id.clone()
+    let h = history(e.db,id)?
+    h.attempted = Platform.seconds()
+    let sid=begin_sync(e.db,id,h.attempted)?
+    let row = e.db.one("SELECT coalesce(max(rowid),0) FROM messages",[])? ?? "0"
+    e.db.set("history:$id",std.json.encode(h))?
+    if sync_provider(mut e,i) is .Err(why) {
+        let (kind,message) = sync_failure(why)
+        h.category = move kind
+        h.error = move message
+        h.failures += 1
+        let delay: i64 = 15
+        for _ in 0..std.num.min(h.failures,7u64) { delay *= 2 }
+        if h.category == "rate_limit" { delay = std.num.parse_i64(why.split_whitespace().get_cloned(4) ?? "") ?? 60 }
+        h.retry = Platform.seconds()+std.num.min(std.num.max(1i64,delay),86400i64)
+        e.db.set("history:$id",std.json.encode(h))?
+        if end_sync(e.db,sid,id,h) is .Err { e.history_errors+=1 }
+        publish(mut e.journal,"SyncError","${field("account_id",id)},${field("error",h.error)}")
+        return .Err(move why)
+    }
+    let params: Vec<str> = [id.clone(),row.clone()]
+    let count = number(e.db.one("SELECT count(*) FROM messages WHERE account=? AND rowid>?",params.clone())? ?? "0")
+    let completed = SyncHistory { attempted:h.attempted,success:Platform.seconds(), count }
+    e.db.exec("INSERT OR IGNORE INTO synced_accounts VALUES(?)",[id.clone()])?
+    e.db.set("history:$id",std.json.encode(completed))?
+    if end_sync(e.db,sid,id,completed) is .Err { e.history_errors+=1 }
+    if count > 0 {
+        e.applying_rules=true
+        let result=process_rules(mut e,id,row)
+        e.applying_rules=false
+        if result is .Err {
+            if diagnostic(e.db,Diagnostic {category:"rule",level:"error",account:id.clone(),summary:"Could not evaluate rules during sync"}) is .Err { e.history_errors+=1 }
+        }
+        let fresh = e.db.envelopes("SELECT envelope FROM messages WHERE account=? AND rowid>? ORDER BY date DESC,id LIMIT 10",params.clone())?
+        if h.success > 0 {
+            e.db.exec("INSERT OR IGNORE INTO arrivals(id,received) SELECT id,? FROM messages WHERE account=? AND rowid>?",["${completed.success}",id.clone(),row.clone()])?
+            publish(mut e.journal,"NewMessages","\"envelopes\":${wire_envelopes(fresh)},\"total\":$count")
+        }
+        publish(mut e.journal,"MailChanged","")
+    }
+    e.reading_due=true
+    publish(mut e.journal,"SyncCompleted","${field("account_id",id)},\"messages_synced\":$count")
+    .Ok(())
+}
+
+priv fn sync_request(mut e: Engine, req: std.json.Cursor, selected: str,source:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let cmd = arg(req,"cmd")
+    if cmd == "GetSyncStatus" {
+        let i = e.cfg.index(selected)?
+        return .Ok(payload("SyncStatus","sync",sync_status(e,e.cfg.accounts[i])?))
+    }
+    if cmd == "SyncNow" {
+        let i = e.cfg.index(selected)?
+        if opt(req,"background") {
+            let _ = e.pending_sync.insert(e.cfg.accounts[i].id.clone())
+        } else { sync_one(mut e,i)? }
+        return .Ok(data("Ack",""))
+    }
+    let rows: Vec<str> = []
+    for i in 0..e.cfg.accounts.len() {
+        let id = e.cfg.accounts[i].id.clone()
+        if !selected.is_empty() && selected != id { continue }
+        if scoped_source(source) {
+            let profile=e.cfg.access.profiles.lookup(source) ?? return .Err("Missing client profile")
+            if !account_granted(e,profile,id) { continue }
+        }
+        let values: Vec<str> = [field("account_id",id),field("account_name",e.cfg.accounts[i].name)]
+        if cmd == "PreviewSyncAll" {
+            values.push("\"provider_available\":true")
+        } else if opt(req,"wait") {
+            sync_one(mut e,i)?
+            values.push(field("result","started"))
+        } else {
+            let inserted = e.pending_sync.insert(id.clone())
+            values.push(field("result",if inserted { "started" } else { "joined" }))
+        }
+        rows.push(object(values))
+    }
+    if cmd == "PreviewSyncAll" { return .Ok(payload("SyncPlan","targets",array(rows))) }
+    .Ok(payload("SyncBatch","results",array(rows)))
+}

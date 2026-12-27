@@ -1,0 +1,245 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct JobCounts {
+    account_id:str
+    account_name:str
+    succeeded:u64=0
+    skipped:u64=0
+    failed:u64=0
+    error:Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct Job {
+    id: str
+    token: str
+    change: Change
+    selection: Option<Selection> = .None
+    action_json: str = "null"
+    status: str = "queued"
+    total: u64
+    started: i64
+    finished: i64 = 0
+    done: u64 = 0
+    skipped: u64 = 0
+    failed: u64 = 0
+    error: str = ""
+    undo_ids: Vec<str> = []
+    failures: Vec<str> = []
+    paused: i64 = 0
+    accounts:Vec<JobCounts> = []
+}
+
+priv fn job_name(c: Change) -> str {
+    match c.action {
+        "read-archive" => "mutation.read_and_archive"
+        "read" | "unread" => "mutation.set_read"
+        "star" | "unstar" => "mutation.star"
+        "label" | "unlabel" | "labels" => "mutation.modify_labels"
+        _ => "mutation.${c.action}"
+    }
+}
+
+priv fn job_data(j: Job, detail: bool) -> str {
+    let undo = if detail { std.json.encode(j.undo_ids) } else { "[]" }
+    let failures = if detail { array(j.failures) } else { "[]" }
+    let success = j.done - j.failed - j.skipped
+    let stats: Vec<str> = ["\"succeeded\":$success","\"skipped\":${j.skipped}","\"failed\":${j.failed}"]
+    let progress = object(["\"total\":${j.total}","\"completed\":${j.done}",std.text.join(stats,",")])
+    let fields:Vec<str> = [field("job_id",j.id),field("kind",job_name(j.change)),field("status",j.status),"\"progress\":$progress","\"undo_ids\":$undo","\"started_at\":${j.started*1000}"]
+    add_text(mut fields,"error",j.error)
+    if j.finished!=0 {
+        let outcome:Vec<str> = ["\"requested\":${j.total}","\"accounts\":${std.json.encode(j.accounts)}",std.text.join(stats,",")]
+        if j.undo_ids.len()==1 { outcome.push(field("mutation_id",j.undo_ids[0])) }
+        fields.push("\"result\":${object(outcome)}")
+        fields.push("\"finished_at\":${j.finished*1000}")
+    }
+    if j.paused!=0 { fields.push("\"paused_until\":${j.paused*1000}") }
+    if !j.undo_ids.is_empty() { fields.push("\"undo_id_count\":${j.undo_ids.len()}") }
+    if j.failed>0 { fields.push("\"failure_count\":${j.failed}") }
+    if detail && !j.failures.is_empty() { fields.push("\"failures\":$failures") }
+    if j.selection is .Some { fields.push("\"selection\":${std.json.encode(j.selection)}"); fields.push("\"action\":${j.action_json}") }
+    object(fields)
+}
+
+priv fn job_schema(db: Store) -> Result<(),str> needs { Platform } {
+    selection_schema(db)?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS sweep_previews(token TEXT PRIMARY KEY,scope TEXT NOT NULL,ids TEXT NOT NULL,created INTEGER NOT NULL)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS sweep_guards(job TEXT PRIMARY KEY,scope TEXT NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,entry TEXT NOT NULL,active INTEGER NOT NULL,started INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS active_jobs ON jobs(active,started)",[])?
+    let now = Platform.seconds()
+    db.exec("UPDATE jobs SET active=0,entry=json_set(entry,'$.status','failed','$.finished',$now,'$.error','Interrupted by daemon restart') WHERE active=1",[])?
+    db.exec("DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE active=0 ORDER BY started DESC,rowid DESC LIMIT -1 OFFSET 200)",[])
+}
+
+priv fn load_job(db: Store, id: str) -> Result<Option<Job>,str> needs { Platform } {
+    let raw = db.one("SELECT entry FROM jobs WHERE id=?",[id.clone()])? ?? return .Ok(.None)
+    let j = std.json.decode<Job>(raw) ?? return .Err("Invalid job state")
+    .Ok(.Some(move j))
+}
+
+priv fn enqueue_job(db: Store, job: Job, ids: Vec<str>) -> Result<(),str> needs { Platform } {
+    if job.selection is .None {
+        db.exec("INSERT INTO previews(token,action,expires,queued,total) VALUES(?,'',0,1,?)",[job.token.clone(),"${job.total}"])?
+        db.exec("INSERT INTO selections(token,position,message) SELECT ?,key+1,value FROM json_each(?)",[job.token.clone(),std.json.encode(ids)])?
+    } else { db.exec("UPDATE previews SET queued=1 WHERE token=?",[job.token.clone()])? }
+    db.exec("INSERT INTO jobs(id,entry,active,started) VALUES(?,?,1,?)",[job.id.clone(),std.json.encode(job),"${job.started}"])
+}
+
+priv fn submitted_job(e: Engine, req: std.json.Cursor, account: str) -> Result<Job,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if arg(req,"client_correlation_id").len() > 128 { return .Err("Correlation ID is too long") }
+    let now = Platform.seconds()
+    let ids: Vec<str> = []
+    let job = if arg(req,"cmd") == "StartSelectionJob" {
+        let (s,c) = selection_details(e,req)?
+        let id = arg(req,"job_id")
+        let _ = std.Uuid.parse(id) ?? return .Err("Invalid job ID")
+        if load_job(e.db,id)? is .Some(old) {
+            if old.change != c || old.selection != .Some(s.clone()) { return .Err("The job ID belongs to a different selection") }
+            return .Ok(move old)
+        }
+        let token = arg(req,"preview_token")
+        let key = selection_key(s,c)?
+        let count = e.db.one("SELECT total FROM previews WHERE token=? AND action=? AND expires>? AND queued=0",[token.clone(),move key,"$now"])? ?? return .Err("Preview is missing, expired, used or differs from the selection")
+        Job { id: move id,token: move token,change: move c,selection: .Some(move s),total:number(count),started:now,action_json:field_json(req,"mutation") }
+    } else {
+        let unique: Set<str> = Set.new()
+        let c = mutation_change(req)?
+        for key in selected_ids(e,req,account)? {
+            if !unique.insert(key.clone()) { continue }
+            let message = e.db.message(key)?
+            if !account.is_empty() && message.account_id != account { return .Err("Message outside account scope") }
+            let _ = changed(e,message,c,e.db.folders(message.account_id)?)?
+            ids.push(key.clone())
+        }
+        if ids.is_empty() { return .Err("Choose at least one message") }
+        Job { id:new_id()?,token:new_id()?,change:move c,total:ids.len(),started:now }
+    }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(enqueue_job(e.db,job,ids))?
+    .Ok(move job)
+}
+
+priv fn jobs(mut e: Engine, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    match arg(req,"cmd") {
+        "GetJob" => {
+            let j = load_job(e.db,arg(req,"job_id"))? ?? return .Err("Job not found")
+            .Ok(payload("Job","job",job_data(j,true)))
+        }
+        "ListJobs" => {
+            let rows: Vec<str> = []
+            for entry in e.db.query("SELECT entry FROM jobs ORDER BY started DESC,rowid DESC LIMIT 200",[])? {
+                let j = std.json.decode<Job>(entry) ?? return .Err("Invalid job record")
+                rows.push(job_data(j,false))
+            }
+            .Ok(payload("Jobs","jobs",array(rows)))
+        }
+        "PreviewSelection" => preview_selection(e,req)
+        _ => {
+            if opt(req,"dry_run") { return .Err("Preview a selection before starting a job") }
+            let j = submitted_job(e,req,account)?
+            e.job_pending=true
+            .Ok(payload("JobStarted","job",job_data(j,true)))
+        }
+    }
+}
+
+priv fn finish_chunk(db: Store,j: Job) -> Result<(),str> needs { Platform } {
+    let active = if j.finished > 0 { "0" } else { "1" }
+    db.exec("UPDATE jobs SET entry=?,active=? WHERE id=?",[std.json.encode(j),move active,j.id.clone()])?
+    if j.finished > 0 {
+        db.exec("DELETE FROM previews WHERE token=?",[j.token.clone()])?
+        db.exec("DELETE FROM sweep_guards WHERE job=?",[j.id.clone()])?
+    }
+    .Ok(())
+}
+
+priv fn tick_job(mut e: Engine) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env,std.sys.Process } {
+    let now = Platform.seconds()
+    if !e.job_pending && (e.resume_jobs == 0 || now < e.resume_jobs) { return .Ok(()) }
+    e.resume_jobs = 0
+    let row = e.db.one("SELECT entry FROM jobs WHERE active=1 ORDER BY json_extract(entry,'$.paused'),started,rowid LIMIT 1",[])?
+    let .Some(raw) = move row else { e.job_pending=false; return .Ok(()) }
+    let j = std.json.decode<Job>(raw) ?? return .Err("Invalid job in queue")
+    if now < j.paused { e.resume_jobs = j.paused; e.job_pending=false; return .Ok(()) }
+    e.job_pending=true
+    j.status = "running"
+    j.paused = 0
+    let ids = e.db.query("SELECT message FROM selections WHERE token=? AND position>? ORDER BY position LIMIT 100",[j.token.clone(),"${j.done}"])?
+    if ids.is_empty() && j.done < j.total { j.error="Missing selection"; j.status="failed"; j.finished=now }
+    let guard=e.db.one("SELECT scope FROM sweep_guards WHERE job=?",[j.id.clone()])?
+    let allowed:Set<str> = Set.new()
+    if guard is .Some(scope) {
+        let batch=eligible_sweep(mut e,scope,std.json.encode(ids))?
+        for item in batch { let _=allowed.insert(item.clone()) }
+    }
+    let undo_start=j.undo_ids.len()
+    for id in ids {
+        let account=e.db.one("SELECT account FROM messages WHERE id=?",[id.clone()])? ?? ""
+        if guard is .Some && !allowed.contains(id) { job_tally(e.cfg,mut j,account,"skipped","")?; j.skipped+=1; j.done+=1; continue }
+        if Platform.stopped() != 0 { break }
+        match apply_change(mut e,"",[id.clone()],j.change,false,if j.selection is .Some { 0 } else { 900 }) {
+            .Ok(result) => {
+                job_tally(e.cfg,mut j,account,"succeeded","")?
+                let msg = std.json.Cursor.new(result)
+                if (msg.opt_field("result") ?? return .Err("Missing result")) is .Some(data) {
+                    let undo_id = arg(data,"mutation_id")
+                    if !undo_id.is_empty() { j.undo_ids.push(move undo_id) }
+                }
+            }
+            .Err(error) => {
+                if lower(error).contains("rate limit") { j.paused=now+60; break }
+                job_tally(e.cfg,mut j,account,"failed",error)?
+                j.failed+=1
+                if j.failures.len() < 50 { j.failures.push(object([field("message_id",id),field("error",first_chars(clean(error),256))])) }
+            }
+        }
+        j.done+=1
+    }
+    if j.done == j.total {
+        j.finished=Platform.seconds()
+        if j.failed > 0 { j.error="${j.failed} changes failed"; j.status="failed" }
+        else { j.status="succeeded" }
+    }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(commit_job_chunk(e.db,mut j,undo_start))?
+    .Ok(())
+}
+
+priv fn job_tally(cfg:Config,mut j:Job,account:str,status:str,error:str) -> Result<(),str> {
+    if account.is_empty() { return .Ok(()) }
+    let index=j.accounts.len()
+    for i in 0..j.accounts.len() {
+        if j.accounts[i].account_id==account { index=i; break }
+    }
+    if index==j.accounts.len() {
+        let name=cfg.accounts[cfg.index(account)?].name.clone()
+        j.accounts.push(JobCounts { account_id:account.clone(),account_name:move name })
+    }
+    match status {
+        "failed" => {
+            j.accounts[index].failed+=1
+            j.accounts[index].error=.Some(first_chars(clean(error),256))
+        }
+        "skipped" => { j.accounts[index].skipped+=1 }
+        _ => { j.accounts[index].succeeded+=1 }
+    }
+    .Ok(())
+}
+
+priv fn commit_job_chunk(db:Store,mut j:Job,start:u64) -> Result<(),str> needs { Platform } {
+    if j.undo_ids.len()>start+1 {
+        let ids:Vec<str> = []
+        for i in start..j.undo_ids.len() { ids.push(j.undo_ids[i].clone()) }
+        let batch=std.json.encode(ids)
+        db.exec("UPDATE undo SET items=(SELECT json_group_array(json(p.value) ORDER BY q.key,p.key) FROM json_each(?1) q JOIN undo u ON u.id=q.value JOIN json_each(u.items) p) WHERE id=?2",[batch.clone(),ids[0].clone()])?
+        db.exec("DELETE FROM undo WHERE id IN (SELECT value FROM json_each(?) WHERE key>0)",[move batch])?
+        j.undo_ids.truncate(start+1)
+    }
+    if !j.undo_ids.is_empty() {
+        db.exec("UPDATE undo SET expires=unixepoch()+900 WHERE id IN (SELECT value FROM json_each(?))",[std.json.encode(j.undo_ids)])?
+    }
+    finish_chunk(db,j)
+}

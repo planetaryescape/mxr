@@ -1,0 +1,119 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct SharedTask {
+    title:str
+    due:Option<str> = .None
+    scheduled:Option<str> = .None
+    completed:bool=false
+}
+
+@derive(std.Json)
+priv struct MicrosoftPayload {
+    fields:SharedTask
+    notes:str
+}
+
+@derive(std.Json)
+priv struct TaskLink {
+    todo_id:str
+    task_id:str=""
+    operation_id:str=""
+    sent:MicrosoftPayload
+    baseline:Option<SharedTask> = .None
+    uncertain:Option<SharedTask> = .None
+    error:str=""
+}
+
+@derive(std.Json)
+priv struct SyncResult {
+    todo_id:str
+    state:str="paused"
+    summary:str="This handoff needs review before synchronization can resume."
+    mixer:Option<SharedTask> = .None
+    microsoft:Option<SharedTask> = .None
+    merged:Option<SharedTask> = .None
+}
+
+priv fn shared_day(raw:str) -> Result<Option<str>,str> needs { Platform } {
+    if raw.is_empty() { return .Ok(.None) }
+    .Ok(.Some(format_date(local_time(datetime_seconds(raw)?)?,11)))
+}
+
+priv fn shared_task(t:Todo) -> Result<SharedTask,str> needs { Platform } {
+    .Ok(SharedTask { title:t.title.clone(),due:shared_day(t.due_at)?,scheduled:shared_day(t.scheduled_for)?,completed:t.state!="open" })
+}
+
+priv fn microsoft_payload(t:Todo) -> Result<MicrosoftPayload,str> needs { Platform } {
+    let notes="From Mixer\n${t.reason}\n\nMixer to-do: ${t.id}"
+    if !t.counterparty.is_empty() { notes.push("\nFor: ${t.counterparty}") }
+    if !t.source_message_id.is_empty() { notes.push("\nSource email ID: ${t.source_message_id}") }
+    if !t.action_url.is_empty() { notes.push("\nLink from the email (not verified): ${t.action_url}") }
+    .Ok(MicrosoftPayload {fields:shared_task(t)?,notes:move notes})
+}
+
+priv fn merge_value<T:Eq + std.Clone>(name:str,base:T,local:T,peer:T,mut conflicts:Vec<str>) -> T {
+    if local==peer || peer==base { return local.clone() }
+    if local==base { return peer.clone() }
+    conflicts.push(name.clone())
+    local.clone()
+}
+
+priv fn merge_tasks(base:SharedTask,local:SharedTask,peer:SharedTask) -> Result<SharedTask,str> {
+    let conflicts:Vec<str> = []
+    let title=merge_value("title",base.title,local.title,peer.title,mut conflicts)
+    let due=merge_value("due date",base.due,local.due,peer.due,mut conflicts)
+    let scheduled=merge_value("schedule",base.scheduled,local.scheduled,peer.scheduled,mut conflicts)
+    let completed=merge_value("completion",base.completed,local.completed,peer.completed,mut conflicts)
+    if !conflicts.is_empty() { return .Err(std.text.join(conflicts,", ")) }
+    .Ok(SharedTask {title:move title,due:move due,scheduled:move scheduled,completed})
+}
+
+priv fn microsoft_midnight(day:str) -> Result<i64,str> needs { Platform } {
+    if day.len()!=10 { return .Err(MICROSOFT_INVALID) }
+    let stamp=datetime_seconds("${day}T00:00:00Z")?
+    if format_date(stamp,11)!=day { return .Err(MICROSOFT_INVALID) }
+    .Ok(stamp)
+}
+
+priv fn microsoft_time(day:Option<str>,offset:i64) -> Result<str,str> needs { Platform } {
+    let raw=day ?? return .Ok("")
+    let at=local_candidate("",microsoft_midnight(raw)?+offset)?
+    .Ok(format_date(at.at,0))
+}
+
+priv fn edit_linked(mut t:Todo,local:SharedTask,desired:SharedTask,morning:i64) -> Result<(),str> needs { Platform } {
+    if local.due!=desired.due {
+        t.due_at=microsoft_time(desired.due,86399)?
+        t.due_words=""
+        set_todo_field(mut t,"due_at","user","you set it",true)
+        retime_todo(mut t,morning)?
+    }
+    if local.title!=desired.title {
+        if desired.title.trim().is_empty() || desired.title.len()>32768 { return .Err("Microsoft task title is empty or too long; neither version was overwritten.") }
+        t.title=desired.title.clone()
+        set_todo_field(mut t,"title","user","you changed it in Microsoft To Do",true)
+    }
+    if local.scheduled!=desired.scheduled {
+        t.scheduled_for=microsoft_time(desired.scheduled,morning*3600)?
+        set_todo_field(mut t,"scheduled_for","user","you scheduled it in Microsoft To Do",true)
+    }
+    t.updated_at=format_date(Platform.seconds(),0)
+    t.user_touched=true
+    if local.completed!=desired.completed {
+        let at=t.updated_at.clone()
+        let _=change_todo_state(mut t,if desired.completed { "done" } else { "undo" },at)
+        t.dismissed_at=""
+        t.expired_at=""
+    }
+    .Ok(())
+}
+
+test "task linking merges independent edits and leaves simultaneous changes unresolved" {
+    let base=SharedTask {title:"Pay invoice"}
+    let here=SharedTask {title:"Pay balance"}
+    let there=SharedTask {title:"Pay invoice",due:.Some("2027-01-29"),completed:true}
+    assert merge_tasks(base,here,there) is .Ok(merged) && merged.title==here.title && merged.due==there.due && merged.completed
+    there.title="Pay in full"
+    assert merge_tasks(base,here,there) is .Err("title")
+}

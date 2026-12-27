@@ -1,0 +1,87 @@
+namespace mxr
+
+priv struct Mirror {
+    items:u64=0
+    added:u64=0
+    removed:u64=0
+    forgotten:u64=0
+    failed:Vec<str> = []
+}
+
+priv fn mirror_marks(db:Store,key:str,view:str,remote:Vec<str>,mut counts:Mirror) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let n=newsletter(db,key)?
+    let seen:Set<str> = Set.new()
+    let now=Platform.seconds()
+    for raw in remote {
+        let h=std.json.Cursor.new(raw)
+        let origin=arg(h,"id")
+        if !seen.insert(origin.clone()) { return .Err("Marginalia returned the same highlight twice") }
+        let text=arg(h,"text")
+        let p=field_json(h,"paragraphIndex")
+        let args:Vec<str> = [key.clone(),origin.clone()]
+        if db.one("SELECT id FROM remote_highlights WHERE item=? AND origin_id=?",args)? is .Some(id) {
+            db.exec("UPDATE highlights SET contents=json_patch(contents,json_object('quote',?1,'paragraph',json(?2))) WHERE id=?3",[text.clone(),move p,id.clone()])?
+        } else {
+            let at=(h.i64_or("createdAt",0) ?? 0)/1000
+            let created=if at< -62135596800 || at>LAST_SECOND { now } else { at }
+            let id=new_id()?
+            insert_highlight(db,highlight_content(n,id,"marginalia",view,text,"",p,created))?
+            db.exec("INSERT INTO remote_highlights(id,item,origin_id) VALUES(?,?,?)",[move id,key.clone(),move origin])?
+            counts.added+=1
+        }
+    }
+    db.exec("DELETE FROM highlights WHERE id IN (SELECT id FROM remote_highlights WHERE item=? AND origin_id NOT IN (SELECT value FROM json_each(?)))",[key.clone(),std.json.encode(seen.items())])?
+    counts.removed+=db.scalar("SELECT changes()",[])?
+    db.exec("UPDATE marginalia SET details=json_set(details,'$.highlights_synced_at',?),article=json_set(article,'$.attempt',unixepoch()) WHERE item=?",[format_date(now,0),key.clone()])?
+    counts.items+=1
+    .Ok(())
+}
+
+priv fn mirror_list(db:Store,c:Marginalia,key:str,background:bool) -> Result<Vec<str>,str> needs { Platform } {
+    let select="SELECT json_object('key',item,'view',json_extract(article,'$.view'),'id',json_extract(details,'$.article_id')) FROM marginalia WHERE host=?1"
+    if !key.is_empty() {
+        let _=newsletter_key(key)?
+        let row=db.one("$select AND item=?2",[c.base.clone(),key.clone()])? ?? return .Err("$key hasn't been sent to Marginalia, so it has no highlights there")
+        return .Ok([move row])
+    }
+    let due=if background { " AND unixepoch(json_extract(details,'$.sent_at'))>=unixepoch()-5184000 AND json_extract(article,'$.attempt')<unixepoch()-1800" } else { "" }
+    let limit=if background { 20u64 } else { 500u64 }
+    db.query("$select$due ORDER BY coalesce(unixepoch(json_extract(details,'$.highlights_synced_at')),0),json_extract(details,'$.sent_at'),item LIMIT $limit",[c.base.clone()])
+}
+
+priv fn mirror_all(db:Store,c:Marginalia,key:str,background:bool,directory:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let lock=Platform.lock(std.path.join(directory,"marginalia.lock"))
+    if lock<0 { return .Err("A Marginalia sync is already in progress") }
+    defer Platform.close(lock,0)
+    let rows=mirror_list(db,c,key,background)?
+    let counts=Mirror {}
+    for raw in rows {
+        if background && Platform.stopped()!=0 { break }
+        let row=std.json.Cursor.new(raw)
+        let item=arg(row,"key")
+        let view=arg(row,"view")
+        let id=arg(row,"id")
+        let result=marginalia_marks(c,id)
+        let check=db.one("SELECT item FROM marginalia WHERE item=? AND host=? AND json_extract(details,'$.article_id')=?",[item.clone(),c.base.clone(),id.clone()])?
+        if check is .None { continue }
+        match result {
+            .Ok(highlights)=>{
+                db.exec("BEGIN IMMEDIATE",[])?
+                db.finish(mirror_marks(db,item,view,highlights,mut counts))?
+            }
+            .Err(reason)=>{
+                if reason==MARGINALIA_GONE {
+                    db.exec("DELETE FROM marginalia WHERE item=?",[item.clone()])?
+                    counts.forgotten+=1
+                } else {
+                    db.exec("UPDATE marginalia SET article=json_set(article,'$.attempt',unixepoch()) WHERE item=?",[item.clone()])?
+                    counts.failed.push(object([field("item_key",item),field("error",reason)]))
+                    if reason==MARGINALIA_AUTH || reason==MARGINALIA_RATE { break }
+                }
+            }
+        }
+    }
+    let fields:Vec<str> = ["\"items\":${counts.items}","\"added\":${counts.added}","\"removed\":${counts.removed}","\"forgotten\":${counts.forgotten}"]
+    if !counts.failed.is_empty() { fields.push("\"failed\":${array(counts.failed)}") }
+    .Ok(payload("MarginaliaSync","sync",object(fields)))
+}

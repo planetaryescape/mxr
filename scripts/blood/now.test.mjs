@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fixture } from "./daemon.mjs";
+
+test("Now counts people and tasks once and the rail follows a dismissal", async t => {
+  const d = await fixture(110, new Date(Date.now() - 60000));
+  t.after(d.stop);
+  await d.request("GetDesk", { lane_limit: 10 });
+  const { now } = await d.request("GetNow");
+  const { rail } = await d.request("GetRail");
+  const entry = id => rail.entries.find(e => e.id === id);
+  assert.deepEqual(rail.entries.map(x => x.id), ["now", "messages", "todo", "updates", "reading", "archive", "inbox"]);
+  assert.equal(entry("now").badge, now.people.total + now.due_soon.total);
+  assert.equal(entry("messages").count, now.people.total);
+  assert.equal(entry("todo").count, now.due_soon.total);
+  assert.equal(now.people.rows.length, 3);
+  assert.equal(now.people.total, 4);
+  assert.equal(now.people.split.write_with + now.people.split.others, now.people.total);
+  assert(now.people.more_line.includes("1 more"));
+  assert(now.people.rows.every(p => p.why));
+  assert.equal(now.unaccounted.inbox_unread_total, 35);
+  assert.equal(now.unaccounted.sample_subjects.length, Math.min(3, now.unaccounted.unread_count));
+  assert.equal(now.item_count, now.people.rows.length + now.due_soon.todos.length + Number(!!now.updates) + Number(!!now.reading));
+  assert.deepEqual((await d.cli("modes", "rail")).entries, rail.entries);
+  assert.equal((await d.cli("now")).headline, now.headline);
+  const lines = (await d.text("now", "--format", "jsonl")).trim().split("\n").map(s => JSON.parse(s));
+  assert.equal(lines.length, now.item_count);
+  assert.equal(lines.filter(i => i.section === "people").length, 3);
+  const thread_ids = [now.people.rows[0].row.thread_id];
+  await d.request("DismissDeskThreads", { thread_ids, dry_run: false });
+  const next = (await d.request("GetNow")).now;
+  assert.equal(next.people.total, 3);
+  assert(!next.people.rows.some(r => thread_ids.includes(r.row.thread_id)));
+  const updated = (await d.request("GetRail")).rail;
+  assert.equal(updated.entries[0].badge, next.people.total + next.due_soon.total);
+});

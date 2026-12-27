@@ -1,0 +1,127 @@
+namespace mxr
+
+priv fn rule_list(db:Store) -> Result<Vec<str>,str> needs { Platform } {
+    db.query("SELECT entry FROM named WHERE collection='rules' ORDER BY json_extract(entry,'$.priority'),json_extract(entry,'$.created_at'),rowid",[])
+}
+
+priv fn find_rule(db:Store,key:str) -> Result<str,str> needs { Platform } {
+    let rule=db.one("SELECT entry FROM named WHERE collection='rules' AND (name=?1 OR json_extract(entry,'$.name')=?1) ORDER BY name=?1 DESC,json_extract(entry,'$.priority'),name LIMIT 1",[key.clone()])? ?? return .Err("Rule not found: $key")
+    .Ok(move rule)
+}
+
+priv fn form_for_rule(r:std.json.Cursor) -> Result<str,str> {
+    let condition=condition_text(r.field("conditions") ?? return .Err("Missing conditions"),0)?
+    let action=actions_text(field_json(r,"actions"))?
+    .Ok(object([field("name",arg(r,"name")),field("id",arg(r,"id")),"\"account_id\":${field_json(r,"account_id")}",field("condition",condition),field("action",action),"\"enabled\":${opt(r,"enabled")}","\"priority\":${field_json(r,"priority")}"]))
+}
+
+priv fn build_rule(e:Engine,form:std.json.Cursor,key:str,new_key:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let prior=if key.is_empty() { "{}" } else { find_rule(e.db,key)? }
+    let old=std.json.Cursor.new(prior)
+    let id=arg(old,"id")
+    if id.is_empty() { id=if new_key.is_empty() { new_id()? } else { new_key.clone() } }
+    let account=resolve_account(e,arg(form,"account_id"))?
+    if account.is_empty() { account=arg(old,"account_id") }
+    let now=format_date(Platform.seconds(),0)
+    let created=arg(old,"created_at")
+    if created.is_empty() { created=now.clone() }
+    let name=field_json(form,"name")
+    if name=="null" { name=field_json(old,"name") }
+    let priority=field_json(form,"priority")
+    if priority=="null" { priority=field_json(old,"priority") }
+    let enabled=field_json(form,"enabled")
+    if enabled=="null" { enabled=field_json(old,"enabled") }
+    let conditions=field_json(old,"conditions")
+    let query=arg(form,"condition")
+    if field_json(form,"condition")!="null" {
+        let same=match condition_text(std.json.Cursor.new(conditions),0) { .Ok(text) => text==query, .Err(_) => false }
+        if !same { conditions=rule_conditions(query)? }
+    }
+    let actions=if field_json(form,"action")=="null" { field_json(old,"actions") } else { parse_actions(e.db,arg(form,"action"))? }
+    let raw=object([field("id",id),"\"name\":$name","\"account_id\":${optional_string(account)}","\"priority\":$priority","\"enabled\":$enabled","\"conditions\":$conditions","\"actions\":$actions",field("created_at",created),field("updated_at",now)])
+    validate_rule(e.db,std.json.Cursor.new(raw))?
+    .Ok(move raw)
+}
+
+priv fn detailed_rules(db:Store) -> Result<str,str> needs { Platform } {
+    let items:Vec<str> = []
+    for raw in rule_list(db)? {
+        let r=std.json.Cursor.new(raw)
+        let id=arg(r,"id")
+        let record=raw.clone()
+        if condition_text(r.field("conditions") ?? return .Err("Missing rule conditions"),0) is .Ok(text) { record=set_json(record,"condition",quote(text))? }
+        if actions_text(field_json(r,"actions")) is .Ok(action) { record=set_json(record,"action",quote(action))? }
+        let stats=db.one("SELECT json_object('count',count(*),'last',max(json_extract(entry,'$.timestamp'))) FROM named WHERE collection='rule_logs' AND json_extract(entry,'$.rule_id')=?",[id.clone()])? ?? "{}"
+        let s=std.json.Cursor.new(stats)
+        record=set_json(record,"last_fired_at",field_json(s,"last"))?
+        items.push(set_json(record,"fire_count",field_json(s,"count"))?)
+    }
+    .Ok(payload("Rules","rules",array(items)))
+}
+
+priv fn dry_run_rules(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let after=arg(req,"after")
+    if !after.is_empty() {
+        if after.len()!=10 { return .Err("Use YYYY-MM-DD for --after") }
+        let _=datetime_seconds("${after}T00:00:00Z")?
+    }
+    let rules:Vec<str> = []
+    if opt(req,"all") { rules=rule_list(db)? } else { rules.push(find_rule(db,arg(req,"rule"))?) }
+    let results:Vec<str> = []
+    for text in rules {
+        let r=std.json.Cursor.new(text)
+        let node=r.field("conditions") ?? return .Err("Missing conditions")
+        let matches:Vec<str> = []
+        let rows=db.envelopes("SELECT envelope FROM (SELECT envelope,account,date,row_number() OVER(PARTITION BY account ORDER BY date DESC,id) AS seq FROM messages WHERE date>=? AND (?2='' OR account=?2)) WHERE seq<=10000 ORDER BY account,seq",[after.clone(),arg(r,"account_id")])?
+        for m in rows {
+            if rule_test(db,node,m,0)? {
+                matches.push(object([field("message_id",m.id),field("from",m.author.email),field("subject",m.subject),"\"actions\":${field_json(r,"actions")}"]))
+            }
+        }
+        results.push(object([field("rule_id",arg(r,"id")),field("rule_name",arg(r,"name")),"\"matches\":${array(matches)}"]))
+    }
+    .Ok(payload("RuleDryRun","results",array(results)))
+}
+
+priv fn rule_request(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let cmd=arg(req,"cmd")
+    let key=arg(req,"rule")
+    match cmd {
+        "ListRules" => detailed_rules(e.db)
+        "DryRunRules" => dry_run_rules(e.db,req)
+        "ListRuleHistory" => {
+            let id=if key.is_empty() { "" } else { arg(std.json.Cursor.new(find_rule(e.db,key)?),"id") }
+            let logs=e.db.query("SELECT entry FROM named WHERE collection='rule_logs' AND (?1='' OR json_extract(entry,'$.rule_id')=?1) ORDER BY rowid DESC LIMIT ?",[id.clone(),"${numeric(req,"limit",50)}"])?
+            .Ok(payload("RuleHistory","entries",array(logs)))
+        }
+        "GetRule" => .Ok(payload("RuleData","rule",find_rule(e.db,key)?))
+        "GetRuleForm" => .Ok(payload("RuleFormData","form",form_for_rule(std.json.Cursor.new(find_rule(e.db,key)?))?))
+        "ValidateRule" => {
+            let conditions=rule_conditions(arg(req,"condition"))?
+            let actions=parse_actions(e.db,arg(req,"action"))?
+            .Ok(payload("RuleValidation","validation",object(["\"valid\":true","\"conditions\":$conditions","\"actions\":$actions"])))
+        }
+        "DeleteRule" => {
+            let raw=find_rule(e.db,key)?
+            let rule=std.json.Cursor.new(raw)
+            if has_rule_class(rule,"category")? { return .Err("Category rules require a deletion preview") }
+            if !opt(req,"dry_run") { e.db.undefine("rules",arg(rule,"id"))? }
+            .Ok(data("Ack",""))
+        }
+        _ => {
+            let raw=if cmd=="UpsertRule" {
+                let json=set_json(field_json(req,"rule"),"updated_at",quote(format_date(Platform.seconds(),0)))?
+                let r=std.json.Cursor.new(json)
+                let _=resolve_account(e,arg(r,"account_id"))?
+                validate_rule(e.db,r)?
+                move json
+            } else { build_rule(e,req,arg(req,"existing_rule"),"")? }
+            let r=std.json.Cursor.new(raw)
+            let id=arg(r,"id")
+            let prior=e.db.named("rules",id)? ?? "{}"
+            if has_rule_class(r,"category")? || has_rule_class(std.json.Cursor.new(prior),"category")? { return .Err("Use a category-rule preview and apply") }
+            if !opt(req,"dry_run") { e.db.define("rules",id,raw)? }
+            .Ok(payload("RuleData","rule",raw))
+        }
+    }
+}

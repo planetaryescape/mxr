@@ -1,0 +1,102 @@
+namespace mxr
+
+priv fn reading_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS reading_visits(account TEXT PRIMARY KEY,first_seen INTEGER NOT NULL,boundary INTEGER NOT NULL,last_seen INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reading_prefs(account TEXT NOT NULL,email TEXT NOT NULL,original INTEGER NOT NULL DEFAULT 0,dismissed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,email))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reading_stories(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,digest TEXT NOT NULL,version INTEGER NOT NULL,story TEXT NOT NULL,words INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reading_state(item TEXT PRIMARY KEY,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,later INTEGER,kept INTEGER,opened INTEGER,dwell INTEGER NOT NULL DEFAULT 0,progress REAL NOT NULL DEFAULT 0,finished INTEGER)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS later_shelf ON reading_state(later DESC,item) WHERE later IS NOT NULL",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS pace_samples ON reading_state(finished DESC) WHERE finished IS NOT NULL",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reading_articles(item TEXT PRIMARY KEY,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,words INTEGER NOT NULL,article TEXT NOT NULL,error TEXT NOT NULL,fetched INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS highlights(id TEXT PRIMARY KEY,item TEXT NOT NULL,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,contents TEXT NOT NULL,created INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS item_highlights ON highlights(item,created)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS marginalia(item TEXT PRIMARY KEY,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,host TEXT NOT NULL,article TEXT NOT NULL,details TEXT NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS remote_highlights(id TEXT PRIMARY KEY REFERENCES highlights(id) ON DELETE CASCADE,item TEXT NOT NULL,origin_id TEXT NOT NULL,UNIQUE(item,origin_id))",[])
+}
+
+priv struct Newsletter {
+    mail:Envelope
+    story:Story
+    index:u64=0
+    title:str=""
+    standfirst:str=""
+    words:u64=0
+    url:str=""
+    domain:str=""
+    tracked:bool=false
+}
+
+priv fn load_story(db:Store,m:Envelope) -> Result<Story,str> needs { Platform } {
+    if db.one("SELECT story FROM reading_stories r JOIN messages m ON m.id=r.message WHERE r.message=? AND r.digest=m.digest AND r.version=1",[m.id.clone()])? is .Some(data) {
+        let story=std.json.decode<Story>(data) ?? return .Err("Unreadable newsletter text")
+        return .Ok(move story)
+    }
+    let story=extract_story(m,db.mail(m.id)?)?
+    db.exec("INSERT OR REPLACE INTO reading_stories SELECT id,digest,1,?,? FROM messages WHERE id=?",[std.json.encode(story),"${story.words}",m.id.clone()])?
+    .Ok(move story)
+}
+
+priv fn newsletter_row(db:Store,m:Envelope,index:u64) -> Result<Newsletter,str> needs { Platform } {
+    let story=load_story(db,m)?
+    let link=story.teaser.clone()
+    if index!=0 {
+        link=.None
+        for l in story.links { if l.index==index { link=.Some(l.clone()); break } }
+        if link is .None { return .Err("No newsletter item ${m.id}:$index: that issue has ${story.links.len()+1} item(s)") }
+    }
+    let row=Newsletter {mail:m.clone(),story:move story,index:index}
+    if index==0 {
+        row.title=row.story.title.clone()
+        row.standfirst=row.story.standfirst.clone()
+        row.words=row.story.words
+    }
+    if link is .Some(l) {
+        if index!=0 { row.title=l.title.clone(); row.standfirst=l.blurb.clone() }
+        row.url=l.url.clone()
+        row.domain=l.domain.clone()
+        row.tracked=l.tracked
+    }
+    .Ok(move row)
+}
+
+priv fn newsletter_key(key:str) -> Result<(str,u64),str> needs { Platform } {
+    let invalid="\"$key\" is not a newsletter item; items look like <message id>:<index>"
+    let (id,suffix)=pair(key.trim(),":")
+    let index=std.num.parse_u64(suffix) ?? return .Err(invalid.clone())
+    if index>9223372036854775807u64 || !matching(r"(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",id)? { return .Err(move invalid) }
+    .Ok((lower(id),index))
+}
+
+priv fn newsletter(db:Store,key:str) -> Result<Newsletter,str> needs { Platform } {
+    let (id,index)=newsletter_key(key)?
+    let m=match db.message(id) { .Ok(mail)=>mail.clone(), _=>return .Err("No message for newsletter item $key") }
+    newsletter_row(db,m,index)
+}
+
+priv fn reading_pace(db:Store) -> Result<(u64,bool),str> needs { Platform } {
+    let samples="SELECT coalesce(nullif(a.words,0),CASE WHEN s.item=s.message||':0' THEN r.words END,0) AS n,dwell FROM reading_state s LEFT JOIN reading_stories r ON r.message=s.message LEFT JOIN reading_articles a ON a.item=s.item AND a.error='' WHERE finished IS NOT NULL AND dwell>0 ORDER BY finished DESC LIMIT 50"
+    let rows=db.query("SELECT max(120,min(600,n*60000/dwell)) AS wpm FROM ($samples) WHERE n>=150 ORDER BY wpm",[])?
+    if rows.len()<3 { return .Ok((230,false)) }
+    .Ok((number(rows[rows.len()/2]),true))
+}
+
+priv fn reading_minutes(words:u64,wpm:u64) -> u64 {
+    std.num.max(1u64,(words+wpm-1)/wpm)
+}
+
+priv fn reading_visits(e:Engine,account:str,mark:bool,now:i64) -> Result<i64,str> needs { Platform,std.sys.Clock,std.sys.Env } {
+    let demo=demo_newsletters()
+    let latest=0i64
+    for a in e.cfg.accounts {
+        if !account.is_empty() && a.id!=account { continue }
+        if demo {
+            e.db.exec("INSERT OR IGNORE INTO reading_visits VALUES(?,?,?,?)",[a.id.clone(),"${now-10368000}","${now-86400}","${now-86400}"])?
+        }
+        if mark && e.activity.active() {
+            e.db.exec("INSERT INTO reading_visits VALUES(?1,?2,0,?2) ON CONFLICT(account) DO UPDATE SET last_seen=excluded.last_seen,boundary=CASE WHEN excluded.last_seen-last_seen<1800 THEN boundary ELSE last_seen END",[a.id.clone(),"$now"])?
+        }
+        let at=e.db.scalar("SELECT coalesce(max(boundary),0) FROM reading_visits WHERE account=?",[a.id.clone()])?
+        latest=std.num.max(latest,at.to_i64())
+    }
+    .Ok(latest)
+}

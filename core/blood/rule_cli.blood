@@ -1,0 +1,93 @@
+namespace mxr
+
+priv fn rule_preview_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs } {
+    let action=o.word(1)
+    let target=o.word(2)
+    let path=o.get("--form")
+    let category=action.starts_with("category")
+    let apply=action.ends_with("apply")
+    let token=o.get("--preview-token")
+    if !o.word(3).is_empty() {
+        if !token.is_empty() || category { return .Err("Pass one --preview-token") }
+        token=o.word(3)
+    }
+    if apply==token.is_empty() { return .Err("A preview token is required only for apply") }
+    if target.is_empty()==path.is_empty() { return .Err("Pass a saved rule or --form FILE") }
+    let raw=if path.is_empty() {
+        let result=invoke(mut s,"GetRuleForm",[field("rule",target)])?
+        field_json(std.json.Cursor.new(result),"form")
+    } else if path=="-" { input_utf8(FRAME_LIMIT)? } else { text_bounded(path,FRAME_LIMIT)? }
+    let form=std.json.Cursor.new(raw)
+    let keys:Vec<str> = []
+    for k in ["account_id","name","id","condition","action","priority","enabled"] { keys.push("${quote(k)}:${field_json(form,k)}") }
+    let result=invoke(mut s,if category { "RuleCategories" } else { "RuleTreatment" },["\"form\":${object(keys)}","\"delete\":${o.flags.contains("--delete")}","\"preview_token\":${optional_string(token)}"])?
+    output(field_json(std.json.Cursor.new(result),"preview"))
+}
+
+priv fn rule_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs } {
+    let action=o.word(1)
+    let target=o.word(2)
+    let dry=o.flags.contains("--dry-run")
+    let args:Vec<str> = ["\"dry_run\":$dry"]
+    let cmd=match action {
+        "" | "list" => "ListRules"
+        "category-preview" | "category-apply" | "treatment-preview" | "treatment-apply" => return rule_preview_cli(mut s,o)
+        "show" | "form" | "delete" | "history" | "dry-run" => {
+            args.push("\"rule\":${optional_string(target)}")
+            match action {
+                "show" => "GetRule"
+                "form" => "GetRuleForm"
+                "delete" => if dry { "GetRule" } else { "DeleteRule" }
+                "history" => { args.push("\"limit\":${options_limit(o)?}"); "ListRuleHistory" }
+                _ => {
+                    args.push("\"all\":${o.flags.contains("--all")}")
+                    args.push("\"after\":${optional_string(o.get("--after"))}")
+                    "DryRunRules"
+                }
+            }
+        }
+        "validate" | "add" | "edit" | "enable" | "disable" => {
+            let add=action=="add"
+            let enable=action=="enable" || o.flags.contains("--enable")
+            let disable=action=="disable" || o.flags.contains("--disable")
+            if enable && disable { return .Err("Choose enable or disable") }
+            if add || action=="validate" {
+                if !o.values.contains("--when") || !o.values.contains("--then") { return .Err("Specify --when and --then") }
+            } else {
+                if target.is_empty() { return .Err("Specify a rule") }
+                args.push(field("existing_rule",target))
+            }
+            if add { args.push(field("name",target)) } else if o.values.contains("--name") { args.push(field("name",o.get("--name"))) }
+            if enable || disable || add { args.push("\"enabled\":${!disable}") }
+            if o.values.contains("--account") { args.push(field("account_id",o.get("--account"))) }
+            if o.values.contains("--when") { args.push(field("condition",o.get("--when"))) }
+            if o.values.contains("--then") { args.push(field("action",o.get("--then"))) }
+            if o.values.contains("--priority") {
+                let n=std.num.parse_i64(o.get("--priority")) ?? return .Err("Invalid priority")
+                args.push("\"priority\":$n")
+            } else if add { args.push("\"priority\":100") }
+            if action=="validate" { "ValidateRule" } else { "UpsertRuleForm" }
+        }
+        _ => return .Err("Unknown rule command")
+    }
+    let raw=invoke(mut s,cmd,args)?
+    let c=std.json.Cursor.new(raw)
+    match arg(c,"kind") {
+        "Rules" => print_rows(field_json(c,"rules"),o.get("--format"))
+        "RuleDryRun" => output(field_json(c,"results"))
+        "RuleHistory" => output(field_json(c,"entries"))
+        "RuleFormData" => output(field_json(c,"form"))
+        "RuleValidation" => output(field_json(c,"validation"))
+        "Ack" => output("Deleted")
+        "RuleData" => {
+            let rule=c.field("rule") ?? return .Err("Missing rule in response")
+            if dry { return output(field_json(c,"rule")) }
+            match action {
+                "add" => output(arg(rule,"id"))
+                "enable" | "disable" => output(field_json(rule,"enabled"))
+                _ => output(field_json(c,"rule"))
+            }
+        }
+        _ => .Err("Unexpected rule response")
+    }
+}

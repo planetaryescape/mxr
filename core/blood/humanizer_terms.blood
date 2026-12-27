@@ -1,0 +1,21 @@
+namespace mxr
+
+priv fn humanizer_terms(text:str,folded:str,mut hits:Vec<WritingHit>) {
+    writing_matches(text,folded,"aivocabulary",["delve","tapestry","testament","underscore","moreover","additionally","intricate","intricacies","pivotal","vibrant","showcase","garner","align with","crucial","enduring","enhance","fostering","interplay","valuable"],"",mut hits)
+    writing_matches(text,folded,"promotionallanguage",["nestled","breathtaking","must-visit","stunning","boasts","renowned","groundbreaking"],"",mut hits)
+    writing_matches(text,folded,"fillerphrase",["in order to","due to the fact that","at this point in time","in the event that","the ability to","it is important to note that","it should be noted that"],"Use shorter, direct wording.",mut hits)
+    writing_matches(text,folded,"copulaavoidance",["serves as","stands as","boasts"],"Prefer is/has.",mut hits)
+    writing_matches(text,folded,"hedgingstack",["could potentially possibly","might potentially","may possibly perhaps"],"Use one hedge or none.",mut hits)
+    writing_matches(text,folded,"sycophanticopener",["great question","absolutely right","certainly!","of course!","you're absolutely right"],"Open with the actual reply.",mut hits)
+    writing_matches(text,folded,"knowledgecutoffdisclaimer",["as of my last training","based on available information","while specific details are"],"",mut hits)
+    writing_matches(text,folded,"collaborativeartifact",["hope this helps","would you like me to","let me know if you'd like"],"",mut hits)
+    writing_matches(text,folded,"genericpositiveconclusion",["exciting times ahead","future looks bright","step in the right direction"],"",mut hits)
+    writing_matches(text,folded,"figurativelandscape",["digital landscape","business landscape","evolving landscape"],"Name the concrete setting.",mut hits)
+    writing_matches(text,folded,"figurativekey",["key driver","key pillar","key enabler","key factor"],"Use specific importance instead of key.",mut hits)
+    writing_matches(text,folded,"highlightverb",["highlights the importance","highlighting the importance"],"State the point directly.",mut hits)
+    writing_matches(text,folded,"profanity",["damn","shit","fuck"],"Avoid profanity unless it is truly the sender's voice.",mut hits)
+    writing_matches(text,folded,"falserange",["from x to y","from ideation to execution","from concept to reality"],"Use the specific range or delete it.",mut hits)
+    writing_matches(text,folded,"challengesprospects",["challenges and prospects","opportunities and challenges"],"Name the concrete trade-off.",mut hits)
+    writing_matches(text,folded,"negativeparallelism",["not just","not only","not merely"],"Avoid stock contrast framing.",mut hits)
+    writing_matches(text,folded,"ingtailclause",[", highlighting",", underscoring",", emphasizing",", ensuring",", reflecting",", symbolizing",", contributing to",", cultivating",", fostering",", encompassing",", showcasing"],"Make it a direct sentence or delete it.",mut hits)
+}

@@ -1,0 +1,149 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Card {
+    id:str
+    account:str
+    kind:str
+    reason:str
+    origin:str
+    stamp:i64
+    thread:str=""
+    issuer:str=""
+    title:str=""
+    reference:str=""
+    place:str=""
+    amount:Option<Money> = .None
+    dates:Map<str,i64> = Map.new()
+    unchecked:Vec<str> = []
+    facts:Vec<RecordFact> = []
+}
+
+priv fn record_index_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS record_index(id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,base TEXT NOT NULL,reason TEXT NOT NULL,reference TEXT COLLATE NOCASE NOT NULL DEFAULT '',card TEXT NOT NULL DEFAULT '{}')",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS record_references ON record_index(reference)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_senders(account TEXT NOT NULL,sender TEXT COLLATE NOCASE NOT NULL,verdict TEXT NOT NULL DEFAULT '',kind TEXT NOT NULL DEFAULT '',issuer TEXT NOT NULL DEFAULT '',PRIMARY KEY(account,sender))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_sets(id TEXT PRIMARY KEY,account TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,start INTEGER,finish INTEGER)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_groups(record TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,collection TEXT NOT NULL REFERENCES record_sets(id) ON DELETE CASCADE)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS record_collections ON record_groups(collection)",[])?
+    record_task_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS renewal_cycles(record TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,account TEXT NOT NULL,dedup TEXT NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS renewal_checked(day INTEGER PRIMARY KEY)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS renewals_changed AFTER UPDATE OF card ON record_index WHEN new.card!=old.card BEGIN DELETE FROM renewal_checked; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS renewals_dismissed AFTER UPDATE OF dismissed ON records BEGIN DELETE FROM renewal_checked; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS renewals_removed AFTER DELETE ON records BEGIN DELETE FROM renewal_checked; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS renewals_arrived AFTER INSERT ON messages WHEN (json_extract(new.envelope,'$.subject') LIKE '%cancel%' OR json_extract(new.envelope,'$.subject') LIKE '%ended%' OR json_extract(new.envelope,'$.subject') LIKE '%terminated%' OR json_extract(new.envelope,'$.subject') LIKE '%see you go%') BEGIN DELETE FROM renewal_checked; END",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_scan(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,pending INTEGER NOT NULL DEFAULT 1)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS pending_records ON record_scan(pending,account)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS new_record_scan AFTER INSERT ON messages BEGIN INSERT OR IGNORE INTO record_scan(message,account) VALUES(new.id,new.account); END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS refresh_record_scan AFTER UPDATE OF digest ON messages WHEN new.digest!=old.digest BEGIN UPDATE record_scan SET pending=1 WHERE message=new.id; END",[])?
+    db.exec("INSERT OR IGNORE INTO record_scan(message,account) SELECT id,account FROM messages",[])?
+    db.exec("INSERT OR IGNORE INTO record_index(id,base,reason) SELECT id,kind,'you filed it' FROM records",[])?
+    for id in db.query("SELECT id FROM record_index WHERE card='{}'",[])? { let _=refresh_card(db,id)? }
+    .Ok(())
+}
+
+priv fn record_candidates(db:Store,id:str) -> Result<Vec<RecordFact>,str> needs { Platform } {
+    let order="field,CASE source WHEN 'user' THEN 4 WHEN 'schema' THEN 3 WHEN 'delivery' THEN 2 WHEN 'todo' THEN 2 ELSE 1 END DESC,changed DESC,message DESC"
+    let sql="SELECT json_object('field',field,'value',value,'source',source,'checked',json(CASE checked WHEN 1 THEN 'true' ELSE 'false' END),'evidence',evidence,'message',message) FROM (SELECT field,value,source,checked,evidence,message,changed FROM record_values WHERE record=?1 UNION ALL SELECT field,value,'todo',checked,evidence,message,changed FROM record_task_fields WHERE record=?1) ORDER BY $order"
+    let winners:Vec<RecordFact> = []
+    for raw in db.query(sql,[id.clone()])? {
+        let f=std.json.decode<RecordFact>(raw) ?? return .Err("Invalid record field")
+        if winners.is_empty() || winners[winners.len()-1].field!=f.field { winners.push(move f) }
+    }
+    .Ok(move winners)
+}
+
+priv fn refresh_card(db:Store,id:str) -> Result<Card,str> needs { Platform } {
+    let sql="SELECT json_object('account',account,'kind',base,'origin',origin,'reason',reason,'stamp',r.stamp) FROM records r JOIN record_index i USING(id) WHERE id=?"
+    let raw=db.one(sql,[id.clone()])? ?? return .Err("No such record")
+    let row=std.json.Cursor.new(raw)
+    let latest=db.one("SELECT json_object('thread',thread,'date',date) FROM record_messages rm JOIN messages m ON m.id=rm.message WHERE rm.record=? ORDER BY date DESC,m.id DESC LIMIT 1",[id.clone()])? ?? "{}"
+    let recent=std.json.Cursor.new(latest)
+    let stamp=if arg(recent,"date").is_empty() { numeric(row,"stamp",0).to_i64() } else { datetime_seconds(arg(recent,"date"))? }
+    let c=Card {id:id.clone(),account:arg(row,"account"),kind:arg(row,"kind"),origin:arg(row,"origin"),reason:arg(row,"reason"),stamp,thread:arg(recent,"thread"),facts:record_candidates(db,id)?}
+    for f in c.facts {
+        if !f.checked && (record_date_field(f.field) || f.field=="amount") { c.unchecked.push(f.field.clone()) }
+        match f.field {
+            "kind"=>c.kind=f.value.clone()
+            "issuer"=>c.issuer=f.value.clone()
+            "title"=>c.title=f.value.clone()
+            "reference"=>c.reference=f.value.clone()
+            "place"=>c.place=f.value.clone()
+            "amount"=>c.amount=.Some(std.json.decode<Money>(f.value) ?? return .Err("Invalid record amount"))
+            _=>if record_date_field(f.field) {
+                let at=datetime_seconds(f.value)?
+                if f.field=="issued_at" { c.stamp=at }
+                c.dates.insert(f.field.clone(),at)
+            }
+        }
+    }
+    db.exec("UPDATE records SET kind=?,issuer=?,title=?,stamp=? WHERE id=?",[c.kind.clone(),c.issuer.clone(),c.title.clone(),"${c.stamp}",id.clone()])?
+    db.exec("UPDATE record_index SET reference=?,card=? WHERE id=?",[c.reference.clone(),std.json.encode(c),id.clone()])?
+    .Ok(move c)
+}
+
+priv fn load_card(db:Store,id:str) -> Result<Card,str> needs { Platform } {
+    let raw=db.one("SELECT card FROM record_index WHERE id=?",[id.clone()])? ?? return .Err("No record $id")
+    .Ok(std.json.decode<Card>(raw) ?? return .Err("Invalid record in ledger"))
+}
+
+priv fn same_document(db:Store,account:str,m:str,doc:DocumentEntry) -> Result<str,str> needs { Platform } {
+    let key=std.text.lower(doc.issuer.trim())
+    let reference=doc.reference.trim()
+    if reference.is_empty() { return .Ok("msg|$m|${doc.kind}") }
+    let family:Vec<str> = match doc.kind {
+        "order" | "receipt"=>["order","receipt"]
+        "booking" | "ticket"=>["booking","ticket"]
+        _=>[doc.kind.clone()]
+    }
+    let sql="SELECT json_object('key',dedup,'kind',kind,'issuer',issuer) FROM records JOIN record_index USING(id) WHERE account=? AND reference=? AND kind IN (SELECT value FROM json_each(?)) ORDER BY created LIMIT 1"
+    if db.one(sql,[account.clone(),reference.clone(),std.json.encode(family)])? is .Some(raw) {
+        let c=std.json.Cursor.new(raw)
+        let k=arg(c,"kind")
+        if k=="order" || k=="booking" || k=="ticket" || std.text.lower(arg(c,"issuer").trim())==key { return .Ok(arg(c,"key")) }
+    }
+    .Ok("${doc.kind}|$key|${std.text.ascii_upper_str(std.text.join(reference.split_whitespace(),""))}")
+}
+
+priv fn save_record_fact(db:Store,id:str,f:RecordFact,message:str,at:i64) -> Result<(),str> needs { Platform } {
+    let observed=if !f.message.is_empty() { f.message.clone() } else { message.clone() }
+    db.exec("INSERT INTO record_values VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(record,field,source,message) DO UPDATE SET value=excluded.value,checked=excluded.checked,evidence=excluded.evidence,changed=excluded.changed",[id.clone(),f.field.clone(),f.value.clone(),f.source.clone(),if f.checked { "1" } else { "0" },f.evidence.clone(),observed.clone(),"$at"])
+}
+
+priv struct Filed {
+    id:str
+    inserted:bool
+    restored:bool
+}
+
+priv fn new_record_id() -> Result<str,str> needs { std.sys.Random } {
+    let id=std.Uuid.v4() ?? return .Err("Could not generate a record id")
+    .Ok("rec_${id.text().replace("-","")}")
+}
+
+priv fn save_record(db:Store,m:Envelope,doc:DocumentEntry,by:str,key:str,now:i64) -> Result<Filed,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    let dedup=if key.is_empty() { same_document(db,m.account_id,m.id,doc)? } else { key.clone() }
+    let stamp=datetime_seconds(m.date)?
+    let old=db.one("SELECT id FROM records WHERE account=? AND dedup=?",[m.account_id.clone(),dedup.clone()])?
+    let id=old.clone() ?? new_record_id()?
+    let restored=false
+    if old is .None {
+        db.exec("INSERT INTO records(id,account,dedup,kind,issuer,title,stamp,origin,created) VALUES(?,?,?,?,?,'',?,?,?)",[id.clone(),m.account_id.clone(),dedup.clone(),doc.kind.clone(),doc.issuer.clone(),"$stamp",doc.origin.clone(),"$now"])?
+        db.exec("INSERT INTO record_index(id,base,reason) VALUES(?,?,?)",[id.clone(),doc.kind.clone(),doc.reason.clone()])?
+    } else {
+        if db.one("SELECT id FROM records WHERE id=? AND dismissed IS NOT NULL",[id.clone()])? is .Some {
+            if by!="manual" { return .Ok(Filed {id:move id,inserted:false,restored:false}) }
+            db.exec("UPDATE records SET dismissed=NULL WHERE id=?",[id.clone()])?
+            restored=true
+        }
+        if doc.origin=="schema" {
+            db.exec("UPDATE records SET origin='schema' WHERE id=?",[id.clone()])?
+            db.exec("UPDATE record_index SET reason=? WHERE id=?",[doc.reason.clone(),id.clone()])?
+        }
+    }
+    db.exec("INSERT INTO record_messages VALUES(?,?,?,?) ON CONFLICT(record,message) DO UPDATE SET stage=excluded.stage WHERE record_messages.stage!=excluded.stage",[id.clone(),m.id.clone(),doc.stage.clone(),by.clone()])?
+    for fact in doc.facts { save_record_fact(db,id,fact,m.id,stamp)? }
+    let _=refresh_card(db,id)?
+    .Ok(Filed {id:move id,inserted:old is .None,restored})
+}

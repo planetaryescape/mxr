@@ -1,0 +1,118 @@
+namespace mxr
+
+priv struct GistFailure {
+    id:str
+    hash:str
+    until:i64
+}
+
+priv struct GistQueue {
+    pending:Vec<str> = []
+    active:Map<str,GistTranscript> = Map.new()
+    stale:Map<str,u64> = Map.new()
+    failures:Vec<GistFailure> = []
+}
+
+priv fn batch_skip(id:str,reason:str) -> str {
+    object([field("thread_id",id),field("reason",reason)])
+}
+
+priv fn gist_failure(mut queue:GistQueue,id:str,hash:str,delay:i64) needs { Platform } {
+    let _=queue.stale.remove(id)
+    if queue.failures.len()>=1024 { let _=queue.failures.remove(0) ?? return }
+    queue.failures.push(GistFailure { id:id.clone(),hash:hash.clone(),until:Platform.seconds()+delay })
+}
+
+priv fn recent_failure(queue:GistQueue,ctx:GistContext,now:i64) -> bool {
+    for failure in queue.failures {
+        if failure.id==ctx.id && failure.until>now && (failure.hash.is_empty() || failure.hash==ctx.hash) { return true }
+    }
+    false
+}
+
+priv fn thread_gists(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let ids=strings(req,"thread_ids")
+    if ids.len()>100 { return .Err("at most 100 conversations per request, got ${ids.len()}") }
+    let plan=model_plan(e.cfg,"summarize")
+    let model=if !plan.primary.enabled { "disabled" } else if !plan.blocked.is_empty() { "blocked" } else { "available" }
+    let skipped:Vec<str> = []
+    let queued:Vec<str> = []
+    let flight:Vec<str> = []
+    let gists:Vec<str> = []
+    if model!="disabled" {
+        let found:Vec<str> = []
+        let seen:Set<str> = Set.new()
+        for id in ids {
+            if !seen.insert(id.clone()) { continue }
+            if e.db.one("SELECT id FROM messages WHERE thread=? LIMIT 1",[id.clone()])? is .None { skipped.push(batch_skip(id,"not_found")) }
+            else { found.push(id.clone()) }
+        }
+        let missing:Vec<(str,str)> = []
+        for id in found {
+            let ctx=gist_context(mut e,id,plan)?
+            if cached_brief(e.db,"gist",id,ctx.hash)? is .Some(row) { gists.push(row.clone()) }
+            else if !opt(req,"generate") || model!="available" { skipped.push(batch_skip(id,"not_generated")) }
+            else if recent_failure(e.gists,ctx,Platform.seconds()) { skipped.push(batch_skip(id,"recently_failed")) }
+            else { missing.push((id.clone(),ctx.kind.clone())) }
+        }
+        let wanted:Vec<str> = []
+        for (id,kind) in missing {
+            if kind=="people" || (opt(req,"automated") && kind=="paper_trail") { wanted.push(id.clone()) }
+            else { skipped.push(batch_skip(id,"not_people")) }
+        }
+        for id in wanted {
+            if e.gists.pending.contains(id) || e.gists.active.contains(id) { flight.push(id.clone()) }
+            else if e.gists.pending.len()>=64 { skipped.push(batch_skip(id,"queue_full")) }
+            else { e.gists.pending.push(id.clone()); queued.push(id.clone()) }
+        }
+    }
+    let batch=object([field("model",model),"\"gists\":${array(gists)}","\"queued\":${std.json.encode(queued)}","\"in_flight\":${std.json.encode(flight)}","\"skipped\":${array(skipped)}"])
+    .Ok(payload("ThreadGists","batch",batch))
+}
+
+priv fn publish_gist(mut e:Engine,id:str,row:str) {
+    let _=e.gists.stale.remove(id)
+    publish(mut e.journal,"ThreadGistReady","\"gist\":$row")
+}
+
+priv fn accept_gist(mut e:Engine,reply:ModelReply) -> Result<(),str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let id=reply.id.clone()
+    let t=e.gists.active.remove(id) ?? return .Ok(())
+    let plan=model_plan(e.cfg,"summarize")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { e.gists.pending=[]; return .Ok(()) }
+    if e.db.one("SELECT id FROM messages WHERE thread=? LIMIT 1",[id.clone()])? is .None { return .Ok(()) }
+    let ctx=gist_context(mut e,id,plan)?
+    if reply.hash!=ctx.hash {
+        let count=e.gists.stale.lookup(id) ?? 0
+        if count>=2 || e.gists.pending.len()>=64 { gist_failure(mut e.gists,id,"",60) }
+        else {
+            e.gists.stale.insert(id.clone(),count+1)
+            e.gists.pending.push(id.clone())
+        }
+        return .Ok(())
+    }
+    observe_worker(mut e,reply)
+    if reply.answer is .Ok(answer) {
+        let row=gist_result(e.db,ctx,t,answer)?
+        if arg(std.json.Cursor.new(row),"status")=="ready" { publish_gist(mut e,id,row); return .Ok(()) }
+    }
+    gist_failure(mut e.gists,id,ctx.hash,600)
+    .Ok(())
+}
+
+priv fn enqueue_gist(mut e:Engine,queue:std.sync.Channel<ModelTask>) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Env,std.sys.Process } {
+    let plan=model_plan(e.cfg,"summarize")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { e.gists.pending=[]; return .Ok(()) }
+    let id=e.gists.pending.remove(0) ?? return .Ok(())
+    if e.db.one("SELECT id FROM messages WHERE thread=? LIMIT 1",[id.clone()])? is .None { return .Ok(()) }
+    let ctx=gist_context(mut e,id,plan)?
+    if cached_brief(e.db,"gist",id,ctx.hash)? is .Some(value) {
+        publish_gist(mut e,id,value)
+        return .Ok(())
+    }
+    let t=gist_transcript(e.db,e.cfg.accounts[e.cfg.index(ctx.account)?],ctx.rows,ctx.share)?
+    let task=model_task(e,"gist",id,ctx.hash,plan,gist_input(t,ctx.kind,true))?
+    if std.sync.Channel.try_send(queue,move task) is .Ok { e.gists.active.insert(id.clone(),move t) }
+    else { e.gists.pending.push(id.clone()) }
+    .Ok(())
+}

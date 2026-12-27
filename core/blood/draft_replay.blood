@@ -1,0 +1,120 @@
+namespace mxr
+
+priv struct ReplaySummary {
+    model:str=""
+    ratios:Vec<f64> = []
+    greetings:u64=0
+    closings:u64=0
+    invented:u64=0
+}
+
+priv fn replay_unknowns(text:str,known:str) -> Result<Vec<str>,str> needs { Platform } {
+    let tokens:Vec<str> = []
+    for (i,j) in match_ranges(r"[\p{L}\p{N}](?:[^\s;()!?]*[\p{L}\p{N}])?",text,text.len())? {
+        let token=text[i..j].clone()
+        let digits=""
+        for k in 0..token.len() {
+            if std.text.is_ascii_digit(token.byte(k)) { digits.push(token[k..k+1]) }
+        }
+        if !digits.is_empty() && !known.contains(token) && !known.contains(digits) && !tokens.contains(token) { tokens.push(move token) }
+    }
+    .Ok(move tokens)
+}
+
+priv fn habit_key(text:str) -> Result<Vec<str>,str> needs { Platform } {
+    let words:Vec<str> = []
+    for (a,b) in match_ranges(r"[\p{L}\p{N}]+",text,text.len())? { words.push(std.text.lower(text[a..b])) }
+    .Ok(move words)
+}
+
+priv fn replay_match(a:str,b:str) -> Result<bool,str> needs { Platform } {
+    if a.is_empty() || b.is_empty() { return .Ok(a==b) }
+    .Ok(habit_key(a)?==habit_key(b)?)
+}
+
+priv fn replay_ratio_order(a:f64,b:f64) -> std.Ordering {
+    if a<b { return .Less }
+    if a>b { return .Greater }
+    .Equal
+}
+
+priv fn replay_suggestion(mut e:Engine,m:Envelope,source:str,rewrite:bool,mut known:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let before=datetime_seconds(m.date)?
+    let previous:Vec<Envelope> = []
+    for other in model_thread(e.db,m.thread_id)? {
+        if datetime_seconds(other.date)?>=before { continue }
+        let raw=prompt_body(e.db,other)?
+        known.push("$raw\n${other.subject}\n")
+        previous.push(other.clone())
+    }
+    let scene=draft_thread_scene(e,m.account_id,m.thread_id,source,Address { email:"" },false,previous)?
+    generate_draft(mut e,scene,DraftRequest {},before,rewrite)
+}
+
+priv fn replay_case(mut e:Engine,m:Envelope,actual:str,words:u64,rewrite:bool,mut total:ReplaySummary) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let parent=e.db.one("SELECT parent FROM reply_pairs WHERE id=?",[m.id.clone()])? ?? ""
+    let email=e.db.one("SELECT email FROM reply_pairs WHERE id=?",[m.id.clone()])? ?? ""
+    let fields:Vec<str> = [field("reply_message_id",m.id),field("counterparty",email),field("actual",actual),"\"actual_words\":$words"]
+    let known=""
+    let draft=""
+    let count=0u64
+    let greeting=false
+    let closing=false
+    let invented:Vec<str> = []
+    let placeholders=0u64
+    match replay_suggestion(mut e,m,parent,rewrite,mut known) {
+        .Err(reason)=>{
+            let error=if reason=="the conversation before this reply isn't stored" { reason.clone() } else { "Message(${quote(reason)})" }
+            fields.push(field("error",error))
+        }
+        .Ok(raw)=>{
+            let c=std.json.Cursor.new(raw)
+            total.model=arg(c,"model")
+            draft=arg(c,"body")
+            count=draft.split_whitespace().len()
+            placeholders=draft.split("[[?:").len()-1
+            invented=replay_unknowns(draft,known)?
+            let mine=analyse_habits([actual.clone()],[])?
+            let theirs=analyse_habits([draft.clone()],[])?
+            greeting=replay_match(mine.greeting,theirs.greeting)?
+            closing=replay_match(mine.sign_off,theirs.sign_off)?
+            total.ratios.push(count.to_f64()/words.to_f64())
+            if greeting { total.greetings+=1 }
+            if closing { total.closings+=1 }
+            if !invented.is_empty() { total.invented+=1 }
+        }
+    }
+    fields.push(field("draft",draft))
+    fields.push("\"draft_words\":$count")
+    fields.push("\"greeting_match\":$greeting")
+    fields.push("\"sign_off_match\":$closing")
+    fields.push("\"invented_numbers\":${std.json.encode(invented)}")
+    fields.push("\"placeholders\":$placeholders")
+    .Ok(object(fields))
+}
+
+priv fn draft_replay(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let owner=arg(req,"account_id")
+    if owner.is_empty() {
+        if e.cfg.accounts.is_empty() { return .Err("No account is set up. Add one with \u{60}mxr accounts add\u{60}, or pass --account once one exists.") }
+        owner=e.cfg.accounts[e.cfg.index("")?].id.clone()
+    }
+    let limit=std.num.max(1u64,std.num.min(50u64,numeric(req,"limit",10)))
+    let ids=sent_samples(e.db,owner,"","",253402300800,limit*3,true)?
+    let cases:Vec<str> = []
+    let total=ReplaySummary {}
+    for id in ids {
+        let m=e.db.message(id)?
+        let actual=voice_text(prompt_body(e.db,m)?)?
+        let words=actual.split_whitespace().len()
+        if words<3 || words>350 { continue }
+        cases.push(replay_case(mut e,m,actual,words,opt(req,"rewrite"),mut total)?)
+        if cases.len()>=limit { break }
+    }
+    total.ratios.sort_by(replay_ratio_order)
+    let done=total.ratios.len()
+    let n=std.num.max(done,1u64).to_f64()
+    let median=if done>0 { total.ratios[done/2] } else { 0.0 }
+    let summary=object(["\"cases\":${cases.len()}","\"failed\":${cases.len()-done}","\"median_length_ratio\":$median","\"greeting_match_rate\":${total.greetings.to_f64()/n}","\"sign_off_match_rate\":${total.closings.to_f64()/n}","\"invented_number_rate\":${total.invented.to_f64()/n}",field("model",total.model)])
+    .Ok(data("DraftEval","\"cases\":${array(cases)},\"summary\":$summary"))
+}

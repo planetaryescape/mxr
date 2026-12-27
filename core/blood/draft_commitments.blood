@@ -1,0 +1,67 @@
+namespace mxr
+
+priv const EXTRACT_COMMITMENTS:str=r#"You extract concrete future-tense commitments the SENDER is making. Output STRICT JSON with the schema: {"commitments": [{"who_owes": str, "what": str, "due": str|null, "direction": "yours"|"theirs"}]}
+
+Rules: "what" must name a concrete deliverable (skip vague items like "think about it"). "who_owes" is the sender's email. "due" is the words in the draft that say when, copied exactly as written (for example "by Friday" or "next week"), or null when no time is named. Never work out a date yourself. If there are none, return {"commitments": []}."#
+
+@derive(std.Json)
+priv struct ProposedCommitment {
+    who_owes:str=""
+    what:str=""
+    due:Option<str> = .None
+    direction:Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct ProposedCommitments {
+    commitments:Vec<ProposedCommitment> = []
+}
+
+priv fn candidate_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS draft_candidates(id TEXT PRIMARY KEY,draft TEXT NOT NULL,account TEXT NOT NULL,email TEXT NOT NULL,direction TEXT NOT NULL,who TEXT NOT NULL,what TEXT NOT NULL,by_when INTEGER,extracted INTEGER NOT NULL,UNIQUE(draft,account,email,direction,what))",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS discard_draft_candidates AFTER DELETE ON drafts BEGIN DELETE FROM draft_candidates WHERE draft=old.id AND account=old.account; END",[])
+}
+
+priv fn save_candidates(db:Store,rows:Vec<str>) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO draft_candidates(id,draft,account,email,direction,who,what,by_when,extracted) SELECT json_extract(value,'$.id'),json_extract(value,'$.draft_id'),json_extract(value,'$.account_id'),json_extract(value,'$.email'),json_extract(value,'$.direction'),json_extract(value,'$.who_owes'),json_extract(value,'$.what'),unixepoch(json_extract(value,'$.by_when')),unixepoch(json_extract(value,'$.extracted_at')) FROM json_each(?) WHERE true ON CONFLICT(draft,account,email,direction,what) DO NOTHING",[array(rows)])
+}
+
+priv fn promote_candidates(db:Store,draft:str,account:str,message:str) -> Result<(),str> needs { Platform } {
+    let params:Vec<str> = [draft.clone(),account.clone(),message.clone()]
+    db.exec("INSERT INTO promises(id,account,email,thread,evidence,direction,status,who,what,by_when,source,extracted) SELECT ?3||'::'||c.id,c.account,c.email,m.thread,?3,c.direction,'open',c.who,c.what,c.by_when,CASE WHEN c.by_when IS NOT NULL THEN 'words' END,c.extracted FROM draft_candidates c JOIN messages m ON m.id=?3 AND m.account=c.account WHERE c.draft=?1 AND c.account=?2 ON CONFLICT DO NOTHING",params)?
+    db.exec("DELETE FROM draft_candidates WHERE draft=? AND account=?",[draft.clone(),account.clone()])
+}
+
+priv fn extract_draft_commitments(mut e:Engine,c:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    let draft=child_json(c,"draft")
+    let id=arg(draft,"id")
+    let account=e.cfg.accounts[e.cfg.index(arg(draft,"account_id"))?].id.clone()
+    if id.is_empty() { return .Err("Draft id required") }
+    let body=draft_reader(draft)?
+    let plan=model_plan(e.cfg,"commitments")
+    if !detect_intro(body)? || !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(payload("DraftCommitments","candidates","[]")) }
+    let to:Vec<str> = []
+    for entry in optional_items(draft,"to")? { to.push(arg(std.json.Cursor.new(entry),"email")) }
+    let first=to.get_cloned(0) ?? ""
+    let content=mail_block("FROM: $first\nTO: ${std.text.join(to,", ")}\n\nDRAFT:\n$body")
+    let input=ModelInput { system:"$EXTRACT_COMMITMENTS\n\n$MAIL_GUARD",user:"$content\n\nReturn JSON only.",max_tokens:600 }
+    let result=match complete(mut e,plan,input) {
+        .Ok(response)=>response.clone()
+        .Err(reason)=>return .Err("commitments LLM error: $reason")
+    }
+    let batch=std.json.decode<ProposedCommitments>(result.text.trim()) ?? return .Err("commitments: LLM returned non-JSON")
+    let rows:Vec<str> = []
+    let now=Platform.seconds()
+    for entry in batch.commitments {
+        let what=entry.what.trim()
+        if what.is_empty() { continue }
+        let direction=if entry.direction==.Some("theirs") { "theirs" } else { "yours" }
+        let who=if entry.who_owes.trim().is_empty() { first.clone() } else { entry.who_owes.clone() }
+        let due=promise_due(body,entry.due ?? "",now,"",e.cfg.hours)?
+        let fields:Vec<str> = [field("id",new_id()?),field("draft_id",id),field("account_id",account),field("email",first),field("direction",direction),field("who_owes",who),field("what",what),field("extracted_at",format_date(now,0))]
+        if !due.instant.is_empty() { fields.push(field("by_when",due.instant)) }
+        rows.push(object(fields))
+    }
+    if !rows.is_empty() { save_candidates(e.db,rows)? }
+    .Ok(payload("DraftCommitments","candidates",array(rows)))
+}

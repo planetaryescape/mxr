@@ -1,0 +1,117 @@
+namespace mxr
+
+priv fn credential_service(instance: str,service: str) -> str {
+    if instance=="mxr" || instance.is_empty() || service.is_empty() { return service.clone() }
+    "$instance/$service"
+}
+
+priv fn profile_file(path: str) -> Result<str,str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(path) ?? return .Err("Cannot check profile file")) { return .Ok("") }
+    let contents=std.sys.Fs.read_regular_bounded_nofollow(path,FRAME_LIMIT) ?? return .Err("The profile file must be a regular file smaller than 16 MiB")
+    let value=std.text.from_utf8_slice(contents.view_of()) ?? return .Err("Expected UTF-8 in profile")
+    .Ok(move value)
+}
+
+priv fn config_value(path: str,raw: str) -> toml.EditOp {
+    .Set { path:path.clone(),raw_value:raw.clone(),as_string:false }
+}
+
+priv fn config_text(path: str,value: str) -> toml.EditOp {
+    .Set { path:path.clone(),raw_value:value.clone(),as_string:true }
+}
+
+priv fn drop_setting(path: str) -> toml.EditOp {
+    .Del { path:path.clone(),if_exists:true }
+}
+
+priv fn edited_profile(input: str,changes: Vec<toml.EditOp>) -> Result<str,str> {
+    let output=toml.edit(input,changes.view_of()) ?? return .Err("Cannot apply the requested configuration changes")
+    let _=toml.parse(output) ?? return .Err("Invalid updated profile")
+    .Ok(move output)
+}
+
+priv fn write_profile(path: str,original: str,next: str) -> Result<(),str> needs { std.sys.Fs } {
+    if profile_file(path)?!=original { return .Err("Profile changed. Reload and try again.") }
+    if original==next { return .Ok(()) }
+    std.sys.Fs.write_atomic(path,std.bytes.of_str(next)) ?? return .Err("Could not save the profile file")
+    .Ok(())
+}
+
+priv fn credential_entries(input: str) -> Result<Vec<toml.Value>,str> {
+    let doc=toml.parse(input) ?? return .Err("Cannot parse secrets.toml")
+    if doc.get("secret") is .None { return .Ok([]) }
+    let entries=doc.get_array("secret") ?? return .Err("Expected secret entries in secrets.toml")
+    .Ok(move entries)
+}
+
+priv fn read_credential(cfg: Config,service: str,key: str) -> Result<str,str> needs { std.sys.Fs } {
+    let name=credential_service(cfg.instance,service)
+    let input=profile_file(cfg.secret_path.clone())?
+    for row in credential_entries(input)? {
+        if row.get_str("service")==.Some(name.clone()) && row.get_str("account")==.Some(key.clone()) {
+            return .Ok(row.get_str("secret") ?? return .Err("Malformed secret entry"))
+        }
+    }
+    .Ok("")
+}
+
+priv fn changed_credential(cfg: Config,input: str,service: str,key: str,value: str) -> Result<str,str> {
+    let name=credential_service(cfg.instance,service)
+    let entries=credential_entries(input)?
+    for i in 0..entries.len() {
+        if entries[i].get_str("service")!=.Some(name.clone()) || entries[i].get_str("account")!=.Some(key.clone()) { continue }
+        let op=if value.is_empty() { drop_setting("secret[$i]") } else { config_text("secret[$i].secret",value) }
+        return edited_profile(input,[move op])
+    }
+    if value.is_empty() { return .Ok(input.clone()) }
+    let output="$input\n[[secret]]\nservice = ${toml.format_toml_string(name)}\naccount = ${toml.format_toml_string(key)}\nsecret = ${toml.format_toml_string(value)}\n"
+    if credential_entries(output)?.len()!=entries.len()+1 { return .Err("Cannot append credential") }
+    .Ok(move output)
+}
+
+priv fn save_config(cfg: Config,changes: Vec<toml.EditOp>,service: str,key: str,value: str) -> Result<(),str> needs { std.sys.Fs } {
+    let path=std.path.join(cfg.directory,"config.toml")
+    let file=cfg.secret_path.clone()
+    let original=profile_file(path)?
+    let updated=edited_profile(original,changes)?
+    if service.is_empty() { return write_profile(path,original,updated) }
+    let before=profile_file(file)?
+    let next=changed_credential(cfg,before,service,key,value)?
+    write_profile(file,before,next)?
+    if write_profile(path,original,updated) is .Err(reason) {
+        write_profile(file,next,before)?
+        return .Err(move reason)
+    }
+    .Ok(())
+}
+
+priv fn exercise_profile_edits() -> Result<(),str> {
+    let cfg=Config { instance:"test" }
+    let first=changed_credential(cfg,"","mxr/caldav","password","a\nb")?
+    let both=changed_credential(cfg,first,"mxr/other","key","c")?
+    let reset=changed_credential(cfg,both,"mxr/caldav","password","last")?
+    assert credential_entries(reset)?[0].get_str("secret")==.Some("last")
+    let final=changed_credential(cfg,reset,"mxr/caldav","password","")?
+    assert credential_entries(final)?.len()==1 && credential_entries(final)?[0].get_str("secret")==.Some("c")
+    let next=edited_profile("[mail]\nuser='test'\n",[config_text("calendar.caldav_url","https://unit.test/")])?
+    assert next.contains("user='test'") && next.contains("https://unit.test/")
+    .Ok(())
+}
+
+test "profile edits preserve other credentials and settings" {
+    assert exercise_profile_edits() is .Ok
+}
+
+priv fn request_password(prompt: str) -> Result<str,str> needs { Platform,std.sys.Stdio } {
+    let text=if std.sys.Stdio.is_tty(0) {
+        std.sys.Stdio.write_err_bytes("$prompt: ") ?? return .Err("Cannot display password prompt")
+        let buf=std.bytes.Bytes.zeroed(4096)
+        let n=Platform.prompt(mut buf.slice_mut(0,4096),1)
+        std.sys.Stdio.eprintln("")
+        if n<0 { return .Err("Could not read the password") }
+        std.text.from_utf8_slice(buf.view_of()[0..n.to_u64()]) ?? return .Err("Invalid password encoding")
+    } else { input_utf8(4096)? }
+    let (password,_)=pair(text,"\n")
+    if password.trim().is_empty() { return .Err("Provide a password") }
+    .Ok(password.trim())
+}

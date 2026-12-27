@@ -1,0 +1,75 @@
+namespace mxr
+
+priv fn wrapped_times(db:Store) -> Result<str,str> needs { Platform } {
+    let hour:Vec<u64> = []
+    let weekday:Vec<u64> = []
+    for _ in 0..24 { hour.push(0) }
+    for _ in 0..7 { weekday.push(0) }
+    let distribution=db.query("SELECT json_array(CAST(strftime('%w',ts,'unixepoch') AS INTEGER),CAST(strftime('%H',ts,'unixepoch') AS INTEGER),count(*)) FROM wrapped_window WHERE NOT self_mail GROUP BY strftime('%w%H',ts,'unixepoch')",[])?
+    for row in distribution {
+        let values=std.json.decode<Vec<u64>>(row) ?? return .Err("Invalid date in wrapped window")
+        if values.len()!=3 || values[0]>=7 || values[1]>=24 { return .Err("Invalid hour or weekday") }
+        weekday[(values[0]+6)%7]+=values[2]
+        hour[values[1]]+=values[2]
+    }
+    let weekdays=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"]
+    let best_day="null"
+    let best_hour="null"
+    let peak_day=0u64
+    let peak_hour=0u64
+    for i in 0..7 {
+        let d=(i+6)%7
+        if weekday[d]>peak_day { best_day=quote(weekdays[d]); peak_day=weekday[d] }
+    }
+    for h in 0..24 {
+        if hour[h]>peak_hour { best_hour="$h"; peak_hour=hour[h] }
+    }
+    let busiest=db.one("SELECT json_object('stamp',min(date),'total',count(*)) FROM wrapped_window WHERE NOT self_mail GROUP BY substr(date,1,10) ORDER BY count(*) DESC,min(ts) LIMIT 1",[])? ?? "{}"
+    let c=std.json.Cursor.new(busiest)
+    .Ok(object(["\"busiest_day_of_week\":$best_day","\"busiest_day_of_week_count\":$peak_day",
+        "\"busiest_hour_utc\":$best_hour","\"busiest_hour_count\":$peak_hour",
+        "\"busiest_date\":${field_json(c,"stamp")}","\"busiest_date_count\":${numeric(c,"total",0)}",
+        "\"hour_distribution\":${std.json.encode(hour)}","\"day_of_week_distribution\":${std.json.encode(weekday)}"]))
+}
+
+priv fn wrapped_contacts(db:Store,to:i64) -> Result<(str,str),str> needs { Platform } {
+    let contacts="WITH events AS (SELECT lower(sender) AS email,display,0 AS outbound FROM wrapped_window WHERE outbound=0 AND sender!='' AND sender COLLATE NOCASE NOT IN owner_email UNION ALL SELECT lower(json_extract(a.value,'$.email')),json_extract(a.value,'$.name'),1 FROM wrapped_window w JOIN json_each(w.recipients) a WHERE w.outbound=1 AND json_extract(a.value,'$.email')!='' AND json_extract(a.value,'$.email') COLLATE NOCASE NOT IN owner_email), totals AS (SELECT email,max(display) AS name,sum(outbound) AS sent,sum(1-outbound) AS received FROM events GROUP BY email) "
+    let incoming=db.query("$contacts SELECT json_object('email',email,'display_name',max(display),'count',count(*)) FROM events WHERE outbound=0 GROUP BY email ORDER BY count(*) DESC,email LIMIT 5",[])?
+    let outgoing=db.query("$contacts SELECT json_object('email',email,'display_name',NULL,'count',sent) FROM totals WHERE sent>0 ORDER BY sent DESC,email LIMIT 5",[])?
+    let ranked=db.query("$contacts SELECT json_object('email',email,'display_name',name,'total_inbound',received,'total_outbound',sent,'asymmetry',score,'last_seen_at',?) FROM (SELECT *,1.0*abs(received-sent)/max(sent,received,1) AS score FROM totals) WHERE received>=5 ORDER BY score DESC,received+sent DESC,email LIMIT 3",[format_date(to,0)])?
+    let ghosted=db.one("$contacts SELECT json_object('email',email,'inbound_count',received,'outbound_count',sent) FROM totals WHERE sent=0 AND received>=10 ORDER BY received DESC,email LIMIT 1",[])? ?? "null"
+    let result=object(["\"most_emailed_to_me\":${array(incoming)}","\"most_emailed_by_me\":${array(outgoing)}","\"most_asymmetric\":${array(ranked)}"])
+    .Ok((move result,move ghosted))
+}
+
+priv fn summarize_window(db:Store,account:str,from:i64,to:i64,label:str) -> Result<str,str> needs { Platform } {
+    let volume=db.one("SELECT json_object('inbound_count',count(*) FILTER(WHERE outbound=0),'outbound_count',count(*) FILTER(WHERE outbound=1),'thread_count',count(DISTINCT thread)) FROM wrapped_window WHERE NOT self_mail",[])? ?? return .Err("Cannot calculate mailbox volume")
+    let times=wrapped_times(db)?
+    let (contacts,ghosted)=wrapped_contacts(db,to)?
+    let replies=reply_statistics(db,account,"i_replied","",from,to,true)?
+    let bytes=db.scalar("SELECT coalesce(sum(bytes),0) FROM wrapped_window",[])?
+    let largest_rows=largest(db,account,from,to,1)?
+    let largest_row=largest_rows.get_cloned(0) ?? "null"
+    let mime=db.one("SELECT json_object('key',mime,'bytes',size,'count',n) FROM (SELECT json_extract(p.value,'$.mime_type') AS mime,sum(json_extract(p.value,'$.bytes')) AS size,count(*) AS n FROM wrapped_window w JOIN json_each(w.parts) p GROUP BY mime ORDER BY size DESC,n DESC,mime LIMIT 1)",[])? ?? "null"
+    let storage=object(["\"total_bytes\":$bytes","\"top_mimetype\":$mime","\"heaviest_message\":$largest_row"])
+    let top=db.one("SELECT json_object('list_id',list_id,'message_count',count(*),'opened_count',sum(flags&1)) FROM wrapped_window WHERE list_id IS NOT NULL AND NOT self_mail GROUP BY list_id ORDER BY count(*) DESC,list_id LIMIT 1",[])? ?? "null"
+    let unique=db.scalar("SELECT count(DISTINCT list_id) FROM wrapped_window WHERE NOT self_mail",[])?
+    let share=db.one("SELECT coalesce(100.0*count(list_id)/nullif(count(*),0),0.0) FROM wrapped_window WHERE outbound=0 AND NOT self_mail",[])? ?? "0.0"
+    let newsletters=object(["\"unique_lists\":$unique","\"top_list\":$top","\"list_share_of_inbound_pct\":$share"])
+    let longest=db.one("SELECT json_object('thread_id',thread,'subject',max(subject),'message_count',count(*)) FROM wrapped_window WHERE NOT self_mail GROUP BY thread HAVING count(*)>1 ORDER BY count(*) DESC,thread LIMIT 1",[])? ?? "null"
+    let superlatives=object(["\"longest_thread\":$longest","\"most_ghosted\":$ghosted"])
+    let summary=object([field("window_start",format_date(from,0)),field("window_end",format_date(to,0)),field("label",label),
+        "\"volume\":$volume","\"time_patterns\":$times","\"top_contacts\":$contacts","\"reply_discipline\":$replies",
+        "\"storage\":$storage","\"newsletters\":$newsletters","\"superlatives\":$superlatives"])
+    .Ok(payload("Wrapped","summary",summary))
+}
+
+priv fn wrapped(e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let from=req.i64_or("since_unix",0) ?? return .Err("Invalid start")
+    let to=req.i64_or("until_unix",Platform.seconds()) ?? return .Err("Invalid end")
+    if from>to || to>LAST_SECOND || from< -62135596800 { return .Err("Invalid report window") }
+    e.db.exec("CREATE TEMP TABLE wrapped_window AS SELECT id,account,thread,sender,display,ts,date,subject,bytes,list_id,parts,outbound,flags,self_mail,json_extract(envelope,'$.to') AS recipients FROM mail_facts WHERE (?1='' OR account=?1) AND ts BETWEEN ?2 AND ?3",[account.clone(),"$from","$to"])?
+    let result=summarize_window(e.db,account,from,to,arg(req,"label"))
+    e.db.exec("DROP TABLE temp.wrapped_window",[])?
+    result
+}

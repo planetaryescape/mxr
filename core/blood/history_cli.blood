@@ -1,0 +1,106 @@
+namespace mxr
+
+priv fn history_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Stdio } {
+    let logs=o.word(0)=="logs"
+    if logs && o.flags.contains("--purge") {
+        let dry=o.flags.contains("--dry-run")
+        return output(invoke(mut s,"PurgeHistory",["\"dry_run\":$dry"])?)
+    }
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    let limit=option_number(o,"--limit",if logs { 200u64 } else { 50u64 },10000)?
+    if limit==0 { return .Err("Limit must be positive") }
+    let offset=option_number(o,"--offset",0,4294967295)?
+    let args:Vec<str> = ["\"limit\":$limit","\"offset\":$offset"]
+    for key in ["category","category-prefix","level","search"] {
+        if o.values.contains("--$key") { args.push(field(key.replace("-","_"),o.get("--$key"))) }
+    }
+    for key in ["since","until"] {
+        if o.values.contains("--$key") { args.push("\"$key\":${activity_instant(o.get("--$key"),unix_ms())?/1000}") }
+    }
+    if !logs {
+        let result=invoke(mut s,"ListEvents",args)?
+        let rows=field_json(std.json.Cursor.new(result),"entries")
+        if json { return print_rows(rows,format) }
+        for row in json_items(rows)? {
+            let c=std.json.Cursor.new(row)
+            let when=format_date((c.i64_or("timestamp",0) ?? 0),0)
+            output("$when\t${arg(c,"level")}\t${arg(c,"category")}\t${clean(arg(c,"summary"))}\t${arg(c,"message_id")}")?
+        }
+        return .Ok(())
+    }
+    let after=0u64
+    while Platform.stopped()==0 {
+        let fields=args.clone()
+        if after>0 { fields.push("\"after\":$after") }
+        let result=invoke(mut s,"GetLogs",fields)?
+        let rows=strings(std.json.Cursor.new(result),"lines")
+        for line in rows {
+            let c=std.json.Cursor.new(line)
+            after=std.num.max(after,numeric(c,"id",0))
+            if json { output(line)? }
+            else {
+                let details=c.field("fields") ?? return .Err("Malformed log entry")
+                output("${arg(c,"timestamp")} ${arg(c,"level")} ${arg(c,"target")} ${clean(arg(details,"message"))}")?
+            }
+        }
+        if o.flags.contains("--no-follow") { break }
+        std.time.sleep(std.time.millis(500))
+    }
+    .Ok(())
+}
+
+priv fn watch_filter(kind:str,event:str) -> bool {
+    match kind {
+        "" => true
+        "sync" => event=="SyncCompleted" || event=="SyncError" || event=="DraftSyncUpdated"
+        "message" => event=="NewMessages"
+        "snooze" => event=="MessageUnsnoozed"
+        "operation" => event.starts_with("Operation")
+        "mutation" => event=="MutationReconciliationFailed"
+        "gist" => event=="ThreadGistReady"
+        "modes" => event=="ModesChanged" || event=="ImportantBreakthrough"
+        "assistant" => event=="AssistantUpdated"
+        "error" => event=="SyncError" || event=="OperationFailed" || event=="MutationReconciliationFailed"
+        _ => false
+    }
+}
+
+priv fn watch_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Stdio } {
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    let fds:Vec<i64> = [s.fd]
+    while Platform.stopped()==0 {
+        if o.word(0)=="notify" {
+            let raw=invoke(mut s,"ListLabels",["\"all_accounts\":false"])?
+            let unread=0u64
+            for row in json_items(field_json(std.json.Cursor.new(raw),"labels"))? {
+                let entry=std.json.Cursor.new(row)
+                if arg(entry,"role")=="inbox" || arg(entry,"provider_id")=="INBOX" {
+                    unread=numeric(entry,"unread_count",0)
+                    break
+                }
+            }
+            output(if json { "{\"unread\":$unread}" } else { "$unread" })?
+            if !o.flags.contains("--watch") { break }
+            std.time.sleep(std.time.seconds(2))
+            continue
+        }
+        if s.offset>=s.buffer.len() {
+            let ready=Platform.wait(fds.view_of(),250)
+            if ready== -2 { return .Err("Cannot poll event stream") }
+            if ready<0 { continue }
+        }
+        let frame=s.receive_frame()?
+        let c=std.json.Cursor.new(frame).field("payload") ?? return .Err("Invalid event frame")
+        let event=arg(c,"event")
+        if arg(c,"type")!="Event" || !watch_filter(o.get("--type"),event) { continue }
+        if !json && event=="SyncCompleted" { output("sync account=${arg(c,"account_id")} messages_synced=${numeric(c,"messages_synced",0)}")?; continue }
+        let items:Vec<str> = []
+        while (c.next_field() ?? return .Err("Invalid event")) is .Some(item) {
+            let key=item.key_str() ?? return .Err("Invalid event field")
+            if key!="type" { items.push("${quote(key)}:${json_text(item.value)?}") }
+        }
+        output(object(items))?
+    }
+    .Ok(())
+}

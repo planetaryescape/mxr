@@ -1,0 +1,80 @@
+namespace mxr
+
+priv fn visible_thread(messages: Vec<Envelope>, window: std.json.Cursor) -> Result<Vec<Envelope>,str> {
+    let count = std.num.min(std.num.max(1u64,numeric(window,"limit",50)),500u64)
+    let end = messages.len()
+    for key in ["focus","before","after"] {
+        let id = arg(window,key)
+        if id.is_empty() { continue }
+        let position: u64 = 0
+        while position < messages.len() && messages[position].id != id { position+=1 }
+        if position == messages.len() { return .Err("Message not in thread: $id") }
+        if key == "after" {
+            let first = position+1
+            return .Ok(messages.slice(first,std.num.min(first+count,messages.len())))
+        }
+        end = if key == "focus" { position+1 } else { position }
+        break
+    }
+    let start = if end > count { end-count } else { 0u64 }
+    .Ok(messages.slice(start,end))
+}
+
+priv fn get_thread(e: Engine, req: std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let messages:Vec<Envelope> = []
+    for item in e.db.envelopes("SELECT envelope FROM messages WHERE thread=? ORDER BY date,id",[arg(req,"thread_id")])? {
+        if e.cfg.index(item.account_id) is .Err { continue }
+        let row=item.clone()
+        row.body_word_count=0
+        row.link_count=0
+        row.keywords=[]
+        messages.push(move row)
+    }
+    let cached=cached_summary(e,arg(req,"thread_id"))?
+    let summary = summarize(messages)?
+    let window = req.opt_field("window") ?? return .Err("Invalid thread window")
+    if window is .Some(w) { messages=visible_thread(messages,w)? }
+    .Ok(data("Thread","\"thread\":${std.json.encode(summary)},\"messages\":${wire_envelopes(messages)},\"summary\":$cached"))
+}
+
+priv fn mail_page(e: Engine,req: std.json.Cursor,account: str,limit: u64,offset: u64) -> Result<str,str> needs { Platform } {
+    if limit > 100000 || offset > 9223372036854775807 { return .Err("Invalid mailbox range") }
+    let ids = strings(req,"thread_ids")
+    let direction = if arg(req,"sort") == "DateAsc" { "ASC" } else { "DESC" }
+    let filter = mailbox_filter(e,req,account)?
+    if arg(req,"cmd") == "ListEnvelopes" {
+        let items = e.db.envelopes("SELECT envelope FROM messages WHERE ${filter.expression} ORDER BY date $direction,id LIMIT $limit OFFSET $offset",filter.args)?
+        return .Ok(payload("Envelopes","envelopes",wire_envelopes(items)))
+    }
+    if ids.len() > 500 { return .Err("At most 500 threads at once") }
+    if ids.is_empty() {
+        ids = e.db.query("SELECT thread FROM messages WHERE ${filter.expression} GROUP BY thread ORDER BY max(date) $direction,thread LIMIT $limit OFFSET $offset",filter.args)?
+    }
+    let unique: Set<str> = Set.new()
+    let summaries: Vec<ThreadSummary> = []
+    for id in ids {
+        if !unique.insert(id.clone()) { continue }
+        let messages = e.db.thread(id)?
+        if messages.is_empty() || (!account.is_empty() && account != messages[0].account_id) { continue }
+        summaries.push(summarize(messages)?)
+    }
+    .Ok(payload("Threads","threads",std.json.encode(summaries)))
+}
+
+priv fn body_page(db: Store, req: std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let rows: Vec<str> = []
+    let failures: Vec<str> = []
+    let length: u64 = 0
+    for id in array_strings(req,"message_ids")? {
+        match body_data(db,id) {
+            .Ok(result) => {
+                let row = field_json(std.json.Cursor.new(result),"body")
+                length+=row.len()
+                if length > FRAME_LIMIT { return .Err("Too many message bodies for one response") }
+                rows.push(move row)
+            }
+            .Err(why) => failures.push(object([field("message_id",id),field("error",why)]))
+        }
+    }
+    .Ok(data("Bodies","\"bodies\":${array(rows)},\"failures\":${array(failures)}"))
+}

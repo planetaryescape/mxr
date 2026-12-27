@@ -1,0 +1,211 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct AnswerRule {
+    question:str
+    terms:Vec<str>
+    subject:Vec<str>
+    polarity:str
+}
+
+priv struct AnswerClause {
+    words:Vec<str> = []
+    boundary:u64=3
+}
+
+priv fn answer_word(token:str) -> (str,str) {
+    let start=token.len()
+    let end=0u64
+    for (i,c) in token.char_indices() {
+        if std.text.is_alphanumeric(c) {
+            if start==token.len() { start=i }
+            end=i+std.text.char_width(c)
+        }
+    }
+    if start>=end { return ("",token.clone()) }
+    (token[start..end].clone(),token[end..].clone())
+}
+
+priv fn answer_words(text:str) -> Vec<str> {
+    let words:Vec<str> = []
+    for part in std.text.lower(text.replace("’","'").replace("‘","'")).split_whitespace() {
+        let (word,_)=answer_word(part)
+        if !word.is_empty() { words.push(move word) }
+    }
+    words
+}
+
+priv fn phrase_position(words:Vec<str>,phrase:Vec<str>) -> Option<u64> {
+    if phrase.is_empty() || phrase.len()>words.len() { return .None }
+    for i in 0..(words.len()-phrase.len()+1) {
+        if words[i]!=phrase[0] { continue }
+        let same=true
+        for j in 1..phrase.len() { if words[i+j]!=phrase[j] { same=false; break } }
+        if same { return .Some(i) }
+    }
+    .None
+}
+
+priv fn answer_mentions(words:Vec<str>,phrases:Vec<str>) -> bool {
+    for phrase in phrases {
+        if phrase_position(words,answer_words(phrase)) is .Some { return true }
+    }
+    false
+}
+
+priv fn clause_break(mut rows:Vec<AnswerClause>,mut part:AnswerClause,next:u64) {
+    if part.words.is_empty() { part.boundary=std.num.max(part.boundary,next); return }
+    rows.push(part.clone())
+    part.words=[]
+    part.boundary=next
+}
+
+priv fn answer_clauses(text:str) -> Vec<AnswerClause> {
+    let rows:Vec<AnswerClause> = []
+    let joiners:Vec<str> = ["but","though","although","however","whereas","because","while","so"]
+    for sentence in writing_sentences(text) {
+        let part=AnswerClause {}
+        for token in sentence.replace("—"," - ").replace("–"," - ").split_whitespace() {
+            let (word,tail)=answer_word(token)
+            if joiners.contains(word) && part.words.is_empty() && part.boundary==1 && tail.contains(",") { continue }
+            if word.is_empty() || joiners.contains(word) { clause_break(mut rows,mut part,2); continue }
+            if word=="and" { clause_break(mut rows,mut part,0); continue }
+            if word.ends_with("'s") { word=word[..word.len()-2].clone() }
+            part.words.push(move word)
+            if tail.contains(";") || tail.contains(":") { clause_break(mut rows,mut part,2) }
+            else if tail.contains(",") { clause_break(mut rows,mut part,1) }
+        }
+        clause_break(mut rows,mut part,3)
+    }
+    rows
+}
+
+priv fn literal_negation(word:str) -> bool {
+    match word {
+        "no" | "not" | "never" | "cannot" | "can't" | "won't" | "wouldn't" | "shouldn't" | "couldn't" | "don't" | "doesn't" | "didn't" | "isn't" | "aren't" | "wasn't" | "weren't" | "unable"=>true
+        _=>false
+    }
+}
+
+priv fn auxiliary_verb(word:str) -> bool {
+    match word {
+        "am" | "is" | "are" | "was" | "were" | "be" | "been" | "will" | "would" | "can" | "could" | "shall" | "should" | "may" | "might" | "must" | "do" | "does" | "did" | "has" | "have" | "had"=>true
+        _=>false
+    }
+}
+
+priv fn literal_answer(words:Vec<str>) -> Vec<str> {
+    let result=words.clone()
+    for phrase in ["no problem","no problems","not a problem","isn't a problem","no issue","no issues","not an issue","isn't an issue","no worries","no doubt","no trouble","don't mind","can't wait","won't miss","wouldn't miss","not miss","not bad"] {
+        let pattern=phrase.split(" ")
+        while !result.is_empty() {
+            let index=phrase_position(result,pattern) ?? break
+            for i in 0..pattern.len() { let removed=result.remove(index) ?? break }
+        }
+    }
+    result
+}
+
+priv fn answer_refusal(words:Vec<str>) -> bool {
+    if words.is_empty() || words.len()>3 { return false }
+    let last=words[words.len()-1]
+    last=="no" || last=="not"
+}
+
+priv fn clause_continuation(clause:AnswerClause) -> str {
+    let head=0u64
+    while head<clause.words.len() && clause.words[head].ends_with("ly") { head+=1 }
+    if head==clause.words.len() { return "aside" }
+    let first=clause.words[head]
+    if auxiliary_verb(first) || literal_negation(first) { return "predicate" }
+    if first=="who" || first=="whom" || first=="whose" || first=="which" { return "aside" }
+    if answer_refusal(clause.words) { return "predicate" }
+    for i in (head+1)..clause.words.len() {
+        if auxiliary_verb(clause.words[i]) || literal_negation(clause.words[i]) { return "other" }
+    }
+    "aside"
+}
+
+priv fn bare_subject(part:AnswerClause,subjects:Vec<str>) -> bool {
+    for word in part.words { if !answer_mentions([word.clone()],subjects) { return false } }
+    true
+}
+
+priv fn answer_until(rows:Vec<AnswerClause>,index:u64,subjects:Vec<str>) -> u64 {
+    let part=rows[index]
+    let bare=bare_subject(part,subjects)
+    let end=index+1
+    if !bare && !auxiliary_verb(part.words[part.words.len()-1]) { return end }
+    while end<rows.len() {
+        let joins=bare && rows[end].boundary==0
+        if !joins && rows[end].boundary!=1 { break }
+        let kind=clause_continuation(rows[end])
+        if kind=="other" && !joins { break }
+        end+=1
+        if kind!="aside" { return end }
+    }
+    if bare && end==index+1 && part.boundary==3 && end<rows.len() && rows[end].boundary==3 && clause_continuation(rows[end])!="other" { end+=1 }
+    end
+}
+
+priv fn clause_run(rows:Vec<AnswerClause>,start:u64,end:u64) -> Vec<str> {
+    let all:Vec<str> = []
+    for i in start..end { for word in rows[i].words { all.push(word.clone()) } }
+    all
+}
+
+priv fn affirmative(rows:Vec<AnswerClause>,index:u64,stop:u64,rule:AnswerRule) -> bool {
+    let question=answer_words(rule.question)
+    let verb=""
+    for subject in rule.subject {
+        let phrase=answer_words(subject)
+        let i=phrase_position(question,phrase) ?? continue
+        if i+phrase.len()<question.len() { verb=question[i+phrase.len()].clone(); break }
+    }
+    if verb.is_empty() { return false }
+    let end=stop
+    while end<rows.len() && rows[end].boundary==0 && clause_continuation(rows[end])!="other" { end+=1 }
+    let found=false
+    for word in literal_answer(clause_run(rows,index,end)) {
+        if literal_negation(word) { return false }
+        if word==verb || word=="${verb}s" || word=="${verb}ed" || word=="${verb}ing" { found=true }
+    }
+    found
+}
+
+priv fn refusal_start(rows:Vec<AnswerClause>,index:u64,subjects:Vec<str>) -> u64 {
+    if index==0 || (rows[index].boundary!=1 && rows[index].boundary!=3) { return index }
+    let lead=index-1
+    while lead>0 && rows[lead].boundary!=3 { lead-=1 }
+    if !answer_refusal(clause_run(rows,lead,index)) { return index }
+    if rows[index].boundary==3 && lead>0 && rows[lead-1].boundary==3 && bare_subject(rows[lead-1],subjects) { return index }
+    lead
+}
+
+priv fn addresses_answer(rule:AnswerRule,words:Vec<str>,rows:Vec<AnswerClause>,subjects:Vec<str>) -> bool {
+    if rule.subject.is_empty() && rule.polarity=="Any" { return answer_mentions(words,rule.terms) }
+    let negative=rule.polarity=="Negative"
+    for i in 0..rows.len() {
+        if !rule.subject.is_empty() && !answer_mentions(rows[i].words,rule.subject) { continue }
+        let start=i
+        let end=answer_until(rows,i,rule.subject)
+        if negative {
+            if affirmative(rows,i,end,rule) { continue }
+            start=refusal_start(rows,i,subjects)
+            while end<rows.len() {
+                let (pronoun,_)=pair(rows[end].words[0],"'")
+                if pronoun!="she" && pronoun!="he" && pronoun!="they" && !(rows[end].boundary==2 && rows[end].words==["no"]) { break }
+                end+=1
+            }
+        }
+        let found=false
+        let refusal=false
+        for j in start..end {
+            let literal=literal_answer(rows[j].words)
+            if (negative && answer_mentions(literal,rule.terms)) || (!negative && answer_mentions(rows[j].words,rule.terms)) { found=true }
+            for word in literal { if literal_negation(word) { refusal=true; break } }
+        }
+        if found && (rule.polarity!="Positive" || !refusal) { return true }
+    }
+    false
+}

@@ -1,5 +1,6 @@
 Workspace {
     members: [
+        "core/blood"
         "sdks/blood"
         "sdks/blood/live_test"
         "sdks/conformance/drivers/blood"

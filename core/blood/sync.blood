@@ -1,0 +1,88 @@
+namespace mxr
+
+priv struct Watch {
+    stream: Stream
+    account: u64
+    tag: str
+}
+
+priv struct Engine {
+    install:InstallAttempt=InstallAttempt {}
+    chimes:Playback=Playback {}
+    gists:GistQueue=GistQueue {}
+    held:Set<str> = Set.new()
+    relationships:Map<str,RelationshipInput> = Map.new()
+    refresh_styles:bool=false
+    watch:ModelBatch=ModelBatch {}
+    resolution_watch:ModelBatch=ModelBatch {}
+    delivery_active:str=""
+    delivery_after:i64=0
+    proposals:Vec<StoredProposal> = []
+    language:ModelRuntime=ModelRuntime {}
+    db: Store
+    vocabulary:Vocabulary=Vocabulary {}
+    parcels:ParcelBooks=ParcelBooks {}
+    codes:Lexicon=Lexicon {}
+    reading_due:bool=false
+    scan_retry:i64=0
+    scan_errors:u64=0
+    cfg: Config
+    data_dir: str = ""
+    workspace: str
+    started: i64
+    watches: Vec<Watch> = []
+    signins: Vec<SignIn> = []
+    journal: Journal = Journal {}
+    activity: Activity = Activity {}
+    activity_errors:u64=0
+    history_errors:u64=0
+    next_purge:i64=0
+    socket_path:str=""
+    last_timer: i64 = 0
+    resume_jobs: i64 = 0
+    job_pending: bool = false
+    archive_queue:Vec<str> = []
+    shutdown: bool = false
+    applying_rules: bool = false
+    pending_sync: Set<str> = Set.new()
+    next_sync: i64 = 0
+}
+
+priv fn sync_provider(mut engine: Engine, i: u64) -> Result<(), str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    let pending = synchronize(engine.db,engine.cfg.accounts[i],i)?
+    for j in 0..engine.watches.len() {
+        if engine.watches[j].account == i {
+            let old = engine.watches.swap_remove(j) ?? return .Err("Missing mail watch")
+            old.stream.close()
+            break
+        }
+    }
+    if pending is .Some(watch) { engine.watches.push(move watch) }
+    .Ok(())
+}
+
+priv fn sync_one(mut e: Engine, i: u64) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    if e.applying_rules {
+        let _=e.pending_sync.insert(e.cfg.accounts[i].id.clone())
+        return .Ok(())
+    }
+    let _ = e.pending_sync.remove(e.cfg.accounts[i].id)
+    track_sync(mut e,i)
+}
+
+priv fn tick_sync(mut e: Engine) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let now = Platform.seconds()
+    if e.cfg.sync_interval > 0 && now >= e.next_sync {
+        for a in e.cfg.accounts {
+            if history(e.db,a.id)?.retry <= now { let _ = e.pending_sync.insert(a.id.clone()) }
+        }
+        e.next_sync = now+e.cfg.sync_interval
+    }
+    if e.pending_sync.is_empty() { return .Ok(()) }
+    for i in 0..e.cfg.accounts.len() {
+        if !e.pending_sync.contains(e.cfg.accounts[i].id) { continue }
+        let _ = sync_one(mut e,i)
+        break
+    }
+    .Ok(())
+}

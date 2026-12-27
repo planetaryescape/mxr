@@ -1,0 +1,122 @@
+namespace mxr
+
+priv struct Desk {
+    owed:Vec<DeskRow> = []
+    due:Vec<DeskRow> = []
+    waiting:Vec<DeskRow> = []
+    fresh:Vec<DeskRow> = []
+    turns:Vec<DeskRow> = []
+    write_with:u64=0
+    others:u64=0
+    reading:u64=0
+    updates:u64=0
+    deliveries:u64=0
+    invites:u64=0
+    screen:u64=0
+    screen_account:str=""
+    last:i64=0
+}
+
+priv fn reply_paces(db:Store,account:str) -> Result<Map<str,(i64,u64)>,str> needs { Platform } {
+    let paces:Map<str,(i64,u64)> = Map.new()
+    let ranked="SELECT email,direction,latency,row_number() OVER s AS pos,count(*) OVER(PARTITION BY email,direction) AS n FROM reply_pairs WHERE account=? AND email!='' WINDOW s AS (PARTITION BY email,direction ORDER BY latency)"
+    for item in db.query("WITH ranked AS ($ranked) SELECT json_object('k',direction||':'||email,'p',latency,'n',n) FROM ranked WHERE n>=2 AND pos=n/2+1",[account.clone()])? {
+        let row=std.json.Cursor.new(item)
+        paces.insert(arg(row,"k"),(numeric(row,"p",0).to_i64(),numeric(row,"n",0)))
+    }
+    .Ok(move paces)
+}
+
+priv fn desk_lane(rows:Vec<DeskRow>,limit:u64) -> str needs { Platform } {
+    let data:Vec<str> = []
+    for i in 0..std.num.min(limit,rows.len()) { data.push(desk_data(rows[i])) }
+    object(["\"rows\":${array(data)}","\"total\":${rows.len()}"])
+}
+
+priv fn desk_split(d:Desk) -> str {
+    object(["\"write_with\":${d.write_with}","\"others\":${d.others}"])
+}
+
+priv fn active_elsewhere(db:Store,mut d:Desk,account:str,now:i64) -> Result<(),str> needs { Platform } {
+    d.deliveries+=db.scalar("SELECT count(*) FROM deliveries WHERE account=? AND dismissed=0 AND delivered=0",[account.clone()])?
+    for item in invite_query(db,"invites.account=? AND (starts IS NULL OR starts>=?) ORDER BY created DESC LIMIT 200",[account.clone(),"$now"])? {
+        let c=item.calendar
+        if (c.method=="" || c.method=="REQUEST") && c.status!="CANCELLED" && (c.answer=="" || c.answer=="needs_action" || c.answer=="delegated") { d.invites+=1 }
+    }
+    if d.screen==0 {
+        d.screen=screener_queue(db,account,false,500,now)?.len()
+        if d.screen>0 { d.screen_account=account.clone() }
+    }
+    .Ok(())
+}
+
+priv fn account_desk(db:Store,a:Account,mut d:Desk,now:i64) -> Result<(),str> needs { Platform } {
+    let paces=reply_paces(db,a.id)?
+    for t in desk_threads(db,a,"",now)? {
+        for l in t.letters {
+            if l.out!=0 || l.inbox==0 || l.m.flags&48!=0 || l.ts<now-604800 { continue }
+            if l.home=="reading" || l.also=="reading" { d.reading+=1 }
+            if (l.home=="updates" || l.also=="updates") && l.parcel==0 && l.invite==0 { d.updates+=1 }
+            if personal_letter(l) { d.last=std.num.max(d.last,l.ts) }
+        }
+        let row=desk_turn(db,a,t,now)? ?? continue
+        if row.back==0 && row.lane!="people_new" {
+            let direction=if row.lane=="owed" { "i_replied" } else { "they_replied" }
+            if paces.lookup("$direction:${lower(row.email)}") is .Some(p) {
+                let (usual,count)=p
+                row.usual=usual
+                row.samples=count
+                row.overdue=row.age>usual && row.age>=3600
+            }
+        }
+        match row.lane {
+            "owed"=>d.owed.push(move row)
+            "waiting"=>d.waiting.push(move row)
+            _=>d.fresh.push(move row)
+        }
+    }
+    promise_rows(db,a.id,mut d,now)?
+    active_elsewhere(db,mut d,a.id,now)
+}
+
+priv fn add_turns(mut units:Vec<DeskRow>,mut people:Set<str>,rows:Vec<DeskRow>) {
+    for row in rows {
+        if row.lane=="waiting" && row.back==0 { continue }
+        if people.insert("${row.account}:${row.person}") { units.push(row.clone()) }
+    }
+}
+
+priv fn compose_desk(mut e:Engine,account:str,now:i64) -> Result<Desk,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_asks(mut e,account)?
+    let d=Desk {}
+    for a in e.cfg.accounts { if account.is_empty() || account==a.id { account_desk(e.db,a,mut d,now)? } }
+    d.owed.sort_by(desk_order)
+    d.due.sort_by(desk_order)
+    d.waiting.sort_by(desk_order)
+    d.fresh.sort_by(desk_order)
+    let selected:Set<str> = Set.new()
+    for row in d.owed { let _=selected.insert("${row.account}:${row.thread}") }
+    d.due=unclaimed_rows(d.due,mut selected)
+    d.waiting=unclaimed_rows(d.waiting,mut selected)
+    d.fresh=unclaimed_rows(d.fresh,mut selected)
+    let people:Set<str> = Set.new()
+    let turns:Vec<DeskRow> = []
+    add_turns(mut turns,mut people,d.owed)
+    add_turns(mut turns,mut people,d.fresh)
+    add_turns(mut turns,mut people,d.waiting)
+    for r in turns { if r.lane=="people_new" { d.others+=1 } else { d.write_with+=1 } }
+    d.turns=move turns
+    .Ok(move d)
+}
+
+priv fn get_desk(mut e:Engine,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let now=Platform.seconds()
+    let limit=numeric(req,"lane_limit",10)
+    let d=compose_desk(mut e,account,now)?
+    let other:Vec<str> = ["\"reading\":${d.reading}","\"paper_trail\":${d.updates}","\"deliveries\":${d.deliveries}","\"invites\":${d.invites}","\"screener\":${d.screen}"]
+    add_text(mut other,"screener_account",d.screen_account)
+    let fields:Vec<str> = ["\"owed\":${desk_lane(d.owed,limit)}","\"due\":${desk_lane(d.due,limit)}","\"waiting\":${desk_lane(d.waiting,limit)}","\"people_new\":${desk_lane(d.fresh,limit)}","\"people\":${desk_split(d)}","\"elsewhere\":${object(other)}",field("generated_at",format_date(now,0))]
+    add_text(mut fields,"account_id",account)
+    if d.last!=0 { fields.push(field("last_from_people_at",format_date(d.last,0))) }
+    .Ok(data("Desk",std.text.join(fields,",")))
+}

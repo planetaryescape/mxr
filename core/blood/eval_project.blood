@@ -1,0 +1,213 @@
+namespace mxr
+
+priv struct EvalProjection {
+    corrected:bool=false
+    pending:bool=false
+    reply:bool=false
+    rows:Vec<EvalFact> = []
+    groups:Vec<str> = []
+}
+
+priv fn eval_projection(db:Store,m:Envelope) -> Result<EvalProjection,str> needs { Platform } {
+    let p=EvalProjection {}
+    let todos:Vec<Todo> = []
+    for row in db.query("SELECT data FROM todos WHERE source=? ORDER BY id",[m.id.clone()])? {
+        let t=decode_todo(row)?
+        if t.expired_at_birth { continue }
+        if t.user_touched { p.corrected=true; return .Ok(move p) }
+        todos.push(move t)
+    }
+    let raw=db.one("SELECT assessment FROM ask_entries WHERE message=? AND version=? AND NOT EXISTS(SELECT 1 FROM todo_pending WHERE message=?)",[m.id.clone(),ASK_POLICY,m.id.clone()])? ?? return .Ok(EvalProjection {pending:true})
+    let a=std.json.decode<Asks>(raw) ?? return .Err("Cannot decode stored asks for ${m.id}")
+    if a.pending { return .Ok(EvalProjection {pending:true}) }
+    let zones:Vec<str> = []
+    for zone in a.facts.zones {
+        let name=lower(zone.kind.replace("_",""))
+        if !zones.contains(name) { zones.push(move name) }
+    }
+    zones.sort()
+    let position=if a.facts.owner_replied_afterwards { "followed_by_owner" } else if a.facts.predecessor is .Some { "reply" } else { "first" }
+    let abstained="no"
+    for i in 0..a.units.len() {
+        let u=a.units[i]
+        if u.answer=="not_sure" { abstained="yes" }
+        if u.answer=="asks_you_to_reply" && (m.flags&32)==0 { p.reply=true }
+        if u.answer!="asks_you" && u.answer!="you_promised" { continue }
+        let tags=u.tags ?? continue
+        let rsvp=tags.action=="reply" && (a.facts.zones[u.zone].kind=="calendar" || has_rule(u.votes,"authored_rsvp"))
+        let key=ask_unit_key(a,i,u)
+        for t in todos {
+            if todo_evidence(t,"asks_provenance")!=key || todo_evidence(t,"asks_fingerprint")!=a.hash { continue }
+            let item=EvalItem {kind:if rsvp { "attend" } else { tags.action.clone() },direction:u.answer.clone(),party:t.counterparty.clone(),
+                money:t.amount_minor is .Some && !t.currency.is_empty(),currency:t.currency.clone(),minor:t.amount_minor ?? 0,
+                has_due:!t.due_at.is_empty(),due:t.due_at.clone(),quote:ask_quote(a,u),actor:tags.actor.clone(),state:tags.state.clone()}
+            p.rows.push(eval_fact(item,0,true)?)
+        }
+    }
+    p.groups=["zone:${std.text.join(zones,"+")}","thread_position:$position","rules_abstained:$abstained"]
+    p.rows.sort_by(eval_order)
+    .Ok(move p)
+}
+
+priv fn eval_accuracy(mut s:EvalScores,l:EvalLabel,q:str,want:str,got:str,why:str) {
+    let c=EvalCounts {emails:1,yes:if want==got { 1 } else { 0 }}
+    eval_count(mut s.grades,q,c)
+    if l.held { eval_count(mut s.grades,"held:$q",c) }
+    if want!=got { eval_error(mut s,l,q,want,got,why) }
+}
+
+priv fn eval_home(db:Store,mut s:EvalScores,l:EvalLabel,m:Envelope) -> Result<(),str> needs { Platform } {
+    if l.outbound { return .Ok(()) }
+    if l.held { s.held+=1 }
+    if db.one("SELECT entry FROM assessments WHERE message=? AND json_extract(entry,'$.policy_version')=?",[m.id.clone(),CLASSIFIER_VERSION])? is .Some(raw) {
+        let entry=std.json.Cursor.new(raw)
+        let reason=arg(child_json(entry,"deciding"),"reason")
+        eval_accuracy(mut s,l,"who",l.who,arg(entry,"who"),reason)
+        eval_accuracy(mut s,l,"home",l.home,arg(entry,"home"),reason)
+    } else { s.pending+=1 }
+    let record=db.scalar("SELECT EXISTS(SELECT 1 FROM record_messages WHERE message=?)",[m.id.clone()])?!=0
+    eval_accuracy(mut s,l,"record",if l.record { "yes" } else { "no" },if record { "yes" } else { "no" },"")
+    .Ok(())
+}
+
+priv fn eval_measure(mut s:EvalScores,l:EvalLabel,w:EvalFact,g:EvalFact) -> bool {
+    let right=true
+    for key in EVAL_COLUMNS {
+        if w.item.quote.is_empty() && (key=="quote" || key=="actor" || key=="state") { continue }
+        let check=eval_field(key,w,g)
+        let label="$key:${check.verdict}"
+        let n=s.fields.lookup(label) ?? 0u64
+        s.fields.insert(move label,n+1)
+        if check.verdict=="exact" { continue }
+        right=false
+        if check.verdict!="present" { eval_error(mut s,l,key,check.wanted,check.got,"on the ${eval_name(w.item)} row") }
+    }
+    right
+}
+
+priv fn eval_grade(mut s:EvalScores,l:EvalLabel,p:EvalProjection,sent:i64) -> Result<(),str> needs { Platform } {
+    if p.pending || p.corrected {
+        eval_count(mut s.slices,if p.corrected { "projection:user_corrected" } else { "rules_abstained:pending" },EvalCounts {emails:1})
+        return .Ok(())
+    }
+    let wants:Vec<EvalFact> = []
+    let signature:Vec<str> = []
+    for item in l.items {
+        wants.push(eval_fact(item,sent,false)?)
+        signature.push("${item.direction}:${item.kind}")
+    }
+    signature.sort()
+    wants.sort_by(eval_order)
+    let pairs=eval_pairs(wants,p.rows)
+    let c=EvalCounts {emails:1,expected:wants.len(),found:p.rows.len()}
+    let right=true
+    for i in 0..wants.len() {
+        let w=wants[i]
+        let hit=pairs[i]<p.rows.len()
+        eval_count(mut s.kinds,"${w.item.direction}:${w.item.kind}",EvalCounts {expected:1,yes:if hit { 1 } else { 0 }})
+        if hit {
+            c.yes+=1
+            if !eval_measure(mut s,l,w,p.rows[pairs[i]]) { right=false }
+            if !w.item.reference.is_empty() { s.identified.push(EvalEvidence {label:l.clone(),fact:w.clone()}) }
+        } else {
+            right=false
+            s.missed.push(EvalEvidence {label:l.clone(),fact:w.clone()})
+        }
+    }
+    for j in 0..p.rows.len() {
+        let g=p.rows[j].item
+        let key="${g.direction}:${g.kind}"
+        eval_count(mut s.kinds,key,EvalCounts {found:1})
+        if pairs.contains(j) { continue }
+        right=false
+        let extra=signature.contains(key)
+        if extra { s.duplicates+=1 }
+        let reason=if extra { "a duplicate row ($ASK_POLICY:unit)" } else { "made as $ASK_POLICY:unit" }
+        eval_error(mut s,l,"ask",if extra { "one row" } else { "none" },eval_name(g),reason)
+    }
+    eval_add(mut s.total,c)
+    let phrasing=if l.held { "held_out" } else { "visible" }
+    for key in ["sender_kind:${l.sender}","locale:${l.locale}","template_family:${l.family}","phrasing:$phrasing"] { eval_count(mut s.slices,key,c) }
+    for key in p.groups { eval_count(mut s.slices,key,c) }
+    if !l.outbound {
+        s.reply.emails+=1
+        if p.reply { s.reply.found+=1 }
+        if l.reply { s.reply.expected+=1 }
+        if p.reply && l.reply { s.reply.yes+=1 }
+        if p.reply!=l.reply {
+            right=false
+            eval_error(mut s,l,"reply",if l.reply { "owed" } else { "none owed" },if p.reply { "owed" } else { "none owed" },"")
+        }
+    }
+    let outcome=EvalOutcome {right,signature:"${l.reply}:${std.text.join(signature," ")}"}
+    if !l.twin.is_empty() { s.twins.push((l.twin.clone(),outcome.clone())) }
+    if s.outcomes.lookup(l.scenario) is .None { s.outcomes.insert(l.scenario.clone(),move outcome) }
+    .Ok(())
+}
+
+priv fn eval_absorbed(missing:EvalEvidence,others:Vec<EvalEvidence>) -> bool {
+    let a=missing.fact
+    let domain=lower(pair(missing.label.email,"@").1)
+    for entry in others {
+        let b=entry.fact
+        if a.item.kind!=b.item.kind || a.item.direction!=b.item.direction || a.party!=b.party || a.item.reference==b.item.reference { continue }
+        if entry.label.id!=missing.label.id && domain==lower(pair(entry.label.email,"@").1) { return true }
+    }
+    false
+}
+
+priv fn classify_eval(db:Store,account:str,set:str) -> Result<str,str> needs { Platform } {
+    if set!="quick" && set!="full" { return .Err("Choose the quick or full evaluation set") }
+    let labels=evaluation_set(set=="full")?
+    let total=db.scalar("SELECT count(*) FROM messages WHERE ?1='' OR account=?1",[account.clone()])?
+    let s=EvalScores {}
+    let offset=0u64
+    loop {
+        let page=db.envelopes("SELECT envelope FROM messages WHERE (?1='' OR account=?1) AND account IN (?2,?3) AND rowid>?4 ORDER BY rowid LIMIT 512",[account.clone(),labels.personal.clone(),labels.work.clone(),"$offset"])?
+        if page.is_empty() { break }
+        for m in page {
+            let label=eval_label(labels,m)? ?? continue
+            s.present+=1
+            eval_home(db,mut s,label,m)?
+            let p=eval_projection(db,m)?
+            eval_grade(mut s,label,p,datetime_seconds(m.date)?)?
+        }
+        if page.len()<512 { break }
+        offset=db.scalar("SELECT rowid FROM messages WHERE id=?",[page[page.len()-1].id.clone()])?
+    }
+    let misses=s.missed.clone()
+    for entry in misses {
+        let merged=eval_absorbed(entry,s.identified)
+        if merged { s.merges+=1 }
+        eval_error(mut s,entry.label,"ask",eval_name(entry.fact.item),if merged { "no row: merged into another email's row" } else { "no row" },"")
+    }
+    s.errors.sort_by(eval_mismatch_order)
+    let wrong:Vec<str> = []
+    for row in s.errors { wrong.push(row.text.clone()) }
+    let size=if labels.full { s.present } else { labels.total }
+    let fields:Vec<str> = [field("set",set),"\"label_schema_version\":3","\"labelled_in_set\":$size","\"present\":${s.present}","\"placed_live\":0","\"not_placed\":${s.pending}","\"unlabelled\":${total-s.present}","\"questions\":${eval_questions(s,"")}","\"held_out_present\":${s.held}",field("home_projection","stored assessment; missing or stale answers are pending, never created by evaluation")]
+    if s.held!=0 { fields.push("\"held_out_questions\":${eval_questions(s,"held:")}") }
+    if s.total.emails!=0 { fields.push("\"asks\":${eval_asks(s)}") }
+    if s.present==0 { fields.push(field("message","No labelled mail here; run mxr demo")) }
+    .Ok(data("ClassifyEval","\"summary\":${object(fields)},\"mismatches\":${array(wrong)}"))
+}
+
+
+test "grading a new mailbox leaves the classifier and projections pending" {
+    provide { Platform } {
+        let .Ok(db)=Store.open(":memory:") else { assert false; return }
+        defer db.close()
+        assert db.migrate() is .Ok
+        let .Ok(labels)=evaluation_set(false) else { assert false; return }
+        let account=Account {id:labels.personal.clone(),key:"fake",name:"Alex",email:"alex@demo.mxr.local",sync:Endpoint {kind:"fake"},send:Endpoint {kind:"fake"}}
+        let .Ok(snapshot)=demo_page(account,labels.demo,0,5) else { assert false; return }
+        assert db.apply(account,snapshot) is .Ok
+        assert db.exec("PRAGMA query_only=ON",[]) is .Ok
+        let .Ok(result)=classify_eval(db,"","quick") else { assert false; return }
+        let summary=child_json(std.json.Cursor.new(result),"summary")
+        assert numeric(summary,"present",0)==5
+        assert numeric(summary,"not_placed",0)==5
+        assert field_json(summary,"asks")=="null"
+        assert db.scalar("SELECT count(*) FROM assessments",[]) is .Ok(n) && n==0
+    }
+}

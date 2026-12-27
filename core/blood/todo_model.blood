@@ -1,0 +1,85 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct TodoField {
+    field:str
+    source:str
+    evidence:str
+    checked:bool=true
+}
+
+@derive(std.Json)
+priv struct Todo {
+    id:str=""
+    account_id:str=""
+    thread_id:str=""
+    source_message_id:str=""
+    source_date:str=""
+    source_filed_at:str=""
+    source_unread:Option<bool> = .None
+    kind:str="other"
+    verb:str="review"
+    document:str=""
+    title:str=""
+    counterparty:str=""
+    sender_domain:str=""
+    amount_minor:Option<i64> = .None
+    currency:str=""
+    due_at:str=""
+    due_words:str=""
+    act_by_at:str=""
+    surface_at:str=""
+    scheduled_for:str=""
+    action_url:str=""
+    action_domain:str=""
+    relevant_until:str=""
+    state:str="open"
+    expired_at:str=""
+    expired_at_birth:bool=false
+    catchup:str=""
+    looks_done_id:str=""
+    looks_done_reason:str=""
+    resolution:str=""
+    origin:str="rule"
+    reason:str=""
+    fields:Vec<TodoField> = []
+    user_touched:bool=false
+    dedup:str=""
+    surfaced_at:str=""
+    created_at:str=""
+    updated_at:str=""
+    done_at:str=""
+    dismissed_at:str=""
+    event_start:str=""
+}
+
+priv fn todo_field_key(row:TodoField) -> str { row.field.clone() }
+
+priv fn set_todo_field(mut t:Todo,key:str,source:str,value:str,checked:bool) {
+    let next=TodoField {field:key.clone(),source:source.clone(),checked,evidence:value.clone()}
+    for i in 0..t.fields.len() {
+        if t.fields[i].field==key { t.fields[i]=move next; return }
+    }
+    t.fields.push(move next)
+}
+
+priv fn clear_todo_field(mut t:Todo,key:str) {
+    let remaining:Vec<TodoField> = []
+    for f in t.fields { if f.field!=key { remaining.push(f.clone()) } }
+    t.fields=move remaining
+}
+
+priv fn todo_evidence(t:Todo,key:str) -> str {
+    for f in t.fields { if f.field==key { return f.evidence.clone() } }
+    ""
+}
+
+priv fn todo_field_source(t:Todo,key:str) -> str {
+    for f in t.fields { if f.field==key { return f.source.clone() } }
+    ""
+}
+
+priv fn decode_todo(raw:str) -> Result<Todo,str> {
+    let t=std.json.decode<Todo>(raw) ?? return .Err("Invalid stored todo")
+    .Ok(move t)
+}

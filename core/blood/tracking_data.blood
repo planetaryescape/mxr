@@ -1,0 +1,124 @@
+namespace mxr
+
+priv fn domain_carrier(domain:str) -> str {
+    if domain.contains("ups.com") { return "ups" }
+    if domain.contains("fedex.com") { return "fedex" }
+    if domain.contains("usps.com") { return "usps" }
+    if domain.contains("dhl") { return "dhl" }
+    if domain.contains("royalmail") { return "royal_mail" }
+    if domain.contains("parcelforce") { return "parcelforce" }
+    if domain.contains("canadapost") { return "canada_post" }
+    if domain.contains("auspost") { return "auspost" }
+    if domain.contains("nzpost") { return "nz_post" }
+    if domain.contains("dpdlocal") { return "dpd" }
+    if domain.contains("dpd.") { return "dpd" }
+    if domain.contains("gls-group") { return "gls" }
+    if domain.contains("evri.com") { return "evri" }
+    if domain.contains("hermes") { return "evri" }
+    if domain.contains("yodel") { return "yodel" }
+    if domain.contains("inpost") { return "inpost" }
+    if domain.contains("ontrac.com") { return "ontrac" }
+    if domain.contains("lasership.com") { return "lasership" }
+    if domain.contains("purolator.com") { return "purolator" }
+    if domain.contains("postnord") { return "postnord" }
+    if domain.contains("postnl") { return "postnl" }
+    if domain.contains("bpost") { return "bpost" }
+    if domain.contains("chronopost") { return "chronopost" }
+    if domain.contains("colissimo") { return "colissimo" }
+    if domain.contains("laposte") { return "la_poste" }
+    if domain.contains("mondialrelay") { return "mondial_relay" }
+    if domain.contains("correos") { return "correos" }
+    if domain.contains("poste.it") { return "poste_italiane" }
+    if domain.contains("brt.it") { return "brt" }
+    if domain.contains("post.ch") { return "swiss_post" }
+    if domain.contains("anpost") { return "an_post" }
+    if domain.contains("aramex.com") { return "aramex" }
+    if domain.contains("sf-express.com") { return "sf_express" }
+    if domain.contains("cainiao.com") { return "cainiao" }
+    if domain.contains("yunexpress") { return "yunexpress" }
+    if domain.contains("4px.com") { return "4px" }
+    if domain.contains("packeta") { return "packeta" }
+    if domain.contains("kuronekoyamato") { return "yamato" }
+    if domain.contains("sagawa") { return "sagawa" }
+    if domain.contains("dxdelivery") { return "dx" }
+    if domain.contains("apc-overnight") { return "apc_overnight" }
+    if domain.contains("whistl") { return "whistl" }
+    if domain.contains("arrowxl") { return "arrowxl" }
+    if domain.contains("relay.delivery") { return "relay" }
+    if domain.contains("relay.tech") { return "relay" }
+    if domain.contains("relaytech") { return "relay" }
+    if domain.contains("asendia") { return "asendia" }
+    if domain.contains("amazon") { return "amazon" }
+    ""
+}
+
+priv fn carrier_code(raw:str) -> str {
+    let text=std.text.lower(raw.trim())
+    if text.contains("ups") { return "ups" }
+    if text.contains("fedex") || text.contains("fed ex") { return "fedex" }
+    if text.contains("usps") || text.contains("united states postal") || text.contains("us postal") { return "usps" }
+    if text.contains("dhl") { return "dhl" }
+    if text.contains("royal mail") || text.contains("royalmail") { return "royal_mail" }
+    if text.contains("parcelforce") || text.contains("parcel force") { return "parcelforce" }
+    if text.contains("evri") || text.contains("hermes") { return "evri" }
+    if text.contains("dpd") { return "dpd" }
+    if text.contains("yodel") { return "yodel" }
+    if text.contains("inpost") || text.contains("in post") { return "inpost" }
+    if text.contains("canada post") || text.contains("postes canada") { return "canada_post" }
+    if text.contains("australia") || text.contains("auspost") { return "auspost" }
+    if text.contains("nz post") { return "nz_post" }
+    if text.contains("gls") { return "gls" }
+    if text.contains("postnl") || text.contains("post nl") { return "postnl" }
+    if text.contains("postnord") || text.contains("post nord") { return "postnord" }
+    if text.contains("bpost") { return "bpost" }
+    if text.contains("deutsche post") { return "deutsche_post" }
+    if text.contains("la poste") { return "la_poste" }
+    if text.contains("colissimo") { return "colissimo" }
+    if text.contains("chronopost") { return "chronopost" }
+    if text.contains("ontrac") { return "ontrac" }
+    if text.contains("lasership") { return "lasership" }
+    if text.contains("amazon") { return "amazon" }
+    if text.contains("yamato") { return "yamato" }
+    if text.contains("sagawa") { return "sagawa" }
+    if text.contains("sf express") || text.contains("sf-express") { return "sf_express" }
+    if text.contains("yunexpress") || text.contains("yun express") { return "yunexpress" }
+    if text.contains("cainiao") { return "cainiao" }
+    if text.contains("4px") { return "4px" }
+    if text== "relay" || text.contains("relay tech") || text.contains("relay.delivery") { return "relay" }
+    std.text.join(std.text.split_whitespace(text),"_")
+}
+
+priv fn tracking_formats() -> Vec<(str,str,str,str)> {
+    [
+        ("Amazon",r###"^TB[ACM]([0-9]{12})$"###,"",""),
+        ("Amazon",r###"^[AFC]([0-9]{10})$"###,"",""),
+        ("Canada Post",r###"^((?:[0-9]{7})[0-9]{8})([0-9])$"###,"mod1031","https://www.canadapost-postescanada.ca/track-reperage/en#/search?searchFor=%s"),
+        ("DHL",r###"^([0-9]{9,10})([0-9])$"###,"mod7","http://www.dhl.com/en/express/tracking.html?brand=DHL&AWB=%s"),
+        ("DHL",r###"^(?:J[A-Z]{2,3})([0-9]{9,10})$"###,"","http://www.dhl.com/en/express/tracking.html?brand=DHL&AWB=%s"),
+        ("DHL",r###"^(?:GM|LX|RX|UV|CN|SG|TH|IN|HK|MY)((?=[0-9A-Z\s]{10,39}\b)(?=[^0-9A-Z]*[0-9])[0-9A-Z\s]{10,39})$"###,"","http://www.dhl.com/en/express/tracking.html?brand=DHL&AWB=%s"),
+        ("DHL",r###"^\b([0-9]{14})\b$"###,"","http://www.dhl.com/en/express/tracking.html?brand=DHL&AWB=%s"),
+        ("DPD",r###"^((?:[0-9]{7})[0-9]{14}(?:[0-9]{3})(?:[0-9]{3}))([0-9A-Z])$"###,"mod_37_36","https://www.dpdgroup.com/nl/mydpd/my-parcels/track?lang=en&parcelNumber=%s"),
+        ("DPD",r###"^([0-9]{14})([0-9A-Z])$"###,"mod_37_36","https://www.dpdgroup.com/nl/mydpd/my-parcels/track?lang=en&parcelNumber=%s"),
+        ("FedEx",r###"^([0-9]{11})([0-9])$"###,"fedex","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("FedEx",r###"^10[0-9][0-9][0-9][0-9]{10}(?:[0-9]{5})([0-9]{13})([0-9])$"###,"fedex","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("FedEx",r###"^([0-9]{14})([0-9])$"###,"mod1013","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("FedEx",r###"^(?:[0-9]{2})([0-9]{15})([0-9])$"###,"mod1031","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("FedEx",r###"^(?:96)(?:[0-9]{2})(?:[0-9]{3})((?:[0-9]{7})(?:[0-9]{7}))([0-9])$"###,"mod1013","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("FedEx",r###"^(?:96)(?:[0-9]{2})[0-9]{5}(?:[0-9]{10})[0-9]([0-9]{13})([0-9])$"###,"fedex","https://www.fedex.com/apps/fedextrack/?tracknumbers=%s"),
+        ("Landmark Global LTN",r###"^LTN([0-9]{8})N1$"###,"","https://track.landmarkglobal.com/?search=%s"),
+        ("LaserShip",r###"^L[AIEHNX][1-3]([0-9]{7})$"###,"",""),
+        ("LaserShip",r###"^1LS7[12][0-9]{4}([0-9]{6})$"###,"",""),
+        ("LaserShip",r###"^1LS7[12][0-9]{2}01[1234]([0-9]{6})-1$"###,"",""),
+        ("Old Dominion Freight Line",r###"^((?:77[78]|072|780)[0-9]{7})([0-9])$"###,"luhn","https://www.odfl.com/us/en/tools/trace-track-ltl-freight/trace.html?proNumbers=%s"),
+        ("Old Dominion Freight Line",r###"^(80[0-9]{8})([0-9])$"###,"luhn","https://www.odfl.com/us/en/tools/trace-track-ltl-freight/trace.html?proNumbers=%s"),
+        ("OnTrac",r###"^C([0-9]{13})([0-9])$"###,"mod1012+4","http://www.ontrac.com/tracking/?number=%s"),
+        ("OnTrac",r###"^D([0-9]{13})([0-9])$"###,"mod1012+5","http://www.ontrac.com/tracking/?number=%s"),
+        ("S10 International Standard",r###"^[A-Z]{2}([0-9]{8})([0-9])(?:AF|AL|DZ|AO|AG|AR|AM|AU|AT|AZ|BS|BH|BD|BB|BY|BE|BZ|BJ|BT|BO|BA|BW|BR|BN|BG|BF|BI|KH|CM|CA|CV|CF|TD|CL|CN|HK|CO|KM|CG|CR|HR|CU|CY|CZ|CI|KP|CD|DK|DJ|DM|DO|EC|EG|SV|GQ|ER|EE|ET|FJ|FI|FR|GA|GM|GE|DE|GH|GB|GR|GD|GT|GN|GW|GY|HT|HN|HU|IS|IN|ID|IR|IQ|IE|IL|IT|JM|JP|JO|KZ|KE|KI|KR|KW|KG|LA|LV|LB|LS|LR|LY|LI|LT|LU|MG|MW|MY|MV|ML|MT|MR|MU|MX|MD|MC|MN|ME|MA|MZ|MM|NA|NR|NP|NL|NZ|NI|NE|NG|NO|OM|PK|PA|PG|PY|PE|PH|PL|PT|QA|RO|RU|RW|KN|LC|VC|WS|SM|ST|SA|SN|RS|SC|SL|SG|SK|SI|SB|SO|ZA|SS|ES|LK|SD|SR|SZ|SE|CH|SY|TJ|TZ|TH|MK|TL|TG|TO|TT|TN|TR|TM|TV|UG|UA|AE|US|UY|UZ|VU|VA|VE|VN|YE|ZM|ZW)$"###,"s10",""),
+        ("UPS",r###"^1Z((?:[A-Z0-9]{6})(?:[A-Z0-9]{2})(?:[A-Z0-9]{7}))([0-9])$"###,"mod1012","https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=%s"),
+        ("UPS",r###"^(?:[AHJKTV])([0-9]{9})([0-9])$"###,"mod1012","https://wwwapps.ups.com/WebTracking/track?track=yes&trackNums=%s"),
+        ("United States Postal Service",r###"^((?:[0-9]{2})(?:[0-9]{9})(?:[0-9]{8}))([0-9])$"###,"mod1031","https://tools.usps.com/go/TrackConfirmAction?tLabels=%s"),
+        ("United States Postal Service",r###"^(?:(?:420)(?:[0-9]{5}))?((?:(?:9[4-8]))(?:[0-9]{9})(?:[0-9]{10}))([0-9])$"###,"mod1031r","https://tools.usps.com/go/TrackConfirmAction?tLabels=%s"),
+        ("United States Postal Service",r###"^(?:420)(?:[0-9]{5})(?:[0-9]{4})((?:9[2345])?(?:[0-9]{8})(?:[0-9]{11}))([0-9])$"###,"mod1031","https://tools.usps.com/go/TrackConfirmAction?tLabels=%s"),
+        ("United States Postal Service",r###"^(?:(?:420)(?:[0-9]{5}))?((?:9[12345])?(?:[0-9]{2})(?:[0-9]{2})(?:[0-9]{8})(?:[0-9]{11}|[0-9]{7}))([0-9])$"###,"mod1031+91","https://tools.usps.com/go/TrackConfirmAction?tLabels=%s"),
+    ]
+}

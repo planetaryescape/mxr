@@ -1,0 +1,160 @@
+namespace mxr
+
+priv const MICROSOFT_INSTALL:str="Install the optional ms-todo CLI on the machine running Mixer to manage linked tasks in Microsoft To Do."
+priv const MICROSOFT_URL:str="https://github.com/planetaryescape/ms-todo#installation"
+priv const MICROSOFT_INVALID:str="Couldn't read ms-todo's response. Update the CLI; task changes have been paused."
+priv const MICROSOFT_UNCERTAIN:str="The outcome is unconfirmed. Check `ms-todo outbox list --format json`; do not create the task again."
+priv const MICROSOFT_SIGNIN:str="Sign in with `ms-todo auth login`, then try again."
+priv const MICROSOFT_CHANGED:str="The Microsoft task changed while syncing. Refresh and review both versions; no write was started."
+
+priv fn microsoft_safe_retry(reason:str) -> bool {
+    reason==MICROSOFT_INSTALL || reason==MICROSOFT_SIGNIN || reason==MICROSOFT_CHANGED || reason.starts_with("ms-todo refused") || reason.starts_with("No task write was started:")
+}
+
+priv fn microsoft_preflight(reason:str) -> str {
+    if microsoft_safe_retry(reason) { return reason.clone() }
+    "No task write was started: $reason"
+}
+
+priv fn microsoft_program() -> str needs { std.sys.Env,std.sys.Fs } {
+    std.sys.which("ms-todo",.AllowScripts) ?? ""
+}
+
+priv fn microsoft_run(program:str,arguments:Vec<str>,input:str) -> Result<str,str> needs { std.sys.Process,std.sys.Clock } {
+    if program.is_empty() { return .Err(MICROSOFT_INSTALL) }
+    let args:Vec<str> = [program.clone(),"--context","none","--format","json","--quiet"]
+    for arg in arguments {
+        if arg.contains("\u{0}") { return .Err(microsoft_preflight(MICROSOFT_INVALID)) }
+        args.push(arg.clone())
+    }
+    let cmd=std.sys.argv_command(args)
+    let limit=30000000000u64
+    std.sys.timeout(mut cmd,limit)
+    let options=std.sys.SpawnOptions {stdin:if input.is_empty() { .Null } else { .Pipe },stdout:.Capture,stderr:.Null,own_group:true,reset_sigpipe:true}
+    let start=std.sys.Clock.now()
+    let child=std.sys.spawn_io(cmd,options) ?? return .Err(MICROSOFT_INSTALL)
+    if !input.is_empty() {
+        child.write_all(input) ?? { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+        child.close_stdin()
+    }
+    let result=std.bytes.Bytes.with_capacity(8192)
+    loop {
+        let elapsed=std.sys.Clock.now()-start
+        if elapsed>=limit { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+        let n=child.read_stdout_within(mut result,limit-elapsed) ?? { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+        if n==0 { break }
+        if result.len()>1048576 { child.abort(); return .Err(MICROSOFT_INVALID) }
+    }
+    let elapsed=std.sys.Clock.now()-start
+    if elapsed>=limit { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+    let status=child.wait_within(limit-elapsed) ?? { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+    if status is .None { child.abort(); return .Err(MICROSOFT_UNCERTAIN) }
+    let exit=child.wait() ?? return .Err(MICROSOFT_UNCERTAIN)
+    match exit {
+        .Code {code:0u8}=>{}
+        .Code {code:4u8}=>return .Err(MICROSOFT_SIGNIN)
+        .Code {code} if code==2 || code==3 || code==5 || code==6 || code==7=>return .Err("ms-todo refused the request (exit $code); no task was changed.")
+        _=>return .Err(MICROSOFT_UNCERTAIN)
+    }
+    let raw=std.text.from_utf8_slice(result.view_of()) ?? return .Err(MICROSOFT_INVALID)
+    let doc=std.json.Cursor.new(raw)
+    if numeric(doc,"schema_version",0)!=2 { return .Err(MICROSOFT_INVALID) }
+    doc.skip_value() ?? return .Err(MICROSOFT_INVALID)
+    if !doc.at_end() { return .Err(MICROSOFT_INVALID) }
+    .Ok(raw.clone())
+}
+
+priv fn microsoft_compatible(program:str) -> Result<(),str> needs { std.sys.Process,std.sys.Clock } {
+    let raw=microsoft_run(program,["schema","tasks","show"],"")?
+    let schema=std.json.Cursor.new(raw).field("output") ?? return .Err(MICROSOFT_INVALID)
+    if !strings(schema,"required").contains("defer_until") { return .Err(MICROSOFT_INVALID) }
+    .Ok(())
+}
+
+priv fn microsoft_show(program:str,id:str) -> Result<str,str> needs { std.sys.Process,std.sys.Clock } {
+    let raw=microsoft_run(program,["tasks","show","--",id.clone()],"")?
+    if arg(std.json.Cursor.new(raw),"id")!=id { return .Err(MICROSOFT_INVALID) }
+    .Ok(move raw)
+}
+
+priv fn microsoft_fields(raw:str) -> Result<SharedTask,str> needs { Platform } {
+    let task=std.json.Cursor.new(raw)
+    let status=arg(task,"status")
+    if !has_term([status.clone()],["completed","notStarted","inProgress","waitingOnOthers","deferred"]) { return .Err(MICROSOFT_INVALID) }
+    let title=task.field("title") ?? return .Err(MICROSOFT_INVALID)
+    let scheduled=task.field("defer_until") ?? return .Err(MICROSOFT_INVALID)
+    let fields=SharedTask {title:title.as_str() ?? return .Err(MICROSOFT_INVALID),completed:status=="completed"}
+    if (scheduled.kind() ?? return .Err(MICROSOFT_INVALID))!=.Null {
+        let day=scheduled.as_str() ?? return .Err(MICROSOFT_INVALID)
+        let _=microsoft_midnight(day)?
+        fields.scheduled=.Some(move day)
+    }
+    if (task.opt_field("dueDateTime") ?? return .Err(MICROSOFT_INVALID)) is .Some(due) {
+        if (due.kind() ?? return .Err(MICROSOFT_INVALID))!=.Null {
+            let day=first_chars(arg(due,"dateTime"),10)
+            let _=microsoft_midnight(day)?
+            fields.due=.Some(move day)
+        }
+    }
+    .Ok(move fields)
+}
+
+priv fn microsoft_write(program:str,args:Vec<str>,input:str) -> Result<(str,str),str> needs { std.sys.Process,std.sys.Clock } {
+    let raw=microsoft_run(program,args,input)?
+    let doc=std.json.Cursor.new(raw)
+    let rows=json_items(field_json(doc,"items"))?
+    let op=arg(doc,"op_id")
+    if op.is_empty() || rows.len()!=1 { return .Err(MICROSOFT_INVALID) }
+    let task=std.json.Cursor.new(rows[0])
+    if arg(task,"id").is_empty() || arg(task,"sync_state").is_empty() || arg(task,"status").is_empty() { return .Err(MICROSOFT_INVALID) }
+    let _=task.field("defer_until") ?? return .Err(MICROSOFT_INVALID)
+    let _=task.field("title") ?? return .Err(MICROSOFT_INVALID)
+    .Ok((move op,rows[0].clone()))
+}
+
+priv fn syncable_microsoft(raw:str) -> bool {
+    let task=std.json.Cursor.new(raw)
+    let state=arg(task,"sync_state")
+    (state=="synced" || state=="pending") && field_json(task,"recurrence")=="null"
+}
+
+priv fn microsoft_guard(program:str,id:str,expected:SharedTask) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Clock } {
+    let raw=microsoft_show(program,id)?
+    if !syncable_microsoft(raw) || microsoft_fields(raw)?!=expected { return .Err(MICROSOFT_CHANGED) }
+    .Ok(())
+}
+
+priv fn microsoft_apply(program:str,id:str,peer:SharedTask,desired:SharedTask) -> Result<(),str> needs { Platform,std.sys.Process,std.sys.Clock,std.sys.Random } {
+    if microsoft_guard(program,id,peer) is .Err(reason) { return .Err(microsoft_preflight(reason)) }
+    let attempt=new_id()?
+    let expected=desired.clone()
+    expected.completed=peer.completed
+    let edited=peer!=expected
+    if edited {
+        let args:Vec<str> = ["tasks","edit","--idempotency-key","mxr:$attempt:fields"]
+        if peer.title!=desired.title { args.push("--title=${desired.title}") }
+        if peer.due!=desired.due {
+            args.push(if desired.due is .Some(day) { "--due=$day" } else { "--clear-due" })
+        }
+        if peer.scheduled!=desired.scheduled {
+            args.push(if desired.scheduled is .Some(day) { "--defer=$day" } else { "--clear-defer" })
+        }
+        args.push("--")
+        args.push(id.clone())
+        let (_,raw)=microsoft_write(program,args,"")?
+        if arg(std.json.Cursor.new(raw),"id")!=id { return .Err(MICROSOFT_INVALID) }
+        if !syncable_microsoft(raw) || microsoft_fields(raw)?!=expected { return .Err(MICROSOFT_UNCERTAIN) }
+    }
+    if peer.completed!=desired.completed {
+        if microsoft_guard(program,id,expected) is .Err(reason) {
+            return .Err(if edited { MICROSOFT_UNCERTAIN } else { microsoft_preflight(reason) })
+        }
+        let verb=if desired.completed { "complete" } else { "reopen" }
+        let result=microsoft_write(program,["tasks",verb,"--idempotency-key","mxr:$attempt:state","--",id.clone()],"")
+        match result {
+            .Err(reason)=>return .Err(if edited { MICROSOFT_UNCERTAIN } else { reason.clone() })
+            .Ok((_,raw))=>if arg(std.json.Cursor.new(raw),"id")!=id { return .Err(MICROSOFT_INVALID) }
+        }
+    }
+    .Ok(())
+}

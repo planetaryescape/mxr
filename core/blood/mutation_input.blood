@@ -1,0 +1,119 @@
+namespace mxr
+
+priv fn flag_bits(text: str) -> Result<u32,str> {
+    let n: u32 = 0
+    if text.is_empty() { return .Ok(n) }
+    for token in text.split("|") {
+        let mask: u32 = match token.trim() {
+            "READ" => 1
+            "STARRED" => 2
+            "DRAFT" => 4
+            "SENT" => 8
+            "TRASH" => 16
+            "SPAM" => 32
+            "ARCHIVED" => 64
+            "ANSWERED" => 128
+            _ => return .Err("Unknown message flag")
+        }
+        n |= mask
+    }
+    .Ok(n)
+}
+
+priv fn mutation_change(m: std.json.Cursor) -> Result<Change,str> {
+    let operation = arg(m,"mutation")
+    let action = match operation {
+        "SetRead" => if m.bool_or("read",false) ?? return .Err("Invalid read state") { "read" } else { "unread" }
+        "Star" => if m.bool_or("starred",false) ?? return .Err("Invalid star state") { "star" } else { "unstar" }
+        "Move" => "move"
+        "Archive" => "archive"
+        "ReadAndArchive" => "read-archive"
+        "Trash" => "trash"
+        "Spam" => "spam"
+        "Label" => "label"
+        "Unlabel" => "unlabel"
+        "ModifyLabels" => "labels"
+        "Route" => "route"
+        _ => return .Err("Unsupported mutation")
+    }
+    if operation == "SetRead" && field_json(m,"read") == "null" || operation == "Star" && field_json(m,"starred") == "null" { return .Err("Missing flag state") }
+    let change = Change { action: move action, folder: arg(m,"target_label") }
+    if operation == "ModifyLabels" {
+        change.add = array_strings(m,"add")?
+        change.remove = array_strings(m,"remove")?
+        if change.add.is_empty() && change.remove.is_empty() { return .Err("Choose a label to add or remove") }
+    }
+    if operation == "Route" {
+        change.add=[arg(m,"to_label")]
+        change.remove=[arg(m,"from_queue_label")]
+        change.archive=opt(m,"archive")
+    }
+    .Ok(move change)
+}
+
+priv fn selected_ids(e: Engine, req: std.json.Cursor, selector: str) -> Result<Vec<str>,str> needs { Platform } {
+    let query = arg(req,"search")
+    if query.is_empty() { return array_strings(req,"message_ids") }
+    if !strings(req,"message_ids").is_empty() { return .Err("Choose a search or explicit message IDs") }
+    let filter = parse_filter(query,selector)?
+    e.db.query("SELECT id FROM messages WHERE ${filter.expression} ORDER BY date DESC,id",filter.args)
+}
+
+priv fn label_edit(mut m: Envelope, change: Change, folders: Vec<Folder>) -> Result<(),str> {
+    let current: Vec<str> = []
+    let adding: Vec<str> = []
+    let removing: Vec<str> = []
+    for side in [true,false] {
+        let names = if side { change.add.clone() } else { change.remove.clone() }
+        for name in names {
+            let found = ""
+            for f in folders {
+                if lower(f.name) == lower(name) || !f.title.is_empty() && lower(f.title)==lower(name) || f.role == "custom" && lower(f.name.replace("_"," ")) == lower(name) { found=f.name.clone(); break }
+            }
+            if found.is_empty() || !header_safe(name) { return .Err("Unknown label: $name") }
+            if side { adding.push(move found) }
+            else if adding.contains(found) { return .Err("Cannot add and remove the same label") }
+            else { removing.push(move found) }
+        }
+    }
+    for label in m.label_provider_ids {
+        if !removing.contains(label) && !(change.archive && (lower(label)=="inbox" || lower(label)=="unread")) { current.push(label.clone()) }
+    }
+    for label in adding { if !current.contains(label) { current.push(label.clone()) } }
+    if adding.contains("STARRED") { m.flags |= 2 }
+    if removing.contains("STARRED") { m.flags &= 0xfffffffd }
+    if change.archive {
+        if lower(m.folder)=="inbox" || removing.contains(m.folder) {
+            m.folder = role_of(folders,"Archive")
+            m.flags |= 64
+        }
+        m.flags |= 1
+    } else if removing.contains(m.folder) {
+        m.folder = adding.get_cloned(0) ?? role_of(folders,"Archive")
+    }
+    m.label_provider_ids=move current
+    .Ok(())
+}
+
+priv fn mutation_totals(e: Engine, selected: Vec<Envelope>, undo_id: str, unavailable: bool) -> str {
+    let accounts: Vec<str> = []
+    for a in e.cfg.accounts {
+        let total: u64 = 0
+        for m in selected { if m.account_id == a.id { total+=1 } }
+        if total == 0 { continue }
+        accounts.push(object([field("account_id",a.id),field("account_name",a.name),"\"succeeded\":$total","\"skipped\":0","\"failed\":0","\"error\":null"]))
+    }
+    let count = selected.len()
+    let fields: Vec<str> = ["\"requested\":$count","\"succeeded\":$count","\"skipped\":0","\"failed\":0","\"accounts\":${array(accounts)}"]
+    if unavailable { fields.push("\"undo_unavailable\":true") }
+    if !undo_id.is_empty() { fields.push(field("mutation_id",undo_id)) }
+    payload("MutationResult","result",object(fields))
+}
+
+test "flat IPC mutations preserve required values and reject incomplete actions" {
+    let star = std.json.Cursor.new("{\"mutation\":\"Star\",\"starred\":true}")
+    assert mutation_change(star) is .Ok(c) && c.action=="star"
+    let broken = std.json.Cursor.new("{\"mutation\":\"SetRead\"}")
+    assert mutation_change(broken) is .Err
+    assert flag_bits("READ | ANSWERED") is .Ok(129)
+}

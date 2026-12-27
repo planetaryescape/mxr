@@ -1,0 +1,46 @@
+namespace mxr
+
+priv fn span_value(word:str) -> i64 {
+    match word {
+        "one" | "ein" | "eine" | "un" | "une" | "uno" | "een"=>1
+        "two" | "zwei" | "deux" | "dos" | "twee" | "due" | "dois"=>2
+        "three" | "drei" | "trois" | "tres" | "drie" | "tre" | "três"=>3
+        "four" | "vier" | "quatre" | "cuatro" | "quattro" | "quatro"=>4
+        "five" | "fünf" | "funf" | "cinq" | "cinco" | "vijf" | "cinque"=>5
+        "six" | "sechs" | "seis" | "zes" | "sei"=>6
+        "seven" | "sieben" | "sept" | "siete" | "zeven" | "sette" | "sete"=>7
+        "eight" | "acht" | "huit" | "ocho" | "otto" | "oito"=>8
+        "nine" | "neun" | "neuf" | "nueve" | "negen" | "nove"=>9
+        "ten" | "zehn" | "dix" | "diez" | "tien" | "dieci" | "dez"=>10
+        _=>std.num.parse_i64(word) ?? -1
+    }
+}
+
+priv fn arrival_month(word:str) -> i64 {
+    if starts_any(word,["mard","mart","maand"]) { return -1 }
+    if word.starts_with("juil") { return 7 }
+    if starts_any(word,["jan", "ene", "gen"]) { return 1 }
+    if starts_any(word,["feb", "fév", "fev"]) { return 2 }
+    if starts_any(word,["mar", "mär", "maar"]) { return 3 }
+    if starts_any(word,["apr", "avr", "abr"]) { return 4 }
+    if starts_any(word,["may", "mai", "mag", "mei"]) { return 5 }
+    if starts_any(word,["jun", "jui", "giu"]) { return 6 }
+    if starts_any(word,["jul", "lug"]) { return 7 }
+    if starts_any(word,["aug", "aoû", "aou", "ago"]) { return 8 }
+    if starts_any(word,["sep", "set"]) { return 9 }
+    if starts_any(word,["oct", "okt", "out", "ott"]) { return 10 }
+    if starts_any(word,["nov"]) { return 11 }
+    if starts_any(word,["dec", "déc", "dez", "dic"]) { return 12 }
+    -1
+}
+
+priv fn arrival_weekday(word:str) -> i64 {
+    if starts_any(word,["mon", "lun", "maan"]) { return 0 }
+    if starts_any(word,["tue", "dien", "mard", "mart", "din"]) { return 1 }
+    if starts_any(word,["wed", "mitt", "mer", "mié", "mie", "woen"]) { return 2 }
+    if starts_any(word,["thu", "donn", "jeu", "jue", "dond", "gio"]) { return 3 }
+    if starts_any(word,["fri", "frei", "ven", "vie", "vrij"]) { return 4 }
+    if starts_any(word,["sat", "sams", "sam", "sáb", "sab", "zat"]) { return 5 }
+    if starts_any(word,["sun", "sonn", "dim", "dom", "zon"]) { return 6 }
+    -1
+}

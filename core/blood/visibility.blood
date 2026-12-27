@@ -1,0 +1,98 @@
+namespace mxr
+
+priv fn css_number(value:str) -> f64 {
+    let i=0u64
+    while i<value.len() && (std.text.is_ascii_digit(value.byte(i)) || value.byte(i)=='.') { i+=1 }
+    std.num.parse_f64(value[0..i]) ?? -1.0
+}
+
+priv fn off_screen(value:str) -> bool {
+    value.starts_with("-") && css_number(value[1..value.len()].clone())>=500.0
+}
+
+priv fn empty_clip(value:str) -> bool {
+    if value=="inset(50%)" || value=="inset(100%)" { return true }
+    if !value.starts_with("rect(") || !value.ends_with(")") { return false }
+    let parts=value[5..value.len()-1].clone().split(",")
+    if parts.len()!=4 { return false }
+    for part in parts { if css_number(part)!=0.0 { return false } }
+    true
+}
+
+priv fn clear_color(value:str) -> bool {
+    if value=="transparent" { return true }
+    if !(value.starts_with("rgba(") || value.starts_with("hsla(")) || !value.ends_with(")") { return false }
+    let args=value[5..value.len()-1].clone().split(",")
+    !args.is_empty() && css_number(args[args.len()-1])==0.0
+}
+
+priv fn hidden_style(name:str,style:str) -> bool {
+    let css:Map<str,str> = Map.new()
+    let important:Set<str> = Set.new()
+    let compact=std.text.join(lower(style).split_whitespace(),"")
+    for property in compact.split(";") {
+        let (key,value)=pair(property,":")
+        if value.ends_with("!important") {
+            important.insert(key.clone())
+            css.insert(key.clone(),value[0..value.len()-10].clone())
+        } else if !important.contains(key) { css.insert(key.clone(),move value) }
+    }
+    if (css.lookup("display") ?? "").starts_with("none") || (css.lookup("visibility") ?? "").starts_with("hidden") { return true }
+    if css_number(css.lookup("opacity") ?? "")==0.0 || clear_color(css.lookup("color") ?? "") { return true }
+    if empty_clip(css.lookup("clip-path") ?? "") || off_screen(css.lookup("text-indent") ?? "") { return true }
+    if css_number(css.lookup("font-size") ?? "")==0.0 {
+        match name { "div" | "td" | "th" | "tr" | "table" | "center" | "body" => {}, _ => return true }
+    }
+    if (css.lookup("overflow") ?? "").starts_with("hidden") {
+        for key in ["height","width","max-height","max-width"] {
+            if css_number(css.lookup(key) ?? "")==0.0 { return true }
+        }
+    }
+    let position=css.lookup("position") ?? ""
+    (position.starts_with("absolute") || position.starts_with("fixed")) &&
+        (off_screen(css.lookup("left") ?? "") || off_screen(css.lookup("top") ?? "") || empty_clip(css.lookup("clip") ?? ""))
+}
+
+priv fn page_entity(raw:str) -> u32 {
+    if raw.starts_with("#") {
+        let hex=raw.starts_with("#x") || raw.starts_with("#X")
+        let digits=raw[if hex { 2 } else { 1 }..raw.len()]
+        let n=std.num.parse_u64_radix(digits,if hex { 16 } else { 10 }) ?? return 0x110000
+        if n>0x10ffff || (n>=0xd800 && n<=0xdfff) { return 0x110000 }
+        return n.to_u32()
+    }
+    let value=match raw {
+        "nbsp" | "ensp" | "emsp" | "thinsp" => " "
+        "amp" | "AMP" => "&"
+        "lt" | "LT" => "<"
+        "gt" | "GT" => ">"
+        "quot" | "QUOT" | "ldquo" | "rdquo" => "\""
+        "apos" | "rsquo" | "lsquo" => "'"
+        "ndash" | "mdash" => "-"
+        "hellip" => "…"
+        "bull" | "middot" => "·"
+        "copy" | "COPY" => "©"
+        "reg" | "REG" => "®"
+        "trade" | "TRADE" => "™"
+        "pound" => "£"
+        "euro" => "€"
+        "yen" => "¥"
+        "auml" => "ä", "Auml" => "Ä", "ouml" => "ö", "Ouml" => "Ö", "uuml" => "ü", "Uuml" => "Ü"
+        "szlig" => "ß"
+        "eacute" => "é", "Eacute" => "É", "egrave" => "è", "Egrave" => "È", "ecirc" => "ê", "Ecirc" => "Ê"
+        "agrave" => "à", "Agrave" => "À", "acirc" => "â", "Acirc" => "Â", "ccedil" => "ç", "Ccedil" => "Ç"
+        "ntilde" => "ñ", "Ntilde" => "Ñ", "oacute" => "ó", "Oacute" => "Ó", "ograve" => "ò", "Ograve" => "Ò"
+        "ocirc" => "ô", "Ocirc" => "Ô", "otilde" => "õ", "Otilde" => "Õ", "iacute" => "í", "Iacute" => "Í"
+        "igrave" => "ì", "Igrave" => "Ì", "icirc" => "î", "Icirc" => "Î", "aacute" => "á", "Aacute" => "Á"
+        "atilde" => "ã", "Atilde" => "Ã", "uacute" => "ú", "Uacute" => "Ú", "ugrave" => "ù", "Ugrave" => "Ù"
+        "ucirc" => "û", "Ucirc" => "Û"
+        "zwnj" | "zwj" | "shy" => return 0x200b
+        _ => return 0x110000
+    }
+    std.text.scalar_at(value,0)
+}
+
+priv fn invisible(c:std.text.Char) -> bool {
+    c==0xad || c==0x34f || c==0x61c || c==0x115f || c==0x1160 || c==0x180e || c>=0x200b && c<=0x200f ||
+        c>=0x202a && c<=0x202e || c>=0x2060 && c<=0x2069 || c==0x3164 || c==0xfeff || c==0xffa0
+}

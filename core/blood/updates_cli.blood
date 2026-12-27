@@ -1,0 +1,174 @@
+namespace mxr
+
+priv fn cut_argument(input:str) -> Result<str,str> needs { Platform } {
+    let value=input.trim()
+    let (hours,minutes)=pair(value,":")
+    if hours.len()<=2 && minutes.len()<=2 && decimal_digits(hours) && decimal_digits(minutes) {
+        let h=std.num.parse_i64(hours) ?? 24
+        let m=std.num.parse_i64(minutes) ?? 60
+        if h>=24 || m>=60 { return .Err("--cut takes a time like 08:00 or an RFC3339 timestamp") }
+        let now=Platform.seconds()
+        let requested=date_days(now+zone_offset("",now)?)*86400+h*3600+m*60
+        let candidate=local_candidate("",requested)?
+        if requested!=candidate.local { return .Err("$value doesn't exist today in your time zone") }
+        return .Ok(format_date(if candidate.at>now { candidate.at-86400 } else { candidate.at },0))
+    }
+    .Ok(format_date(datetime_seconds(value)?,0))
+}
+
+priv fn display_update(row:std.json.Cursor,section:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let name=delivery_cell(clean(arg(row,"source_name")),20)
+    let mark=if section=="needs_a_look" { "!" } else { " " }
+    let count=numeric(row,"count",0)
+    let text=clean(arg(row,"fact"))
+    let filed=arg(row,"source_filed_at")
+    if !filed.is_empty() {
+        let at=Platform.date(filed)
+        let local=at+zone_offset("",at)?
+        text.push(" · left the inbox · observed ${format_date(local,12).trim()} ${first_chars(format_date(local,0),4)}")
+    }
+    let code=arg(row,"code")
+    if !code.is_empty() && !text.contains(code) { text.push(" · code ${clean(code)}") }
+    if (row.opt_field("delta") ?? return .Err("Invalid delta")) is .Some(delta) { text.push("  ${clean(arg(delta,"text"))}") }
+    if (row.opt_field("tracker") ?? return .Err("Invalid tracker")) is .Some(tracker) {
+        let detail=arg(tracker,"detail")
+        if !detail.is_empty() { text.push(" · ${clean(detail)}") }
+        let names:Vec<str> = []
+        if field_json(tracker,"items")!="null" {
+            for raw in json_items(field_json(tracker,"items"))? {
+                let item=arg(std.json.Cursor.new(raw),"name")
+                if !item.trim().is_empty() { names.push(clean(item)) }
+            }
+        }
+        if !names.is_empty() { text.push(" · ${names[0]}") }
+        if names.len()>1 { text.push(" +${names.len()-1} more") }
+        let reference=first_text([arg(tracker,"tracking_number"),arg(tracker,"order_number")])
+        if !reference.is_empty() { text.push(" · Reference ${clean(reference)}") }
+    }
+    if !arg(row,"time_label").is_empty() { text.push("  ${clean(arg(row,"time_label"))}") }
+    if !arg(row,"in_todo").is_empty() { text.push("  (${clean(arg(row,"in_todo"))})") }
+    if count>1 { text.push("  ($count)") }
+    output("$mark $name  $text")?
+    let ask=arg(row,"suggestion")
+    if !ask.is_empty() { output("    ${clean(ask)} `mxr notices source ${clean(arg(row,"source_key"))} muted`")? }
+    .Ok(())
+}
+
+priv fn show_digest(raw:str,format:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if format=="json" { return output(raw) }
+    let d=std.json.Cursor.new(raw)
+    let cut=d.field("cut") ?? return .Err("Digest lacks cut time")
+    let since=d.field("since") ?? return .Err("Digest lacks next digest")
+    let table=format!="csv" && format!="jsonl" && format!="ids"
+    let seen:Set<str> = Set.new()
+    if format=="csv" { output("section,source,fact,count,delta,in_todo")? }
+    if table {
+        let messages=count_words(numeric(d,"message_count",0),"update","updates")
+        let sources=count_words(numeric(d,"source_count",0),"source","sources")
+        output("${arg(cut,"title")} · ${arg(cut,"label")} · $messages from $sources")?
+        if !arg(d,"headline").is_empty() { output(clean(arg(d,"headline")))? }
+        if !arg(d,"empty_state").is_empty() { output("\n${clean(arg(d,"empty_state"))}")? }
+    }
+    for section in ["needs_a_look","changed","routine","since","expired"] {
+        let values=if section=="since" { field_json(since,"lines") } else { field_json(d,section) }
+        let entries:Vec<str> = if values=="null" { [] } else { json_items(values)? }
+        if table && section=="since" {
+            if !arg(d,"hidden_line").is_empty() { output("\n${clean(arg(d,"hidden_line"))}")? }
+            let total=numeric(since,"message_count",0)
+            if total>0 {
+                let names:Vec<str> = []
+                for item in entries {
+                    let row=std.json.Cursor.new(item)
+                    let n=numeric(row,"count",1)
+                    let name=clean(arg(row,"source_name"))
+                    names.push(if n==1 { name.clone() } else { "$name ($n)" })
+                }
+                output("\n-- ${arg(since,"label")}: $total so far: ${std.text.join(names,", ")}")?
+            }
+            let expired=arg(d,"expired_line")
+            if !expired.is_empty() { output("\n$expired `mxr notices --expired` lists them.")? }
+            continue
+        }
+        if entries.is_empty() { continue }
+        if table && section!="expired" { output("\n${std.text.upper(section.replace("_"," "))}")? }
+        for item in entries {
+            let row=std.json.Cursor.new(item)
+            if format=="jsonl" { output(set_json(item,"section",quote(section))?)?; continue }
+            if section=="expired" {
+                if table {
+                    let at=Platform.date(arg(row,"expired_at"))
+                    let date=format_date(at+zone_offset("",at)?,13).replace("  "," ")
+                    output("  expired $date ${local_label(at)?}  ${clean(arg(row,"source_name"))}  ${clean(arg(row,"fact"))}")?
+                }
+                continue
+            }
+            if format=="ids" {
+                for thread in strings(row,"thread_ids") { if seen.insert(thread.clone()) { output(thread)? } }
+            } else if format=="csv" {
+                let delta=if (row.opt_field("delta") ?? return .Err("Invalid delta")) is .Some(change) { arg(change,"text") } else { "" }
+                output("$section,${csv_cell(arg(row,"source_name"))},${csv_cell(arg(row,"fact"))},${numeric(row,"count",0)},${csv_cell(delta)},${!arg(row,"todo_id").is_empty()}")?
+            } else { display_update(row,section)? }
+        }
+    }
+    if table && !arg(d,"let_go_line").is_empty() { output("\n${clean(arg(d,"let_go_line"))} `mxr notices let-go`")? }
+    .Ok(())
+}
+
+priv fn notices_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fields:Vec<str> = []
+    if o.values.contains("--account") { fields.push(field("account_id",o.get("--account"))) }
+    let dry=o.flags.contains("--dry-run")
+    let format=o.get("--format")
+    let json=format=="json" || format=="jsonl"
+    let action=o.word(1)
+    if action=="tune" || action=="source" {
+        if o.words.len()!=4 { return .Err("Choose a source and a setting") }
+        fields.push(field("source",o.word(2)))
+        fields.push(field("setting",o.word(3).replace("-","_")))
+        fields.push("\"dry_run\":$dry")
+        let response=invoke(mut s,"SetUpdateSource",fields)?
+        let raw=field_json(std.json.Cursor.new(response),"change")
+        if json { return output(raw) }
+        let item=std.json.Cursor.new(raw)
+        let text=clean(arg(item,"copy"))
+        if dry { return output("Would set $text") }
+        return output("$text Undo with: mxr notices source ${clean(arg(item,"source_key"))} ${arg(item,"prior").replace("_","-")}")
+    }
+    if o.values.contains("--cut") { fields.push(field("cut",cut_argument(o.get("--cut"))?)) }
+    if action=="let-go" {
+        if o.words.len()!=2 { return .Err("Use --source with let-go") }
+        if o.values.contains("--source") { fields.push(field("source_key",o.get("--source"))) }
+        let preview=fields.clone()
+        preview.push("\"dry_run\":true")
+        let response=invoke(mut s,"LetGoDigest",preview)?
+        let raw=field_json(std.json.Cursor.new(response),"result")
+        let draft=std.json.Cursor.new(raw)
+        if !dry && numeric(draft,"message_count",0)>0 {
+            fields.push("\"dry_run\":false")
+            fields.push(field("selection_token",arg(draft,"selection_token")))
+            let actual=invoke(mut s,"LetGoDigest",fields)?
+            raw=field_json(std.json.Cursor.new(actual),"result")
+        }
+        if json { return output(raw) }
+        let result=std.json.Cursor.new(raw)
+        if format=="ids" {
+            for thread in strings(result,"thread_ids") { output(thread)? }
+            return .Ok(())
+        }
+        let text=clean(arg(result,"line"))
+        output(if opt(result,"dry_run") { "Would ${text.replace("Let go","let go")}" } else { text.clone() })?
+        for item in json_items(field_json(result,"items"))? {
+            let row=std.json.Cursor.new(item)
+            if !arg(row,"error").is_empty() { output("  ${arg(row,"thread_id")}: ${clean(arg(row,"error"))}")? }
+        }
+        let id=arg(result,"mutation_id")
+        if !id.is_empty() { return output("Undo with: mxr undo $id") }
+        if opt(result,"undo_unavailable") { return output("Undo is unavailable for this run.") }
+        return .Ok(())
+    }
+    if !action.is_empty() { return .Err("Choose notices, notices source or notices let-go") }
+    fields.push("\"mark_seen\":false")
+    fields.push("\"expired\":${o.flags.contains("--expired")}")
+    let reply=invoke(mut s,"GetUpdatesDigest",fields)?
+    show_digest(field_json(std.json.Cursor.new(reply),"digest"),format)
+}

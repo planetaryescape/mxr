@@ -1,0 +1,152 @@
+namespace mxr
+
+priv struct DigestSelection {
+    messages:Vec<str> = []
+    threads:Vec<str> = []
+    token:str=""
+    sources:u64=0
+    todos:u64=0
+    hidden:u64=0
+}
+
+priv struct Digest {
+    board:DigestBoard
+    picked:DigestSelection
+    cut:DigestCut
+    items:Vec<UpdateItem>
+    now:i64
+    sources:u64
+    muted:u64
+    never:bool
+}
+
+priv fn digest_selection(items:Vec<UpdateItem>,board:DigestBoard,at:i64,parcel:bool) -> Result<DigestSelection,str> needs { Platform } {
+    let s=DigestSelection {}
+    let threads:Set<str> = Set.new()
+    let sources:Set<str> = Set.new()
+    for row in items {
+        let show=board.shown.contains(row.id)
+        if !parcel && row.at>at && !show { continue }
+        s.messages.push(row.id.clone())
+        if !show { s.hidden+=1 }
+        if threads.insert(row.thread.clone()) {
+            s.threads.push(row.thread.clone())
+            if !row.todo.is_empty() { s.todos+=1 }
+        }
+        let _=sources.insert("${row.account}|${row.fact.key}")
+    }
+    s.sources=sources.len()
+    s.token=digest_token(s.messages,at)?
+    .Ok(move s)
+}
+
+priv fn let_go_copy(s:DigestSelection) -> str {
+    if s.messages.is_empty() { return "Nothing to let go of in this digest." }
+    let text="Let go of ${count_words(s.messages.len(),"update","updates")} from ${count_words(s.sources,"source","sources")}"
+    if s.hidden>0 { text.push(", ${s.hidden} of them not shown (tuned or expired)") }
+    if s.todos>0 {
+        let verb=if s.todos==1 { "stays" } else { "stay" }
+        text.push("; ${s.todos} also in Todos $verb there")
+    }
+    text.push(".")
+    move text
+}
+
+priv fn digest_headline(b:DigestBoard) -> str {
+    let parts:Vec<str> = []
+    if !b.look.is_empty() { parts.push(count_words(b.look.len(),"needs a look","need a look")) }
+    if !b.changed.is_empty() { parts.push("${b.changed.len()} changed") }
+    let text=std.text.join(parts,", ")
+    if !text.is_empty() { text.push(".") }
+    if !b.routine.is_empty() {
+        let count=0u64
+        for line in b.routine { count+=line.messages.len() }
+        if !text.is_empty() { text.push(" ") }
+        text.push("$count routine from ${count_words(b.routine.len(),"source","sources")}.")
+    }
+    move text
+}
+
+priv fn digest_hidden(b:DigestBoard) -> str {
+    if b.muted==0 && b.quiet==0 { return "" }
+    if b.muted==0 { return "${count_words(b.quiet,"routine update","routine updates")} from changes-only sources not shown." }
+    let start="${count_words(b.muted,"update","updates")} from muted sources"
+    if b.quiet==0 { return "$start not shown." }
+    "$start and ${b.quiet} routine from changes-only sources not shown."
+}
+
+priv fn prepare_digest(mut e:Engine,account:str,requested:str,source:str,list:bool) -> Result<Digest,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let now=Platform.seconds()
+    let before=if requested.is_empty() { now } else { datetime_seconds(requested)? }
+    let cut=digest_cut(e.cfg.cuts,now,before)?
+    let all=digest_items(mut e,account,cut)?
+    let sources:Set<str> = Set.new()
+    let items:Vec<UpdateItem> = []
+    let parcel=source.starts_with("parcel:")
+    let ids:Vec<str> = []
+    let thread=""
+    if parcel {
+        let id=source[7..source.len()].clone()
+        ids=shipment_ids(e.db,id)?
+        thread=e.db.one("SELECT thread FROM deliveries WHERE id=? AND dismissed=0",[move id])? ?? ""
+    }
+    for row in all {
+        let _=sources.insert("${row.account}|${row.fact.key}")
+        if source.is_empty() || row.fact.key==source || parcel && (ids.contains(row.id) || row.thread==thread && !thread.is_empty()) { items.push(row.clone()) }
+    }
+    let seen=std.num.parse_i64(e.db.get("viewed:updates:$account")?) ?? 0
+    let board=digest_groups(e.cfg,items,cut,now,seen,list)?
+    if source.is_empty() { digest_parcels(e,mut board,items,account,now,cut.previous)? }
+    board.look.sort_by(line_order)
+    board.changed.sort_by(line_order)
+    board.routine.sort_by(line_order)
+    board.later.sort_by_key(line_time)
+    let picked=digest_selection(items,board,cut.at,parcel)?
+    let muted=e.db.scalar("SELECT count(*) FROM source_settings WHERE setting='muted' AND (?1='' OR account=?1)",[account.clone()])?
+    let never=all.is_empty() && e.db.one("SELECT message FROM update_facts WHERE (?1='' OR account=?1) LIMIT 1",[account.clone()])? is .None
+    .Ok(Digest {board:move board,picked:move picked,cut:move cut,items:move items,now,sources:sources.len(),muted,never})
+}
+
+priv fn line_array(db:Store,lines:Vec<DigestLine>) -> Result<str,str> needs { Platform } {
+    let rows:Vec<str> = []
+    for line in lines { rows.push(line_json(db,line)?) }
+    .Ok(array(rows))
+}
+
+priv fn digest_data(db:Store,d:Digest) -> Result<str,str> needs { Platform } {
+    let b=d.board
+    let later=object([field("label","arriving for ${d.cut.future}"),"\"message_count\":${b.arriving}","\"source_count\":${b.later.len()}","\"lines\":${line_array(db,b.later)?}"])
+    let headline=digest_headline(b)
+    let fields:Vec<str> = [field("generated_at",format_date(d.now,0)),field("header","Notifications gathered twice a day. Read the digest, then let go."),"\"cut\":${cut_data(d.cut)}",
+        field("headline",headline),"\"message_count\":${b.shown.len()}","\"source_count\":${b.sources.len()}","\"needs_a_look\":${line_array(db,b.look)?}","\"changed\":${line_array(db,b.changed)?}",
+        "\"routine\":${line_array(db,b.routine)?}","\"since\":$later","\"expired_count\":${b.missed}",field("selection_token",d.picked.token),"\"source_total\":${d.sources}","\"muted_total\":${d.muted}"]
+    add_text(mut fields,"hidden_line",digest_hidden(b))
+    if b.missed>0 { fields.push(field("expired_line","${b.missed} expired since you last looked.")) }
+    if !b.expired.is_empty() { fields.push("\"expired\":${array(b.expired)}") }
+    if !d.picked.messages.is_empty() { fields.push(field("let_go_line",let_go_copy(d.picked))) }
+    if headline.is_empty() {
+        let empty=if d.never { "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do." }
+            else if b.arriving==0 { "Nothing new since ${d.cut.label}. Next digest at ${d.cut.future}." }
+            else { "The ${d.cut.label} digest is clear. Next digest at ${d.cut.future}." }
+        fields.push(field("empty_state",empty))
+    }
+    .Ok(object(fields))
+}
+
+priv fn mark_digest(db:Store,d:Digest,account:str) -> Result<(),str> needs { Platform } {
+    db.set("viewed:updates:$account","${d.now}")?
+    for (owner,key) in d.board.proposed {
+        db.exec("UPDATE source_settings SET suggested=? WHERE account=? AND source=?",["${d.now}",owner.clone(),key.clone()])?
+    }
+    .Ok(())
+}
+
+priv fn get_digest(mut e:Engine,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let d=prepare_digest(mut e,account,arg(req,"cut"),"",opt(req,"expired"))?
+    let result=digest_data(e.db,d)?
+    if opt(req,"mark_seen") {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(mark_digest(e.db,d,account))?
+    }
+    .Ok(payload("UpdatesDigest","digest",result))
+}

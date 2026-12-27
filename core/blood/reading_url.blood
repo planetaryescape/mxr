@@ -1,0 +1,79 @@
+namespace mxr
+
+priv struct ReadingURL {
+    url:str
+    domain:str
+    tracked:bool
+    index:u64
+}
+
+priv fn reading_http(raw:str) -> Option<std.url.Url> {
+    let url=std.url.parse(raw.trim()) ?? return .None
+    if (url.scheme!="https" && url.scheme!="http") || url.host.is_empty() || !url.userinfo.is_empty() { return .None }
+    .Some(move url)
+}
+
+priv fn reading_target(raw:str) -> Option<std.url.Url> {
+    let url=reading_http(raw) ?? return .None
+    let query=url.query.clone() ?? ""
+    let redirects:Vec<str> = ["url","u","q","target","redirect","redirect_url","redirect_uri","dest","destination","link"]
+    let at=0u64
+    while at<query.len() {
+        let p=std.url.next_param(query,mut at) ?? break
+        if !redirects.contains(lower(p.key)) { continue }
+        if reading_http(p.value) is .Some(target) { return .Some(target.clone()) }
+    }
+    .Some(move url)
+}
+
+priv fn click_tracker(host:str,path:str) -> bool {
+    let sites:Vec<str> = ["t.co","lnkd.in","bit.ly","mailchi.mp","ow.ly","buff.ly","tinyurl.com","cl.exct.net"]
+    if sites.contains(host) { return true }
+    for suffix in [".list-manage.com",".ct.sendgrid.net",".hubspotlinks.com",".awstrack.me",".convertkit-mail.com",".convertkit-mail2.com",".mlsend.com",".beehiiv.com",".rs6.net",".mcsv.net"] {
+        if host.ends_with(suffix) { return true }
+    }
+    if !starts_any(host,["click.","clicks.","link.","links.","track.","trk.","email.","e.","go.","l.","lnk.","r.","url"]) && !starts_any(lower(path),["/redirect","/track/click","/ss/c/","/ls/click","/cl0/","/c/","/click"]) { return false }
+    for part in path.split("/") {
+        if part.len()<16 { continue }
+        let digits=0u64
+        for c in part.chars() { if c>=48 && c<=57 { digits+=1 } }
+        if digits>=4 { return true }
+    }
+    false
+}
+
+priv fn clean_reading_url(raw:str) -> Option<ReadingURL> {
+    let parsed=reading_target(raw) ?? return .None
+    let query=parsed.query.clone() ?? ""
+    let trackers:Vec<str> = ["fbclid","gclid","dclid","msclkid","yclid","igshid","mc_cid","mc_eid","_hsenc","_hsmi","mkt_tok","ref_src","oly_enc_id","oly_anon_id","vero_id","vero_conv","ck_subscriber_id","sc_cid","__s","_kx","trk","trkcampaign","elqtrackid","elqtrack"]
+    let suffix=""
+    let at=0u64
+    while at<query.len() {
+        let p=std.url.next_param(query,mut at) ?? break
+        let key=lower(p.key)
+        if key.starts_with("utm_") || trackers.contains(key) { continue }
+        suffix.push(if suffix.is_empty() { "?" } else { "&" })
+        std.url.encode_form(mut suffix,p.key)
+        suffix.push("=")
+        std.url.encode_form(mut suffix,p.value)
+    }
+    let host=lower(parsed.host)
+    let domain=if host.starts_with("www.") { host[4..host.len()].clone() } else { host.clone() }
+    let path=first_text([parsed.path.clone(),"/"])
+    let origin=parsed.origin()
+    let url="$origin$path$suffix"
+    if parsed.fragment is .Some(fragment) { url.push("#$fragment") }
+    let end=path.len()
+    while end>1 && path.byte(end-1)=='/' { end-=1 }
+    let index=fnv1a("$origin${path[0..end]}$suffix") & 0xfffffffffffffu64
+    .Some(ReadingURL {url:move url,domain:move domain,tracked:click_tracker(host,path),index:if index==0 { 1 } else { index }})
+}
+
+test "reading links unwrap redirects, remove tracking and retain a stable identity across fragments" {
+    assert clean_reading_url("https://example.com/post?utm_source=news&utm_medium=email&id=4&fbclid=x") is .Some(a) && a.url=="https://example.com/post?id=4"
+    assert clean_reading_url("https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.org%2Fx%3Futm_source%3Da&data=1") is .Some(b) && b.url=="https://example.org/x"
+    assert clean_reading_url("https://links.demo.mxr.local/articles/local-first-mail/#section") is .Some(c) && c.index==1160813699451429
+    assert clean_reading_url("mailto:test@example.org") is .None
+    assert clean_reading_url("javascript:void(0)") is .None
+    assert clean_reading_url("https://bit.ly/abc") is .Some(d) && d.tracked
+}

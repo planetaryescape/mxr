@@ -1,0 +1,236 @@
+namespace mxr
+
+priv struct SignIn {
+    id:str
+    key:str
+    owner:str
+    client:OAuthClient
+    account:str
+    flow:str
+    state:str="waiting_for_user"
+    expires:i64
+    message:str=""
+    error:str=""
+    nonce:str=""
+    verifier:str=""
+    redirect:str=""
+    listener:i64 = -1
+    url:str=""
+    code:str=""
+    user_code:str=""
+    verify_url:str=""
+    interval:i64=0
+    retry:i64=0
+    failures:u64=0
+    used:bool=false
+    saved:bool=false
+}
+
+priv fn signin_result(s:SignIn) -> str {
+    let fields:Vec<str> = [field("session_id",s.id),field("state",s.state),field("flow",s.flow),field("account_key",s.key)]
+    if !s.url.is_empty() { fields.push(field("auth_url",s.url)) }
+    if !s.message.is_empty() { fields.push(field("message",s.message)) }
+    if !s.error.is_empty() { fields.push(field("error",s.error)) }
+    if !s.user_code.is_empty() { fields.push(field("user_code",s.user_code)) }
+    if !s.verify_url.is_empty() { fields.push(field("verification_uri",s.verify_url)) }
+    if s.interval>0 { fields.push("\"poll_interval_secs\":${s.interval}") }
+    if s.expires>0 { fields.push("\"expires_at_unix\":${s.expires}") }
+    payload("AuthSession","session",object(fields))
+}
+
+priv fn close_signin(mut s:SignIn,state:str,error:str) needs { Platform } {
+    if s.listener>=0 { Platform.close(s.listener,0); s.listener= -1 }
+    s.state=state.clone()
+    s.error=error.clone()
+    s.message=if state=="authorized" { "Account authorization completed." } else { "" }
+    s.verifier=""
+    s.nonce=""
+    s.code=""
+    s.url=""
+    s.user_code=""
+    s.verify_url=""
+    s.client.secret=""
+    if state!="authorized" { s.account="" }
+}
+
+priv fn start_device(mut s:SignIn) -> Result<(),str> needs { Platform } {
+    let raw=oauth_form(s.client.device_url,[("client_id",s.client.id.clone()),("scope",s.client.scope.clone())])?
+    let response=std.json.Cursor.new(raw)
+    let expires=numeric(response,"expires_in",0)
+    let interval=numeric(response,"interval",5)
+    s.code=arg(response,"device_code")
+    s.user_code=arg(response,"user_code")
+    s.verify_url=arg(response,"verification_uri")
+    if s.verify_url.is_empty() { s.verify_url=arg(response,"verification_url") }
+    if expires==0 || expires>86400 || interval==0 || interval>900 || s.code.is_empty() || s.user_code.is_empty() || !header_safe(s.user_code) {
+        return .Err("Provider did not issue a device code")
+    }
+    let _=http_target(s.verify_url)?
+    s.expires=Platform.seconds()+expires.to_i64()
+    s.interval=interval.to_i64()
+    s.retry=Platform.seconds()+s.interval
+    s.message="Open the verification page and enter the code."
+    .Ok(())
+}
+
+priv fn start_installed(mut s:SignIn,port:u16,email:str) -> Result<(),str> needs { Platform,std.sys.Random } {
+    s.verifier=nonce()?
+    s.nonce=nonce()?
+    let challenge=pkce(s.verifier)?
+    let local=port
+    if local==0 {
+        s.listener=Platform.listen(0)
+        if s.listener<0 { return .Err("Cannot bind the sign-in callback on loopback") }
+        local=Platform.port(s.listener)
+        if local==0 { Platform.close(s.listener,0); s.listener= -1; return .Err("Could not determine sign-in port") }
+    }
+    s.redirect="http://127.0.0.1:$local"
+    let query=form([("client_id",s.client.id.clone()),("redirect_uri",s.redirect.clone()),("response_type","code"),("scope",s.client.scope.clone()),
+        ("access_type","offline"),("prompt","consent"),("state",s.nonce.clone()),("code_challenge",move challenge),("code_challenge_method","S256"),("login_hint",email.clone())])
+    s.url="${s.client.auth_url}?$query"
+    s.message="Open the Google authorization URL."
+    .Ok(())
+}
+
+priv fn begin_signin(mut e: Engine,req:std.json.Cursor,owner:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    let raw=field_json(req,"account")
+    let account=std.json.Cursor.new(raw)
+    let key=arg(account,"key")
+    let p=planned(e.cfg)?
+    upsert_plan(mut p,e.cfg,account)?
+    let (cfg,_)=prepare_config(e,p)?
+    let a=configured(cfg,key) ?? return .Err("Account not configured")
+    require_client(a.oauth)?
+    let gmail=a.oauth.provider=="gmail"
+    let has_port=field_json(req,"redirect_port")!="null"
+    let port=numeric(req,"redirect_port",0)
+    if has_port && (!gmail || port==0 || port>65535) { return .Err("Supply a Gmail callback port from 1 to 65535") }
+    let flow=arg(req,"flow")
+    if !gmail { flow="device" }
+    else if has_port { flow="installed" }
+    else if flow=="auto" || flow.is_empty() {
+        let ssh=std.sys.Env.var_non_empty("SSH_CONNECTION") is .Some || std.sys.Env.var_non_empty("SSH_TTY") is .Some
+        let headless=std.os.target() is .Linux && std.sys.Env.var_non_empty("DISPLAY") is .None && std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .None
+        flow=if ssh || headless { "device" } else { "installed" }
+    }
+    if flow!="installed" && flow!="device" { return .Err("Invalid authorization flow") }
+    if e.signins.len()>=32 {
+        let removed=false
+        for i in 0..e.signins.len() {
+            if e.signins[i].state!="waiting_for_user" {
+                let _=e.signins.remove(i) ?? return .Err("Could not close an old authorization session")
+                removed=true
+                break
+            }
+        }
+        if !removed { return .Err("Too many sign-ins in progress") }
+    }
+    let s=SignIn { id:new_id()?,key:move key,owner:owner.clone(),client:a.oauth.clone(),account:raw.clone(),flow:flow.clone(),expires:Platform.seconds()+600 }
+    if !opt(req,"reauthorize") && oauth_access(s.client) is .Ok { close_signin(mut s,"authorized","") }
+    else if flow=="device" { start_device(mut s)? }
+    else { start_installed(mut s,port.to_u16(),a.email)? }
+    let result=signin_result(s)
+    e.signins.push(move s)
+    .Ok(move result)
+}
+
+priv fn redeem_code(mut s:SignIn,code:str,state:str) -> Result<(),str> needs { Platform,std.sys.Fs } {
+    if s.flow!="installed" { return .Err("This sign-in does not accept an authorization code") }
+    if s.used { return .Err("This sign-in already used its authorization code. Start over.") }
+    if s.state!="waiting_for_user" { return .Err("Sign-in is no longer pending") }
+    s.used=true
+    if s.expires<=Platform.seconds() { return .Err("Gmail sign-in expired. Start over.") }
+    if Platform.equal(s.nonce,state)!=1 { return .Err("The Google reply does not match this sign-in. Start over.") }
+    if code.trim().is_empty() || !header_safe(code) { return .Err("Google did not send an authorization code. Start over.") }
+    let fields:Vec<(str,str)> = [("grant_type","authorization_code"),("code",code.clone()),("redirect_uri",s.redirect.clone()),("code_verifier",s.verifier.clone())]
+    let _=exchange_grant(s.client,fields,read_grant(s.client)?)?
+    close_signin(mut s,"authorized","")
+    .Ok(())
+}
+
+priv fn check_callback(mut s:SignIn) -> Result<(),str> needs { Platform,std.sys.Fs } {
+    let sockets:[i64;1]=[s.listener]
+    if Platform.wait(sockets[0..1],0)!=0 { return .Ok(()) }
+    let fd=Platform.accept(s.listener)
+    if fd<0 { return .Ok(()) }
+    let socket=Stream {fd}
+    defer socket.close()
+    let req=match read_http(mut socket) { .Ok(r) => move r, .Err(_) => return .Ok(()) }
+    if req.path!="/" || req.method!="GET" || "http://${req.header("host")}"!=s.redirect {
+        let _=http_response(socket,"404 Not Found","","{}")
+        return .Ok(())
+    }
+    let result=redeem_code(mut s,req.param("code"),req.param("state"))
+    let message=if result is .Ok { "Signed in. You can close this tab." } else { "Sign-in failed. Return to mxr." }
+    let status=if result is .Ok { "200 OK" } else { "400 Bad Request" }
+    let _=socket.send("HTTP/1.1 $status\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\nContent-Length: ${message.len()}\r\n\r\n$message")
+    result
+}
+
+priv fn poll_device(mut s:SignIn) -> Result<(),str> needs { Platform,std.sys.Fs } {
+    if Platform.seconds()<s.retry { return .Ok(()) }
+    let params:Vec<(str,str)> = [("grant_type","urn:ietf:params:oauth:grant-type:device_code"),("device_code",s.code.clone())]
+    match exchange_grant(s.client,params,read_grant(s.client)?) {
+        .Ok(_) => close_signin(mut s,"authorized","")
+        .Err(reason) => {
+            if reason=="slow_down" { s.interval+=5 }
+            else if reason.starts_with("HTTP transport") && s.failures<6 { s.failures+=1 }
+            else if reason!="authorization_pending" { return .Err(move reason) }
+            s.retry=Platform.seconds()+s.interval
+        }
+    }
+    .Ok(())
+}
+
+priv fn tick_signins(mut e:Engine) needs { Platform,std.sys.Fs } {
+    for i in 0..e.signins.len() {
+        if e.signins[i].expires<=Platform.seconds() {
+            if e.signins[i].state=="waiting_for_user" { close_signin(mut e.signins[i],"failed","Sign-in expired") }
+            else { e.signins[i].account="" }
+            continue
+        }
+        if e.signins[i].state!="waiting_for_user" { continue }
+        let result:Result<(),str> = if e.signins[i].flow=="device" { poll_device(mut e.signins[i]) }
+            else if e.signins[i].listener>=0 { check_callback(mut e.signins[i]) } else { .Ok(()) }
+        if result is .Err(reason) { close_signin(mut e.signins[i],"failed",reason) }
+    }
+}
+
+priv fn signin_command(mut e:Engine,req:std.json.Cursor,owner:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    let cmd=arg(req,"cmd")
+    if cmd=="StartAuthSession" || cmd=="AuthorizeAccountConfig" {
+        let raw=begin_signin(mut e,req,owner)?
+        if cmd=="StartAuthSession" { return .Ok(move raw) }
+        let s=e.signins[e.signins.len()-1].clone()
+        let ok=s.state=="authorized"
+        let detail=if ok { s.message.clone() } else if s.url.is_empty() { s.message.clone() } else { s.url.clone() }
+        return .Ok(payload("AccountOperation","result",object(["\"ok\":$ok","\"saved\":false",field("summary",s.message),"\"auth\":${account_step(ok,detail)}","\"device_code_url\":${optional_string(s.verify_url)}","\"device_code_user_code\":${optional_string(s.user_code)}"])))
+    }
+    let id=arg(req,"session_id")
+    for i in 0..e.signins.len() {
+        if e.signins[i].id!=id { continue }
+        if e.signins[i].owner!=owner { return .Err("This sign-in belongs to another device") }
+        if cmd=="CancelAuthSession" { close_signin(mut e.signins[i],"cancelled","") }
+        if cmd=="CompleteAuthSession" {
+            if field_json(req,"authorization")!="null" {
+                let grant=req.field("authorization") ?? return .Err("Missing authorization")
+                if redeem_code(mut e.signins[i],arg(grant,"code"),arg(grant,"state")) is .Err(reason) {
+                    if e.signins[i].state=="waiting_for_user" { close_signin(mut e.signins[i],"failed",reason) }
+                    return .Err(move reason)
+                }
+            }
+            if opt(req,"save_account") && e.signins[i].state=="authorized" && !e.signins[i].saved {
+                if e.signins[i].account.is_empty() { return .Err("Sign-in expired") }
+                let save=object([field("cmd","UpsertAccountConfig"),"\"account\":${e.signins[i].account}"])
+                if account_change(mut e,std.json.Cursor.new(save)) is .Err(reason) { close_signin(mut e.signins[i],"failed",reason) }
+                else {
+                    e.signins[i].saved=true
+                    e.signins[i].account=""
+                    e.signins[i].message="Account saved."
+                }
+            }
+        }
+        return .Ok(signin_result(e.signins[i]))
+    }
+    .Err("Sign-in session not found")
+}

@@ -1,0 +1,274 @@
+namespace mxr
+
+priv struct ProfileChange {
+    config: str
+    secrets: str
+    edits: Vec<toml.EditOp> = []
+    credentials: str
+    purge: str = ""
+    detail: str = ""
+}
+
+priv fn planned(cfg: Config) -> Result<ProfileChange,str> needs { std.sys.Fs } {
+    let config=profile_file(std.path.join(cfg.directory,"config.toml"))?
+    let secrets=profile_file(cfg.secret_path.clone())?
+    .Ok(ProfileChange { config:move config,secrets:secrets.clone(),credentials:move secrets })
+}
+
+priv fn account_path(key: str) -> Result<str,str> {
+    if key.is_empty() || key.len()>128 { return .Err("Provide the account key") }
+    for i in 0..key.len() {
+        let b=key.byte(i)
+        if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' { return .Err("Use letters, digits, dashes and underscores in the account key") }
+    }
+    .Ok("accounts.$key")
+}
+
+priv fn purge_account(db: Store,id: str) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM mail_index WHERE rowid IN (SELECT rowid FROM messages WHERE account=?)",[id.clone()])?
+    for table in ["resources","safety_checks"] {
+        db.exec("DELETE FROM $table WHERE draft IN (SELECT id FROM drafts WHERE account=?)",[id.clone()])?
+    }
+    for table in ["decisions","draft_candidates","model_notes","model_history","deliveries","cadence_watch","user_voice","contact_styles","style_pending","style_dirty","relationship_summaries","people_links","desk_dismissals","known_contacts","sender_choices","classify_pending","messages","drafts","timers","aliases","submissions","signature_defaults","folders","folder_info","labels"] {
+        db.exec("DELETE FROM $table WHERE account=?",[id.clone()])?
+    }
+    db.exec("DELETE FROM settings WHERE key IN (?,?,?) OR key LIKE ?",["cursor:$id","primary:$id","history:$id","sent:$id:%"])
+}
+
+priv fn install_config(mut e: Engine, cfg: Config) needs { Platform } {
+    while !e.watches.is_empty() { let w=e.watches.pop() ?? break; w.stream.close() }
+    e.pending_sync=Set.new()
+    e.cfg=cfg.clone()
+    let paused=e.activity.paused_until
+    e.activity=cfg.activity.clone()
+    e.activity.paused_until=paused
+    e.next_sync=Platform.seconds()+cfg.sync_interval
+    for a in cfg.accounts { if a.sync.kind!="none" { let _=e.pending_sync.insert(a.id.clone()) } }
+}
+
+priv fn prepare_config(e: Engine,change: ProfileChange) -> Result<(Config,str),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let updated=edited_profile(change.config,change.edits)?
+    let cfg=parse_config(e.cfg.directory,e.cfg.instance,updated,change.credentials)?
+    cfg.bridge_port=e.cfg.bridge_port
+    if cfg.bridge_token.is_empty() { cfg.bridge_token=e.cfg.bridge_token.clone() }
+    let ids:Set<str> = Set.new()
+    for i in 0..cfg.accounts.len() {
+        if !ids.insert(cfg.accounts[i].id.clone()) { return .Err("Another account already uses this provider and address") }
+        load_addresses(e.db,mut cfg.accounts[i])?
+    }
+    .Ok((move cfg,move updated))
+}
+
+priv fn apply_profile(mut e: Engine,change: ProfileChange,dry: bool) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let (cfg,updated)=prepare_config(e,change)?
+    if dry { return .Ok(()) }
+    let path=std.path.join(e.cfg.directory,"config.toml")
+    let file=e.cfg.secret_path.clone()
+    write_profile(file,change.secrets,change.credentials)?
+    if write_profile(path,change.config,updated) is .Err(reason) {
+        write_profile(file,change.credentials,change.secrets)?
+        return .Err(move reason)
+    }
+    if !change.purge.is_empty() {
+        if purge_transaction(e.db,change.purge) is .Err(reason) {
+            write_profile(path,updated,change.config)?
+            write_profile(file,change.credentials,change.secrets)?
+            return .Err(move reason)
+        }
+    }
+    install_config(mut e,cfg)
+    .Ok(())
+}
+
+priv fn purge_transaction(db: Store,id: str) -> Result<(),str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    db.finish(purge_account(db,id))
+}
+
+priv fn save_endpoint(mut p: ProfileChange,cfg: Config,account: std.json.Cursor,path: str,side: str) -> Result<(),str> {
+    let root="$path.$side"
+    p.edits.push(drop_setting(root))
+    if field_json(account,side)=="null" { return .Ok(()) }
+    let ep=account.field(side) ?? return .Err("Expected a provider configuration")
+    let kind=arg(ep,"type")
+    let permitted=match kind {
+        "imap" | "pop3" => side=="sync"
+        "smtp" => side=="send"
+        "gmail" | "jmap" | "outlook_personal" | "outlook_work" | "fake" => true
+        _ => false
+    }
+    if !permitted { return .Err("Invalid $side provider") }
+    p.edits.push(config_text("$root.type",kind))
+    for key in ["host","tls_mode","username","session_url","password_ref","bearer_token_ref","client_id","credential_source","token_ref","tls_cert_sha256"] {
+        if field_json(ep,key)=="null" { continue }
+        let v=arg(ep,key)
+        if !header_safe(v) { return .Err("Invalid $key") }
+        p.edits.push(config_text("$root.$key",v))
+    }
+    for key in ["port","max_connections"] {
+        if field_json(ep,key)=="null" { continue }
+        let v=numeric(ep,key,0)
+        if v==0 || v>65535 { return .Err("Invalid $key") }
+        p.edits.push(config_value("$root.$key","$v"))
+    }
+    for key in ["auth_required","leave_on_server","use_tls"] {
+        let raw=field_json(ep,key)
+        if raw=="null" { continue }
+        if raw!="true" && raw!="false" { return .Err("Expected true or false for $key") }
+        p.edits.push(config_value("$root.$key",raw))
+    }
+    for key in ["password","bearer_token","client_secret"] {
+        let secret=arg(ep,key)
+        if secret.is_empty() { continue }
+        let user=if key=="client_secret" { arg(ep,"client_id") } else { arg(ep,"username") }
+        let service=if key=="client_secret" { "mxr/gmail/client_secret" } else { arg(ep,"${key}_ref") }
+        if user.is_empty() || service.is_empty() { return .Err("Provide the username and credential reference") }
+        p.credentials=changed_credential(cfg,p.credentials,service,user,secret)?
+    }
+    .Ok(())
+}
+
+priv fn account_mark(mut p: ProfileChange,cfg: Config,key: str,req: std.json.Cursor) -> Result<str,str> {
+    let path=account_path(key)?
+    let mark:Vec<str> = []
+    if field_json(req,"color")!="null" {
+        let color=arg(req,"color")
+        if !account_palette().contains(color) { return .Err("Unknown account colour") }
+        p.edits.push(config_text("$path.color",color))
+        mark.push(move color)
+    }
+    if field_json(req,"tag")!="null" {
+        let tag=parse_tag(arg(req,"tag"))?
+        for other in cfg.configured { if other.key!=key && other.tag==tag { return .Err("Account tag '$tag' is already in use") } }
+        p.edits.push(config_text("$path.tag",tag))
+        mark.push(move tag)
+    }
+    .Ok(std.text.join(mark,", "))
+}
+
+priv fn choose_default(mut p: ProfileChange,cfg: Config,key: str) {
+    let next=""
+    for a in cfg.configured {
+        if !a.enabled || a.key==key { continue }
+        if a.key==cfg.default_account { return }
+        if next.is_empty() || a.key<next { next=a.key.clone() }
+    }
+    p.edits.push(if next.is_empty() { drop_setting("general.default_account") } else { config_text("general.default_account",next) })
+}
+
+priv fn upsert_plan(mut p: ProfileChange,cfg: Config,account: std.json.Cursor) -> Result<(),str> {
+    let key=arg(account,"key")
+    let path=account_path(key)?
+    let email=arg(account,"email").trim()
+    let name=arg(account,"name").trim()
+    if !mailbox_address(email) || !header_safe(name) || name.is_empty() { return .Err("Provide a name and an email address") }
+    let enabled=account.bool_or("enabled",true) ?? return .Err("Invalid enabled flag")
+    p.edits.push(config_text("$path.email",email))
+    p.edits.push(config_text("$path.name",name))
+    p.edits.push(config_value("$path.enabled","$enabled"))
+    let _=account_mark(mut p,cfg,key,account)?
+    save_endpoint(mut p,cfg,account,path,"sync")?
+    save_endpoint(mut p,cfg,account,path,"send")?
+    if !enabled { choose_default(mut p,cfg,key) }
+    else if cfg.default_account.is_empty() || opt(account,"is_default") { p.edits.push(config_text("general.default_account",key)) }
+    p.detail="save account '$key' and reload the daemon"
+    .Ok(())
+}
+
+priv fn account_step(ok: bool,detail: str) -> str {
+    object(["\"ok\":$ok",field("detail",detail)])
+}
+
+priv fn account_result(ok: bool,summary: str,save: str,sync: str,send: str) -> str {
+    payload("AccountOperation","result",object(["\"ok\":$ok","\"saved\":false",field("summary",summary),"\"save\":$save","\"sync\":$sync","\"send\":$send","\"auth\":null","\"device_code_url\":null","\"device_code_user_code\":null","\"tls_cert_sha256\":null"]))
+}
+
+priv fn account_change(mut e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let p=planned(e.cfg)?
+    let cmd=arg(req,"cmd")
+    let key=arg(req,"key")
+    let dry=opt(req,"dry_run")
+    if cmd=="UpsertAccountConfig" || cmd=="TestAccountConfig" || cmd=="RepairAccountConfig" {
+        let account=req.field("account") ?? return .Err("Provide an account")
+        key=arg(account,"key")
+        upsert_plan(mut p,e.cfg,account)?
+        if cmd=="TestAccountConfig" {
+            let (cfg,_)=prepare_config(e,p)?
+            let a=configured(cfg,key) ?? return .Err("Account not found")
+            let sync="null"
+            let send="null"
+            let ok=true
+            if a.sync.kind!="none" {
+                sync=match provider_probe(a,false) {
+                    .Ok(_) => account_step(true,"Connected")
+                    .Err(reason) => { ok=false; account_step(false,reason) }
+                }
+            }
+            if a.send.kind!="none" {
+                send=match provider_probe(a,true) {
+                    .Ok(_) => account_step(true,"Connected")
+                    .Err(reason) => { ok=false; account_step(false,reason) }
+                }
+            }
+            return .Ok(account_result(ok,if ok { "Account test passed." } else { "Account test failed." },"null",sync,send))
+        }
+        if cmd=="RepairAccountConfig" {
+            let existing=configured(e.cfg,key) ?? return .Err("Account not found")
+            let found=false
+            for ep in [existing.sync.clone(),existing.send.clone()] {
+                if !ep.secret_ref.is_empty() && ep.auth {
+                    found=true
+                    if read_credential(e.cfg,ep.secret_ref,ep.username)?.is_empty() && p.credentials==p.secrets { return .Err("No stored password to repair") }
+                }
+            }
+            if !found { return .Err("Account has no password-backed credentials to repair") }
+            p.edits=[]
+            p.detail="repair credentials for '$key'"
+        }
+    } else {
+        let path=account_path(key)?
+        let a=configured(e.cfg,key) ?? return .Err("Account '$key' not found")
+        match cmd {
+            "DisableAccountConfig" => {
+                p.edits.push(config_value("$path.enabled","false"))
+                choose_default(mut p,e.cfg,key)
+                p.detail="disable account '$key' and keep cached mail"
+            }
+            "RemoveAccountConfig" => {
+                let purge=opt(req,"purge_local_data")
+                if purge { p.purge=a.id.clone() }
+                let count=e.db.count("",a.id)?
+                let action=if purge { "purge" } else { "detach" }
+                p.edits.push(drop_setting(path))
+                choose_default(mut p,e.cfg,key)
+                p.detail="remove account '$key' from config and $action $count cached message(s)"
+            }
+            "SetAccountIdentity" => {
+                let mark=account_mark(mut p,e.cfg,key,req)?
+                if mark.is_empty() { return .Err("Supply a colour or a tag") }
+                p.detail="set identity for account '$key' ($mark)"
+            }
+            "SetDefaultAccount" => {
+                if !a.enabled { return .Err("Enable this account before making it the default") }
+                p.edits.push(config_text("general.default_account",key))
+                p.detail="make '$key' the default account"
+            }
+            _ => return .Err("Unknown account operation")
+        }
+    }
+    apply_profile(mut e,p,dry)?
+    let summary=if dry { "Would ${p.detail}." } else { "Completed operation to ${p.detail}." }
+    .Ok(account_result(true,summary,account_step(true,if dry { "Dry run only." } else { "Runtime reloaded." }),"null","null"))
+}
+
+priv fn account_operations(mut e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    if arg(req,"cmd")=="ListAccountsConfig" {
+        let rows:Vec<str> = []
+        for a in e.cfg.configured { rows.push(account_data(e.cfg,a)) }
+        return .Ok(payload("AccountsConfig","accounts",array(rows)))
+    }
+    match account_change(mut e,req) {
+        .Ok(value) => .Ok(move value)
+        .Err(reason) => .Ok(account_result(false,reason,account_step(false,reason),"null","null"))
+    }
+}

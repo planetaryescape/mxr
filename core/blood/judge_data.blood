@@ -1,0 +1,261 @@
+namespace mxr
+
+priv fn cue_phrases() -> Vec<(u64,str,bool)> {
+    [
+        (0,r###"verification code|security code|one-time code|one-time password|one time passcode|one-time passcode|sign-in code|login code|log-in code|confirmation code|your code is|passcode is|confirm your email|verify your email|verify your address|reset your password|password reset|magic link|sign-in link|login link|activate your account|bestätigungscode|anmeldecode|sicherheitscode|passwort zurücksetzen|e-mail-adresse bestätigen|code de vérification|code de sécurité|code de connexion|réinitialiser votre mot de passe|confirmez votre adresse|código de verificación|código de seguridad|restablecer tu contraseña|restablecer su contraseña|confirma tu correo|código de verificação|código de segurança|redefinir sua senha|confirme o seu e-mail|verificatiecode|inlogcode|wachtwoord opnieuw|bevestig je e-mail|codice di verifica|reimposta la password|verifieringskod|verifikasiekode|eenmalige pin|認証コード|確認コード|ワンタイム|パスワードの再設定|验证码"###,false),
+        (1,r###"new sign-in|new login|new device|signed in from|sign-in attempt|login attempt|unusual activity|suspicious activity|unrecognised device|unrecognized device|was this you|if this wasn't you|if this was not you|password was changed|password has been changed|two-step verification|two-factor authentication|recovery email|security alert|neue anmeldung|neues gerät|nouvelle connexion|nouvel appareil|nuevo inicio de sesión|nuevo dispositivo|novo acesso|novo dispositivo|nieuwe aanmelding|nieuw apparaat|nuwe aanmelding|新しいログイン|ログインがありました"###,false),
+        (2,r###"order number|order no|order id|order ref|your order|order confirmation|order confirmed|order summary|has shipped|has been shipped|been dispatched|is on its way|out for delivery|has been delivered|was delivered|track your|tracking number|track parcel|ready for collection|ready to collect|delivery window|estimated delivery|your parcel|your package|your return|bestellnummer|ihre bestellung|deine bestellung|bestellbestätigung|versandt|zugestellt|ihr paket|dein paket|sendungsnummer|votre commande|ta commande|numéro de commande|expédié|votre colis|livraison prévue|tu pedido|su pedido|número de pedido|tu paquete|ha sido enviado|seu pedido|número do pedido|foi enviado|encomenda|je bestelling|uw bestelling|jou bestelling|bestelnummer|je pakket|uw pakket|verzonden|bezorgd|il tuo ordine|numero d'ordine|ご注文|注文番号|発送|お届け|配達"###,false),
+        (3,r###"invoice|receipt|payment received|payment confirmation|payment successful|payment failed|payment was declined|payment method|couldn't process|could not process your payment|we've received your payment|amount due|amount paid|total due|total paid|balance due|due date|direct debit|standing order|your statement|statement is ready|has been refunded|refund of|your refund|payout|payslip|card ending|transaction|you paid|you sent|you received a payment|vat|subtotal|rechnung|zahlung|quittung|kontoauszug|lastschrift|überweisung|facture|paiement|reçu de|prélèvement|remboursement|factura|recibo|pago|reembolso|fatura|pagamento|boleto|factuur|betaling|betaald|incasso|afschrift|faktuur|kwitansie|ricevuta|fattura|ご請求|領収|お支払い|ご利用明細|inkokhelo"###,false),
+        (4,r###"has changed|departure|your visit|rendez-vous|votre rendez-vous|afspraak|cita|consulta|prenotazione|booking reference|booking confirmation|booking confirmed|booking number|your booking|your reservation|reservation number|reservation is confirmed|confirmation number|check-in opens|check in online|boarding pass|your flight|flight change|itinerary|your trip|your stay|your appointment|appointment reminder|appointment is confirmed|appointment has been|e-ticket|your tickets|gate change|platform change|ihre buchung|buchungsnummer|ihr termin|terminerinnerung|terminbestätigung|ihr flug|votre réservation|votre rendez-vous|votre vol|votre voyage|su reserva|tu reserva|su cita|tu cita|su vuelo|sua reserva|a sua consulta|sua consulta|seu voo|uw afspraak|je afspraak|jou afspraak|uw boeking|je boeking|jou bespreking|la tua prenotazione|ご予約|予約番号|ご搭乗"###,false),
+        (5,r###"welcome to|you're signed up|you are signed up|you have been subscribed|subscription notification|plan price|your plan price|renews|renewal|trial|your account|your subscription|your plan|your membership|your profile|your policy|your trial|trial ends|trial has ended|trial expires|renews on|will renew|auto-renew|price change|price of your|will expire|expires on|storage is almost full|storage is full|usage limit|updated our terms|updating our terms|terms of service|terms of use|privacy policy update|our privacy policy|changes to our|welcome to your|has been activated|has been cancelled|has been canceled|has been updated|has been renewed|scheduled maintenance|ihr konto|dein konto|ihr abonnement|dein abo|ihr vertrag|nutzungsbedingungen|votre compte|ton compte|votre abonnement|conditions générales|conditions d'utilisation|su cuenta|tu cuenta|tu suscripción|términos de servicio|sua conta|sua assinatura|termos de uso|uw account|je account|je abonnement|uw abonnement|jou rekening|algemene voorwaarden|il tuo account|アカウント|ご契約|利用規約|i-akhawunti"###,false),
+        (6,r###"replied to your|replied to you|responded to your|liked your|commented|new reply|shared with you|invited you to join|accepted your|requested access|awaiting moderation|requires approval|new message from|sent you a|pull request|merge request|merged|build failed|build passed|workflow run|pipeline|deployment|deploy succeeded|deploy failed|commented on|mentioned you|assigned to you|assigned you|requested your review|review requested|changed the status|moved this|shared a document|shared a file|shared a folder|shared an item|invited you to|invited you|replied to a comment|new comment|incident|resolved|alert triggered|backup completed|backup failed|certificate|uptime|unread notifications|view it on|view issue|open in|sent you a message|sent you a direct message|hat sie eingeladen|hat dich eingeladen|a partagé|vous a invité|ha compartido|te ha invitado|compartilhou|heeft gedeeld|heeft je uitgenodigd|共有しました|招待"###,false),
+        (7,r###"application received|received your application|thank you for applying|thanks for applying|your application|we have received your|we've received your|request has been received|received your request|ticket number|case number|reference number|your request|request #|ticket #|case #|we aim to respond|we will respond within|thank you for contacting|thanks for contacting|thank you for registering|registration confirmed|your registration|results are ready|your results|your prescription|ihre bewerbung|ihre anfrage|vorgangsnummer|votre candidature|votre demande|numéro de dossier|su solicitud|tu solicitud|sua candidatura|sua solicitação|uw aanvraag|je sollicitatie|お問い合わせ|受付番号"###,false),
+        (8,r###"changes to your|change to your|important information about|important notice|will be closed|is closed|are closed|closure|closed on|deadline|due by|no later than|action required|action needed|consent form|please complete|reminder:|final reminder|friendly reminder|policy change|new policy|road works|water supply|power outage|planned outage|service disruption|collection day|bin collection|wichtige information|frist|geschlossen|erinnerung|bleibt geschlossen|information importante|fermeture|date limite|rappel|aviso importante|recordatorio|fecha límite|cerrado|lembrete|prazo|encerrado|belangrijke informatie|herinnering|gesloten|uiterlijk|herinnering:|belangrike inligting|sperdatum|gesluit|promemoria|scadenza|påminnelse|重要なお知らせ|お知らせ|締め切り|締切"###,false),
+        (9,r###"automatic reply|auto reply|auto-reply|autoreply|out of office|out of the office|automatische antwort|abwesenheitsnotiz|réponse automatique|absence du bureau|respuesta automática|fuera de la oficina|resposta automática|ausência do escritório|automatisch antwoord|afwezigheid|outomatiese antwoord|risposta automatica|autosvar|自動返信|不在"###,false),
+        (10,r###"accepted:|declined:|tentative:|tentatively accepted:|invitation:|updated invitation:|updated invitation with note:|canceled event:|cancelled event:|canceled:|new time proposed:|invitation from|zugesagt:|abgelehnt:|einladung:|abgesagt:|terminabsage:|accepté:|accepté :|refusé :|invitation :|annulé :|aceptado:|rechazado:|invitación:|cancelado:|aceito:|aceite:|convite:|geaccepteerd:|afgewezen:|uitnodiging:|geannuleerd:|accettato:|rifiutato:|invito:|aanvaar:|uitnodiging|承諾:|招待:|辞退:"###,false),
+        (11,r###"do not reply to this|don't reply to this|please do not reply|please don't reply|not monitored|unmonitored|unattended mailbox|automated message|automated email|automatically generated|automatic message|sent automatically|auto-generated|system-generated|this is an automatic|no-reply address|service message|service email|nicht auf diese e-mail|nicht auf diese mail|automatisch erstellt|automatisch generiert|automatische nachricht|ne pas répondre|message automatique|envoyé automatiquement|no responda|no respondas|mensaje automático|não responda|mensagem automática|niet beantwoorden|niet te beantwoorden|automatisch bericht|automatisch verzonden|moenie op hierdie|messaggio automatico|non rispondere|自動送信|自動配信|送信専用|返信いただけません|返信はできません"###,false),
+        (12,r###"% off|percent off|save up to|save now|big savings|sale ends|sale is on|flash sale|summer sale|winter sale|clearance|discount code|promo code|use code|with code|coupon|voucher|limited time|limited-time|last chance|final hours|ends tonight|ends tomorrow|ends sunday|ends soon|while stocks last|don't miss|shop now|shop the|buy now|order now|free shipping|free delivery on|exclusive offer|special offer|members only|early access|black friday|cyber monday|new arrivals|just landed|back in stock|best sellers|bestsellers|gift guide|upgrade and save|upgrade today|get started for free|treat yourself|earn double|% rabatt|rabatt|jetzt shoppen|jetzt sichern|angebot|gutschein|nur noch|soldes|% de réduction|profitez|offre exclusive|code promo|derniers jours|je découvre|j'en profite|% de descuento|descuento|oferta|rebajas|compra ahora|aprovecha|% de desconto|desconto|promoção|aproveite|compre agora|frete grátis|% korting|korting|aanbieding|shop nu|bestel nu|laatste kans|afslag|spesiale aanbod|sconto|offerta|セール|割引|クーポン|期間限定|お得|今すぐ購入|isaphulelo"###,false),
+        (13,r###"left in your basket|left in your cart|left something|your basket is|your cart is|still in your basket|still in your cart|still thinking|forgot something|complete your purchase|complete your order|items are waiting|warenkorb|votre panier|tu carrito|tu cesta|seu carrinho|je winkelmandje|je winkelwagen|カートに"###,false),
+        (14,r###"your daily|your weekly|your monthly|bulletin|recap|this month|today's news|news from|notes from|subscribers|dear readers|dear reader|members' news|what's on|monthly update|weekly update|jobs you may like|new jobs|jobs for you|recommended for you|people you may know|posts you missed|trending|recapitulatif|nuus|novidades|nyhetsbrev|rundbrief|newsletter|in this issue|in this edition|this week's|this week in|issue #|issue no|edition|weekly digest|daily digest|digest|roundup|round-up|top stories|must reads|read more|read the full|read in app|read online|keep reading|continue reading|view in browser|view this email in your browser|view online|open in browser|forwarded this|was forwarded to you|new post|new episode|listen now|listen on|in today's|from the archive|editor's|what we're reading|im browser ansehen|im browser anzeigen|im browser öffnen|ausgabe|weiterlesen|diese woche|version en ligne|voir dans le navigateur|lire la suite|lire l'article|cette semaine|ver en el navegador|leer más|esta semana|boletín|ver no navegador|leia mais|ler mais|bekijk in browser|bekijk online|lees verder|lees meer|deze week|nieuwsbrief|nuusbrief|lees meer|hierdie week|leggi di più|メルマガ|ニュースレター|今週の|ブラウザで|続きを読む"###,false),
+        (15,r###"meetup|next meetup|rsvp|register here|sign up here|get your tickets|early-bird|webinar|register now|save your seat|save your spot|reserve your spot|reserve your seat|join us for|join us on|tickets on sale|line-up|lineup|live demo|free workshop|open house|early bird|jetzt anmelden|inscrivez-vous|regístrate|inscreva-se|meld je aan|schrijf je in|参加登録"###,false),
+        (16,r###"unsubscribe|opt out of|manage preferences|manage your preferences|email preferences|update your preferences|manage your subscription|you're receiving this|you are receiving this|you received this email because|because you subscribed|because you signed up|because you opted in|no longer wish to receive|stop receiving|subscribe|our mailing list|abmelden|abbestellen|newsletter abmelden|se désabonner|se désinscrire|désinscription|darse de baja|cancelar suscripción|cancelar a inscrição|cancelar inscrição|descadastrar|uitschrijven|afmelden|teken uit|annulla iscrizione|配信停止|配信解除|購読"###,false),
+        (17,r###"how did we do|rate your|leave a review|write a review|share your feedback|tell us what you think|take our survey|short survey|quick survey|how was your|bewerten sie|umfrage|donnez votre avis|valora tu|avalie|beoordeel|アンケート"###,false),
+        (18,r###"can you|could you|would you|will you|are you free|are you around|are you able|do you have|do you want|do you know|what do you think|let me know|when suits|does that work|does this work|shall we|should we|any chance|would it be|is it ok if|are we still|kannst du|könntest du|können sie|könnten sie|hast du|passt dir|sag bescheid|peux-tu|pourrais-tu|pouvez-vous|pourriez-vous|es-tu|dis-moi|puedes|podrías|¿te viene|¿podemos|avísame|dime si|você pode|pode me|podes|me avisa|diz-me|kun je|zou je|kan jy|sal jy|laat weet|laat me weten|puoi|fammi sapere|いかがでしょう|教えて|ungakwazi|ngicela"###,false),
+        (19,r###"i'm |i've |i'll |i'd |i was |i am |i have |i think |i just |i can |i had |i saw |i wanted |we're |see you|speak soon|talk soon|catch up|hope you're|hope you are|hope all|good to see you|great to see you|lovely to|thanks again|thanks so much|thanks for your|cheers|take care|best wishes|kind regards|sorry for|sorry i|haha|no rush|my mum|my dad|my wife|my husband|the kids|attached is|i've attached|ich habe|ich bin|ich kann|liebe grüße|viele grüße|bis bald|lg |mfg|je suis|j'ai |je peux|je vous|bisous|bises|à bientôt|bien à vous|bonne journée|estoy|tengo|he visto|un abrazo|un saludo|besos|nos vemos|estou|tenho|um abraço|beijos|abraços|ik ben|ik heb|ik kan|groetjes|groeten|tot snel|ek het|ek is|ek kan|baie dankie|groete|sien jou|sono |un abbraccio|ciao|お疲れ様|よろしくお願い|ngiyabonga|sawubona"###,false),
+        (20,r###"i|i'm|i’m|i've|i’ve|i'll|i’ll|i'd|i’d|i was|i have|i can|i think|i don't|i don’t|i just|i know|ich|ich habe|ich bin|ich kann|mir|mich|je|j'ai|j’ai|je suis|je vais|moi|yo|estoy|he|tengo|puedo|quería|eu|estou|tenho|posso|queria|ik|ik ben|ik heb|ik kan|mij|io|ho|sono|vorrei|jag|jag har|ek|ek het|ek is|私|僕|ngiya|ngizo"###,false),
+        (21,r###"above this line|reply above|sent you a message|sent you a new message|sent a message|you have a new message|new message from|message from|a note from|left you a message|left you a note|wrote to you|has replied|replied to your|responded to your|has responded|answered your|commented|wrote:|added a comment|hat dir geschrieben|hat ihnen geschrieben|hat geantwortet|neue nachricht von|nachricht von|vous a écrit|a répondu|message de|te ha escrito|ha respondido|mensaje de|enviou uma mensagem|respondeu|mensagem de|heeft je een bericht|heeft gereageerd|bericht van|ti ha scritto|ha risposto|messaggio da|さんから|boodskap van"###,false),
+        (22,r###"dear all|hi all|hello all|hi everyone|hello everyone|hey everyone|dear everyone|dear neighbours|dear neighbour|dear neighbors|dear residents|dear resident|dear parents|dear parents and carers|dear parent|dear families|dear members|dear member|dear colleagues|dear tenants|dear tenant|dear customer|dear customers|dear friends|hi team|hi folks|hello folks|hey folks|hi both|to all residents|hallo zusammen|liebe eltern|liebe nachbarn|liebe mitglieder|liebe kolleg|liebe alle|sehr geehrte damen und herren|chers parents|chers voisins|chers adhérents|bonjour à tous|bonjour à toutes|chers collègues|hola a todos|estimadas familias|estimados vecinos|queridos|olá a todos|caros|prezados|beste allemaal|hallo allemaal|beste ouders|beste bewoners|beste leden|beste buren|ciao a tutti|cari genitori|gentili|hej alla|liewe ouers|beste almal|sanibonani"###,false),
+        (23,r###"due date|payment due|due on|due by|is due|are due|overdue|past due|final reminder|last reminder|final notice|deadline|closing date|expires on|expires in|expires soon|will expire|is expiring|about to expire|no later than|at the latest|outstanding balance|outstanding amount|amount due|days left|renewal date|fällig|überfällig|zahlungserinnerung|mahnung|spätestens|läuft ab|frist|à payer avant|date limite|au plus tard|échéance|arrive à expiration|impayé|fecha límite|vencimiento|vence el|a más tardar|caduca|vencido|data limite|vencimento|vence em|o mais tardar|expira em|vervaldatum|uiterlijk|verloopt|betalingsherinnering|betaal voor|betaaldatum|verval op|scadenza|scade il|entro il|förfallodag|senast den|betalningspåminnelse|支払期限|期限|締切|お支払いください|截止"###,false),
+        (24,r###"action required|action needed|action is required|you need to|you must|you'll need to|you will need to|please complete|please confirm|please sign|please provide|please send|please submit|please update|please pay|please fill|please reply|please respond|please return|please advise|please review|please check|kindly|awaiting approval|awaiting your|waiting for you|waiting for your|requires your|needs your|need you to|to avoid|review and sign|respond by|reply by|pay now|finish setting up|complete your|handlung erforderlich|bitte bestätigen|bitte überweisen|bitte senden|bitte unterschreiben|bitte ausfüllen|sie müssen|du musst|action requise|veuillez|merci de|vous devez|acción requerida|por favor confirma|por favor confirme|por favor envía|por favor envíe|debes|debe |ação necessária|por favor envie|você precisa|deve |actie vereist|gelieve|je moet|u moet|wil je|vul het|jy moet|u moet asseblief|bevestig asseblief|azione richiesta|ti preghiamo di|si prega di|devi |åtgärd krävs|du måste|vänligen|してください|必要があります|请确认|请在"###,false),
+        (25,r###"no action required|no action needed|no action is|nothing you need to do|nothing to do|don't need to do|do not need to do|no further action|you don't have to|charged automatically|will be charged|automatic payment|automatically renew|direct debit|paid in full|has been completed|thank you for your payment|kein handlungsbedarf|sie müssen nichts|automatisch abgebucht|lastschrift|aucune action|vous n'avez rien à faire|prélevé automatiquement|prélèvement automatique|no tienes que hacer nada|no es necesario|domiciliación|cargo automático|não precisa de fazer nada|não é necessário|débito automático|débito direto|je hoeft niets|u hoeft niets|automatische incasso|automatisch afgeschreven|jy hoef niks|debietorder|debit order|non devi fare nulla|addebito automatico|du behöver inte|autogiro|手続きは不要|自動的に"###,false),
+        (26,r###"contract|agreement|lease|tenancy|certificate|policy document|insurance policy|signed copy|payslip|tax invoice|offer letter|licence key|license key|warranty|transcript|permit|visa|passport|quotation|proposal|completed document|vertrag|mietvertrag|bescheinigung|zertifikat|gehaltsabrechnung|police|garantie|contrat|bail|attestation|certificat|bulletin de paie|devis|contrato|certificado|nómina|póliza|presupuesto|garantía|apólice|recibo de vencimento|garantia|orçamento|huurcontract|loonstrook|polis|offerte|certificaat|kontrak|huurkontrak|betaalstrokie|sertifikaat|contratto|certificato|busta paga|polizza|garanzia|preventivo|avtal|intyg|lönebesked|契約|証明書|保証|给与|合同"###,false),
+        (27,r###"attached|attachment|enclosed|please find|herewith|im anhang|anbei|beigefügt|ci-joint|en pièce jointe|pièce jointe|adjunto|adjunta|en anexo|em anexo|anexo|segue em|bijgevoegd|bijlage|in de bijlage|aangeheg|aanhangsel|in allegato|allegato|bifogad|bifogat|bilaga|添付|附件"###,false),
+        (2,r###"order|delivery|parcel|package|shipment|shipped|dispatched|delivered|~bestellung|~lieferung|~sendung|paket|commande|livraison|colis|pedido|entrega|envío|encomenda|~bestelling|~levering|pakket|aflewering|ordine|spedizione|consegna|beställning|leverans"###,true),
+        (3,r###"payment|bill|refund|statement|charge|charged|paid|invoices|~rechnung|~abrechnung|~zahlung|facture|relevé|échéance|extracto|cobro|extrato|cobrança|conta|rekening|~rekening|~factuur|~nota|bolletta|estratto conto|~räkning|kvitto|請求|明細|領収書"###,true),
+        (4,r###"booking|reservation|appointment|flight|check-in|~buchung|~reservierung|termin|~termin|réservation|vol|reserva|vuelo|voo|reservering|~afspraak|vlucht|bespreking|volo|bokning|予約"###,true),
+        (5,r###"account|subscription|membership|terms|abonnement|suscripción|assinatura|abbonamento|prenumeration|~vertrag|規約"###,true),
+        (7,r###"application|registration|results|ticket|case|enquiry|claim|bewerbung|anmeldung|antrag|candidature|dossier|inscription|solicitud|inscripción|candidatura|aanvraag|inschrijving|aansoek|ansökan|申請"###,true),
+    ]
+}
+
+priv fn sign_weight(index:u64) -> [i32;5] {
+    match index {
+        0 => [7, -4, -3, 4, 3]
+        1 => [11, -1, -10, -4, -6]
+        2 => [9, 2, -11, 9, 8]
+        3 => [12, -1, -11, 10, 7]
+        4 => [21, -6, -15, 7, 8]
+        5 => [1, 5, -7, -2, 3]
+        6 => [-4, 14, -10, -3, -3]
+        7 => [8, 3, -12, 4, 8]
+        8 => [4, -5, 2, 0, -3]
+        9 => [3, 0, -3, 0, 1]
+        10 => [7, 7, -14, 3, 4]
+        11 => [1, 1, -2, -3, -3]
+        12 => [10, -8, -3, 0, 1]
+        13 => [1, -3, 2, -2, -1]
+        14 => [-7, 2, 5, 0, 0]
+        15 => [8, -5, -3, -3, -7]
+        16 => [-7, 5, 2, -4, -9]
+        17 => [-13, -1, 14, 0, -12]
+        18 => [-12, 5, 6, 0, -2]
+        19 => [-29, 14, 16, -3, -10]
+        20 => [5, 11, -15, 9, 16]
+        21 => [-7, 17, -10, -2, -18]
+        22 => [-8, 6, 2, -5, -9]
+        23 => [-72, 72, 0, -3, -2]
+        24 => [-13, 11, 2, 1, 1]
+        25 => [-15, 16, -1, 2, -6]
+        26 => [-26, 17, 9, 6, 5]
+        27 => [-27, 10, 17, -8, -11]
+        28 => [-28, 9, 20, -4, -6]
+        29 => [-4, 1, 4, -2, -1]
+        30 => [-8, 11, -3, 1, -1]
+        31 => [-24, 14, 10, 10, -7]
+        32 => [-19, 8, 10, -5, -5]
+        33 => [-3, -7, 11, -11, -14]
+        34 => [4, -4, 0, -1, 6]
+        35 => [-13, 5, 8, -2, -12]
+        36 => [-35, 53, -19, -1, 8]
+        37 => [-37, 59, -21, -1, 0]
+        38 => [-1, 8, -7, -10, 13]
+        39 => [-4, 1, 4, 1, 2]
+        40 => [0, -1, 1, -3, 3]
+        41 => [-18, 10, 8, 5, -3]
+        42 => [-6, 0, 6, -7, -9]
+        43 => [-5, 4, 1, -2, 12]
+        44 => [5, 3, -8, 1, 39]
+        45 => [-3, 1, 2, -2, 11]
+        46 => [-1, 0, 1, 4, 4]
+        47 => [-18, 8, 10, 0, 0]
+        48 => [-4, 1, 3, 0, 0]
+        49 => [-14, 2, 12, 0, 0]
+        50 => [-21, 35, -14, -15, -11]
+        51 => [-27, 33, -6, -2, -12]
+        52 => [-2, 9, -7, 3, -2]
+        53 => [0, 9, -8, 0, 11]
+        54 => [-1, 7, -6, 3, 9]
+        55 => [1, 8, -9, 0, -2]
+        56 => [-3, 11, -8, 5, -2]
+        57 => [2, 5, -7, -1, 2]
+        58 => [0, 4, -4, 1, 2]
+        59 => [-72, 66, 6, -19, -22]
+        60 => [-16, 11, 5, 1, -12]
+        61 => [0, 0, 0, 10, 0]
+        62 => [-7, -1, 9, 3, -4]
+        63 => [-13, -11, 24, -16, 11]
+        64 => [-7, 1, 6, -3, -19]
+        65 => [-14, 5, 9, -7, -4]
+        66 => [3, -2, -1, -9, 4]
+        67 => [-12, 16, -4, 0, -7]
+        68 => [-1, 1, -1, -2, -2]
+        69 => [-1, -2, 2, 1, 5]
+        70 => [-2, 1, 1, 2, -1]
+        71 => [5, 1, -6, -2, -6]
+        72 => [-16, 8, 8, 1, 0]
+        73 => [-5, 5, 0, 16, -9]
+        74 => [-5, 7, -2, 18, -8]
+        75 => [0, 2, -2, -10, -7]
+        76 => [3, 1, -4, 2, 11]
+        77 => [3, -4, 0, -1, 12]
+        78 => [1, 9, -10, 2, -5]
+        79 => [-1, -1, 2, 0, -23]
+        80 => [-1, 5, -4, -1, 3]
+        81 => [1, 2, -3, 0, 8]
+        82 => [3, 2, -6, 0, 8]
+        83 => [0, 3, -2, 2, 3]
+        84 => [1, 2, -3, 2, 1]
+        85 => [3, 4, -6, -2, 3]
+        86 => [-4, 3, 1, 0, -1]
+        87 => [-14, 8, 6, -3, -6]
+        88 => [-4, 2, 2, 0, -7]
+        89 => [2, 0, -2, -2, 2]
+        90 => [-2, -2, 4, -5, -3]
+        91 => [-4, -12, 15, -9, -9]
+        92 => [-5, 0, 5, -3, -5]
+        93 => [-4, -1, 5, -4, -14]
+        94 => [-2, 1, 1, -1, 1]
+        95 => [-1, 2, -1, -9, 5]
+        96 => [6, -3, -4, 7, -6]
+        97 => [1, -1, 0, -1, 3]
+        98 => [5, -3, -2, 2, 0]
+        99 => [9, -1, -7, 0, 1]
+        100 => [-8, 5, 2, 0, -5]
+        101 => [0, 0, 0, 7, 0]
+        102 => [2, 1, -3, 7, -1]
+        103 => [1, 3, -4, -9, 6]
+        104 => [2, -2, -1, 2, 4]
+        105 => [-2, 0, 2, 2, 7]
+        _ => [0;5]
+    }
+}
+
+priv fn sign_reason(index:u64) -> str {
+    match index {
+        0 => "sent from a personal mail app"
+        1 => "sent from a personal address"
+        2 => "from an address you have written to"
+        3 => "from an organisation you have written to"
+        4 => "a reply in a conversation you are part of"
+        5 => "a written reply"
+        6 => "from your own organisation"
+        7 => "asks you for something directly"
+        8 => "from a person's own address"
+        9 => "signed by the sender"
+        10 => "forwarded by a person"
+        11 => "a short note"
+        12 => "sent in a person's name"
+        13 => "sent for an organisation"
+        14 => "sent in an organisation's name"
+        15 => "from an address with a long number in it"
+        16 => "not addressed to you"
+        17 => "a tagged list post"
+        18 => "sent through a bulk mail service"
+        19 => "sent as a campaign"
+        20 => "sent as a one-off notice"
+        21 => "sent by a work tool"
+        22 => "message declares itself automatically generated"
+        23 => "an automatic reply"
+        24 => "from an address that takes no replies"
+        25 => "from an address for notices"
+        26 => "from a domain for notices"
+        27 => "from a newsletter address"
+        28 => "from a newsletter domain"
+        29 => "from an address that a team owns"
+        30 => "the sender repeats the same subjects"
+        31 => "sent to a mailing list"
+        32 => "sent to a mailing list"
+        33 => "offers an unsubscribe link"
+        34 => "offers one-click unsubscribe"
+        35 => "marked as bulk mail"
+        36 => "a bank or card transaction alert"
+        37 => "a bill with a reference, a date and an amount"
+        38 => "sent for your information"
+        39 => "mostly links"
+        40 => "a list of fields and values"
+        41 => "says it was sent automatically"
+        42 => "sent to subscribers"
+        43 => "states an amount"
+        44 => "has a document attached"
+        45 => "has a file attached that is named as a record"
+        46 => "a person asks you to act"
+        47 => "conflicting sender and mail client headers"
+        48 => "formatted as an automated HTML email"
+        49 => "contains an unsubscribe link in the message"
+        50 | 78 => "a sign-in or confirmation code"
+        51 | 79 => "an account security notice"
+        52 | 80 => "an order or delivery notice"
+        53 | 81 => "a bill, receipt or payment notice"
+        54 | 82 => "a booking or appointment notice"
+        55 | 83 => "a notice about your account"
+        56 | 84 => "a notice from a work tool"
+        57 | 85 => "a notice about your request or application"
+        58 | 86 => "a notice that affects you"
+        59 | 87 => "an automatic away reply"
+        60 | 88 => "a calendar invitation or answer"
+        61 | 89 => "says it was sent automatically"
+        62 | 90 => "an offer or promotion"
+        63 | 91 => "a basket reminder"
+        64 | 92 => "an issue of a newsletter or digest"
+        65 | 93 => "an event promotion"
+        66 | 94 => "sent to subscribers"
+        67 | 95 => "asks for feedback"
+        68 | 96 => "asks you something directly"
+        69 | 97 => "written in a personal way"
+        70 | 98 => "written in the first person"
+        71 | 99 => "a person's message sent through a service"
+        72 | 100 => "written to a group"
+        73 | 101 => "has a date to act by"
+        74 | 102 => "asks you to act"
+        75 | 103 => "says you do not need to act"
+        76 | 104 => "about a document to keep"
+        77 | 105 => "has something attached"
+        _ => ""
+    }
+}
+
+priv fn judge_free_mail() -> Vec<str> { ["gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com", "pm.me", "fastmail.com", "hey.com", "msn.com", "web.de", "t-online.de", "orange.fr", "free.fr", "laposte.net", "wanadoo.fr", "libero.it", "uol.com.br", "btinternet.com", "ziggo.nl", "kpnmail.nl", "mweb.co.za", "qq.com", "163.com", "docomo.ne.jp"] }
+priv fn judge_free_mail_brands() -> Vec<str> { ["yahoo", "hotmail", "outlook", "live", "gmx", "aol"] }
+priv fn judge_at_organisation() -> Vec<str> { [" from ", " at ", " @ ", " von ", " bei ", " de chez ", " chez ", " van ", " bij ", " via ", " | ", " (", ", "] }
+priv const JUDGE_ORGANISATION_WORDS:str = "the|team|support|soporte|billing|communications|facilities|people|marketing|events|deals|offers|committee|customer|centre|center|clinic|group|labs|digest|weekly|daily|journal|magazine|service|services|notifications|office|department|hr|care|accounts|admin|newsletter|news|alerts|bank|school|council|university|club|association|store|shop|kundenservice|klantenservice|équipe|equipo|equipe|practice|surgery|dental|dentist|dentistry|dentists|vets|vet|veterinary|pharmacy|chemist|hospital|opticians|physio|library|libraries|museum|theatre|cinema|gallery|church|parish|society|trust|foundation|charity|nursery|academy|college|schoolbag|housing|lettings|properties|property|estates|estate|residents|insurance|energy|water|gas|electric|broadband|mobile|motors|garage|heating|plumbing|electrical|builders|cleaning|gardens|nurseries|hotel|inn|lodge|bistro|restaurant|cafe|coffee|bakery|brewery|books|stores|market|foods|kitchen|fashion|clothing|sports|gym|fitness|studio|travel|holidays|airlines|airways|railway|rail|taxis|cars|parking|delivery|couriers|logistics|express|post|solutions|systems|software|technologies|tech|digital|media|press|gazette|times|review|bulletin|updates|update|orders|order|reservations|bookings|booking|payments|payroll|finance|accounting|accountants|solicitors|legal|law|consulting|partners|holdings|ltd|limited|plc|inc|llc|llp|gmbh|ag|kg|ug|bv|nv|sa|sarl|sas|srl|lda|ltda|spa|ab|oy|pty|planning|licensing|tax|revenue|reception|helpdesk|desk|administrator|administration|mailer|system|praxis|apotheke|schule|verein|stadtwerke|sparkasse|versicherung|krankenkasse|gemeinde|hausverwaltung|stadtbibliothek|autohaus|bäckerei|buchhandlung|werkstatt|cabinet|pharmacie|mairie|école|ecole|banque|assurance|syndic|boutique|épicerie|librairie|clínica|clinica|farmacia|farmácia|colegio|colégio|escola|escuela|ayuntamiento|câmara|banco|seguros|condomínio|condominio|tienda|loja|biblioteca|gemeente|apotheek|huisarts|huisartsenpraktijk|tandarts|tandartspraktijk|bibliotheek|verzekeringen|winkel|skole|bibliotek|comune|scuola|assicurazioni|negozio|libreria|munisipaliteit|skool|apteek|kliniek|universiteit|universität|université|universidad|universidade|app|hq|crew|staff|info|kundendienst|buchhaltung|rechnung|vereniging|bond"
+priv fn judge_notifying_local_parts() -> Vec<str> { ["notifications", "notification", "notify", "alerts", "alert", "automated", "mailer-daemon", "postmaster", "bounce", "receipts", "receipt", "shipment", "tracking", "verify", "verification", "security", "incontact", "transaction", "statement"] }
+priv fn judge_newsletter_local_parts() -> Vec<str> { ["newsletter", "digest"] }
+priv fn judge_no_reply_local_parts() -> Vec<str> { ["noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "do_not_reply"] }
+priv fn judge_role_local_parts() -> Vec<str> { ["billing", "invoice", "forex", "fx", "team", "hello", "hi", "hey", "info", "support", "help", "helpdesk", "contact", "contactus", "service", "services", "customerservice", "customercare", "care", "admin", "account", "accounts", "marketing", "sales", "order", "orders", "payment", "payments", "members", "membership", "community", "welcome", "updates", "news", "office", "enquiries", "inquiries", "feedback", "developer", "store", "shop", "bookings", "booking", "reservations", "rewards", "offers", "events", "founders", "comms", "communications", "people", "hr", "facilities", "tips", "deals", "reminders", "maintenance", "committee", "fees", "exams", "legal", "press", "editor", "editors", "podcast", "subscriptions", "subscription", "renewals", "returns", "delivery", "deliveries", "tickets", "jobs", "careers", "reception", "post", "mail", "forum", "kundenservice", "kontakt", "contacto", "contato", "bonjour", "hola", "hallo", "soporte", "suporte", "klantenservice", "rechnung", "buchung", "pedidos", "commande", "commandes"] }
+priv fn judge_notifying_domain_labels() -> Vec<str> { ["alerts", "alert", "notifications", "notification", "notify", "bounce", "bounces", "mailer"] }
+priv fn judge_newsletter_domain_labels() -> Vec<str> { ["newsletter", "news", "updates", "marketing"] }
+priv fn judge_service_headers() -> Vec<str> { ["x-sg-eid", "x-ses-outgoing", "x-pm-message-id", "x-mailgun-sid", "x-mailgun-sending-ip", "x-mandrill-user", "x-msys-api", "x-mj-mid", "x-mailjet-campaign", "x-sib-id", "x-sfmc-stack", "x-sfdc-user", "x-hs-cid", "x-hubspot-message-id", "x-resend-id", "feedback-id"] }
+priv fn judge_campaign_headers() -> Vec<str> { ["x-mc-user", "x-campaign", "x-campaign-id", "x-campaignid", "x-campaign-activity-id", "x-roving-id", "x-beehiiv-ids", "x-beehiiv-type", "x-newsletter", "x-kit-broadcast-id", "x-ghost-newsletter", "x-mailerlite-campaign", "x-cm-campaign"] }
+priv fn judge_notifier_prefixes() -> Vec<str> { ["x-github-", "x-gitlab-", "x-jira-", "x-atlassian-", "x-phabricator-", "x-gerrit-", "x-bugzilla-", "x-linkedin-", "x-launchpad-", "x-jenkins-"] }
+priv fn judge_campaign_mailers() -> Vec<str> { ["mailchimp", "mailerlite", "constant contact", "campaign monitor", "phplist", "acymailing", "beehiiv", "substack", "klaviyo", "newsletter", "sendy", "listmonk"] }
+priv fn judge_campaign_list_domains() -> Vec<str> { ["list-manage.com", "mcsv.net", "substack.com", "beehiiv.com", "buttondown.email", "ghost.io", "convertkit-mail.com", "kit-mail.com", "createsend.com"] }
+priv fn judge_personal_mailers() -> Vec<str> { ["iphone mail", "ipad mail", "apple mail", "microsoft outlook", "outlook for", "thunderbird", "evolution", "k-9 mail", "kmail", "mutt", "airmail", "spark", "superhuman", "yahoomail", "yahoo mail", "android", "fastmail", "protonmail", "proton mail", "roundcube", "zoho mail"] }
+priv fn judge_personal_message_id_domains() -> Vec<str> { ["mail.gmail.com", "icloud.com", "me.com", "mac.com", "mail.yahoo.com", "protonmail.com", "proton.me", "pm.me", "fastmail.com", "hey.com", "gmx.net"] }
+priv fn judge_personal_message_id_suffixes() -> Vec<str> { [".prod.outlook.com", ".prod.exchangelabs.com", ".mail.yahoo.com"] }
+priv fn judge_months() -> Vec<str> { ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"] }
+priv fn judge_reference_label() -> Vec<str> { ["invoice", "document", "number", "no", "reference", "ref", "id"] }
+priv fn judge_issue_date_label() -> Vec<str> { ["date", "of", "issue", "issued", "invoice", "document", "billing"] }
+priv fn judge_order_label() -> Vec<str> { ["web", "purchase", "sales", "order", "number", "no", "reference", "ref", "id"] }
+priv fn judge_amount_label() -> Vec<str> { ["total", "amount", "due", "invoice", "billing", "balance"] }
+priv fn judge_attribution_ends() -> Vec<str> { ["wrote:", "schrieb:", "a écrit :", "a écrit\\u{a0}:", "escribió:", "escreveu:", "ha scritto:", "schreef:"] }
+priv const JUDGE_MAIL_FIELDS:str = "from|sent|to|cc|bcc|date|subject|reply-to|von|gesendet|an|betreff|de|envoyé|à|objet|enviado|para|asunto|assunto|van|verzonden|aan|onderwerp"

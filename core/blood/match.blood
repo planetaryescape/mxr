@@ -1,0 +1,79 @@
+namespace mxr
+
+priv fn matching(pattern: str,text: str) -> Result<bool,str> needs { Platform } {
+    let offsets: [i64;2]=[0,0]
+    match Platform.pattern(pattern,text,0,mut offsets[0..2]) {
+        0 => .Ok(false)
+        1 => .Ok(true)
+        -1 => .Err("Invalid regular expression")
+        _ => .Err("Regular expression exceeded its work limit")
+    }
+}
+
+priv fn captures(pattern: str,text: str,start: u64) -> Result<Vec<str>,str> needs { Platform } {
+    let offsets: [i64;16]=[0;16]
+    let status=Platform.pattern(pattern,text,start,mut offsets[0..16])
+    if status==0 { return .Ok([]) }
+    if status<0 { return .Err("Could not evaluate expression") }
+    let hits: Vec<str> = []
+    for i in 0..8 {
+        let from=offsets[i*2]
+        let to=offsets[i*2+1]
+        if from<0 || to<from { hits.push("") } else { hits.push(text[from.to_u64()..to.to_u64()].clone()) }
+    }
+    .Ok(move hits)
+}
+
+test "bounded matching supports international text and fails on malformed expressions" {
+    provide { Platform } {
+        assert matching(r"\p{L}+", "tête") is .Ok(true)
+        assert matching("[", "text") is .Err
+        assert captures(r"(\d+)-(\d+)","a 12-34",0) is .Ok(items) && items[1]=="12" && items[2]=="34"
+    }
+}
+
+priv fn find_range(pattern:str,s:str,at:u64) -> Result<Option<(u64,u64)>,str> needs { Platform } {
+    let bounds:[i64;2]=[0,0]
+    match Platform.pattern(pattern,s,at,mut bounds[0..2]) {
+        0 => .Ok(.None)
+        1 => {
+            if bounds[1]<=bounds[0] || bounds[0]<0 || bounds[1].to_u64()>s.len() { return .Err("Expected a nonempty match") }
+            .Ok(.Some((bounds[0].to_u64(),bounds[1].to_u64())))
+        }
+        -1 => .Err("Invalid regular expression")
+        _ => .Err("Pattern exceeded its work limit")
+    }
+}
+
+priv fn match_ranges(pattern:str,s:str,limit:u64) -> Result<Vec<(u64,u64)>,str> needs { Platform } {
+    let rows:Vec<(u64,u64)> = []
+    let start=0u64
+    while start<s.len() && rows.len()<limit {
+        let (left,end)=find_range(pattern,s,start)? ?? break
+        rows.push((left,end))
+        start=end
+    }
+    .Ok(move rows)
+}
+
+
+priv fn all_captures(pattern:str,text:str,limit:u64) -> Result<Vec<Vec<str>>,str> needs { Platform } {
+    let matches:Vec<Vec<str>> = []
+    let start=0u64
+    while start<text.len() {
+        let offsets:[i64;16]=[0;16]
+        let status=Platform.pattern(pattern,text,start,mut offsets[0..16])
+        if status==0 { break }
+        if status<0 || offsets[1]<=offsets[0] { return .Err("Could not evaluate expression") }
+        if matches.len()>=limit { return .Err("Too many matches in a single line") }
+        let hit:Vec<str> = []
+        for i in 0..8 {
+            let from=offsets[i*2]
+            let to=offsets[i*2+1]
+            if from<0 || to<from { hit.push("") } else { hit.push(text[from.to_u64()..to.to_u64()].clone()) }
+        }
+        matches.push(move hit)
+        start=offsets[1].to_u64()
+    }
+    .Ok(move matches)
+}

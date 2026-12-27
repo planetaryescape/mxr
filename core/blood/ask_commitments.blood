@@ -1,0 +1,52 @@
+namespace mxr
+
+priv fn ask_promise_id(a:Asks,t:AskTags,what:str,email:str,direction:str,due:str) -> Result<str,str> needs { Platform } {
+    let key=std.text.lower(what)
+    if t.reference is .Some(i) && i<a.facts.references.len() {
+        let ref=a.facts.references[i]
+        key="${ref.kind}:${ref.value}"
+    }
+    if t.action=="pay" || t.action=="fix_payment" {
+        let currency="unknown"
+        if t.amount is .Some(j) && j<a.facts.amounts.len() { currency=a.facts.amounts[j].currency.clone() }
+        key="$currency|$key"
+    }
+    let action=""
+    for word in t.action.split("_") { action.push(capitalise(word)) }
+    let month=first_chars(due,7)
+    let hash=sha256("${a.account}|$email|$direction|$action|$key|$month")?
+    .Ok("ask_$hash")
+}
+
+priv fn ask_promises(db:Store,m:Envelope,a:Asks) -> Result<(),str> needs { Platform } {
+    let current:Vec<str> = []
+    let peer=ask_person(m,a.facts.owner_addresses,a.facts.owner_authored)
+    if !a.pending && peer is .Some(recipient) {
+        let email=lower(recipient.email)
+        for u in a.units {
+            let direction=match u.answer {
+                "you_promised"=>"yours"
+                "they_promised_you" | "you_asked_them"=>"theirs"
+                _=>continue
+            }
+            let tags=u.tags ?? continue
+            let what=ask_quote(a,u)
+            let due=""
+            if tags.due is .Some(j) && j<a.facts.dates.len() { due=a.facts.dates[j].at.clone() }
+            let prior=db.one("SELECT id FROM promises WHERE account=? AND email=? COLLATE NOCASE AND thread=? AND direction=? AND what=? AND evidence=?",[a.account.clone(),email.clone(),m.thread_id.clone(),direction.clone(),what.clone(),a.id.clone()])?
+            let id=prior ?? ask_promise_id(a,tags,what,email,direction,due)?
+            let who=if direction=="yours" { "you" } else { email.clone() }
+            let sql="INSERT INTO promises(id,account,email,thread,direction,status,who,what,by_when,source,evidence,extracted) VALUES(?1,?2,?3,?4,?5,'open',?6,?7,unixepoch(?8),CASE WHEN ?8!='' THEN 'words' END,?9,unixepoch(?10)) ON CONFLICT(id) DO UPDATE SET status='open',thread=excluded.thread,what=excluded.what,by_when=excluded.by_when,source=excluded.source,evidence=excluded.evidence,extracted=excluded.extracted,revision=revision+1 WHERE promises.status!='resolved' AND promises.source IS NOT 'user' AND promises.id GLOB 'ask_*' AND (SELECT rowid FROM messages WHERE id=promises.evidence)<=(SELECT rowid FROM messages WHERE id=excluded.evidence)"
+            db.exec(sql,[id.clone(),a.account.clone(),email.clone(),m.thread_id.clone(),direction.clone(),who.clone(),what.clone(),due.clone(),a.id.clone(),m.date.clone()])?
+            current.push(move id)
+        }
+    }
+    db.exec("UPDATE promises SET status='expired',revision=revision+1 WHERE account=? AND evidence=? AND id GLOB 'ask_*' AND status='open' AND source IS NOT 'user' AND id NOT IN (SELECT value FROM json_each(?))",[a.account.clone(),a.id.clone(),std.json.encode(current)])
+}
+
+priv fn link_detected_promise(db:Store,t:Todo) -> Result<(),str> needs { Platform } {
+    if t.id.is_empty() || t.kind!="promise" { return .Ok(()) }
+    let ids=db.query("SELECT id FROM promises WHERE account=? AND evidence=? AND direction='yours' AND what=? LIMIT 2",[t.account_id.clone(),t.source_message_id.clone(),t.reason.clone()])?
+    if ids.len()==1 { db.exec("INSERT OR IGNORE INTO promise_tasks(promise,todo) VALUES(?,?)",[ids[0].clone(),t.id.clone()])? }
+    .Ok(())
+}

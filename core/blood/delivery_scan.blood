@@ -1,0 +1,75 @@
+namespace mxr
+
+priv fn shipment_input(m:Envelope,mail:Mail,directory:str) -> Result<DeliveryInput,str> needs { std.sys.Random,std.sys.Fs,std.sys.Process } {
+    let peers=m.author.email.split("@")
+    let domain=if peers.is_empty() { "" } else { std.text.lower(peers[peers.len()-1].trim()) }
+    let input=DeliveryInput {domain:move domain,name:m.author.name.clone() ?? "",subject:m.subject.clone(),html:mail.html.clone(),
+        words:m.body_word_count,links:m.link_count,unsubscribe:m.unsubscribe.kind!="None"}
+    if !mail.html.is_empty() { input.texts.push(visible_page(mail.html,32000).text.clone()) }
+    if !mail.plain_from_html && !mail.plain.is_empty() { input.texts.push(mail.plain.clone()) }
+    input.body=if mail.plain.trim().is_empty() { mail.html_text.clone() } else { mail.plain.clone() }
+    let limit=32768u64
+    let count=0u64
+    for attachment in file_excerpts(directory,mail)? {
+        if limit==0 || count>=4 { break }
+        let text=attachment.text
+        let lines:Vec<str> = []
+        for line in text.split("\n") {
+            let stripped=line.trim()
+            if stripped.is_empty() && (lines.is_empty() || lines[lines.len()-1].is_empty()) { continue }
+            if stripped.len()>1 && stripped.starts_with("|") && stripped.ends_with("|") {
+                let parts:Vec<str> = []
+                for cell in stripped.split("|") { if !cell.trim().is_empty() { parts.push(cell.trim()) } }
+                lines.push(std.text.join(parts," "))
+            } else { lines.push(move stripped) }
+        }
+        let normalized=std.text.join(lines,"\n").trim()
+        let value=normalized[0..normalized.floor_char_boundary(std.num.min(limit,normalized.len()))].clone()
+        if value.is_empty() { continue }
+        if !input.body.is_empty() { input.body.push("\n\n") }
+        if !attachment.name.is_empty() { input.body.push("Attachment (${attachment.name}):\n") }
+        input.body.push(value)
+        limit-=value.len()
+        input.texts.push(move value)
+        count+=1
+    }
+    .Ok(move input)
+}
+
+priv fn scan_shipments(mut e:Engine,account:str,ids:Vec<str>,dry_run:bool,explicit:bool) -> Result<DeliverySummary,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let totals=DeliverySummary {dry_run}
+    if ids.is_empty() { return .Ok(move totals) }
+    if e.parcels.stages.names.is_empty() { e.parcels=parcel_books() }
+    if dry_run { scan_messages(mut e,ids,mut totals,explicit)? }
+    else {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        let scanned=scan_messages(mut e,ids,mut totals,explicit)
+        e.db.finish(scanned)?
+        if totals.created+totals.updated>0 {
+            for a in e.cfg.accounts {
+                if account.is_empty() || account==a.id { publish(mut e.journal,"ModesChanged",field("account_id",a.id)) }
+            }
+        }
+    }
+    .Ok(move totals)
+}
+
+priv fn delivery_batch(mut e:Engine,account:str,limit:u64) -> Result<bool,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if !e.cfg.deliveries { return .Ok(false) }
+    let ids=e.db.query("SELECT message FROM delivery_scan WHERE pending=1 AND (?1='' OR account=?1) ORDER BY stamp,rowid LIMIT ?2",[account.clone(),"$limit"])?
+    let _=scan_shipments(mut e,account,ids,false,false)?
+    .Ok(ids.len()==limit)
+}
+
+priv fn drain_deliveries(mut e:Engine,account:str) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    while delivery_batch(mut e,account,128)? {}
+    .Ok(())
+}
+
+priv fn tick_deliveries(mut e:Engine) -> bool needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if e.scan_retry>Platform.seconds() { return false }
+    match delivery_batch(mut e,"",4) {
+        .Ok(more)=>more
+        .Err(_)=>{ e.scan_errors+=1; e.scan_retry=Platform.seconds()+60; false }
+    }
+}

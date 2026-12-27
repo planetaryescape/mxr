@@ -1,0 +1,128 @@
+namespace mxr
+
+priv fn without_fields(raw:str,omit:Vec<str>) -> Result<str,str> {
+    let c=std.json.Cursor.new(raw)
+    let fields:Vec<str> = []
+    while (c.next_field() ?? return .Err("Expected an object")) is .Some(item) {
+        let key=item.key_str() ?? return .Err("Invalid JSON key")
+        if omit.contains(key) { continue }
+        let bytes=item.value.raw() ?? return .Err("Invalid object field")
+        fields.push("${quote(key)}:${std.text.from_utf8_lossy(bytes)}")
+    }
+    .Ok(object(fields))
+}
+
+priv fn ordered_value(raw:str,depth:u64) -> Result<str,str> {
+    if depth>64 { return .Err("Object is nested too deeply") }
+    if raw.starts_with("[") {
+        let values:Vec<str> = []
+        for row in json_items(raw)? { values.push(ordered_value(row,depth+1)?) }
+        return .Ok(array(values))
+    }
+    if !raw.starts_with("{") { return .Ok(raw.clone()) }
+    let c=std.json.Cursor.new(raw)
+    let seen:Set<str> = Set.new()
+    let fields:Vec<str> = []
+    while (c.next_field() ?? return .Err("Expected an object")) is .Some(entry) {
+        let name=entry.key_str() ?? return .Err("Invalid JSON key")
+        if !seen.insert(name.clone()) { return .Err("Duplicate object key") }
+        let bytes=entry.value.raw() ?? return .Err("Invalid object field")
+        let value=ordered_value(std.text.from_utf8_lossy(bytes),depth+1)?
+        fields.push("${quote(name)}:$value")
+    }
+    fields.sort()
+    .Ok(object(fields))
+}
+
+priv fn assistant_schema(raw:str,defs:std.json.Cursor,depth:u64) -> Result<str,str> {
+    if raw=="true" { return .Ok("{}") }
+    if raw=="false" { return .Ok("{\"not\":{}}") }
+    if raw.starts_with("[") {
+        let values:Vec<str> = []
+        for row in json_items(raw)? { values.push(assistant_schema(row,defs,depth)?) }
+        return .Ok(array(values))
+    }
+    if !raw.starts_with("{") { return .Ok(raw.clone()) }
+    let c=std.json.Cursor.new(raw)
+    let reference=arg(c,"\u{24}ref")
+    let base=""
+    if reference.starts_with("#/\u{24}defs/") || reference.starts_with("#/definitions/") {
+        let (_,target)=pair(reference,if reference.starts_with("#/definitions/") { "#/definitions/" } else { "#/\u{24}defs/" })
+        let schema=field_json(defs,target)
+        if schema!="null" {
+            if depth>=8 { return .Ok("{\"type\":\"object\"}") }
+            base=assistant_schema(schema,defs,depth+1)?
+        }
+    }
+    let fields:Vec<str> = []
+    while (c.next_field() ?? return .Err("Expected a tool schema")) is .Some(entry) {
+        let name=entry.key_str() ?? return .Err("Invalid schema property")
+        if name=="\u{24}schema" || name=="\u{24}defs" || name=="definitions" || (name=="\u{24}ref" && !base.is_empty()) { continue }
+        let bytes=entry.value.raw() ?? return .Err("Invalid schema")
+        let value=std.text.from_utf8_lossy(bytes)
+        match name {
+            "properties" | "patternProperties" => {
+                let props:Vec<str> = []
+                let parent=std.json.Cursor.new(value)
+                while (parent.next_field() ?? return .Err("Invalid schema properties")) is .Some(prop) {
+                    let key=prop.key_str() ?? return .Err("Invalid property name")
+                    let body=prop.value.raw() ?? return .Err("Invalid property")
+                    let child=assistant_schema(std.text.from_utf8_lossy(body),defs,depth)?
+                    props.push("${quote(key)}:$child")
+                }
+                value=object(props)
+            }
+            "items" | "additionalProperties" | "not" | "contains" | "propertyNames" | "if" | "then" | "else"
+            | "anyOf" | "oneOf" | "allOf" | "prefixItems" => value=assistant_schema(value,defs,depth)?
+            _ => ()
+        }
+        if base.is_empty() { fields.push("${quote(name)}:$value") }
+        else { base=set_json(base,name,value)? }
+    }
+    if !base.is_empty() { return .Ok(move base) }
+    .Ok(object(fields))
+}
+
+priv fn assistant_specs(catalog:McpCatalog) -> Result<Vec<str>,str> {
+    let list:Vec<str> = []
+    for line in catalog.tools {
+        let tool=std.json.Cursor.new(line)
+        let raw=field_json(tool,"inputSchema")
+        let schema=std.json.Cursor.new(raw)
+        let body=assistant_schema(raw,child_json(schema,"\u{24}defs"),0)?
+        let props=field_json(schema,"properties")
+        if props=="null" { props="{}" }
+        else { props=field_json(std.json.Cursor.new(body),"properties") }
+        let reason=object([field("type","string"),field("description","One sentence for the user: why this call.")])
+        let properties=set_json(props,"reason",reason)?
+        let required=strings(schema,"required")
+        if !required.contains("reason") { required.push("reason") }
+        let params=set_json(set_json(body,"properties",properties)?,"required",std.json.encode(required))?
+        let spec=object(tool_parameters(tool,"name description",["\"parameters\":$params"]))
+        list.push(object([field("type","function"),"\"function\":$spec"]))
+    }
+    list.push(ASK_USER_SPEC.clone())
+    .Ok(move list)
+}
+
+test "the assistant has portable schemas and an explicit gate for every MCP tool" {
+    provide { Platform } {
+        let result=mcp_catalog()
+        assert result is .Ok
+        if result is .Ok(catalog) {
+            let specs=assistant_specs(catalog)
+            assert specs is .Ok(rows) && rows.len()==84
+            for line in catalog.tools {
+                let name=arg(std.json.Cursor.new(line),"name")
+                assert assistant_rule(name[4..name.len()])!="Unknown"
+            }
+            if specs is .Ok(rows) {
+                for row in rows {
+                    let f=child_json(std.json.Cursor.new(row),"function")
+                    assert strings(child_json(f,"parameters"),"required").contains("reason")
+                    assert !row.contains("\"\u{24}ref\"")
+                }
+            }
+        }
+    }
+}

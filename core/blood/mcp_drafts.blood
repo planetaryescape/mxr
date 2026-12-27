@@ -1,0 +1,163 @@
+namespace mxr
+
+priv fn tool_owner(input:std.json.Cursor) -> Result<str,str> {
+    let value=field_json(input,"expected_workspace")
+    if value=="null" { value=field_json(child_json(input,"draft"),"expected_workspace") }
+    if value=="null" { return .Err("expected_workspace from the original draft review is required; private work is retained") }
+    let owner=std.json.decode<Owner>(value) ?? return .Err("invalid workspace identity: missing owner fields")
+    .Ok(std.json.encode(owner))
+}
+
+priv fn tool_reply(input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if prior.is_empty() { return tool_before("GetArchiveWorkspace",input,"",[]) }
+    let all=opt(input,"reply_all")
+    if prior.len()==1 { return tool_before("PrepareReply",input,"message_id",["\"reply_all\":$all"]) }
+    let owner=field_json(std.json.Cursor.new(prior[0]),"workspace")
+    let context=field_json(std.json.Cursor.new(prior[1]),"context")
+    let row=std.json.Cursor.new(context)
+    let stamp=format_date(Platform.seconds(),0)
+    let headers=object(tool_parameters(row,"in_reply_to references",["\"thread_id\":${field_json(row,"thread_id")}"]))
+    let from=address_list(arg(row,"from"))
+    let to=address_list(arg(row,"reply_to"))
+    let cc:Vec<Address> = if all { address_list(arg(row,"cc")) } else { [] }
+    let draft=object([field("id",new_id()?),field("account_id",arg(row,"account_id")),field("created_at",stamp),field("updated_at",stamp),
+        field("intent",if all { "reply_all" } else { "reply" }),field("subject",reply_subject(arg(row,"subject"))),field("body_markdown",arg(input,"body")),
+        "\"reply_headers\":$headers","\"from\":${std.json.encode(from.get_cloned(0))}","\"to\":${std.json.encode(to)}","\"cc\":${std.json.encode(cc)}",
+        "\"bcc\":[]","\"attachments\":[]","\"managed_attachments\":[]"])
+    tool_answer(object(["\"draft\":$draft","\"context\":$context","\"expected_workspace\":$owner"]))
+}
+
+priv fn tool_assist(input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> {
+    let id=arg(input,"message_id")
+    if id.is_empty() {
+        if prior.is_empty() { return tool_before("GetThread",input,"thread_id",[]) }
+        let latest=""
+        let incoming=false
+        for item in optional_items(std.json.Cursor.new(prior[0]),"messages")? {
+            let row=std.json.Cursor.new(item)
+            let received=!arg(row,"flags").contains("SENT")
+            let date=arg(row,"date")
+            if (received && !incoming) || (received==incoming && date>=latest) {
+                incoming=received
+                latest=move date
+                id=arg(row,"id")
+            }
+        }
+        if id.is_empty() { return .Err("thread has no messages") }
+    }
+    let target=object([field("kind","reply"),field("message_id",id),"\"all\":false"])
+    tool_rpc("ComposeAssist",input,"instruction model revise",["\"draft\":$target",field("text",arg(input,"text")),"\"adjust\":{}"])
+}
+
+priv fn tool_draft_body(name:str,input:std.json.Cursor,owner:str) -> Result<ToolStep,str> {
+    let draft=child_json(input,"draft")
+    let fields:Vec<str> = []
+    for key in ["id","account_id","intent","to","cc","bcc","subject","created_at","updated_at"] {
+        if field_json(draft,key)=="null" { return .Err("invalid draft JSON: missing field \u{60}$key\u{60}") }
+    }
+    let cmd=match name {
+        "draft_preview" => {
+            let context=object([field("mode","check"),"\"reply_all\":${arg(draft,"intent")=="reply_all"}","\"allow_llm\":false"])
+            fields.push("\"context\":$context")
+            fields.push("\"pending_attachments\":[]")
+            "PreviewDraft"
+        }
+        "save_draft" => "SaveDraft"
+        _ => "UpdateDraft"
+    }
+    tool_step(cmd,input,"draft",fields,owner,false)
+}
+
+priv fn tool_send(name:str,input:std.json.Cursor,owner:str) -> Result<ToolStep,str> {
+    if name=="send_outcome" { return tool_step("GetSendOutcome",input,"account_id operation_id",[],owner,false) }
+    if name=="recover_send_outcome" { return tool_step("RecoverSendOutcome",input,"account_id operation_id dry_run expected_evidence_sha256",[],owner,false) }
+    let identity=object(tool_parameters(input,"operation_id expected_revision",[]))
+    tool_step("SendStoredDraft",input,"draft_id override_safety_token",["\"send_identity\":$identity","\"managed_attachments_reviewed\":${opt(input,"managed_attachments_reviewed")}"],owner,false)
+}
+
+priv fn tool_upload(name:str,input:std.json.Cursor,owner:str,confirm:bool) -> Result<ToolStep,str> {
+    if name=="draft_attachment_begin" {
+        let cmd=if confirm { "BeginDraftAttachment" } else { "PreviewDraftAttachment" }
+        return tool_step(cmd,input,"metadata",[],owner,false)
+    }
+    let chunk=name=="draft_attachment_chunk"
+    if chunk {
+        let encoded=arg(input,"data_base64")
+        if encoded.len()>87384 { return .Err("chunk exceeds 64 KiB") }
+        let bytes=std.enc.base64_decode_vec(encoded,.Standard) ?? return .Err("invalid chunk base64")
+        if bytes.is_empty() || bytes.len()>65536 { return .Err("chunk must contain 1..64 KiB") }
+    }
+    if !confirm {
+        let action=if chunk { "write_draft_attachment_chunk" } else { "finalize_draft_attachment" }
+        return tool_answer(object(tool_parameters(input,if chunk { "resource_id offset" } else { "resource_id" },[field("action",action),"\"dry_run\":true"])))
+    }
+    valid_tool_id(arg(input,"resource_id"))?
+    if chunk { return tool_step("WriteDraftAttachmentChunk",input,"draft_id account_id resource_id offset data_base64",[],owner,false) }
+    tool_step("FinalizeDraftAttachment",input,"draft_id account_id resource_id",[],owner,false)
+}
+
+priv fn tool_provider(raw:str,account:str) -> Result<str,str> {
+    for item in optional_items(std.json.Cursor.new(raw),"accounts")? {
+        let row=std.json.Cursor.new(item)
+        if arg(row,"account_id")!=account { continue }
+        let kind=arg(row,"provider_kind")
+        if opt(child_json(row,"capabilities"),"supports_server_drafts") { return .Ok(move kind) }
+        return .Err("account '${arg(row,"name")}' ($kind) does not support provider drafts")
+    }
+    .Err("account $account not found")
+}
+
+priv fn tool_stored(name:str,input:std.json.Cursor,prior:Vec<str>,owner:str,index:u64,confirm:bool) -> Result<ToolStep,str> {
+    if name=="get_draft_sync_status" {
+        if field_json(input,"draft_id")=="null" { return tool_step("ListDraftSyncStatuses",input,"account_id",[],owner,false) }
+        return tool_step("GetDraftSyncStatus",input,"draft_id",[],owner,false)
+    }
+    if name=="delete_draft" && confirm { return tool_step("DeleteDraft",input,"draft_id expected_revision",[],owner,false) }
+    if prior.len()==index { return tool_step("GetDraft",input,"draft_id",[],owner,true) }
+    let draft=field_json(std.json.Cursor.new(prior[index]),"draft")
+    if name=="get_draft" { return tool_answer(set_json(draft,"expected_workspace",owner)?) }
+    let fields:Vec<str> = [field("action",name),"\"draft\":$draft","\"dry_run\":true","\"expected_workspace\":$owner"]
+    if name=="delete_draft" { return tool_answer(object(fields)) }
+    let expected=field_json(input,"expected_revision")
+    if name=="copy_draft_to_provider" || name=="sync_draft_to_provider" {
+        if prior.len()==index+1 { return tool_before("ListAccounts",input,"",[]) }
+        let row=std.json.Cursor.new(draft)
+        let provider=tool_provider(prior[index+1],arg(row,"account_id"))?
+        if confirm {
+            if expected=="null" { return .Err("expected_revision from the preview is required") }
+            if field_json(row,"revision")!=expected { return .Err("draft changed since the preview; preview again") }
+            return tool_step("SaveDraftToServer",input,"",["\"draft\":$draft"],owner,false)
+        }
+        fields.push(field("sync_mode","create_or_update"))
+        fields.push(field("provider",provider))
+    } else if !confirm {
+        if prior.len()==index+1 { return tool_step("GetDraftSyncStatus",input,"draft_id",[],owner,true) }
+        fields.push("\"sync_status\":${prior[index+1]}")
+        if name=="resolve_draft_conflict" { fields.push("\"resolution\":${field_json(input,"resolution")}") }
+    } else {
+        if name=="retry_draft_sync" { return tool_step("RetryDraftSync",input,"draft_id",[],owner,false) }
+        if expected=="null" { return .Err("expected_revision from the preview is required") }
+        return tool_step("ResolveDraftConflict",input,"draft_id resolution expected_revision",[],owner,false)
+    }
+    tool_answer(object(fields))
+}
+
+priv fn tool_drafts(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if name=="prepare_reply" { return tool_reply(input,prior) }
+    if name=="draft_assist" { return tool_assist(input,prior) }
+    let confirm=opt(input,"confirm")
+    if name=="send_draft" && !confirm { return tool_block("confirm=true is required before sending a draft") }
+    let use_selected=match name {
+        "get_draft" | "get_draft_sync_status" => field_json(input,"expected_workspace")=="null"
+        "delete_draft" | "copy_draft_to_provider" | "sync_draft_to_provider" | "retry_draft_sync" | "resolve_draft_conflict" => !confirm
+        _ => false
+    }
+    if use_selected && prior.is_empty() { return tool_before("GetArchiveWorkspace",input,"",[]) }
+    let owner=if use_selected { field_json(std.json.Cursor.new(prior[0]),"workspace") } else { tool_owner(input)? }
+    match name {
+        "draft_preview" | "save_draft" | "update_draft" => tool_draft_body(name,input,owner)
+        "send_draft" | "send_outcome" | "recover_send_outcome" => tool_send(name,input,owner)
+        "draft_attachment_begin" | "draft_attachment_chunk" | "draft_attachment_finalize" => tool_upload(name,input,owner,confirm)
+        _ => tool_stored(name,input,prior,owner,if use_selected { 1 } else { 0 },confirm)
+    }
+}

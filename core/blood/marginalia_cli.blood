@@ -1,0 +1,68 @@
+namespace mxr
+
+priv fn open_read_url(url:str) -> Result<(),str> needs { std.sys.Process } {
+    let _=http_target(url)?
+    let program=if std.os.target() is .MacOs { "/usr/bin/open" } else { "xdg-open" }
+    let command=std.sys.argv_command([move program,url.clone()])
+    let result=std.sys.Process.run_status(command) ?? return .Err("Could not open the browser")
+    if !(result.status is .Code { code:0u8 }) { return .Err("The browser did not open") }
+    .Ok(())
+}
+
+priv fn marginalia_send_cli(mut s:Stream,o:Options,json:bool) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Process } {
+    let dry=o.flags.contains("--dry-run")
+    let raw=invoke(mut s,"SendReadingToMarginalia",[field("item_key",o.word(3)),"\"dry_run\":$dry"])?
+    let sent=child_json(std.json.Cursor.new(raw),"send")
+    let link=arg(child_json(sent,"marginalia"),"read_url")
+    let title=arg(sent,"title")
+    if json { output(field_json(std.json.Cursor.new(raw),"send"))? }
+    else if dry && !opt(sent,"already_sent") {
+        let site=arg(sent,"fetch_first")
+        if !site.is_empty() { output("Would fetch the article from $site first.")? }
+        let size=(numeric(sent,"bytes",0)+1023)/1024
+        output("Would send \"$title\" (${arg(sent,"view")}, $size KB) to ${arg(sent,"host")}.")?
+    } else {
+        output("${arg(sent,"copy")} \"$title\"")?
+        if !link.is_empty() { output("Open it: $link")? }
+    }
+    if o.flags.contains("--open") && !link.is_empty() { open_read_url(link)? }
+    .Ok(())
+}
+
+priv fn marginalia_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Process } {
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    let raw=match o.word(2) {
+        "status"=>invoke(mut s,"GetMarginaliaStatus",[])?
+        "connect"=>{
+            let url=o.get("--url")
+            if url.is_empty() { return .Err("Give your Marginalia address with --url") }
+            let token=request_password("Marginalia token (mrg_…)")?
+            let conn=object([field("url",url),field("token",token)])
+            invoke(mut s,"SetMarginaliaConnection",["\"connection\":$conn"])?
+        }
+        "disconnect"=>invoke(mut s,"SetMarginaliaConnection",["\"connection\":null"])?
+        "send"=>return marginalia_send_cli(mut s,o,json)
+        "sync"=>{
+            let args:Vec<str> = []
+            add_text(mut args,"item_key",o.word(3))
+            let response=invoke(mut s,"SyncMarginaliaHighlights",args)?
+            if json { return output(field_json(std.json.Cursor.new(response),"sync")) }
+            let c=child_json(std.json.Cursor.new(response),"sync")
+            output("Read highlights on ${numeric(c,"items",0)} item(s): ${numeric(c,"added",0)} new, ${numeric(c,"removed",0)} removed.")?
+            let forgotten=numeric(c,"forgotten",0)
+            if forgotten>0 { output("$forgotten item(s) are no longer in Marginalia; sending again makes a new copy.")? }
+            for row in optional_items(c,"failed")? {
+                let f=std.json.Cursor.new(row)
+                output("${arg(f,"item_key")}: ${arg(f,"error")}")?
+            }
+            return .Ok(())
+        }
+        _=>return .Err("Choose status, connect, disconnect, send or sync")
+    }
+    if json { return output(field_json(std.json.Cursor.new(raw),"status")) }
+    let status=child_json(std.json.Cursor.new(raw),"status")
+    if opt(status,"connected") {
+        return output("Marginalia is connected at ${arg(status,"url")}. ${numeric(status,"sent",0)} item(s) sent.")
+    }
+    output("Marginalia isn't connected. mxr newsletters marginalia connect --url https://…")
+}

@@ -1,0 +1,145 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct RuleReview {
+    rule:str
+    delete:bool
+    version:str
+}
+
+priv fn rule_preview(e:Engine,req:std.json.Cursor) -> Result<RuleReview,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let kind=arg(req,"cmd")
+    let category=kind=="RuleCategories"
+    let form=req.field("form") ?? return .Err("Missing rule form")
+    let id=arg(form,"id")
+    let token=arg(req,"preview_token")
+    let delete=opt(req,"delete")
+    let previous=if id.is_empty() { "{}" } else { find_rule(e.db,id)? }
+    let prior_categories=has_rule_class(std.json.Cursor.new(previous),"category")?
+    let saved=if token.is_empty() {
+        RuleReview {rule:"{}",delete,version:""}
+    } else {
+        let value=take_review(e.db,kind,token,true)?
+        std.json.decode<RuleReview>(value) ?? return .Err("Invalid rule preview")
+    }
+    let expected=std.json.Cursor.new(saved.rule)
+    let rule=build_rule(e,form,id,arg(expected,"id"))?
+    if category { rule=set_json(rule,"account_id",optional_string(resolve_account(e,arg(form,"account_id"))?))? }
+    if !token.is_empty() {
+        rule=set_json(rule,"created_at",field_json(expected,"created_at"))?
+        rule=set_json(rule,"updated_at",field_json(expected,"updated_at"))?
+        let prior=set_json(set_json(saved.rule,"created_at",field_json(expected,"created_at"))?,"updated_at",field_json(expected,"updated_at"))?
+        if delete!=saved.delete || rule!=prior || (!id.is_empty() && arg(std.json.Cursor.new(previous),"id")!=arg(expected,"id")) { return .Err("Rule changed. Preview again.") }
+    }
+    let r=std.json.Cursor.new(rule)
+    validate_rule(e.db,r)?
+    let categories=has_rule_class(r,"category")? || prior_categories
+    if category!=categories { return .Err("Use the category preview only for category rules") }
+    if delete && (id.is_empty() || !category) { return .Err("Only a saved category rule can be deleted with this preview") }
+    if !category && !has_rule_class(r,"treatment")? { return .Err("Expected a sorting treatment") }
+    .Ok(RuleReview {rule:move rule,delete,version:saved.version.clone()})
+}
+
+priv fn bind_preview(db:Store,kind:str,review:RuleReview,version:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock } {
+    if review.version.is_empty() {
+        let snapshot=review.clone()
+        snapshot.version=version.clone()
+        return issue_review(db,kind,std.json.encode(snapshot),600)
+    }
+    if review.version!=version { return .Err("Mail, rules or manual decisions changed. Preview again.") }
+    .Ok("")
+}
+
+priv fn category_source(db:Store,r:std.json.Cursor,ids:Vec<str>,staged:bool) -> Result<(),str> needs { Platform } {
+    if ids.is_empty() { return .Ok(()) }
+    let table=if staged { "category_next" } else { "category_sources" }
+    let sql="INSERT OR REPLACE INTO $table(message,category,rule,priority,assigned,rule_name,rule_revision) SELECT DISTINCT m.value,json_extract(a.value,'$.category_id'),?3,?4,json_extract(a.value,'$.type')='add_category',?5,?6 FROM json_each(?1) m CROSS JOIN json_each(?2) a WHERE json_extract(a.value,'$.type') IN ('add_category','remove_category')"
+    db.exec(sql,[std.json.encode(ids),field_json(r,"actions"),arg(r,"id"),field_json(r,"priority"),arg(r,"name"),arg(r,"updated_at")])
+}
+
+priv fn staged_categories(db:Store,review:RuleReview) -> Result<str,str> needs { Platform } {
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS category_next AS SELECT * FROM category_sources WHERE 0",[])?
+    db.exec("DELETE FROM category_next",[])?
+    let r=std.json.Cursor.new(review.rule)
+    let active=opt(r,"enabled") && !review.delete && has_rule_class(r,"category")?
+    let account=arg(r,"account_id")
+    let node=r.field("conditions") ?? return .Err("Missing rule condition")
+    let hashes:Vec<str> = [sha256(array(rule_list(db)?))?]
+    for query in [
+        "SELECT json_array(id,name,revision) FROM categories ORDER BY id",
+        "SELECT json_array(message,category,rule,priority,assigned,rule_name,rule_revision) FROM category_sources ORDER BY message,category,rule",
+        "SELECT json_array(message,category,decision,revision) FROM category_manual ORDER BY message,category"
+    ] {
+        hashes.push(sha256(array(db.query(query,[])?))?)
+    }
+    let cursor=""
+    loop {
+        let page=db.query("SELECT json_array(id,digest,envelope) FROM messages WHERE id>? ORDER BY id LIMIT 500",[cursor.clone()])?
+        if page.is_empty() { break }
+        hashes.push(sha256(array(page))?)
+        let matches:Vec<str> = []
+        for row in page {
+            let entry=std.json.Cursor.new(row)
+            let key=entry.index(0) ?? return .Err("Missing mail ID")
+            cursor=key.as_str() ?? return .Err("Invalid message ID")
+            if !active { continue }
+            let env=entry.index(2) ?? return .Err("Missing mail")
+            let raw=env.as_str() ?? return .Err("Malformed envelope")
+            let m=std.json.decode<Envelope>(raw) ?? return .Err("Invalid mail")
+            if (account.is_empty() || account==m.account_id) && rule_test(db,node,m,0)? { matches.push(cursor.clone()) }
+        }
+        category_source(db,r,matches,true)?
+    }
+    sha256(array(hashes))
+}
+
+priv fn category_rule_rows(db:Store,id:str) -> Result<Vec<str>,str> needs { Platform } {
+    let sql=r###"WITH pairs AS (
+        SELECT message,category FROM category_sources WHERE rule=?1
+        UNION SELECT message,category FROM category_next
+    ), sources AS (
+        SELECT * FROM category_sources WHERE rule!=?1
+        UNION ALL SELECT * FROM category_next
+    ), winners AS (
+        SELECT *,row_number() OVER(PARTITION BY message,category ORDER BY priority,rule) AS rank FROM sources
+    )
+    SELECT json_object('message_id',m.id,'category_id',c.id,'category_name',c.name,'account_id',m.account,
+        'from',m.sender,'subject',m.subject,'before',json(CASE WHEN l.assigned THEN 'true' ELSE 'false' END),
+        'after',json(CASE WHEN coalesce(l.decision,w.assigned,0) THEN 'true' ELSE 'false' END),
+        'manual_decision',json(CASE l.decision WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE 'null' END),
+        'winner',w.rule,'reason',CASE WHEN l.decision=1 THEN 'Manual inclusion' WHEN l.decision=0 THEN 'Manual exclusion'
+        WHEN w.rule IS NULL THEN 'No matching category rule'
+        ELSE (CASE w.assigned WHEN 1 THEN 'Added' ELSE 'Removed' END)||' by '||w.rule_name||' (priority '||w.priority||')' END)
+    FROM pairs p JOIN mail_facts m ON m.id=p.message JOIN categories c ON c.id=p.category
+    LEFT JOIN category_links l USING(message,category) LEFT JOIN winners w ON w.message=p.message AND w.category=p.category AND w.rank=1
+    ORDER BY p.message,p.category"###
+    db.query(sql,[id.clone()])
+}
+
+priv fn commit_category_rule(db:Store,id:str,review:RuleReview) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM category_sources WHERE rule=?",[id.clone()])?
+    if review.delete { return db.undefine("rules",id) }
+    db.exec("INSERT INTO category_sources SELECT * FROM category_next",[])?
+    db.define("rules",id,review.rule)
+}
+
+priv fn rule_categories(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let review=rule_preview(e,req)?
+    let id=arg(std.json.Cursor.new(review.rule),"id")
+    let version=staged_categories(e.db,review)?
+    let rows=category_rule_rows(e.db,id)?
+    let accounts:Vec<str> = []
+    for row in rows {
+        let account=arg(std.json.Cursor.new(row),"account_id")
+        if !accounts.contains(account) { accounts.push(move account) }
+    }
+    let token=bind_preview(e.db,"RuleCategories",review,version)?
+    let applied=token.is_empty()
+    if applied {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(commit_category_rule(e.db,id,review))?
+    }
+    let notice="Complete reconciliation of this rule's old sources and current matches. Manual choices win; lower priority numbers win category conflicts. Other actions retain their sync behavior."
+    let result=object([field("rule_id",id),"\"delete\":${review.delete}","\"matches\":${array(rows)}","\"accounts\":${std.json.encode(accounts)}","\"complete\":true","\"unavailable\":0",field("notice",notice),"\"applied\":$applied","\"token\":${optional_string(token)}"])
+    .Ok(payload("RuleCategoriesResult","preview",result))
+}

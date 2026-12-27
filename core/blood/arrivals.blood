@@ -1,0 +1,122 @@
+namespace mxr
+
+priv fn arrival_choices() -> str {
+    let choices:Vec<str> = []
+    for mode in ["messages","todo","updates","reading","archive"] {
+        choices.push(object([field("mode",mode),field("label",mode_name(mode)),field("key",pair(mode_key(mode)," ").1)]))
+    }
+    array(choices)
+}
+
+priv fn uncertain_arrivals(db:Store,account:str,now:i64,mut fields:Vec<str>) -> Result<(),str> needs { Platform } {
+    let today=local_midnight(now)?
+    let query="FROM arrivals_now WHERE ${arrival_clause()} AND (initial_note IS NOT NULL OR note IS NOT NULL)"
+    let items:Vec<str> = []
+    for raw in db.query("SELECT ${arrival_columns()} $query ORDER BY first_seen,id LIMIT 3",[account.clone(),"$today","${now+1}"])? {
+        let c=std.json.Cursor.new(raw)
+        let note=arg(c,"note")
+        let mode=arg(c,"bucket")
+        if numeric(c,"answered",0)>0 || note.is_empty() || mode_name(mode).is_empty() { continue }
+        let row=arrival_fields(c)
+        let name=first_text([arg(c,"display"),arg(c,"email")])
+        let line=if note=="fallback" { "$name: ${arg(c,"reason")}" } else { "$name copied you on \"${arg(c,"subject").trim()}\". ${mode_name(mode)} for now." }
+        row.push(field("mode",mode))
+        row.push(field("line",line))
+        row.push("\"choices\":${arrival_choices()}")
+        items.push(object(row))
+    }
+    let pending=db.scalar("SELECT count(*) $query AND answered=0",[account.clone(),"${now-1209600}","${now+1}"])?
+    let count=items.len()
+    fields.push("\"not_sure_pending_total\":${std.num.max(pending,count)}")
+    if count!=0 {
+        fields.push("\"not_sure\":${array(items)}")
+        fields.push(field("not_sure_line",if count==1 { "1 email I wasn't sure about. Where should it go?" } else { "$count emails I wasn't sure about. Where should these go?" }))
+        fields.push(field("not_sure_hint","The rules disagreed or left its purpose unknown. X sends it where it belongs: m Messages, x Todos, u Notices, r Newsletters, e Records."))
+    }
+    let clause="FROM mode_corrections WHERE (?1='' OR account=?1) AND undone IS NULL AND before_mode!=after_mode"
+    if db.scalar("SELECT count(*) $clause",[account.clone()])?>0 {
+        let sorted=db.scalar("SELECT count(*) FROM arrivals_now WHERE ${arrival_clause()} AND home!='sorting'",[account.clone(),"${now-604800}","${now+1}"])?
+        let moved=db.scalar("SELECT count(*) $clause AND created>=?2",[account.clone(),"${now-604800}"])?
+        fields.push(field("track_record","Last week mxr sorted ${count_words(sorted,"email","emails")}; you moved $moved."))
+    }
+    .Ok(())
+}
+
+priv fn arrival_summary(db:Store,account:str,since:i64,now:i64) -> Result<str,str> needs { Platform } {
+    let label=arrival_since_label(since,now)?
+    let buckets:Map<str,u64> = Map.new()
+    let total=0u64
+    let todos=0u64
+    let records=0u64
+    let params:Vec<str> = [account.clone(),"$since","${now+1}"]
+    let sql="SELECT json_object('home',home,'n',count(*),'todo',sum(also_todo),'record',sum(also_archive)) FROM arrivals_now WHERE ${arrival_clause()} GROUP BY home"
+    for raw in db.query(sql,params)? {
+        let c=std.json.Cursor.new(raw)
+        let n=numeric(c,"n",0)
+        buckets.insert(arg(c,"home"),n)
+        total+=n
+        todos+=numeric(c,"todo",0)
+        records+=numeric(c,"record",0)
+    }
+    let counts:Vec<str> = []
+    let labels:Vec<str> = []
+    let extra:Vec<str> = []
+    let also:Vec<str> = []
+    let unplaced=total
+    for key in arrival_buckets() {
+        let count=buckets.lookup(key) ?? continue
+        counts.push(arrival_count(key,count,false))
+        labels.push("$count ${bucket_name(key)}")
+        unplaced-=count
+    }
+    if unplaced>0 { labels.push("$unplaced not placed") }
+    for (key,n) in [("todo",todos),("archive",records)] {
+        if n==0 { continue }
+        also.push(arrival_count(key,n,true))
+        extra.push("$n in ${mode_name(key)}")
+    }
+    let fields:Vec<str> = [field("since",format_date(since,0)),field("until",format_date(now+1,0)),field("generated_at",format_date(now,0)),field("since_label",label),"\"total\":$total","\"counts\":${array(counts)}"]
+    let latest=db.one("SELECT first_seen FROM arrivals_now WHERE ?1='' OR account=?1 ORDER BY first_seen DESC LIMIT 1",[account.clone()])?
+    let line="Nothing new since $label."
+    if latest is .Some(text) {
+        let at=std.num.parse_i64(text) ?? return .Err("Invalid arrival time")
+        fields.push(field("latest_at",format_date(at,0)))
+        line.push(" Latest mail ${arrival_age(now-at)} ago.")
+    }
+    if total!=0 {
+        line="Since $label: $total arrived. ${std.text.join(labels," · ")}."
+        if !also.is_empty() {
+            fields.push("\"also\":${array(also)}")
+            line.push(" Also ${std.text.join(extra,", ")}.")
+        }
+        if !buckets.contains("sorting") && unplaced==0 {
+            fields.push(field("clear_line",if total==1 { "Clear. The 1 email since $label is accounted for." } else { "Clear. All $total emails since $label are accounted for." }))
+        }
+    }
+    fields.push(field("line",line))
+    fields.push(field("never_bury","Your sorting choices win. List and automation evidence applies to this email, even from someone you've written to. Uncertain personal mail stays accessible; only a directed request or your reply-later timer creates your turn."))
+    fields.push("\"classification_report\":${classifier_report(db,account,1000)?}")
+    uncertain_arrivals(db,account,now,mut fields)?
+    .Ok(payload("Arrivals","arrivals",object(fields)))
+}
+
+priv fn arrival_request(mut e:Engine,cmd:str,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    if cmd=="GetArrivalModes" {
+        let ids=strings(req,"message_ids")
+        if ids.len()>200 { return .Err("at most 200 emails at once") }
+        assess_selected(mut e,ids)?
+        return arrival_modes(e.db,ids)
+    }
+    ensure_todos(mut e,account)?
+    if cmd=="GetArrivals" { place_arrivals(e.db,account)? }
+    let start=arg(req,"since")
+    let end=arg(req,"until")
+    let now=Platform.seconds()
+    let mark=cmd=="GetArrivals" && opt(req,"mark_seen")
+    let since=if start.is_empty() || mark { arrivals_since(e.db,account,now,mark)? } else { datetime_seconds(start)? }
+    if cmd=="ListArrivals" {
+        let until=if end.is_empty() { now+1 } else { datetime_seconds(end)? }
+        return list_arrivals(e.db,req,account,since,until)
+    }
+    arrival_summary(e.db,account,std.num.min(now,std.num.max(now-86400,since)),now)
+}

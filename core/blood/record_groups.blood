@@ -1,0 +1,77 @@
+namespace mxr
+
+priv fn ledger_month(at:i64,with_year:bool) -> str needs { Platform } {
+    let (_,name)=pair(format_date(at,8).trim()," ")
+    if with_year { name.clone() } else { pair(name," ").0.clone() }
+}
+
+priv fn save_record_set(db:Store,account:str,kind:str,key:str,title:str,start:i64,end:i64,members:Vec<str>) -> Result<(),str> needs { Platform } {
+    let id="grp_${stable_id(account,"$kind|$key")?.replace("-","")}"
+    db.exec("INSERT INTO record_sets VALUES(?,?,?,?,?,?)",[id.clone(),account.clone(),kind.clone(),title.clone(),"$start","$end"])?
+    db.exec("INSERT INTO record_groups SELECT value,? FROM json_each(?)",[id.clone(),std.json.encode(members)])
+}
+
+priv fn save_trip(db:Store,account:str,bookings:Vec<Card>,end:i64) -> Result<(),str> needs { Platform } {
+    if bookings.len()<2 { return .Ok(()) }
+    let names:Map<str,str> = Map.new()
+    let counts:Map<str,u64> = Map.new()
+    let place=""
+    let top=0u64
+    let members:Vec<str> = []
+    for c in bookings {
+        members.push(c.id.clone())
+        if c.place.trim().is_empty() { continue }
+        let key=std.text.lower(c.place.trim())
+        let count=(counts.lookup(key) ?? 0)+1
+        counts.insert(key.clone(),count)
+        if count==1 { names.insert(key.clone(),c.place.trim().clone()) }
+        let name=names.lookup(key) ?? continue
+        if count>top || (count==top && name<place) { top=count; place=name.clone() }
+    }
+    if place.is_empty() { place="Trip" }
+    let start=bookings[0].dates.lookup("span_start") ?? return .Err("Missing trip start")
+    save_record_set(db,account,"trip",members[0],"$place, ${ledger_month(start,true)}",start,end,members)
+}
+
+priv fn regroup_records(db:Store,account:str) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM record_sets WHERE account=?",[account.clone()])?
+    let cluster:Vec<Card> = []
+    let end=0i64
+    let sql="SELECT card FROM records JOIN record_index USING(id) WHERE account=? AND dismissed IS NULL AND kind IN ('booking','ticket') AND json_extract(card,'$.dates.span_start') IS NOT NULL ORDER BY json_extract(card,'$.dates.span_start'),id"
+    for row in db.query(sql,[account.clone()])? {
+        let c=std.json.decode<Card>(row) ?? return .Err("Invalid booking record")
+        let start=c.dates.lookup("span_start") ?? continue
+        let until=c.dates.lookup("span_end") ?? start
+        if !cluster.is_empty() && start>end+86400 {
+            save_trip(db,account,cluster,end)?
+            cluster=[]
+        }
+        if cluster.is_empty() || start>end { end=start }
+        if until>end { end=until }
+        cluster.push(move c)
+    }
+    save_trip(db,account,cluster,end)?
+    let series:Map<str,Vec<Card>> = Map.new()
+    for row in db.query("SELECT card FROM records JOIN record_index USING(id) WHERE account=? AND dismissed IS NULL AND kind='statement' AND issuer!='' ORDER BY stamp,id",[account.clone()])? {
+        let c=std.json.decode<Card>(row) ?? return .Err("Invalid statement record")
+        let key=std.text.lower(c.issuer.trim())
+        let bills=series.lookup(key) ?? []
+        bills.push(move c)
+        series.insert(key.clone(),move bills)
+    }
+    for key in series.keys_view() {
+        let bills=series.lookup(key) ?? continue
+        if bills.len()<3 { continue }
+        let months:Vec<str> = []
+        let members:Vec<str> = []
+        for c in bills {
+            members.push(c.id.clone())
+            let month=first_chars(format_date(c.stamp,11),7)
+            if !months.contains(month) { months.push(month.clone()) }
+        }
+        if months.len()<3 { continue }
+        let last=bills[bills.len()-1]
+        save_record_set(db,account,"series",key,"${last.issuer} bills",bills[0].stamp,last.stamp,members)?
+    }
+    .Ok(())
+}

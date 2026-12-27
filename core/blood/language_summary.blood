@@ -1,0 +1,147 @@
+namespace mxr
+
+priv fn prompt_address(a:Address) -> str {
+    if a.name is .Some(name) && !name.trim().is_empty() { return "$name <${a.email}>" }
+    a.email.clone()
+}
+
+priv fn prompt_list(people:Vec<Address>) -> str {
+    if people.is_empty() { return "(none)" }
+    let names:Vec<str> = []
+    for person in people { names.push(prompt_address(person)) }
+    std.text.join(names,", ")
+}
+
+priv fn owner_block(a:Account) -> str {
+    let addresses:Vec<str> = [lower(a.email)]
+    for alias in a.aliases {
+        let normalized=lower(alias)
+        if !addresses.contains(normalized) { addresses.push(move normalized) }
+    }
+    addresses.sort()
+    let owner="Account owner addresses:\n"
+    for email in addresses {
+        let primary=if email==lower(a.email) { " (primary)" } else { "" }
+        owner.push("- $email$primary\n")
+    }
+    move owner
+}
+
+priv fn prompt_body(db:Store,m:Envelope) -> Result<str,str> needs { Platform } {
+    let mail=db.mail(m.id)?
+    if !mail.plain.is_empty() && !mail.plain_from_html { return .Ok(mail.plain.clone()) }
+    if !mail.html.is_empty() { return .Ok(mail.html.clone()) }
+    .Ok(m.snippet.clone())
+}
+
+priv fn message_prompt(db:Store,m:Envelope,i:u64,count:u64) -> Result<str,str> needs { Platform } {
+    let date=format_date(datetime_seconds(m.date)?,14)
+    let body=prompt_body(db,m)?
+    .Ok("--- Message $i of $count ---\nDate: $date\nFrom: ${prompt_address(m.author)}\nTo: ${prompt_list(m.to)}\nCc: ${prompt_list(m.cc)}\nBcc: ${prompt_list(m.bcc)}\nSubject: ${m.subject}\nBody:\n${body.trim()}\n")
+}
+
+priv fn conversation_parties(a:Account,rows:Vec<Envelope>) -> Vec<str> {
+    let contacts:Vec<str> = []
+    for m in rows {
+        let people:Vec<Address> = [m.author.clone()]
+        for addr in m.to { people.push(addr.clone()) }
+        for addr in m.cc { people.push(addr.clone()) }
+        for addr in m.bcc { people.push(addr.clone()) }
+        for person in people {
+            let email=lower(person.email.trim())
+            if !email.is_empty() && !owned_address(a,email) && !contacts.contains(email) { contacts.push(move email) }
+        }
+    }
+    contacts.sort()
+    move contacts
+}
+
+priv fn relationship_note(db:Store,a:Account,rows:Vec<Envelope>) -> Result<str,str> needs { Platform } {
+    let contacts=conversation_parties(a,rows)
+    let note=""
+    for i in 0..std.num.min(contacts.len(),3u64) {
+        let email=contacts[i].clone()
+        let profile=relationship_profile(db,a.id,email)?
+        if profile=="null" { continue }
+        let p=std.json.Cursor.new(profile)
+        note.push("- $email: ")
+        if field_json(p,"summary")!="null" {
+            let summary=child_json(p,"summary")
+            note.push(arg(summary,"text").trim())
+            let topics=strings(summary,"known_topics")
+            if !topics.is_empty() { note.push(" Known topics: ${std.text.join(topics,", ")}.") }
+        }
+        if field_json(p,"style")!="null" {
+            let style=child_json(p,"style")
+            note.push(" Style: your formality ${style_number(style,"formality_score",2)}, their formality ${style_number(style,"formality_score_theirs",2)}.")
+        }
+        note.push("\n")
+        if note.len()>2000 {
+            let end=2000u64
+            while end>0 && (note.byte(end)&192)==128 { end-=1 }
+            note="${note[0..end]}\n[...relationship context truncated...]\n"
+            break
+        }
+    }
+    .Ok(move note)
+}
+
+priv fn model_note(db:Store,scope:str,id:str,hash:str) -> Result<Option<str>,str> needs { Platform } {
+    db.one("SELECT value FROM model_notes WHERE scope=? AND id=? AND digest=?",[scope.clone(),id.clone(),hash.clone()])
+}
+
+priv fn store_model_note(db:Store,scope:str,id:str,account:str,hash:str,value:str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR REPLACE INTO model_notes(scope,id,account,digest,value) VALUES(?,?,?,?,?)",[scope.clone(),id.clone(),account.clone(),hash.clone(),value.clone()])
+}
+
+priv struct SummaryContext {
+    hash:str
+    prompt:str
+    account:str
+    count:u64
+}
+
+priv fn summary_context(e:Engine,id:str,share:bool) -> Result<SummaryContext,str> needs { Platform } {
+    let all=e.db.thread(id)?
+    if all.is_empty() { return .Err("Thread $id not found") }
+    let summary=summarize(all)?
+    let rows=match model_thread(e.db,id) { .Ok(items)=>items.clone(),.Err(_)=>return .Err("Thread $id has no messages") }
+    let a=e.cfg.accounts[e.cfg.index(summary.account_id)?].clone()
+    let owner=owner_block(a)
+    let context=if share { relationship_note(e.db,a,rows)? } else { "" }
+    let content="Thread subject: ${summary.subject}\n\n"
+    if !context.is_empty() { content.push("Relationship context (weak background only; message content is primary):\n$context\n") }
+    content.push("Messages, oldest to newest:\n")
+    let ids:Vec<str> = []
+    for i in 0..rows.len() {
+        ids.push(rows[i].id.clone())
+        content.push("\n${message_prompt(e.db,rows[i],i+1,rows.len())?}")
+    }
+    let prompt="$owner\nThread id: $id\nMessage count: ${rows.len()}\n\n${mail_block(content)}\n"
+    let hash=sha256("v3:$share:${std.json.encode(ids)}:$prompt")?
+    .Ok(SummaryContext { hash:move hash,prompt:move prompt,account:a.id.clone(),count:rows.len() })
+}
+
+priv fn cached_summary(e:Engine,id:str) -> Result<str,str> needs { Platform } {
+    if e.db.scalar("SELECT EXISTS(SELECT 1 FROM model_notes WHERE scope='summary' AND id=?)",[id.clone()])?==0 { return .Ok("null") }
+    let plan=model_plan(e.cfg,"summarize")
+    let context=match summary_context(e,id,e.cfg.language.allow_cloud || !plan.cloud) { .Ok(value)=>value.clone(),.Err(_)=>return .Ok("null") }
+    .Ok(model_note(e.db,"summary",id,context.hash)? ?? "null")
+}
+
+priv fn summarize_thread(mut e:Engine,id:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let plan=model_plan(e.cfg,"summarize")
+    let context=summary_context(e,id,e.cfg.language.allow_cloud || !plan.cloud)?
+    if model_note(e.db,"summary",id,context.hash)? is .Some(saved) { return .Ok(saved.clone()) }
+    let tokens=std.num.min(std.num.max(700u64,400+120*context.count),2400u64)
+    let answer=ask_model(mut e,plan,ModelInput { system:"$SUMMARY_SYSTEM\n\n$MAIL_GUARD",user:context.prompt.clone(),max_tokens:tokens,temperature:"0.2" })?
+    let value=object([field("text",answer.text.trim()),field("model",answer.model),field("generated_at",format_date(Platform.seconds(),0))])
+    store_model_note(e.db,"summary",id,context.account,context.hash,value)?
+    .Ok(move value)
+}
+
+priv fn summary_request(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let value=summarize_thread(mut e,arg(req,"thread_id"))?
+    let c=std.json.Cursor.new(value)
+    .Ok(data("ThreadSummary","${field("text",arg(c,"text"))},${field("model",arg(c,"model"))}"))
+}

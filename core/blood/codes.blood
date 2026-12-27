@@ -1,0 +1,102 @@
+namespace mxr
+
+priv struct CodeEvidence {
+    code:str=""
+    life:UpdateWindow=UpdateWindow {}
+}
+
+priv fn message_code(book:Lexicon,m:Envelope,mail:Mail,arrived:i64) -> Result<CodeEvidence,str> needs { Platform } {
+    let texts:Vec<str> = []
+    if !mail.html.is_empty() { texts.push(visible_page(mail.html,24000).text.clone()) }
+    if !mail.plain_from_html && !mail.plain.is_empty() { texts.push(mail.plain.clone()) }
+    if texts.is_empty() { texts.push(m.snippet.clone()) }
+    let best=find_code(book,m.subject,texts)? ?? return .Ok(CodeEvidence {})
+    .Ok(CodeEvidence {code:best.code.clone(),life:code_window(best,m.subject,texts,arrived)?})
+}
+
+priv fn list_codes(mut e:Engine,account:str,limit:u64) -> Result<str,str> needs { Platform } {
+    let now=Platform.seconds()
+    let max=std.num.min(std.num.max(limit,1u64),50u64)
+    if e.codes.names.is_empty() { e.codes=code_book() }
+    let rows=e.db.query("SELECT json_object('id',m.id,'received',coalesce(a.received,m.ts)) FROM mail_facts m LEFT JOIN arrivals a USING(id) WHERE (?1='' OR m.account=?1) AND m.ts BETWEEN CAST(?2 AS INTEGER) AND CAST(?3 AS INTEGER) AND m.outbound=0 AND (m.flags & 48)=0 AND NOT EXISTS (SELECT 1 FROM json_each(m.envelope,'$.label_provider_ids') WHERE value IN ('SPAM','TRASH')) ORDER BY m.date DESC,m.id DESC LIMIT 200",
+        [account.clone(),"${now-86400}","${now+300}"])?
+    let visible:Vec<str> = []
+    let expired:Vec<str> = []
+    for raw in rows {
+        let row=std.json.Cursor.new(raw)
+        let m=e.db.message(arg(row,"id"))?
+        let mail=e.db.mail(m.id)?
+        let received=row.i64_or("received",0) ?? return .Err("Invalid arrival time")
+        let found=message_code(e.codes,m,mail,received)?
+        if found.code.is_empty() { continue }
+        let current=found.life.until>now
+        let key=source_key(m.author.email,header(mail.headers,"list-id"),m.subject)?
+        let name=update_name(m.author.name.clone() ?? "",m.author.email,key)
+        let entry=object([field("code",found.code),"\"current\":$current",field("expires_at",format_date(found.life.until,0)),
+            field("received_at",format_date(received,0)),field("sender_name",name),field("sender_host",sender_host(m.author.email)),
+            field("sender_email",lower(m.author.email)),field("subject",m.subject),field("account_id",m.account_id),field("message_id",m.id),field("thread_id",m.thread_id)])
+        if current { visible.push(move entry) }
+        else if expired.len()<max { expired.push(move entry) }
+        if visible.len()==max { break }
+    }
+    for raw in expired { if visible.len()==max { break }; visible.push(raw.clone()) }
+    .Ok(payload("OneTimeCodes","codes",array(visible)))
+}
+
+priv fn short_time(value:str) -> str needs { Platform } {
+    let t=Platform.date(value)
+    let now=Platform.seconds()
+    let local=t+Platform.zone("",t)
+    let time=format_date(local,10)
+    if date_days(local)==date_days(now+Platform.zone("",now)) { return move time }
+    "${first_chars(format_date(local,9),3)} $time"
+}
+
+priv fn code_who(row:std.json.Cursor) -> str {
+    clean(branded_name(arg(row,"sender_name"),arg(row,"sender_host")))
+}
+
+priv fn code_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Process } {
+    let args:Vec<str> = ["\"limit\":20"]
+    if o.values.contains("--account") { args.push(field("account_id",o.get("--account"))) }
+    let raw=invoke(mut s,"ListOneTimeCodes",args)?
+    let data=field_json(std.json.Cursor.new(raw),"codes")
+    let format=o.get("--format")
+    if format.is_empty() && !std.sys.Stdio.is_tty(1) { format="json" }
+    let all=o.flags.contains("--all")
+    if all && (format=="json" || format=="jsonl") { return print_rows(data,format) }
+    let codes=json_items(data)?
+    if all && format=="csv" { output("code,current,sender,host,received_at,expires_at")? }
+    let last=""
+    for entry in codes {
+        let row=std.json.Cursor.new(entry)
+        let current=opt(row,"current")
+        let expires=arg(row,"expires_at")
+        let sender=code_who(row)
+        if !all && !current {
+            if last.is_empty() { last=" The last one, from $sender, expired ${short_time(expires)}." }
+            continue
+        }
+        let code=clean(arg(row,"code"))
+        if !all && o.flags.contains("--copy") {
+            if std.os.target() is .MacOs { pipe_text(["pbcopy"],code)? }
+            else if pipe_text(["wl-copy"],code) is .Err { pipe_text(["xclip","-selection","clipboard"],code)? }
+            std.sys.Stdio.eprintln("Copied the code from $sender, expires ${short_time(expires)}.")
+        }
+        let received=arg(row,"received_at")
+        if format=="json" || format=="jsonl" { output(entry)? }
+        else if format=="ids" { output(code)? }
+        else if format=="csv" && all {
+            let name=csv_cell(clean(arg(row,"sender_name")))
+            let host=csv_cell(clean(arg(row,"sender_host")))
+            output("${csv_cell(code)},$current,$name,$host,${received.replace("Z","+00:00")},${expires.replace("Z","+00:00")}")?
+        } else {
+            let state=if current { "expires" } else { "expired" }
+            output("$code  $sender · arrived ${short_time(received)} · $state ${short_time(expires)}")?
+        }
+        if !all { return .Ok(()) }
+    }
+    if !all { return .Err("No current one-time code in your mail.$last") }
+    if codes.is_empty() && format!="ids" && format!="csv" { return output("No one-time codes in the last day.") }
+    .Ok(())
+}

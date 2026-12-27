@@ -1,0 +1,215 @@
+namespace mxr
+
+priv fn draft_json(d: Outgoing) -> str {
+    let reply = if d.in_reply_to.is_empty() { "null" } else {
+        object([field("in_reply_to",d.in_reply_to),"\"references\":${std.json.encode(d.references)}","\"thread_id\":${optional_string(d.thread)}"])
+    }
+    let paths: Vec<str> = []
+    for file in d.attachments { paths.push(file.filename.clone()) }
+    let content=if d.html is .Some(html) { "${field("body_html",html)},${field("body_text",d.body)}" } else { field("body_markdown",d.body) }
+    let sender = if d.sender.is_empty() { "null" } else { std.json.encode(Address { email: d.sender.clone() }) }
+    object([
+        field("id",d.id),field("account_id",d.account_id),field("subject",d.subject),field("intent",d.intent),
+        "\"from\":$sender","\"to\":${std.json.encode(address_list(std.text.join(d.to,",")))}",
+        "\"cc\":${std.json.encode(address_list(std.text.join(d.cc,",")))}","\"bcc\":${std.json.encode(address_list(std.text.join(d.bcc,",")))}",
+        move content,"\"managed_attachments\":${std.json.encode(d.managed)}","\"revision\":${d.revision}","\"attachments\":${std.json.encode(paths)}",
+        field("created_at",d.created_at),field("updated_at",d.updated_at),"\"reply_headers\":$reply"
+    ])
+}
+
+priv fn addresses_json(input: std.json.Cursor, key: str) -> Result<Vec<str>,str> {
+    let parsed = std.json.decode<Vec<Address>>(field_json(input,key)) ?? return .Err("Invalid $key")
+    let list: Vec<str> = []
+    for addr in parsed {
+        list.push(addr.email.clone())
+    }
+    .Ok(move list)
+}
+
+priv fn from_draft(mut d: Outgoing, input: std.json.Cursor) -> Result<(),str> {
+    if !strings(input,"attachments").is_empty() || !strings(input,"inline_assets").is_empty() {
+        return .Err("Use the attachment upload API before sending a draft")
+    }
+    if field_json(input,"body_html")!="null" && field_json(input,"body_markdown")!="null" { return .Err("Choose Markdown or HTML") }
+    if field_json(input,"body_html")=="null" && field_json(input,"body_text")!="null" { return .Err("A text alternative needs HTML") }
+    d.to = addresses_json(input,"to")?
+    d.cc = addresses_json(input,"cc")?
+    d.bcc = addresses_json(input,"bcc")?
+    d.subject = arg(input,"subject")
+    d.body = input.str_or("body_markdown","") ?? return .Err("Invalid draft body")
+    d.html=.None
+    if field_json(input,"body_html")!="null" {
+        let html=optional_text(input,"body_html","")?
+        check_html(html)?
+        d.body=optional_text(input,"body_text",html_to_text(html))?
+        if d.body.trim().is_empty() && field_json(input,"body_text")!="null" { return .Err("Empty text alternative") }
+        d.html=.Some(move html)
+    }
+    d.sender = ""
+    if (input.opt_field("from") ?? return .Err("Invalid sender")) is .Some(from) { d.sender = arg(from,"email") }
+    d.intent = input.str_or("intent","new") ?? "new"
+    if (input.opt_field("reply_headers") ?? return .Err("Invalid reply headers")) is .Some(r) {
+        d.in_reply_to = arg(r,"in_reply_to")
+        d.references = strings(r,"references")
+        d.thread = arg(r,"thread_id")
+    }
+    .Ok(())
+}
+
+priv fn draft_from_store(db: Store, id: str) -> Result<Outgoing,str> needs { Platform } {
+    let saved = db.one("SELECT data FROM drafts WHERE id=?",[id.clone()])? ?? return .Err("Draft not found")
+    let draft = std.json.decode<Outgoing>(saved) ?? return .Err("Invalid draft in store")
+    .Ok(move draft)
+}
+
+priv fn stored_draft_json(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    if db.one("SELECT id FROM drafts WHERE id=?",[id.clone()])? is .None { return .Err("Draft $id not found") }
+    .Ok(draft_json(draft_from_store(db,id)?))
+}
+
+priv fn draft_list(db: Store, account: str) -> Result<str,str> needs { Platform } {
+    let rows = db.query("SELECT data FROM drafts WHERE ?='' OR account=? ORDER BY json_extract(data,'$.updated_at') DESC,id",[account.clone(),account.clone()])?
+    let drafts: Vec<str> = []
+    for row in rows {
+        let d = std.json.decode<Outgoing>(row) ?? return .Err("Invalid draft in store")
+        drafts.push(draft_json(d))
+    }
+    .Ok(payload("Drafts","drafts",array(drafts)))
+}
+
+priv fn draft_action(mut e: Engine, req: std.json.Cursor, account: str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let cmd = arg(req,"cmd")
+    if cmd == "ListDrafts" { return draft_list(e.db,account) }
+    let action = arg(req,"compose_action")
+    let id = arg(req,"draft_id")
+    let selector = account.clone()
+    let expected = numeric(req,"expected_revision",0)
+    let embedded = req.opt_field("draft") ?? return .Err("Invalid draft")
+    if embedded is .Some(item) {
+        if id.is_empty() { id = arg(item,"id") }
+        if selector.is_empty() { selector = arg(item,"account_id") }
+        expected = numeric(item,"revision",expected)
+    }
+    let reviewed: Option<SendIdentity> = if field_json(req,"send_identity")!="null" {
+        let token=std.json.decode<SendIdentity>(field_json(req,"send_identity")) ?? return .Err("Invalid send identity")
+        validate_identity(token)?
+        if cmd=="SendStoredDraft" {
+            if token.expected_revision==0 { return .Err("Specify the reviewed draft revision") }
+            expected=token.expected_revision
+            if !opt(req,"dry_run") && replay_send(e.db,token,id,selector,"")? is .Some(receipt) { return .Ok(move receipt) }
+        } else if expected!=token.expected_revision { return .Err("Draft revision does not match the send identity") }
+        .Some(move token)
+    } else { .None }
+    let source = arg(req,"message_id")
+    if !source.is_empty() && selector.is_empty() { selector = e.db.message(source)?.account_id }
+    let stored = cmd != "SaveDraft" && cmd != "SendDraft" && cmd != "PreviewDraft" && cmd != "CheckDraftSafety"
+    if cmd=="SaveDraftToServer" && embedded is .Some && e.db.one("SELECT id FROM drafts WHERE id=?",[id.clone()])? is .None { stored=false }
+    let stamp = format_date(Platform.seconds(),0)
+    let d = if stored {
+        let old = draft_from_store(e.db,id)?
+        if expected != 0 && old.revision != expected { return .Err("Draft revision changed") }
+        if selector.is_empty() { selector = old.account_id.clone() }
+        move old
+    } else {
+        if id.is_empty() { id = new_id()? }
+        Outgoing { id: id.clone(), created_at: stamp.clone(), updated_at: stamp.clone() }
+    }
+    let index = e.cfg.index(selector)?
+    let sender = e.cfg.accounts[index].clone()
+    if !d.account_id.is_empty() && d.account_id != sender.id { return .Err("Draft is in a different account") }
+    d.account_id = sender.id.clone()
+    if !stored && cmd!="SaveDraft" && cmd!="SaveDraftToServer" && embedded is .Some { d.revision=expected }
+    if cmd=="SendStoredDraft" && !opt(req,"dry_run") && expected==0 { return .Err("Sending requires the reviewed draft revision") }
+    if cmd=="SendStoredDraft" && !opt(req,"dry_run") && !d.managed.is_empty() && !opt(req,"managed_attachments_reviewed") {
+        return .Err("Please upgrade your client to review managed attachments before sending.")
+    }
+    if stored && (cmd=="DeleteDraft" || cmd=="UpdateDraft" || cmd=="SaveDraftToServer") {
+        let previous=e.db.get("sent:${sender.id}:$id")?
+        if previous=="sent" || previous=="pending" { return .Err("This draft has already been submitted") }
+    }
+    if stored && (cmd=="SendStoredDraft" || cmd=="DeleteDraft") && draft_status(e.db,d)?.state=="conflicted" { return .Err("Resolve the draft conflict first") }
+    if stored && cmd=="SaveDraftToServer" && embedded is .Some(item) {
+        let submitted=d.clone()
+        from_draft(mut submitted,item)?
+        managed_set(e.db,mut submitted,item)?
+        if submitted.managed!=d.managed { return .Err("Review every attached resource before pushing this draft") }
+    }
+    if cmd == "GetDraft" { return .Ok(payload("Draft","draft",draft_json(d))) }
+    if !stored || cmd == "UpdateDraft" {
+        if embedded is .Some(item) {
+            if stored && expected==0 { return .Err("Updating a draft requires a revision") }
+            if !stored {
+                for key in ["created_at","updated_at"] {
+                    let timestamp=arg(item,key)
+                    if timestamp.is_empty() { continue }
+                    let instant=datetime_seconds(timestamp)?
+                    if key=="created_at" { d.created_at=timestamp.clone() } else { d.updated_at=timestamp.clone() }
+                }
+            }
+            from_draft(mut d,item)?
+            managed_set(e.db,mut d,item)?
+        }
+        else { update_outgoing(mut d,req)? }
+        if !source.is_empty() {
+            let original=e.db.message(source)?
+            d.original=source.clone()
+            if action!="forward" { d.thread=original.thread_id.clone() }
+            use_original(mut d,sender,original,e.db.mail(source)?,action)?
+            d.intent = if action == "reply-all" { "reply_all" } else { action.clone() }
+        }
+        if stored {
+            d.revision += 1
+            d.updated_at = stamp.clone()
+        }
+    }
+    if !d.sender.is_empty() {
+        let resolved=sender_for(sender,d.sender,"")?
+        sender.email=resolved.email
+    }
+    if !stored && d.html is .None && !action.is_empty() { sign_message(e.db,mut d,sender,req)? }
+    let sending = cmd == "SendDraft" || cmd == "SendStoredDraft" || cmd == "CheckDraftSafety"
+    let token: SendIdentity=reviewed ?? SendIdentity { operation_id:"$id:${d.revision}",expected_revision:d.revision }
+    let hash=send_command(d)?
+    if cmd=="SendDraft" && !opt(req,"dry_run") {
+        if embedded is .Some && field_json(req,"send_identity")=="null" { return .Err("Reviewed send identity is required. Please upgrade your client.") }
+        if replay_send(e.db,token,id,d.account_id,hash)? is .Some(receipt) { return .Ok(move receipt) }
+        if e.db.one("SELECT id FROM drafts WHERE id=?",[id.clone()])? is .Some {
+            let original=draft_from_store(e.db,id)?
+            if send_command(original)?!=hash { return .Err("Submitted content differs from the reviewed saved draft") }
+            stored=true
+        }
+    }
+    let resolved=resolve_resources(e.db,d)?
+    if cmd=="CheckDraftSafety" || opt(req,"check") { return preview_draft(e,e.cfg.accounts[index],d,req,token,hash,0) }
+    let mime = wire_message(sender,resolved,!sending)?
+    let list = delivery_list(d)?
+    if opt(req,"dry_run") || cmd=="PreviewDraft" { return preview_draft(e,e.cfg.accounts[index],d,req,token,hash,mime.len()) }
+    if cmd=="SaveDraft" || (cmd=="SaveDraftToServer" && !stored) {
+        if e.db.one("SELECT id FROM drafts WHERE id=?",[id.clone()])? is .Some {
+            let old=draft_from_store(e.db,id)?
+            d.revision=old.revision
+            if send_command(old)?!=send_command(d)? { return .Err("Draft revision changed") }
+            return .Ok(payload("Draft","draft",draft_json(old)))
+        }
+        e.db.exec("INSERT INTO drafts(id,account,data) VALUES(?,?,?)",[id.clone(),sender.id.clone(),std.json.encode(d)])?
+    }
+    if sending { let _=safety_report(e,e.cfg.accounts[index],d,req,false,hash,false,true)? }
+    match cmd {
+        "SaveDraft" => queue_draft(mut e,sender,d)?
+        "UpdateDraft" => {
+            e.db.exec("UPDATE drafts SET data=?,revision=revision+1 WHERE id=?",[std.json.encode(d),id.clone()])?
+            queue_draft(mut e,sender,d)?
+        }
+        "DeleteDraft" => {
+            server_draft(e.db,sender,d,"",true)?
+            e.db.exec("DELETE FROM drafts WHERE id=?",[id.clone()])?
+        }
+        "SaveDraftToServer" => {
+            if sync_supported(sender) { let _=submit_draft_sync(mut e,sender,d,mime)? }
+        }
+        "SendDraft" | "SendStoredDraft" => return dispatch_send(e.db,sender,resolved,list,mime,stored,token,hash)
+        _ => return .Err("Unsupported draft action")
+    }
+    if embedded is .Some { return .Ok(payload("Draft","draft",draft_json(d))) }
+    .Ok(data("Ack","\"draft_id\":${quote(id)},\"revision\":${d.revision}"))
+}

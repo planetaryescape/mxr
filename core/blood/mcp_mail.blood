@@ -1,0 +1,117 @@
+namespace mxr
+
+priv fn tool_page(input:std.json.Cursor,fallback:u64,cap:u64) -> Vec<str> {
+    let limit=std.num.min(numeric(input,"limit",fallback),cap)
+    ["\"limit\":$limit","\"offset\":${numeric(input,"offset",0)}"]
+}
+
+priv fn tool_search(input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> {
+    if prior.is_empty() {
+        let page=tool_page(input,25,100)
+        page.push("\"explain\":${opt(input,"explain")}")
+        page.push("\"limit_from_config\":${field_json(input,"limit")=="null"}")
+        return tool_before("Search",input,"query account_id",page)
+    }
+    let rows=optional_items(std.json.Cursor.new(prior[0]),"results")?
+    if prior.len()==1 {
+        let ids:Vec<str> = []
+        for item in rows {
+            let id=arg(std.json.Cursor.new(item),"message_id")
+            if valid_owner_id(id) { ids.push(move id) }
+        }
+        if ids.is_empty() { return tool_answer(prior[0]) }
+        return tool_before("ListEnvelopesByIds",input,"",["\"message_ids\":${std.json.encode(ids)}"])
+    }
+    let names:Map<str,str> = Map.new()
+    for item in optional_items(std.json.Cursor.new(prior[1]),"envelopes")? {
+        names.insert(arg(std.json.Cursor.new(item),"id"),item.clone())
+    }
+    let items:Vec<str> = []
+    for row in rows {
+        let current=row.clone()
+        let key=arg(std.json.Cursor.new(row),"message_id")
+        if names.lookup(key) is .Some(envelope) {
+            let mail=std.json.Cursor.new(envelope)
+            for name in ["subject","from","date","flags","snippet","has_attachments"] {
+                current=set_json(current,name,field_json(mail,name))?
+            }
+        }
+        items.push(move current)
+    }
+    tool_answer(set_json(prior[0],"results",array(items))?)
+}
+
+priv fn tool_mutation(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> {
+    if name=="mutate" && !opt(input,"confirm") { return tool_block("confirm=true is required; call mxr_mutation_preview first") }
+    if strings(input,"message_ids").is_empty() { return .Err("message_ids must not be empty") }
+    if name=="mutation_preview" {
+        if prior.is_empty() { return tool_before("ListEnvelopesByIds",input,"message_ids",[]) }
+        return tool_answer(object(tool_parameters(input,"message_ids action",["\"dry_run\":true","\"preview\":${prior[0]}"])))
+    }
+    let fields:Vec<str> = []
+    let action=arg(input,"action")
+    let tag=match action {
+        "archive" => "Archive"
+        "read_and_archive" => "ReadAndArchive"
+        "trash" => "Trash"
+        "spam" => "Spam"
+        "mark_read" | "mark_unread" => { fields.push("\"read\":${action=="mark_read"}"); "SetRead" }
+        "star" | "unstar" => { fields.push("\"starred\":${action=="star"}"); "Star" }
+        _ => return .Err("Invalid mutation command")
+    }
+    fields.push(field("mutation",tag))
+    tool_rpc("Mutation",input,"message_ids client_correlation_id",fields)
+}
+
+priv fn tool_attachment(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> {
+    let length=numeric(input,"length",0)
+    if name=="attachment_chunk" && (length==0 || length>65536) { return .Err("length must be between 1 and 65536 bytes") }
+    if !arg(input,"account_id").is_empty() {
+        if prior.is_empty() { return tool_before("GetEnvelope",input,"message_id",[]) }
+        let mail=child_json(std.json.Cursor.new(prior[0]),"envelope")
+        if arg(mail,"account_id")!=arg(input,"account_id") { return .Err("message does not belong to the requested account") }
+    }
+    if name=="attachment_chunk" { return tool_rpc("ReadAttachmentChunk",input,"message_id attachment_id offset length",[]) }
+    tool_rpc("GetAttachmentTransferMetadata",input,"message_id attachment_id",[])
+}
+
+priv fn plan_tool(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    check_tool_ids(input)?
+    match name {
+        "status" => tool_rpc("GetStatus",input,"",[])
+        "workspace" => tool_rpc("GetArchiveWorkspace",input,"",[])
+        "sync" => {
+            if prior.is_empty() { return tool_before("GetStatus",input,"",[]) }
+            let version=numeric(std.json.Cursor.new(prior[0]),"protocol_version",0)
+            if version<PROTOCOL { return .Err("Global sync requires daemon IPC protocol $PROTOCOL") }
+            tool_rpc("SyncAll",input,"",[])
+        }
+        "list_messages" => tool_rpc("ListEnvelopes",input,"account_id",tool_page(input,25,100))
+        "search" => tool_search(input,prior)
+        "attachment_metadata" | "attachment_chunk" => tool_attachment(name,input,prior)
+        "read_message" => tool_rpc(if opt(input,"include_body") { "GetBody" } else { "GetEnvelope" },input,"message_id",[])
+        "why" => tool_rpc("GetMessageKind",input,"message_id",[])
+        "read_thread" => tool_rpc("GetThread",input,"thread_id",[])
+        "thread_context" => {
+            if prior.is_empty() { return tool_before("GetThreadContext",input,"thread_id",[]) }
+            if prior.len()==1 && opt(input,"include_gist") { return tool_before("GetThreadGist",input,"thread_id",["\"refresh\":false"]) }
+            tool_answer(object(["\"context\":${prior[0]}","\"gist\":${prior.get_cloned(1) ?? "null"}"]))
+        }
+        "thread_previews" => tool_rpc("GetThreadPreviews",input,"thread_ids",[])
+        "thread_gists" => tool_rpc("GetThreadGists",input,"thread_ids",["\"generate\":${opt(input,"generate")}","\"automated\":${opt(input,"automated")}"])
+        "mutation_preview" | "mutate" => tool_mutation(name,input,prior)
+        "list_drafts" => tool_rpc("ListDrafts",input,"",[])
+        "list_scheduled_sends" => tool_rpc("ListScheduledSends",input,"account_id",[])
+        "archive_preview" | "archive_submit" | "archive_outcome" => tool_archive(name,input,prior)
+        "recovery_activate" | "recovery_prepare_draft" => tool_recovery(name,input)
+        "prepare_reply" | "send_outcome" | "recover_send_outcome" => tool_drafts(name,input,prior)
+        _ if name.contains("draft") => tool_drafts(name,input,prior)
+        "recovery_status" => tool_rpc("GetRecoveryStatus",input,"",[])
+        "categories" | "rules" | "sorting_rule" | "rule_form" => tool_categories(name,input,prior)
+        _ if name.starts_with("category_") => tool_categories(name,input,prior)
+        _ if name.starts_with("todo_") => tool_todo(name,input)
+        _ if name.starts_with("records") => tool_records(name,input)
+        _ if name.starts_with("reading_") => tool_reading(name,input)
+        _ => tool_modes(name,input)
+    }
+}

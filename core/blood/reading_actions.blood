@@ -1,0 +1,69 @@
+namespace mxr
+
+priv fn reading_shelf(db:Store,keys:Vec<str>,later:bool,dry:bool) -> Result<str,str> needs { Platform } {
+    if keys.is_empty() { return .Err("name at least one item") }
+    let accounts:Set<str> = Set.new()
+    let seen:Set<str> = Set.new()
+    let rows:Vec<str> = []
+    let now=Platform.seconds()
+    for input in keys {
+        let n=match newsletter(db,input) {
+            .Err(reason)=>{
+                rows.push(object([field("item_key",input),"\"on_later\":false","\"changed\":false",field("error",reason)]))
+                continue
+            }
+            .Ok(n)=>n.clone()
+        }
+        let m=n.mail
+        accounts.insert(m.account_id.clone())
+        let key="${m.id}:${n.index}"
+        let saved=db.one("SELECT item FROM reading_state WHERE item=? AND later IS NOT NULL",[key.clone()])? is .Some
+        let changed=saved!=later && !seen.contains(key)
+        seen.insert(key.clone())
+        if !dry && later {
+            db.exec("INSERT INTO reading_state(item,message,account,later) VALUES(?,?,?,?) ON CONFLICT(item) DO UPDATE SET kept=CASE WHEN later IS NOT NULL THEN excluded.later ELSE kept END,later=coalesce(later,excluded.later)",[key.clone(),m.id.clone(),m.account_id.clone(),"$now"])?
+        } else if !dry {
+            db.exec("UPDATE reading_state SET later=NULL,kept=NULL WHERE item=?",[key.clone()])?
+        }
+        rows.push(object([field("item_key",key),field("title",n.title),"\"on_later\":$later","\"changed\":$changed"]))
+    }
+    let total=db.scalar("SELECT count(*) FROM reading_state WHERE later IS NOT NULL AND account IN (SELECT value FROM json_each(?))",[std.json.encode(accounts.items())])?
+    let things=count_words(total,"thing","things")
+    let copy=if later { "Saved to Later. $things saved." } else { "Taken off Later. $things still saved." }
+    .Ok(data("ReadingLater","\"items\":${array(rows)},\"dry_run\":$dry,\"later_count\":$total,${field("copy",copy)}"))
+}
+
+priv fn set_reading_later(db:Store,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    db.exec("BEGIN IMMEDIATE",[])?
+    finish_text(db,reading_shelf(db,strings(req,"item_keys"),opt(req,"later"),opt(req,"dry_run")))
+}
+
+priv fn reading_engagement(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock } {
+    let name=arg(req,"item_key")
+    let (id,index)=newsletter_key(name)?
+    let key="$id:$index"
+    let account=e.db.one("SELECT account FROM messages WHERE id=?",[id.clone()])? ?? return .Err("No message for newsletter item $key")
+    let recorded=e.activity.active()
+    let finished=false
+    if recorded {
+        let progress=std.f64.clamp(req.f64_or("progress",0.0) ?? 0.0,0.0,1.0)
+        let dwell=std.num.min(numeric(req,"dwell_ms",0),9223372036854775807u64)
+        let opened=if opt(req,"opened") { "1" } else { "0" }
+        let insert="INSERT INTO reading_state(item,message,account,opened,dwell,progress,finished) VALUES(?1,?2,?3,CASE WHEN ?4='1' THEN ?7 END,?5,?6,CASE WHEN CAST(?6 AS REAL)>=0.9 THEN ?7 END)"
+        e.db.exec("$insert ON CONFLICT(item) DO UPDATE SET opened=coalesce(opened,excluded.opened),dwell=min(9223372036854775807,dwell+excluded.dwell),progress=max(progress,excluded.progress),finished=coalesce(finished,excluded.finished)",
+            [key.clone(),move id,move account,move opened,"$dwell","$progress","${Platform.seconds()}"])?
+        finished=e.db.one("SELECT item FROM reading_state WHERE item=? AND finished IS NOT NULL",[key.clone()])? is .Some
+    }
+    .Ok(data("ReadingEngagement","${field("item_key",key)},\"recorded\":$recorded,\"finished\":$finished"))
+}
+
+priv fn reading_preference(e:Engine,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let sender=lower(arg(req,"sender_email").trim())
+    if sender.is_empty() { return .Err("name the sender") }
+    let id=e.db.one("SELECT id FROM mail_facts WHERE account=? AND lower(sender)=? ORDER BY ts DESC,id DESC LIMIT 1",[account.clone(),sender.clone()])? ?? return .Err("No mail from $sender")
+    let m=e.db.message(id)?
+    let layout=field_json(req,"original_layout")
+    let dismissed=if opt(req,"dismiss_unsubscribe_offer") { "1" } else { "0" }
+    e.db.exec("INSERT INTO reading_prefs VALUES(?1,?2,?3='true',?4) ON CONFLICT(account,email) DO UPDATE SET original=CASE WHEN ?3='null' THEN original ELSE excluded.original END,dismissed=max(dismissed,excluded.dismissed)",[account.clone(),move sender,move layout,move dismissed])?
+    .Ok(payload("ReadingSource","source",periodical(e,m,Platform.seconds())?.data))
+}

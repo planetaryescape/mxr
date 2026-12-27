@@ -1,0 +1,157 @@
+namespace mxr
+
+priv const JMAIL: str = "urn:ietf:params:jmap:mail"
+priv const JSUBMIT: str = "urn:ietf:params:jmap:submission"
+priv const JCORE: str = "urn:ietf:params:jmap:core"
+
+pub struct Jmap {
+    api: str
+    auth: str
+    mail_id: str
+    submit_id: str
+    download: str
+    upload: str
+    max_get: u64
+    ids: Map<str,str> = Map.new()
+    folders: Vec<Folder> = []
+}
+
+priv fn json_text(value: std.json.Cursor) -> Result<str,str> {
+    let bytes = value.raw() ?? return .Err("Invalid JSON value")
+    .Ok(std.text.from_utf8_lossy(bytes))
+}
+
+priv fn object_keys(input: std.json.Cursor, key: str) -> Result<Vec<str>,str> {
+    let map = input.field(key) ?? return .Err("Missing $key")
+    let names: Vec<str> = []
+    while (map.next_field() ?? return .Err("Invalid $key")) is .Some(pair) {
+        if pair.value.as_bool() ?? return .Err("Invalid $key flag") {
+            names.push(pair.key_str() ?? return .Err("Invalid key"))
+        }
+    }
+    .Ok(move names)
+}
+
+priv fn part_url(raw: str) -> str {
+    let encoded = ""
+    std.url.encode_component(mut encoded,raw)
+    encoded
+}
+
+priv fn jmap_auth(e: Endpoint) -> Result<str,str> {
+    if !e.auth { return .Ok("") }
+    if !e.bearer_ref.is_empty() {
+        if e.bearer.is_empty() || !header_safe(e.bearer) { return .Err("Missing JMAP bearer token") }
+        return .Ok("Bearer ${e.bearer}")
+    }
+    if e.username.is_empty() || e.password.is_empty() || e.username.contains(":") { return .Err("Invalid JMAP credentials") }
+    .Ok("Basic ${std.enc.base64_str("${e.username}:${e.password}",.Standard)}")
+}
+
+priv fn jmap_session(e: Endpoint) -> Result<Jmap,str> needs { Platform } {
+    let auth = jmap_auth(e)?
+    let source = http_target(e.url)?
+    let http = Http { url: e.url.clone(),authorization: auth.clone() }
+    let body = http.text("")?
+    let doc = std.json.Cursor.new(body)
+    let primary = doc.field("primaryAccounts") ?? return .Err("Missing primary JMAP accounts")
+    let mail = arg(primary,JMAIL)
+    let api = arg(doc,"apiUrl")
+    let caps = doc.field("capabilities") ?? return .Err("Missing JMAP capabilities")
+    let core = caps.field(JCORE) ?? return .Err("Missing JMAP core capability")
+    let max_get = std.num.min(numeric(core,"maxObjectsInGet",256),500)
+    if max_get == 0 || api.is_empty() || mail.is_empty() { return .Err("Invalid JMAP session") }
+    let destination = http_target(api)?
+    if source.origin() != destination.origin() && (!auth.is_empty() || source.scheme != destination.scheme || localhost(destination.host)) {
+        return .Err("JMAP session redirected credentials to another origin")
+    }
+    .Ok(Jmap {
+        api: move api
+        auth: move auth
+        mail_id: move mail
+        submit_id: arg(primary,JSUBMIT)
+        download: arg(doc,"downloadUrl")
+        upload: arg(doc,"uploadUrl")
+        max_get
+    })
+}
+
+priv fn jmap_call(method: str, account: str, args: Vec<str>, tag: str) -> str {
+    let fields: Vec<str> = [field("accountId",account)]
+    fields.append_cloned(args)
+    array([quote(method),object(fields),quote(tag)])
+}
+
+pub fn Jmap.call(s: Jmap, calls: Vec<str>, submit: bool) -> Result<str,str> needs { Platform } {
+    let using: Vec<str> = [JCORE.clone(),JMAIL.clone()]
+    if submit {
+        if s.submit_id.is_empty() { return .Err("JMAP submission is unavailable") }
+        using.push(JSUBMIT.clone())
+    }
+    let request = object(["\"using\":${std.json.encode(using)}","\"methodCalls\":${array(calls)}"])
+    let http = Http { url: s.api.clone(), authorization: s.auth.clone(), media_type: "application/json", limit: MESSAGE_LIMIT }
+    http.text(request)
+}
+
+priv fn jmap_result(body: str, method: str, tag: str) -> Result<str,str> {
+    let response = std.json.Cursor.new(body)
+    let calls = response.field("methodResponses") ?? return .Err("Missing JMAP methods")
+    while (calls.next_elem() ?? return .Err("Invalid JMAP method list")) is .Some(item) {
+        let key = item.index(2) ?? return .Err("Missing JMAP call ID")
+        if (key.as_str() ?? return .Err("Invalid JMAP tag")) != tag { continue }
+        let op = item.index(0) ?? return .Err("Missing JMAP method")
+        let name = op.as_str() ?? return .Err("Invalid JMAP method")
+        let data = item.index(1) ?? return .Err("Missing JMAP result")
+        if name == "error" { return .Err("JMAP $method: ${clean(arg(data,"type"))}") }
+        if name != method { continue }
+        return json_text(data)
+    }
+    .Err("JMAP did not answer $method")
+}
+
+pub fn Jmap.one(s: Jmap, method: str, fields: Vec<str>) -> Result<str,str> needs { Platform } {
+    let submit = method.starts_with("Identity/") || method.starts_with("EmailSubmission/")
+    let id = if submit { s.submit_id.clone() } else { s.mail_id.clone() }
+    let response = s.call([jmap_call(method,id,fields,"m")],submit)?
+    let result = jmap_result(response,method,"m")?
+    if arg(std.json.Cursor.new(result),"accountId") != id { return .Err("Unexpected JMAP account") }
+    .Ok(move result)
+}
+
+pub fn Jmap.mailboxes(mut s: Jmap) -> Result<(),str> needs { Platform } {
+    let response = s.one("Mailbox/get",[])?
+    let list = std.json.Cursor.new(response).field("list") ?? return .Err("Missing JMAP mailbox list")
+    while (list.next_elem() ?? return .Err("Invalid mailbox list")) is .Some(box) {
+        let id = arg(box,"id")
+        let name = arg(box,"name")
+        let role = lower(arg(box,"role"))
+        if id.is_empty() || name.is_empty() || !header_safe(name) { return .Err("Invalid mailbox") }
+        if role == "junk" { role = "spam" }
+        if role.is_empty() { role = lower(name) }
+        if s.ids.contains(id) { return .Err("Duplicate JMAP mailbox") }
+        s.ids.insert(move id,name.clone())
+        s.folders.push(Folder { name: move name, role: move role })
+    }
+    .Ok(())
+}
+
+pub fn Jmap.box_id(s: Jmap, folder: str) -> Result<str,str> {
+    for key in s.ids.keys_view() {
+        if s.ids.lookup(key) == .Some(folder.clone()) { return .Ok(key.clone()) }
+    }
+    .Err("Mailbox not found")
+}
+
+pub fn Jmap.blob_url(s: Jmap, template: str, blob: str, filename: str, kind: str) -> Result<str,str> {
+    let url = template.replace("{accountId}",part_url(s.mail_id)).replace("{blobId}",part_url(blob)).replace("{name}",part_url(filename)).replace("{type}",part_url(kind))
+    let target = http_target(url)?
+    if http_target(s.api)?.origin() != target.origin() { return .Err("JMAP blob uses a different origin") }
+    .Ok(move url)
+}
+
+test "JMAP matches responses by request ID and reports errors" {
+    let response = "{\"methodResponses\":[[\"error\",{\"type\":\"cannotCalculateChanges\"},\"a\"],[\"Email/get\",{\"accountId\":\"1\"},\"b\"]]}"
+    assert jmap_result(response,"Email/get","b") is .Ok(value) && value == "{\"accountId\":\"1\"}"
+    assert jmap_result(response,"Email/changes","a") is .Err(why) && why.ends_with("cannotCalculateChanges")
+    assert jmap_result(response,"Email/get","c") is .Err
+}

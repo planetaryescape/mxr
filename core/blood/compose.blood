@@ -1,0 +1,154 @@
+namespace mxr
+
+priv fn prepare_outgoing(o: Options, mut fields: Vec<str>) -> Result<str,str> needs { std.sys.Fs } {
+    let name = o.word(0)
+    let target = o.word(1)
+    let dry = o.flags.contains("--dry-run")
+    if name=="drafts" && (target=="reply" || target=="audience") {
+        if o.flags.contains("--single") && o.flags.contains("--all") { return .Err("Choose --single or --all") }
+        fields.push("\"reply_all\":${o.flags.contains("--all")},\"dry_run\":$dry")
+        if target=="reply" {
+            fields.push(field("message_id",o.word(2)))
+            return .Ok("EnsureReplyDraft")
+        }
+        let revision=std.num.parse_u64(o.get("--expected-revision")) ?? return .Err("Specify --expected-revision")
+        fields.push("\"expected_revision\":$revision")
+        fields.push(field("draft_id",o.word(2)))
+        return .Ok("SetReplyDraftAudience")
+    }
+    let cmd = if name == "drafts" || name == "send" {
+        let action = if name == "send" { "send" } else { target.clone() }
+        let id = if name == "send" { target.clone() } else { o.word(2) }
+        if action != "" && action!="list" && action!="recover" && action!="sync-status" && id.is_empty() { return .Err("Missing draft ID") }
+        fields.push(field("draft_id",id))
+        match action {
+            "" | "list" => "ListDrafts"
+            "get" | "show" => "GetDraft"
+            "recover" => "ListOrphanedDrafts"
+            "resume" => "ResetOrphanedDraft"
+            "sync-status" => if id.is_empty() { "ListDraftSyncStatuses" } else { "GetDraftSyncStatus" }
+            "retry" => "RetryDraftSync"
+            "resolve" => {
+                if o.flags.contains("--keep-local")==o.flags.contains("--keep-remote") { return .Err("Choose --keep-local or --keep-remote") }
+                if !dry && !o.values.contains("--expected-revision") { return .Err("Specify --expected-revision") }
+                fields.push(field("resolution",if o.flags.contains("--keep-local") { "keep_local" } else { "keep_remote" }))
+                "ResolveDraftConflict"
+            }
+            "push" => "SaveDraftToServer"
+            "edit" => "UpdateDraft"
+            "delete" | "discard" => "DeleteDraft"
+            "send" => "SendStoredDraft"
+            _ => return .Err("Unknown draft action")
+        }
+    } else {
+        if name != "compose" {
+            if target.is_empty() { return .Err("Missing message ID") }
+            fields.push(field("message_id",target))
+        }
+        if o.flags.contains("--draft") || (!o.flags.contains("--yes")) { "SaveDraft" } else { "SendDraft" }
+    }
+    if o.values.contains("--expected-revision") {
+        let revision=std.num.parse_u64(o.get("--expected-revision")) ?? return .Err("Invalid draft revision")
+        fields.push("\"expected_revision\":$revision")
+        if cmd=="SendStoredDraft" {
+            let id=if name=="send" { target.clone() } else { o.word(2) }
+            let op=o.values.lookup("--operation-id") ?? "$id:$revision"
+            fields.push("\"send_identity\":${std.json.encode(SendIdentity { operation_id:move op,expected_revision:revision })}")
+            fields.push("\"managed_attachments_reviewed\":true")
+        }
+    }
+    fields.push(field("override_safety_token",o.get("--override-safety")))
+    fields.push("\"check\":${o.flags.contains("--check")}")
+    let preview = dry || ((cmd == "SendDraft" || cmd == "SendStoredDraft") && !o.flags.contains("--yes") && !o.values.contains("--expected-revision"))
+    fields.push("\"dry_run\":$preview")
+    fields.push(field("compose_action",name))
+    fields.push("\"no_signature\":${o.flags.contains("--no-signature")}")
+    for key in ["subject","body","to","cc","bcc","from","signature"] {
+        if o.values.contains("--$key") { fields.push(field(key,o.get("--$key"))) }
+    }
+    if o.values.contains("--html") { fields.push(field("html",o.get("--html"))) }
+    if !o.attachments.is_empty() || !o.inline_files.is_empty() {
+        let files: Vec<Part> = []
+        let used: u64 = 0
+        for path in o.attachments {
+            let name = basename(path)
+            let bytes = std.sys.Fs.read_regular_bounded(path,FRAME_LIMIT - used) ?? return .Err("Attachment is unreadable or exceeds the upload limit")
+            used += bytes.len()
+            if std.enc.base64_encoded_len(used,.Standard) >= FRAME_LIMIT { return .Err("Attachments exceed the IPC upload limit") }
+            files.push(Part {
+                mime_type: mime_type_for(name)
+                filename: move name
+                size_bytes: bytes.len()
+                data: std.enc.base64_str(bytes.view_of(),.Standard)
+            })
+        }
+        inline_parts(o,mut files,used)?
+        fields.push("\"files\":${std.json.encode(files)}")
+    }
+    .Ok(move cmd)
+}
+
+priv fn owned_address(account: Account, email: str) -> bool {
+    if lower(account.email) == lower(email) { return true }
+    for alias in account.aliases { if lower(alias) == lower(email) { return true } }
+    false
+}
+
+priv fn add_other(mut list: Vec<str>, mut seen: Set<str>, account: Account, addr: str) {
+    if !owned_address(account,addr) && seen.insert(lower(addr)) { list.push(addr.clone()) }
+}
+
+priv fn reply_headers(mut d: Outgoing, original: Envelope) {
+    let parent = message_ids(original.message_id_header)
+    if parent.len() != 1 { return }
+    d.in_reply_to = parent[0].clone()
+    d.references = original.references.clone()
+    if d.references.is_empty() { d.references = message_ids(original.in_reply_to) }
+    if !d.references.contains(d.in_reply_to) { d.references.push(d.in_reply_to.clone()) }
+}
+
+priv fn use_original(mut d: Outgoing, account: Account, original: Envelope, mail: Mail, action: str) -> Result<(),str> needs { Platform } {
+    if original.account_id != account.id { return .Err("Message is in a different account") }
+    if d.sender.is_empty() { d.sender=reply_sender(account,original,mail) }
+    if action == "forward" {
+        if d.subject.is_empty() { d.subject=if lower(original.subject).starts_with("fwd:") { original.subject.clone() } else { "Fwd: ${original.subject}" } }
+        d.body.push("\n\n${forward_headers(original)}${mail.plain}")
+        for part in mail.attachments { d.attachments.push(part.clone()) }
+        return .Ok(())
+    }
+    reply_headers(mut d,original)
+    if action != "reply" && action != "reply-all" { return .Err("Invalid compose action") }
+    if d.subject.is_empty() { d.subject=reply_subject(original.subject) }
+    let (to,cc)=reply_audience(account,original,mail,action=="reply-all")
+    if d.to.is_empty() { d.to=move to }
+    d.cc.append_move(move cc)
+    let used: Set<str> = Set.new()
+    d.bcc=unique_audience(d.bcc,mut used)
+    d.to=unique_audience(d.to,mut used)
+    d.cc=unique_audience(d.cc,mut used)
+    d.body.push("\n\nOn ${original.date}, ${original.author.email} wrote:\n")
+    for line in mail.plain.lines() { d.body.push("> $line\n") }
+    .Ok(())
+}
+
+priv fn update_outgoing(mut d: Outgoing, req: std.json.Cursor) -> Result<(),str> {
+    if (req.opt_field("from") ?? return .Err("Invalid From")) is .Some { d.sender=arg(req,"from") }
+    if (req.opt_field("subject") ?? return .Err("Invalid subject")) is .Some { d.subject = arg(req,"subject") }
+    if (req.opt_field("html") ?? return .Err("Invalid HTML")) is .Some {
+        let html=arg(req,"html")
+        check_html(html)?
+        d.body=optional_text(req,"body",html_to_text(html))?
+        d.html=.Some(move html)
+    } else if (req.opt_field("body") ?? return .Err("Invalid body")) is .Some {
+        if d.html is .Some { return .Err("Cannot replace the text of an HTML draft with Markdown") }
+        d.body = arg(req,"body")
+    }
+    if (req.opt_field("to") ?? return .Err("Invalid To")) is .Some { d.to = recipients(arg(req,"to"))? }
+    if (req.opt_field("cc") ?? return .Err("Invalid Cc")) is .Some { d.cc = recipients(arg(req,"cc"))? }
+    if (req.opt_field("bcc") ?? return .Err("Invalid Bcc")) is .Some { d.bcc = recipients(arg(req,"bcc"))? }
+    if (req.opt_field("files") ?? return .Err("Invalid files")) is .Some {
+        let files=std.json.decode<Vec<Part>>(field_json(req,"files")) ?? return .Err("Invalid attachments")
+        d.attachments.append_move(move files)
+    }
+    .Ok(())
+}

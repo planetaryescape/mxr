@@ -1,0 +1,231 @@
+namespace mxr
+
+priv struct Cycle {
+    name:str
+    interval:str
+    days:i64
+    tolerance:i64
+    grace:i64
+    months:i64
+    yearly:i64
+}
+
+priv fn billing_cycles() -> Vec<Cycle> {
+    [
+        Cycle {name:"weekly",interval:"a week",days:700,tolerance:150,grace:3,months:0,yearly:52},
+        Cycle {name:"monthly",interval:"a month",days:3044,tolerance:500,grace:7,months:1,yearly:12},
+        Cycle {name:"quarterly",interval:"three months",days:9131,tolerance:1000,grace:14,months:3,yearly:4},
+        Cycle {name:"yearly",interval:"a year",days:36525,tolerance:2000,grace:30,months:12,yearly:1}
+    ]
+}
+
+priv struct Charge {
+    ids:Vec<str>
+    day:i64
+    minor:Option<i64>
+    checked:bool
+}
+
+priv struct Chain {
+    cadence:u64
+    charges:Vec<Charge> = []
+    single:u64=0
+    double:u64=0
+    crowd:u64=0
+}
+
+priv fn cycle_gap(c:Cycle,gap:i64) -> u64 {
+    let scaled=gap*100
+    if std.i64.abs(scaled-c.days)<=c.tolerance { return 1 }
+    if std.i64.abs(scaled-2*c.days)*2<=3*c.tolerance { return 2 }
+    0
+}
+
+priv fn same_price(a:Option<i64>,b:Option<i64>) -> bool {
+    let x=a ?? return b is .None
+    let y=b ?? return false
+    let high=if std.i64.unsigned_abs(x)>std.i64.unsigned_abs(y) { std.i64.unsigned_abs(x) } else { std.i64.unsigned_abs(y) }
+    if (x<0)!=(y<0) { return false }
+    std.i64.unsigned_abs(x-y)<=high/50
+}
+
+priv fn charge_by_day(a:Charge,b:Charge) -> std.Ordering {
+    if a.day!=b.day { return if a.day<b.day { .Less } else { .Greater } }
+    std.text.cmp(a.ids[0],b.ids[0])
+}
+
+priv fn charge_by_price(a:Charge,b:Charge) -> std.Ordering {
+    if a.minor is .None && b.minor is .Some { return .Less }
+    if a.minor is .Some && b.minor is .None { return .Greater }
+    let x=a.minor ?? 0
+    let y=b.minor ?? 0
+    if x!=y { return if x<y { .Less } else { .Greater } }
+    charge_by_day(a,b)
+}
+
+priv fn collapse_charges(mut points:Vec<Charge>) -> Vec<Charge> {
+    points.sort_by(charge_by_day)
+    let out:Vec<Charge> = []
+    for i in 0..points.len() {
+        let p=points[i]
+        if i>0 && p.day-points[i-1].day<=3 && same_price(p.minor,points[i-1].minor) {
+            let last=out.len()-1
+            out[last].ids.push(p.ids[0].clone())
+            if !p.checked { out[last].checked=false }
+        } else { out.push(p.clone()) }
+    }
+    move out
+}
+
+priv struct CycleLink {
+    len:u64=1
+    single:u64=0
+    prev:u64=0
+}
+
+priv struct CycleFit {
+    cadence:u64=0
+    single:u64=0
+    chosen:Set<u64> = Set.new()
+}
+
+priv fn longest_cycle(charges:Vec<Charge>) -> CycleFit {
+    let best=CycleFit {}
+    let cycles=billing_cycles()
+    for k in 0..cycles.len() {
+        let c=cycles[k]
+        let start=0u64
+        let last=0u64
+        let links:Vec<CycleLink> = []
+        for i in 0..charges.len() {
+            let current=CycleLink {}
+            while start<i && (charges[i].day-charges[start].day)*100>2*c.days+3*c.tolerance/2 { start+=1 }
+            for j in start..i {
+                let span=cycle_gap(c,charges[i].day-charges[j].day)
+                if span==0 { continue }
+                let single=links[j].single+if span==1 { 1 } else { 0 }
+                let len=links[j].len+1
+                if len>current.len || (len==current.len && single>current.single) { current=CycleLink {len,single,prev:j} }
+            }
+            if i==0 || current.len>links[last].len || (current.len==links[last].len && current.single>=links[last].single) { last=i }
+            links.push(move current)
+        }
+        if links.is_empty() { break }
+        if links[last].len>best.chosen.len() || (links[last].len==best.chosen.len() && links[last].single>best.single) {
+            best=CycleFit {cadence:k,single:links[last].single}
+            loop {
+                best.chosen.insert(last)
+                if links[last].len==1 { break }
+                last=links[last].prev
+            }
+        }
+    }
+    move best
+}
+
+priv fn extract_chains(mut all:Vec<Chain>,mut charges:Vec<Charge>) {
+    while charges.len()>=2 {
+        let fit=longest_cycle(charges)
+        if fit.chosen.len()<2 { break }
+        let rest:Vec<Charge> = []
+        let chain=Chain {cadence:fit.cadence,single:fit.single,double:fit.chosen.len()-1-fit.single}
+        for i in 0..charges.len() {
+            if fit.chosen.contains(i) { chain.charges.push(charges[i].clone()) }
+            else { rest.push(charges[i].clone()) }
+        }
+        let first=chain.charges[0].day
+        let last=chain.charges[chain.charges.len()-1].day
+        for other in rest { if other.day>=first && other.day<=last { chain.crowd+=1 } }
+        all.push(move chain)
+        charges=move rest
+    }
+    for charge in charges { all.push(Chain {cadence:1,charges:[charge.clone()]}) }
+}
+
+priv fn chain_order(a:Chain,b:Chain) -> std.Ordering {
+    if a.cadence!=b.cadence { return if a.cadence<b.cadence { .Less } else { .Greater } }
+    charge_by_day(a.charges[0],b.charges[0])
+}
+
+priv fn join_chain(mut prior:Chain,next:Chain,lone:bool,cycles:Vec<Cycle>) -> bool {
+    if !lone && prior.cadence!=next.cadence { return false }
+    let last=prior.charges.len()-1
+    let k=cycle_gap(cycles[prior.cadence],next.charges[0].day-prior.charges[last].day)
+    if k==0 { return false }
+    let a=prior.charges[if lone { last } else { 0 }].minor ?? return false
+    let b=next.charges[0].minor ?? return false
+    if a<=0 || b<=0 || a.to_f64()>b.to_f64()*1.6 || b.to_f64()>a.to_f64()*1.6 { return false }
+    if k==1 { prior.single+=1 } else { prior.double+=1 }
+    prior.single+=next.single
+    prior.double+=next.double
+    prior.crowd+=next.crowd
+    for c in next.charges { prior.charges.push(c.clone()) }
+    true
+}
+
+priv fn stitch_chains(mut chains:Vec<Chain>) -> Vec<Chain> {
+    let cycles=billing_cycles()
+    let out:Vec<Chain> = []
+    chains.sort_by(chain_order)
+    for chain in chains {
+        if chain.charges.len()==1 { continue }
+        let joined=false
+        let i=out.len()
+        while i>0 {
+            i-=1
+            if join_chain(mut out[i],chain,false,cycles) { joined=true; break }
+        }
+        if !joined { out.push(chain.clone()) }
+    }
+    for chain in chains {
+        if chain.charges.len()!=1 { continue }
+        for i in 0..out.len() { if join_chain(mut out[i],chain,true,cycles) { break } }
+    }
+    move out
+}
+
+priv fn recurring_charges(mut points:Vec<Charge>,separate:bool) -> Vec<Chain> {
+    let chains:Vec<Chain> = []
+    if separate { points.sort_by(charge_by_price) }
+    let band:Vec<Charge> = []
+    for p in points {
+        if separate && !band.is_empty() && !same_price(p.minor,band[0].minor) {
+            let collapsed=collapse_charges(mut band)
+            extract_chains(mut chains,mut collapsed)
+            band=[]
+        }
+        band.push(p.clone())
+    }
+    let collapsed=collapse_charges(mut band)
+    extract_chains(mut chains,mut collapsed)
+    stitch_chains(mut chains)
+}
+
+priv fn stable_cycle(c:Chain,stated:bool) -> bool {
+    let n=c.charges.len()
+    let required=if c.cadence==3 { 1u64 } else { 2u64 }
+    if c.single<required || n<=required || c.crowd>n || c.double>c.single { return false }
+    if stated { return true }
+    let changes=0u64
+    for i in 1..n {
+        if same_price(c.charges[i-1].minor,c.charges[i].minor) { continue }
+        changes+=1
+        if i+1<n && !same_price(c.charges[i].minor,c.charges[i+1].minor) { return false }
+    }
+    changes<=(n-1)/3+1
+}
+
+test "duplicate receipts share a charge and a lasting price change keeps the monthly subscription" {
+    let points:Vec<Charge> = []
+    for i in 0..6u64 {
+        let day=i.to_i64()*30
+        points.push(Charge {ids:["r$i"],day,minor:.Some(if i<4 { 1099 } else { 1299 }),checked:true})
+    }
+    points.push(Charge {ids:["duplicate"],day:2,minor:.Some(1099),checked:false})
+    let rows=recurring_charges(mut points,true)
+    assert rows.len()==1
+    assert rows[0].charges.len()==6
+    assert rows[0].charges[0].ids.len()==2
+    assert !rows[0].charges[0].checked
+    assert rows[0].cadence==1 && stable_cycle(rows[0],false)
+}

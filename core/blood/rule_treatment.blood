@@ -1,0 +1,79 @@
+namespace mxr
+
+priv fn sorting_winner(db:Store,m:Envelope,rules:Vec<str>) -> Result<str,str> needs { Platform } {
+    let winner=""
+    let best=2147483648i64
+    let key=""
+    for raw in rules {
+        let r=std.json.Cursor.new(raw)
+        if !opt(r,"enabled") || arg(r,"account_id")!=m.account_id { continue }
+        let priority=r.i64_or("priority",0) ?? return .Err("Invalid sorting priority")
+        let id=arg(r,"id")
+        if priority>best || priority==best && id>=key { continue }
+        if sorting_action(r)?.is_empty() { continue }
+        if !rule_test(db,r.field("conditions") ?? return .Err("Missing rule condition"),m,0)? { continue }
+        winner=raw.clone()
+        best=priority
+        key=id.clone()
+    }
+    .Ok(move winner)
+}
+
+priv fn apply_treatments(db:Store,review:RuleReview,matches:Vec<str>) -> Result<(),str> needs { Platform } {
+    let r=std.json.Cursor.new(review.rule)
+    let updated=set_json(review.rule,"updated_at",quote(format_date(Platform.seconds(),0)))?
+    db.define("rules",arg(r,"id"),updated)?
+    for row in matches {
+        let item=std.json.Cursor.new(row)
+        let winner=arg(item,"winner")
+        if winner.is_empty() { continue }
+        let source=find_rule(db,winner)?
+        remember_treatment(db,arg(item,"message_id"),std.json.Cursor.new(source),arg(item,"treatment"))?
+    }
+    invalidate_assessments(db,arg(r,"account_id"))
+}
+
+priv fn rule_treatment(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let review=rule_preview(e,req)?
+    let r=std.json.Cursor.new(review.rule)
+    let id=arg(r,"id")
+    let account=arg(r,"account_id")
+    ensure_assessed(mut e,account)?
+    let node=r.field("conditions") ?? return .Err("Missing rule condition")
+    let all=rule_list(e.db)?
+    let rules:Vec<str> = [review.rule.clone()]
+    for raw in all {
+        if arg(std.json.Cursor.new(raw),"id")!=id { rules.push(raw.clone()) }
+    }
+    let rows=e.db.query("SELECT json_object('envelope',json(envelope),'home',home,'rule',rule,'reason',reason,'outbound',outbound,'signature',json_extract(entry,'$.input_fingerprint')) FROM mode_mail WHERE account=? ORDER BY date DESC,id LIMIT 201",[account.clone()])?
+    let matches:Vec<str> = []
+    for i in 0..std.num.min(rows.len(),200u64) {
+        let row=std.json.Cursor.new(rows[i])
+        let m=std.json.decode<Envelope>(field_json(row,"envelope")) ?? return .Err("Invalid mail")
+        if numeric(row,"outbound",0)!=0 || m.flags&16!=0 || (!m.label_provider_ids.contains("INBOX") && lower(m.folder)!="inbox") { continue }
+        if !rule_test(e.db,node,m,0)? { continue }
+        let winner=sorting_winner(e.db,m,rules)?
+        let w=std.json.Cursor.new(winner)
+        let treatment=if winner.is_empty() { "" } else { sorting_action(w)? }
+        let before=arg(row,"home")
+        let rule=arg(row,"rule")
+        let blocked=rule=="decision" || rule=="moved" || rule=="spam"
+        let changes=!blocked && !winner.is_empty()
+        let after=if changes { treatment.clone() } else { before.clone() }
+        let reason=if changes { "sorted by rule: ${arg(w,"name")}" } else { arg(row,"reason") }
+        matches.push(object([field("message_id",m.id),field("from",m.author.email),field("subject",m.subject),field("before",before),field("after",after),
+            field("reason",reason),"\"winner\":${optional_string(arg(w,"id"))}","\"treatment\":${optional_string(treatment)}","\"blocked\":$blocked"]))
+    }
+    let notice="Apply changes only sorting for this selection. Other actions keep their existing sync behavior. Sorting uses header conditions and inbound inbox mail only. Saving, editing, disabling or deleting a rule affects future arrivals; historical placements remain until you explicitly apply a sorting preview."
+    let result=object(["\"matches\":${array(matches)}","\"complete\":${rows.len()<=200}","\"scan_limit\":200","\"unavailable\":0",field("notice",notice)])
+    let version=sha256("${array(all)}:${array(rows)}:$result")?
+    let token=bind_preview(e.db,"RuleTreatment",review,version)?
+    let applied=token.is_empty()
+    if applied {
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(apply_treatments(e.db,review,matches))?
+        publish(mut e.journal,"ModesChanged",field("account_id",account))
+    }
+    let preview=object(["\"applied\":$applied","\"token\":${optional_string(token)}","\"rule_id\":${if applied { quote(id) } else { "null" }}","\"result\":$result"])
+    .Ok(payload("RuleTreatmentResult","preview",preview))
+}

@@ -1,0 +1,225 @@
+namespace mxr
+
+priv struct DiscoveryServer {
+    kind: str = ""
+    host: str = ""
+    port: u64 = 0
+    security: str = ""
+    user: str = ""
+    methods: Vec<str> = []
+}
+
+priv fn public_host(host: str) -> bool {
+    if host.len()>253 || !host.contains(".") { return false }
+    let numeric_end=false
+    for label in host.split(".") {
+        if label.is_empty() || label.len()>63 { return false }
+        numeric_end=true
+        for i in 0..label.len() {
+            let b=label.byte(i)
+            if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' { return false }
+            if b<'0' || b>'9' { numeric_end=false }
+        }
+    }
+    !numeric_end && !host.ends_with(".local") && !host.ends_with(".internal") && !host.ends_with(".localhost")
+}
+
+priv fn base_domain(host: str) -> str needs { Platform } {
+    let bytes=std.bytes.Bytes.zeroed(256)
+    let n=Platform.domain(host,mut bytes.slice_mut(0,256))
+    std.text.from_utf8_lossy(bytes.view_of()[0..n])
+}
+
+priv fn domain_provider(host: str) -> str needs { Platform } {
+    match host {
+        "gmail.com" | "googlemail.com" => "gmail"
+        "icloud.com" | "me.com" | "mac.com" => "icloud"
+        "fastmail.com" | "fastmail.fm" => "fastmail"
+        "msn.com" => "outlook_personal"
+        _ => {
+            let (label,_)=pair(host,".")
+            if (label=="outlook" || label=="hotmail" || label=="live") && base_domain(host)==host { return "outlook_personal" }
+            ""
+        }
+    }
+}
+
+priv fn host_provider(host: str) -> str {
+    for rule in ["google.com gmail","googlemail.com gmail","olc.protection.outlook.com outlook_personal","mail.protection.outlook.com outlook_work","mx.microsoft outlook_work","mail.icloud.com icloud","messagingengine.com fastmail"] {
+        let (suffix,provider)=pair(rule," ")
+        if host==suffix || host.ends_with(".$suffix") { return provider.clone() }
+    }
+    ""
+}
+
+priv fn server_data(host: str,port: u64,mode: str,user: str) -> str {
+    object([field("host",host),"\"port\":$port",field("tls_mode",mode),field("username",user)])
+}
+
+priv fn discovery(provider: str,source: str,imap: str,smtp: str) -> str {
+    let fields:Vec<str> = [field("provider",provider),field("source",source)]
+    if !imap.is_empty() { fields.push("\"imap\":$imap") }
+    if !smtp.is_empty() { fields.push("\"smtp\":$smtp") }
+    payload("AccountDiscovery","discovery",object(fields))
+}
+
+priv fn known_servers(email: str,provider: str,source: str) -> str needs { Platform } {
+    let (local,domain)=pair(email,"@")
+    match provider {
+        "icloud" => {
+            let login=if domain_provider(lower(domain))=="icloud" { local.clone() } else { email.clone() }
+            discovery(provider,source,server_data("imap.mail.me.com",993,"implicit",login),server_data("smtp.mail.me.com",587,"starttls",email))
+        }
+        "fastmail" => discovery(provider,source,server_data("imap.fastmail.com",993,"implicit",email),server_data("smtp.fastmail.com",587,"starttls",email))
+        _ => discovery(provider,source,"","")
+    }
+}
+
+priv fn discovery_fill(value: str,email: str) -> str {
+    let (local,domain)=pair(email,"@")
+    value.replace("%EMAILADDRESS%",email).replace("%EMAILLOCALPART%",local).replace("%EMAILDOMAIN%",lower(domain))
+}
+
+priv fn discovery_entry(server: DiscoveryServer,email: str) -> str {
+    if server.port==0 || server.port>65535 || server.security.is_empty() { return "" }
+    if !server.methods.is_empty() && !server.methods.contains("password-cleartext") && !server.methods.contains("plain") { return "" }
+    let host=lower(discovery_fill(server.host,email))
+    if !public_host(host) { return "" }
+    let username=if server.user.is_empty() { email.clone() } else { discovery_fill(server.user,email) }
+    if !header_safe(username) { return "" }
+    server_data(host,server.port,server.security,username)
+}
+
+priv fn auto_xml(text: str,email: str,source: str) -> str {
+    let scanner=xml.Scanner.new()
+    scanner.try_push(text) ?? return ""
+    scanner.finish()
+    let server=DiscoveryServer {}
+    let imap=""
+    let smtp=""
+    let stack:Vec<str> = []
+    let value=""
+    loop {
+        let step=scanner.next() ?? return ""
+        match step {
+            .Eof => break
+            .NeedMore => return ""
+            .Token(token) => {
+                let buf=scanner.buffer()
+                match token.kind {
+                    .StartTag => {
+                        let tag=std.text.from_utf8_lossy(token.local(buf))
+                        if stack.len()>100 { return "" }
+                        if tag=="incomingServer" || tag=="outgoingServer" {
+                            let attr=token.attr(buf,"type") ?? return ""
+                            server=DiscoveryServer { kind:lower(attr.value(buf)) }
+                        }
+                        stack.push(move tag)
+                        value=""
+                    }
+                    .EndTag => {
+                        let tag=stack.pop() ?? return ""
+                        if !token.named(buf,tag) { return "" }
+                        let content=value.trim()
+                        match tag {
+                            "incomingServer" | "outgoingServer" => {
+                                if server.kind=="imap" && imap.is_empty() { imap=discovery_entry(server,email) }
+                                if server.kind=="smtp" && smtp.is_empty() { smtp=discovery_entry(server,email) }
+                                server=DiscoveryServer {}
+                            }
+                            "hostname" => server.host=content.clone()
+                            "port" => server.port=number(content)
+                            "socketType" => server.security=match lower(content) { "ssl" => "implicit","starttls" => "starttls", _ => "" }
+                            "username" => server.user=content.clone()
+                            "authentication" => server.methods.push(lower(content))
+                            _ => ()
+                        }
+                        value=""
+                    }
+                    .Text => value.push(xml.decode(token.content(buf)))
+                    .Cdata => value.push(std.text.from_utf8_lossy(token.content(buf)))
+                    .Declaration => return ""
+                    _ => ()
+                }
+            }
+        }
+    }
+    if !stack.is_empty() || imap.is_empty() || smtp.is_empty() { return "" }
+    discovery("imap",source,imap,smtp)
+}
+
+priv fn mail_dns(host: str,service: bool) -> Vec<DiscoveryServer> needs { Platform } {
+    let bytes=std.bytes.Bytes.zeroed(65536)
+    let n=Platform.dns(host,if service { 1 } else { 0 },mut bytes.slice_mut(0,65536))
+    let raw=std.text.from_utf8_lossy(bytes.view_of()[0..n])
+    let rows:Vec<DiscoveryServer> = []
+    let score:u64=4294967296
+    for line in raw.split("\n") {
+        let parts=line.split(" ")
+        if parts.len()!=4 || !public_host(parts[3]) { continue }
+        let priority=number(parts[0])*65536+65535-number(parts[1])
+        let port=number(parts[2])
+        if service && port==0 { continue }
+        let server=DiscoveryServer { host:lower(parts[3]),port }
+        if priority<score {
+            score=priority
+            rows.insert(0,move server) ?? return []
+        } else { rows.push(move server) }
+    }
+    move rows
+}
+
+priv fn published_servers(url: str,email: str,source: str,until: i64) -> str needs { Platform } {
+    let remaining=until-Platform.seconds()
+    if remaining<=0 { return "" }
+    let client=Http { url:url.clone(),public_only:true,limit:262144,timeout_ms:std.num.min(remaining,4i64).to_u64()*1000 }
+    if client.text("") is .Ok(doc) { return auto_xml(doc,email,source) }
+    ""
+}
+
+priv fn discover_account(raw: str) -> Result<str,str> needs { Platform } {
+    let email=raw.trim()
+    let (_,host)=pair(email,"@")
+    let domain=lower(host)
+    if !mailbox_address(email) || !public_host(domain) { return .Err("Enter a full email address, such as you@example.com.") }
+    let known=domain_provider(domain)
+    if !known.is_empty() { return .Ok(known_servers(email,known,"known_domain")) }
+    let until=Platform.seconds()+12
+    let hosts=mail_dns(domain,false)
+    for record in hosts {
+        let provider=host_provider(record.host)
+        if !provider.is_empty() { return .Ok(known_servers(email,provider,"mail_server")) }
+    }
+    let directory="https://autoconfig.thunderbird.net/v1.1"
+    for url in ["https://autoconfig.$domain/mail/config-v1.1.xml","https://$domain/.well-known/autoconfig/mail/config-v1.1.xml","$directory/$domain"] {
+        let result=published_servers(url,email,if url.starts_with(directory) { "provider_database" } else { "domain" },until)
+        if !result.is_empty() { return .Ok(move result) }
+    }
+    if Platform.seconds()<until && mail_dns("_imaps._tcp.$domain",true).get_cloned(0) is .Some(imap) {
+        for service in ["submissions","submission"] {
+            if Platform.seconds()>=until { break }
+            if mail_dns("_${service}._tcp.$domain",true).get_cloned(0) is .Some(smtp) {
+                let mode=if service=="submissions" { "implicit" } else { "starttls" }
+                return .Ok(discovery("imap","domain",server_data(imap.host,imap.port,"implicit",email),server_data(smtp.host,smtp.port,mode,email)))
+            }
+        }
+    }
+    if !hosts.is_empty() {
+        let parent=base_domain(hosts[0].host)
+        if !parent.is_empty() && parent!=domain && public_host(parent) {
+            let result=published_servers("$directory/$parent",email,"provider_database",until)
+            if !result.is_empty() { return .Ok(move result) }
+        }
+    }
+    .Ok(discovery("unknown","not_found","",""))
+}
+
+test "mail discovery rejects unsafe transport and unsupported login methods" {
+    let doc=r#"<clientConfig><incomingServer type="imap"><hostname>localhost</hostname><port>143</port><socketType>plain</socketType></incomingServer><incomingServer type="imap"><hostname>mail.%EMAILDOMAIN%</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username></incomingServer><outgoingServer type="smtp"><hostname>smtp.example.test</hostname><port>587</port><socketType>STARTTLS</socketType><authentication>password-cleartext</authentication></outgoingServer></clientConfig>"#
+    let found=auto_xml(doc,"reader@example.test","domain")
+    assert found.contains("mail.example.test") && found.contains("\"username\":\"reader\"")
+    assert auto_xml(doc.replace("password-cleartext","oauth2"),"reader@example.test","domain").is_empty()
+    assert host_provider("notgoogle.com").is_empty()
+    assert host_provider("mx.mail.protection.outlook.com")=="outlook_work"
+    assert !public_host("127.0.0.1") && !public_host("smtp.local")
+}

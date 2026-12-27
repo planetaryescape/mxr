@@ -1,0 +1,60 @@
+namespace mxr
+
+priv fn todo_first_run(e:Engine,account:str) -> Result<str,str> needs { Platform } {
+    let complete=true
+    let scanned=0u64
+    let reached=""
+    for a in e.cfg.accounts {
+        if !account.is_empty() && a.id!=account { continue }
+        let row=e.db.one("SELECT json_object('n',scanned,'date',reached) FROM todo_runs WHERE account=? AND version=?",[a.id.clone(),ASK_POLICY])?
+        if row is .Some(data) {
+            let c=std.json.Cursor.new(data)
+            scanned+=numeric(c,"n",0)
+            let date=arg(c,"date")
+            if reached.is_empty() || !date.is_empty() && date<reached { reached=move date }
+        } else { complete=false }
+    }
+    let fields:Vec<str> = ["\"complete\":$complete","\"scanned\":$scanned"]
+    if !reached.is_empty() { fields.push(field("reached",reached)) }
+    .Ok(object(fields))
+}
+
+priv fn expired_label(kind:str,n:u64) -> str {
+    let label=match kind {
+        "bill"=>"old bill"
+        "payment_failed"=>"old payment problem"
+        "renewal"=>"past renewal"
+        "document"=>"past document renewal"
+        "rsvp"=>"past invite"
+        "verify"=>"expired link"
+        "sign"=>"old signing request"
+        "promise"=>"older promise"
+        _=>"past to-do"
+    }
+    if n==1 { label } else { "${label}s" }
+}
+
+priv fn get_catchup(e:Engine,account:str) -> Result<str,str> needs { Platform } {
+    let now=Platform.seconds()
+    let todos:Vec<str> = []
+    for id in catchup_ids(e.db,account)? { todos.push(todo_data(e.db,load_todo(e.db,id)?,now,true)?) }
+    let days=e.cfg.catchup_days
+    let groups:Vec<str> = []
+    let labels:Vec<str> = []
+    let sql="SELECT json_object('kind',json_extract(data,'$.kind'),'count',count(*)) FROM todos WHERE (?1='' OR account=?1) AND state='expired' AND json_extract(data,'$.expired_at_birth')=1 AND json_extract(data,'$.catchup')!='overflow' GROUP BY json_extract(data,'$.kind') ORDER BY count(*) DESC,json_extract(data,'$.kind')"
+    for row in e.db.query(sql,[account.clone()])? {
+        let c=std.json.Cursor.new(row)
+        let kind=arg(c,"kind")
+        let count=numeric(c,"count",0)
+        let label=expired_label(kind,count)
+        labels.push("$count $label")
+        groups.push(object([field("kind",kind),"\"count\":$count",field("label",label)]))
+    }
+    let span=if days==14 { "the last two weeks" } else { "the last $days days" }
+    let title=if todos.is_empty() { "Nothing to catch up on." } else { "Catch up: ${count_words(todos.len(),"thing","things")} from $span might still need you." }
+    let why="These are from before mxr sorted your mail, so they're shown once instead of all landing in Now. Keep what still needs you; let go of the rest."
+    let overflow=e.db.scalar("SELECT count(*) FROM todos WHERE (?1='' OR account=?1) AND state='expired' AND json_extract(data,'$.catchup')='overflow'",[account.clone()])?
+    let fields:Vec<str> = [field("title",title),field("why",why),"\"window_days\":$days","\"todos\":${array(todos)}","\"overflow_count\":$overflow","\"already_over\":${array(groups)}","\"first_run\":${todo_first_run(e,account)?}"]
+    if !labels.is_empty() { fields.push(field("already_over_line","Already over, so not shown: ${std.text.join(labels,", ")}.")) }
+    .Ok(payload("TodoCatchup","catchup",object(fields)))
+}

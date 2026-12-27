@@ -1,0 +1,172 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct StoryLink {
+    title:str
+    blurb:str
+    url:str
+    domain:str
+    tracked:bool
+    index:u64
+}
+
+@derive(std.Json)
+priv struct Story {
+    title:str
+    shape:str="notice"
+    standfirst:str=""
+    words:u64=0
+    paragraphs:Vec<ReadParagraph> = []
+    links:Vec<StoryLink> = []
+    teaser:Option<StoryLink> = .None
+}
+
+priv fn read_button(a:ReadAnchor) -> Result<bool,str> needs { Platform } {
+    let text=a.text.trim()
+    if text.is_empty() || text.starts_with("http") || matching(READ_BOILERPLATE_LINK,text)? || matching(READ_MASTHEAD,text)? || matching(READ_BOILERPLATE_HREF,a.href)? { return .Ok(true) }
+    if matching(r"[→↗›»>➔➜]$",text)? || (read_words(text)<=4 && matching(READ_CTA_VERB,text)?) { return .Ok(true) }
+    .Ok(!matching(r"[\p{Ll}\p{Lt}\p{Lm}\p{Lo}]",text)? && match_ranges(r"\p{Lu}",text,6)?.len()>=6)
+}
+
+priv fn read_remainder(text:str,part:str) -> str {
+    let pos=text.find(part) ?? return text.clone()
+    read_collapse("${text[0..pos]} ${text[pos+part.len()..text.len()]}")
+}
+
+priv fn story_body(w:ReadWalk,mut story:Story,subject:str) -> Result<u64,str> needs { Platform } {
+    let half=w.paragraphs.len()/2
+    let mid=if half==0 { 0u64 } else { half-1 }
+    let end=w.paragraphs.len()
+    for i in mid..w.paragraphs.len() { if matching(READ_FOOTER,w.paragraphs[i].text)? { end=i; break } }
+    let rest:Map<u64,str> = Map.new()
+    for a in w.anchors {
+        if a.paragraph>=end { continue }
+        if a.paragraph>=mid && (matching(READ_UNSUBSCRIBE_WORD,a.text)? || lower(a.href).contains("unsubscribe")) { end=a.paragraph; continue }
+        if !a.text.is_empty() && read_button(a)? {
+            let previous=rest.lookup(a.paragraph) ?? w.paragraphs[a.paragraph].text.clone()
+            rest.insert(a.paragraph,read_remainder(previous,a.text))
+        }
+    }
+    let original=std.text.lower(read_collapse(subject))
+    let title=std.text.lower(story.title)
+    for i in 0..end {
+        let p=w.paragraphs[i]
+        if p.text.is_empty() || matching(READ_MASTHEAD,p.text)? || matching(READ_DATE_ONLY,p.text)? { continue }
+        let folded=std.text.lower(p.text)
+        if folded==original || folded==title { continue }
+        if rest.lookup(i) is .Some(left) && read_words(left)==0 { continue }
+        story.paragraphs.push(p.clone())
+        story.words+=read_words(p.text)
+        if !story.standfirst.is_empty() || (p.kind!="text" && p.kind!="quote") { continue }
+        let text=p.text.clone()
+        if find_range(READ_GREETING_HEAD,text,0)? is .Some(at) {
+            let after=text[at.1..text.len()].clone()
+            if find_range(r"^(?:[^.!?]{0,40}[.!?]|[^.!?,:]{0,30}[,:])\s*",after,0)? is .Some(trim) {
+                text=capitalise(after[trim.1..after.len()].clone())
+            }
+        }
+        if read_words(text)>=12 && !matching(READ_URL,text)? { story.standfirst=read_clip(text,300)? }
+    }
+    .Ok(end)
+}
+
+priv fn same_story_words(input:str) -> Vec<str> {
+    let out:Vec<str> = []
+    for word in record_tokens(input) { if word.len()>2 { out.push(word.clone()) } }
+    move out
+}
+
+priv fn same_story(a:str,b:str) -> bool {
+    let left=same_story_words(a)
+    let right=same_story_words(b)
+    if left.is_empty() || right.is_empty() { return false }
+    let n=0u64
+    if left.len()<=right.len() {
+        for w in left { if right.contains(w) { n+=1 } }
+        return n*2>=left.len()
+    }
+    for w in right { if left.contains(w) { n+=1 } }
+    n*2>=right.len()
+}
+
+priv fn read_blurb(a:ReadAnchor,w:ReadWalk,end:u64,headlines:Set<u64>) -> Result<str,str> needs { Platform } {
+    let own=w.paragraphs[a.paragraph].text
+    let rest=substitute(r"^[\s\-–—:|·•()]+|[\s\-–—:|·•()]+$",read_remainder(own,a.text),"")?
+    if read_words(rest)>=6 { return read_clip(rest,240) }
+    let i=a.paragraph+1
+    if i>=end || headlines.contains(i) { return .Ok("") }
+    let next=w.paragraphs[i]
+    if (next.kind=="text" || next.kind=="quote") && read_words(next.text)>=6 && !matching(READ_MASTHEAD,next.text)? { return read_clip(next.text,240) }
+    .Ok("")
+}
+
+priv fn reading_link_title(a:ReadAnchor,p:ReadParagraph) -> bool {
+    let n=read_words(a.text)
+    if n<2 || n>30 || (n<3 && !a.heading) { return false }
+    let length=std.num.max(1u64,p.text.char_count())
+    let share=a.text.char_count()*100
+    if a.heading || share>=length*60 || (a.strong && share>=length*20) { return true }
+    if !p.text.starts_with(a.text) { return false }
+    let rest=p.text[a.text.len()..p.text.len()].clone()
+    let leads=rest.is_empty() || starts_any(rest.trim(),["—","–","-",":","|","·"])
+    leads && (a.strong || p.kind=="list_item" || share>=length*15)
+}
+
+priv fn story_link(a:ReadAnchor,blurb:str) -> Result<Option<StoryLink>,str> needs { Platform } {
+    let target=clean_reading_url(a.href) ?? return .Ok(.None)
+    let title=read_clip(substitute(READ_LIST_MARKER,a.text,"")?,160)?
+    .Ok(.Some(StoryLink {title:move title,blurb:blurb.clone(),url:target.url.clone(),domain:target.domain.clone(),tracked:target.tracked,index:target.index}))
+}
+
+priv fn build_story(w:ReadWalk,title:str,subject:str) -> Result<Story,str> needs { Platform } {
+    let story=Story {title:title.clone()}
+    let end=story_body(w,mut story,subject)?
+    let headlines:Set<u64> = Set.new()
+    for a in w.anchors {
+        if a.paragraph<end && (a.heading || a.text.char_count()*2>=w.paragraphs[a.paragraph].text.char_count()) { headlines.insert(a.paragraph) }
+    }
+    let seen:Set<str> = Set.new()
+    let titles:Set<str> = Set.new()
+    let used:Set<u64> = Set.new()
+    let more:Option<StoryLink> = .None
+    let read_more=false
+    let links:Vec<StoryLink> = []
+    for a in w.anchors {
+        if a.paragraph>=end { continue }
+        if matching(READ_MORE,a.text)? {
+            if !read_more && !matching(READ_BOILERPLATE_HREF,a.href)? { read_more=true; more=story_link(a,"")? }
+            continue
+        }
+        if read_button(a)? || !reading_link_title(a,w.paragraphs[a.paragraph]) { continue }
+        let item=story_link(a,read_blurb(a,w,end,headlines)?)? ?? continue
+        let key=std.text.lower(item.title)
+        if seen.contains(item.url) || titles.contains(key) { continue }
+        seen.insert(item.url.clone())
+        titles.insert(move key)
+        while used.contains(item.index) { item.index+=1 }
+        used.insert(item.index)
+        links.push(move item)
+    }
+    if links.len()>=3 && story.words/links.len()<=160 {
+        story.shape="digest"
+        story.links=move links
+    } else if story.words<=300 && (read_more || (links.len()==1 && same_story(links[0].title,title))) {
+        story.shape="teaser"
+        if more is .None && !links.is_empty() { more=.Some(links[0].clone()) }
+        if more is .Some(link) {
+            let item=link.clone()
+            if matching(READ_MORE,item.title)? { item.title=title.clone() }
+            story.teaser=.Some(move item)
+        }
+    } else if story.words>60 { story.shape="single" }
+    .Ok(move story)
+}
+
+priv fn extract_story(m:Envelope,mail:Mail) -> Result<Story,str> needs { Platform } {
+    let source=first_text([m.author.name.clone() ?? "",lower(m.author.email)])
+    let title=reading_headline(m.subject,source)?
+    let w=if !mail.html.trim().is_empty() { read_html_walk(mail.html)? }
+        else if !mail.plain.trim().is_empty() { read_text_walk(mail.plain)? }
+        else { ReadWalk {paragraphs:[ReadParagraph {kind:"text",text:read_collapse(m.snippet)}]} }
+    build_story(w,title,m.subject)
+}

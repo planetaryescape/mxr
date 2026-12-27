@@ -1,0 +1,38 @@
+namespace mxr
+
+priv fn tool_recovery(name:str,input:std.json.Cursor) -> Result<ToolStep,str> {
+    let owner=object(tool_parameters(input,"workspace_id recovery_generation",[]))
+    let confirm=opt(input,"confirm")
+    let more:Vec<str> = ["\"expected_workspace\":$owner","\"dry_run\":${!confirm}"]
+    if name=="recovery_activate" {
+        if confirm && !opt(input,"source_owner_stopped") { return .Err("confirmation requires source_owner_stopped=true after the prior owner is stopped") }
+        return tool_step("ActivateRecovery",input,"source_owner_stopped",more,owner,false)
+    }
+    tool_step("PrepareRecoveredDraft",input,"draft_id expected_revision",more,owner,false)
+}
+
+priv fn tool_archive(name:str,input:std.json.Cursor,prior:Vec<str>) -> Result<ToolStep,str> needs { std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random } {
+    if name=="archive_submit" && !opt(input,"confirm") { return .Err("User confirmation is required; preview the operation first") }
+    let root=archive_directory()?
+    if name=="archive_preview" {
+        if prior.is_empty() { return tool_before("GetArchiveWorkspace",input,"",[]) }
+        let workspace=std.json.decode<Owner>(field_json(std.json.Cursor.new(prior[0]),"workspace")) ?? return .Err("Invalid workspace")
+        if prior.len()==1 {
+            let identity=ArchiveId {operation_id:new_id()?,caller_id:archive_caller(root)?,workspace:workspace.clone()}
+            let change=object([field("mutation","Archive"),"\"message_ids\":${field_json(input,"message_ids")}"])
+            return tool_before("PreviewArchive",input,"",["\"identity\":${std.json.encode(identity)}","\"mutation\":$change"])
+        }
+        let op=std.json.decode<ArchiveOperation>(field_json(std.json.Cursor.new(prior[1]),"operation")) ?? return .Err("Invalid archive response")
+        if op.identity.workspace!=workspace || op.identity.caller_id!=archive_caller(root)? { return .Err("Archive response identity conflict") }
+        archive_retain(root,op)?
+        return tool_answer(prior[1])
+    }
+    let op=archive_record(root,arg(input,"operation_id"))?
+    let identity="\"identity\":${std.json.encode(op.identity)}"
+    if name=="archive_outcome" { return tool_rpc("GetArchiveOperation",input,"",[move identity]) }
+    archive_retain(root,op)?
+    let items:Vec<str> = []
+    for item in op.items { items.push(item.message_id.clone()) }
+    let change=object([field("mutation","Archive"),"\"message_ids\":${std.json.encode(items)}"])
+    tool_rpc("SubmitArchive",input,"",[move identity,field("review_id",op.review_id),"\"mutation\":$change"])
+}

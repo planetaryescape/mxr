@@ -1,0 +1,162 @@
+namespace mxr
+
+priv struct SchemaCharge {
+    start:u64
+    source:str
+    money:Option<Money> = .None
+    date:str=""
+    words:str=""
+}
+
+priv fn collect_charges(node:std.json.Cursor,mut items:Vec<SchemaCharge>,raw:str,offset:u64,depth:u64) -> Result<(),str> needs { Platform } {
+    if depth>64 { return .Err("JSON-LD nesting is too deep") }
+    let c=node
+    let kind=c.kind() ?? return .Err("Malformed JSON-LD")
+    if kind==.Array {
+        while (c.next_elem() ?? return .Err("Malformed JSON-LD array")) is .Some(it) { collect_charges(it,mut items,raw,offset,depth+1)? }
+    } else if kind==.Object {
+        let name=markup_tag(node,"@type")
+        let invoice=name=="Invoice" && markup_tag(node,"paymentStatus")!="PaymentComplete" && markup_tag(node,"paymentStatus")!="PaymentAutomaticallyApplied"
+        let order=name=="Order" && markup_tag(node,"orderStatus")=="OrderPaymentDue"
+        if invoice && markup_tag(node,"paymentStatus")=="PaymentDeclined" || name.ends_with("Reservation") && (markup_tag(node,"reservationStatus")=="ReservationPending" || markup_tag(node,"reservationStatus")=="ReservationHold") {
+            items.push(SchemaCharge {start:offset,source:""})
+        } else if invoice || order {
+            let keys:Vec<str> = if invoice { ["totalPaymentDue","minimumPaymentDue"] } else { ["totalPaymentDue","price","acceptedOffer"] }
+            let words=markup_text(node,["paymentDueDate","paymentDue"])
+            let money=markup_money(node,keys)?
+            items.push(SchemaCharge {start:offset,source:raw.clone(),money:move money,date:end_of_date(words),words:move words})
+        }
+        while (c.next_field() ?? return .Err("Malformed JSON-LD properties")) is .Some(it) { collect_charges(it.value,mut items,raw,offset,depth+1)? }
+    }
+    .Ok(())
+}
+
+priv fn one_charge(html:str) -> Result<Option<SchemaCharge>,str> needs { Platform } {
+    let result:Option<SchemaCharge> = .None
+    let pattern=r###"(?is)<script\b[^>]*\btype\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script\s*>"###
+    for (start,end) in match_ranges(pattern,html,html.len())? {
+        let script=html[start..end].clone()
+        let at=(script.find(">") ?? continue)+1
+        let last=script.find_from("</",at) ?? continue
+        let raw=script[at..last].clone()
+        let items:Vec<SchemaCharge> = []
+        if collect_charges(std.json.Cursor.new(raw.trim()),mut items,raw,start+at,0) is .Err { continue }
+        for charge in items {
+            if result is .Some { return .Ok(.None) }
+            result=.Some(charge.clone())
+        }
+    }
+    .Ok(move result)
+}
+
+priv fn charge_span(c:SchemaCharge,value:str) -> Option<AskSpan> {
+    if value.is_empty() { return .None }
+    let pos=c.source.find(value) ?? return .None
+    if (c.source.find_from(value,pos+value.len()) ?? c.source.len())<c.source.len() { return .None }
+    .Some(AskSpan {start:c.start+pos,end:c.start+pos+value.len()})
+}
+
+priv fn charge_unit(a:Asks) -> Option<u64> {
+    let candidate:Option<u64> = .None
+    for i in 0..a.units.len() {
+        let u=a.units[i]
+        if a.facts.zones[u.zone].kind!="authored" || u.document.kind!="bill" || u.document.required_fields_present { continue }
+        if u.document.status!="due" && u.document.status!="past_due" { continue }
+        if candidate is .Some { return .None }
+        candidate=.Some(i)
+    }
+    move candidate
+}
+
+priv fn complete_charge(mut a:Asks,input:AskInput,c:SchemaCharge,zone:u64) -> Result<(),str> needs { Platform } {
+    let idx=charge_unit(a) ?? return .Ok(())
+    let m=c.money ?? return .Ok(())
+    if m.minor<=0 || c.date.is_empty() { return .Ok(()) }
+    let span=charge_span(c,c.words) ?? return .Ok(())
+    let u=a.units[idx].clone()
+    let due=a.facts.dates.len()
+    for i in 0..a.facts.dates.len() {
+        let d=a.facts.dates[i]
+        if !ask_within(u.zone,u.span,d.zone,d.span) { continue }
+        if due!=a.facts.dates.len() || d.at!=c.date { return .Ok(()) }
+        due=i
+    }
+    let amount=a.facts.amounts.len()
+    for i in 0..a.facts.amounts.len() {
+        let v=a.facts.amounts[i]
+        if !ask_within(u.zone,u.span,v.zone,v.span) { continue }
+        if v.minor!=m.minor || v.currency!=m.currency { return .Ok(()) }
+        if amount==a.facts.amounts.len() { amount=i }
+    }
+    if amount==a.facts.amounts.len() {
+        let where=charge_span(c,m.text) ?? return .Ok(())
+        a.facts.amounts.push(AskAmount {zone,span:move where,minor:m.minor,currency:m.currency.clone()})
+    }
+    if due==a.facts.dates.len() { a.facts.dates.push(AskDeadline {zone,span:move span,at:c.date.clone(),checked:true}) }
+    let quote=ask_quote(a,u)
+    let prefix=a.facts.zones[u.zone].text[0..u.span.start].clone()
+    let (_,fields)=read_document(a.facts,u.zone,u.span,quote,input.human)?
+    u.document.required_fields_present=true
+    u.votes=ask_votes(input,a.facts,u.zone,quote,prefix,fields,u.document)?
+    for i in 0..u.votes.len() {
+        if u.votes[i].tags.action!="pay" { continue }
+        u.votes[i].tags.due=.Some(due)
+        u.votes[i].tags.amount=.Some(amount)
+        u.votes[i].rule="authenticated_schema_${u.votes[i].rule}"
+    }
+    u.tags=agreed_tags(u.votes)
+    u.answer=vote_answer(u.tags,input.replied)
+    let payable=u.answer=="asks_you"
+    a.units[idx]=move u
+    if payable {
+        for j in 0..a.units.len() {
+            let z=a.units[j].zone
+            if a.facts.zones[z].kind!="subject" || a.units[j].document.kind!="bill" { continue }
+            let referenced=false
+            for reference in a.facts.references { if reference.zone==z { referenced=true } }
+            if !referenced { a.units[j].answer="nothing" }
+        }
+    }
+    .Ok(())
+}
+
+priv fn include_ask_html(mut a:Asks,input:AskInput,mail:Mail,trusted:Vec<str>) -> Result<(),str> needs { Platform } {
+    if mail.html.is_empty() { return .Ok(()) }
+    let zone=a.facts.zones.len()
+    a.facts.zones.push(AskZone {kind:"unattributed",author:.Some(input.sender.clone()),text:mail.html.clone()})
+    a.html=object(["\"zone\":$zone","\"alignment\":null"])
+    let auth=aligned_sender(mail.headers,trusted,input.sender)? ?? return .Ok(())
+    let evidence=object([field("authserv_id",auth.receiver),field("method",auth.method),field("domain",auth.domain),"\"header_zone\":${a.facts.zones.len()}"])
+    a.facts.zones.push(AskZone {kind:"unattributed",text:auth.header.clone()})
+    a.html=object(["\"zone\":$zone","\"alignment\":$evidence"])
+    if one_charge(mail.html)? is .Some(c) { complete_charge(mut a,input,c,zone)? }
+    .Ok(())
+}
+
+priv fn charge_test(body:str,due:str,trust:bool,double:bool) -> Result<bool,str> needs { Platform } {
+    let input=AskInput {sender:"tax@camden.gov.uk",subject:"Council tax bill",body:body.clone(),sent:datetime_seconds("2026-03-10T12:00:00Z")?,role:"alone_to"}
+    let a=assess_requests(input,"test")?
+    let json=r###"<script type="application/ld+json">{"@type":"Invoice","totalPaymentDue":{"price":"142.00","priceCurrency":"GBP"},"paymentDueDate":"date"}</script>"###.replace("date",due)
+    let mail=Mail {html:if double { "$json$json" } else { json.clone() },headers:[Header {name:"Authentication-Results",value:"mx.google.com; dkim=pass header.d=camden.gov.uk"}]}
+    let services:Vec<str> = []
+    if trust { services.push("mx.google.com") }
+    include_ask_html(mut a,input,mail,services)?
+    for u in a.units {
+        if u.answer!="asks_you" { continue }
+        let t=u.tags ?? continue
+        if t.amount is .Some(i) && t.due is .Some(j) { return .Ok(a.facts.amounts[i].minor==14200 && a.facts.dates[j].at==end_of_date(due) && ask_quote(a,u)==body) }
+    }
+    .Ok(false)
+}
+
+test "only a matching authenticated invoice supplies missing fields on a single bill" {
+    provide { Platform } {
+        let text="Your council tax payment is due on 13 March 2026."
+        assert charge_test(text,"2026-03-13",true,false) is .Ok(true)
+        assert charge_test(text,"2026-03-13",false,false) is .Ok(false)
+        assert charge_test(text,"2026-03-14",true,false) is .Ok(false)
+        assert charge_test(text,"2026-03-13",true,true) is .Ok(false)
+        assert charge_test("Your council tax payment is due on 13 March 2026 or 15 March 2026.","2026-03-13",true,false) is .Ok(false)
+        assert charge_test("Your council tax payment of £172.00 is due.","2026-03-13",true,false) is .Ok(false)
+    }
+}

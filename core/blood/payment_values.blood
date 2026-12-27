@@ -1,0 +1,114 @@
+namespace mxr
+
+priv fn pay_chars(s:str,numeric:bool) -> str {
+    let out=""
+    for i in 0..s.len() {
+        let b=s.byte(i)
+        if std.text.is_ascii_digit(b) || !numeric && std.text.is_ascii_alpha(b) {
+            std.text.push_char(mut out,std.text.Char(b.to_u32()))
+        }
+    }
+    std.text.ascii_upper_str(out)
+}
+
+priv fn payment_iban(raw:str) -> Option<(str,str)> {
+    let code=pay_chars(raw,false)
+    if code.len()<15 || code.len()>34 { return .None }
+    let size=iban_length(code[0..2].clone())
+    if size!=0 && size!=code.len() { return .None }
+    for i in 0..2 {
+        if !std.text.is_ascii_upper(code.byte(i)) || !std.text.is_ascii_digit(code.byte(i+2)) { return .None }
+    }
+    let remainder=0u64
+    let display=""
+    for i in 0..code.len() {
+        let b=code.byte((i+4)%code.len()).to_u64()
+        remainder=if b<65 { (10*remainder+b-48)%97 } else { (100*remainder+b-55)%97 }
+        if i>0 && i%4==0 { display.push(" ") }
+        std.text.push_char(mut display,std.text.Char(code.byte(i).to_u32()))
+    }
+    if remainder!=1 { return .None }
+    .Some((move display,move code))
+}
+
+priv fn payment_routing(digits:str) -> bool {
+    if digits.len()!=9 || !decimal_digits(digits) { return false }
+    let sum=0u64
+    let weights:[u64;3]=[3,7,1]
+    for i in 0..9 { sum+=weights[i%3]*(digits.byte(i).to_u64()-48) }
+    sum%10==0
+}
+
+priv fn payment_total(currency:str,number:str) -> Option<(str,str)> {
+    let cur=match std.text.ascii_upper_str(currency.trim()) {
+        "R" | "ZAR"=>"ZAR"
+        "£" | "GBP"=>"GBP"
+        "€" | "EUR"=>"EUR"
+        r"$" | "USD"=>"USD"
+        "AUD"=>"AUD"
+        "CAD"=>"CAD"
+        "CHF"=>"CHF"
+        "NZD"=>"NZD"
+        _=>return .None
+    }
+    let raw=std.text.join(number.split_whitespace(),"")
+    let last=money_separator(raw)
+    let cleaned=if last<raw.len() && (!raw.contains(",") || !raw.contains(".")) && (raw.len()-last>3 || last+1==raw.len()) {
+        pay_chars(raw,true)
+    } else { raw.clone() }
+    let minor=money_minor(cleaned) ?? return .None
+    if minor<=0 { return .None }
+    .Some((format_money(minor,cur),"$cur:$minor"))
+}
+
+priv fn payment_account(line:str,raw:str) -> bool {
+    let bank=contains_any(line,["account number","account no","acc no","acct no","a/c","bank account","kontonummer"])
+    if !bank && contains_any(line,["vat","company reg","registration no","phone","tel:","fax","order #","tracking"]) { return false }
+    if raw.starts_with("00") && raw.len()>=11 { return false }
+    !contains_any(line,["tel","phone","call "]) || contains_any(line,["account","acc","a/c"])
+}
+
+priv fn pay_trim_end(s:str,punct:str) -> str {
+    let end=s.len()
+    while end>0 && s.byte(end-1)<128 && punct.contains(s[end-1..end].clone()) { end-=1 }
+    s[0..end].clone()
+}
+
+priv fn pay_value(raw:str,max:u64,reference:bool) -> Result<str,str> needs { Platform } {
+    let text=raw.trim()
+    if find_range(PAY_INLINE_STOP,text,0)? is .Some((start,_)) { text=text[0..start].clone() }
+    if reference {
+        for stop in [" when "," to "," before "," by "," for "," on "," so "," and "," in "," please"," ("] {
+            let pos=lower(text).find(stop) ?? continue
+            text=text[0..pos].clone()
+        }
+    }
+    let cut=if reference { "*_\"',;:." } else { "*_\"',;" }
+    let value=std.text.trim_matches(text.trim(),cut).trim()
+    let low=lower(value)
+    if !reference {
+        let keep=false
+        for suffix in ["inc.","ltd.","co.","pty.","corp.","llc.","llp.","b.v.","n.v.","s.a.","a.g."] {
+            if low.ends_with(suffix) { keep=true }
+        }
+        if !keep { value=pay_trim_end(value,".").trim() }
+    }
+    if value.len()<2 || value.len()>max { return .Ok("") }
+    if reference && (payment_ref_stopwords().contains(low) || pay_chars(value,false).is_empty() || value.split_whitespace().len()>4) { return .Ok("") }
+    .Ok(std.text.join(value.split_whitespace()," "))
+}
+
+priv fn pay_quote(text:str) -> str {
+    let collapsed=std.text.join(text.split_whitespace()," ")
+    if collapsed.char_count()<=220 { return move collapsed }
+    "${first_chars(collapsed,217)}..."
+}
+
+test "payment details check the full account and routing numbers and use exact minor units" {
+    assert payment_iban("GB82WEST12345698765432") is .Some((value,_)) && value=="GB82 WEST 1234 5698 7654 32"
+    assert payment_iban("GB82WEST12345698765433") is .None
+    assert payment_routing("021000021")
+    assert !payment_routing("021000022")
+    assert payment_total("EUR","10.249,08") is .Some((display,_)) && display=="€10,249.08"
+    assert payment_total("R","1 234,56") is .Some((rand,_)) && rand=="ZAR 1,234.56"
+}

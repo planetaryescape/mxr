@@ -1,0 +1,156 @@
+namespace mxr
+
+priv fn voice_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS user_voice(account TEXT PRIMARY KEY,profile TEXT NOT NULL,metrics TEXT NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS contact_styles(account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,style TEXT NOT NULL,metrics TEXT NOT NULL,theirs TEXT NOT NULL,drift TEXT,PRIMARY KEY(account,email))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS relationship_summaries(account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,summary TEXT NOT NULL,PRIMARY KEY(account,email))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS style_dirty(account TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS update_style_samples AFTER INSERT ON mail_catalog BEGIN INSERT INTO style_dirty SELECT account FROM messages WHERE id=new.id ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS remove_style_sample AFTER DELETE ON messages BEGIN INSERT INTO style_dirty VALUES(old.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS style_pending(account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,PRIMARY KEY(account,email))",[])
+}
+
+priv fn style_body(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    let body=db.one("SELECT coalesce(substr(nullif(json_extract(mail,'$.plain'),''),1,32768),substr(nullif(json_extract(mail,'$.html'),''),1,65536),json_extract(envelope,'$.snippet'),'') FROM messages WHERE id=?",[id.clone()])? ?? return .Err("Message is missing")
+    .Ok(read_letter(body,[],false)?.text)
+}
+
+priv fn rebuild_voice(db:Store,account:str,now:i64) -> Result<(),str> needs { Platform } {
+    let rows=db.query("SELECT json_array(id,ts) FROM mail_facts WHERE account=? AND outbound=1 AND list_id IS NULL ORDER BY ts DESC LIMIT 500",[account.clone()])?
+    if rows.len()<20 { return .Ok(()) }
+    let c=StyleCorpus {}
+    for raw in rows {
+        let pair=json_items(raw)?
+        let id=std.json.decode<str>(pair[0]) ?? return .Err("Invalid voice sample")
+        let date=std.num.parse_i64(pair[1]) ?? return .Err("Invalid voice sample date")
+        add_style(mut c,id,style_body(db,id)?,date,now)
+    }
+    let (style,hash)=style_average(c)?
+    if hash.is_empty() || db.one("SELECT json_extract(profile,'$.source_hash') FROM user_voice WHERE account=?",[account.clone()])? is .Some(old) && old==hash { return .Ok(()) }
+    let profile=object([field("account_id",account),"\"formality_score\":${style.formality_score}","\"avg_sentence_len\":${style.avg_sentence_len}","\"msg_count_used\":${c.rows.len()}","\"register_modes\":${style_modes(c.rows)}",field("computed_at",format_date(now,0)),field("source_hash",hash)])
+    db.exec("INSERT OR REPLACE INTO user_voice VALUES(?,?,?)",[account.clone(),move profile,std.json.encode(style)])
+}
+
+priv fn voice_request(db:Store,account:str,rebuild:bool) -> Result<str,str> needs { Platform } {
+    if rebuild { rebuild_voice(db,account,Platform.seconds())? }
+    let profile=db.one("SELECT profile FROM user_voice WHERE account=?",[account.clone()])? ?? "null"
+    .Ok(payload("UserVoice","profile",profile))
+}
+
+priv const CONTACT_MAIL:str="f.account=?1 AND (f.flags&48)=0 AND (f.sender=?2 COLLATE NOCASE OR EXISTS(SELECT 1 FROM json_each(f.recipients) WHERE json_extract(value,'$.email')=?2 COLLATE NOCASE))"
+priv const CONTACT_SAMPLE:str="SELECT id,ts,outbound,sender,list_id,subject,thread FROM mail_facts f WHERE $CONTACT_MAIL ORDER BY f.ts DESC LIMIT 100"
+
+priv fn rebuild_style(db:Store,account:str,email:str,now:i64,automatic:bool,dry:bool) -> Result<str,str> needs { Platform } {
+    let args:Vec<str> = [account.clone(),lower(email)]
+    let rows=db.query("SELECT json_object('id',id,'ts',ts,'out',outbound) FROM ($CONTACT_SAMPLE) WHERE list_id IS NULL AND (outbound=1 OR sender=?2 COLLATE NOCASE)",args)?
+    let prior=db.one("SELECT json_extract(style,'$.source_hash') FROM contact_styles WHERE account=? AND email=?",args)?
+    if rows.len()<6 { return .Ok(prior ?? "") }
+    let outbound=0u64
+    for raw in rows { outbound+=numeric(std.json.Cursor.new(raw),"out",0) }
+    if outbound<5 || outbound==rows.len() { return .Ok(prior ?? "") }
+    let yours=StyleCorpus {}
+    let theirs=StyleCorpus {}
+    for raw in rows {
+        let c=std.json.Cursor.new(raw)
+        let id=arg(c,"id")
+        let date=c.i64_or("ts",0) ?? 0
+        let text=style_body(db,id)?
+        if numeric(c,"out",0)==1 { add_style(mut yours,id,text,date,now) }
+        else { add_style(mut theirs,id,text,date,now) }
+    }
+    let (a,hash_a)=style_average(yours)?
+    let (b,hash_b)=style_average(theirs)?
+    let hash="$hash_a:$hash_b"
+    if dry || (prior is .Some(old) && old==hash) { return .Ok(hash) }
+    let style=object(["\"formality_score\":${a.formality_score}","\"formality_score_theirs\":${b.formality_score}","\"avg_sentence_len\":${a.avg_sentence_len}","\"avg_sentence_len_theirs\":${b.avg_sentence_len}","\"msg_count_used\":${yours.rows.len()}","\"msg_count_used_theirs\":${theirs.rows.len()}",field("computed_at",format_date(now,0)),field("source_hash",hash)])
+    let changes:Vec<str> = []
+    if automatic && prior is .Some {
+        style_change(mut changes,"your",yours.rows)
+        style_change(mut changes,"their",theirs.rows)
+    }
+    let drift=if changes.is_empty() { "" } else { object([field("detected_at",format_date(now,0)),field("reason",std.text.join(changes,"; "))]) }
+    db.exec("INSERT OR REPLACE INTO contact_styles VALUES(?,?,?,?,?,nullif(?,''))",[account.clone(),lower(email),move style,std.json.encode(a),std.json.encode(b),move drift])?
+    .Ok(hash)
+}
+
+priv fn relationship_profile(db:Store,account:str,email:str) -> Result<str,str> needs { Platform } {
+    let args:Vec<str> = [account.clone(),lower(email)]
+    let style=db.one("SELECT style FROM contact_styles WHERE account=? AND email=?",args)?
+    let summary=db.one("SELECT summary FROM relationship_summaries WHERE account=? AND email=?",args)?
+    let open:Vec<str> = []
+    for row in commitments(db,"account=?1 AND email=?2 AND status='open' ORDER BY extracted DESC,rowid DESC",args)? { open.push(commitment_data(row)) }
+    if open.is_empty() && style is .None && summary is .None { return .Ok("null") }
+    let fields:Vec<str> = [field("account_id",account),field("email",lower(email)),"\"open_commitments\":${array(open)}"]
+    if style is .Some(row) { fields.push("\"style\":$row") }
+    if summary is .Some(row) { fields.push("\"summary\":$row") }
+    if db.one("SELECT drift FROM contact_styles WHERE account=? AND email=? AND drift IS NOT NULL",args)? is .Some(row) { fields.push("\"drift\":$row") }
+    .Ok(object(fields))
+}
+
+priv const PROFILE_CONTACTS:str="SELECT f.account,lower(f.sender) AS email,f.ts,f.outbound FROM mail_facts f WHERE f.outbound=0 UNION ALL SELECT f.account,lower(json_extract(r.value,'$.email')),f.ts,f.outbound FROM mail_facts f JOIN json_each(f.recipients) r WHERE f.outbound=1"
+
+priv fn queue_styles(db:Store,a:Account) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR IGNORE INTO style_pending(account,email) SELECT ?1,'' WHERE (SELECT count(*) FROM (SELECT id FROM mail_facts WHERE account=?1 AND outbound=1 AND list_id IS NULL LIMIT 20))=20",[a.id.clone()])?
+    db.exec("INSERT OR IGNORE INTO style_pending(account,email) SELECT account,email FROM ($PROFILE_CONTACTS) WHERE account=? AND email IS NOT NULL AND email!='' GROUP BY account,email HAVING sum(outbound)>=5 AND count(*)>sum(outbound)",[a.id.clone()])?
+    db.exec("DELETE FROM style_dirty WHERE account=?",[a.id.clone()])
+}
+
+priv fn style_tick(mut e:Engine,work:std.sync.Channel<ModelTask>) -> Result<bool,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    if !e.cfg.relationships { return .Ok(false) }
+    for a in e.cfg.accounts {
+        if e.db.scalar("SELECT EXISTS(SELECT 1 FROM style_dirty WHERE account=?)",[a.id.clone()])?>0 {
+            e.db.exec("BEGIN IMMEDIATE",[])?
+            e.db.finish(queue_styles(e.db,a))?
+        }
+    }
+    let row=e.db.one("SELECT json_object('account',account,'email',email) FROM style_pending ORDER BY rowid LIMIT 1",[])? ?? return .Ok(false)
+    let c=std.json.Cursor.new(row)
+    let account=arg(c,"account")
+    let email=arg(c,"email")
+    if e.cfg.index(account) is .Ok(i) {
+        if email.is_empty() { rebuild_voice(e.db,account,Platform.seconds())? }
+        else if !owned_address(e.cfg.accounts[i],email) {
+            let hash=rebuild_style(e.db,account,email,Platform.seconds(),true,false)?
+            if !hash.is_empty() && !queue_relationship(mut e,work,account,email,hash)? { return .Ok(false) }
+        }
+    }
+    e.db.exec("DELETE FROM style_pending WHERE account=? AND email=?",[account,email])?
+    .Ok(true)
+}
+
+priv fn relationship_request(mut e:Engine,req:std.json.Cursor,cmd:str,account:str) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Random,std.sys.Clock,std.sys.Process } {
+    let now=Platform.seconds()
+    let plan=model_plan(e.cfg,"relationship_summary")
+    if cmd!="RebuildRelationshipProfiles" {
+        ensure_asks(mut e,account)?
+        let email=lower(arg(req,"email"))
+        if cmd=="RebuildRelationshipProfile" { let _=rebuild_relationship(mut e,account,email,now,plan,false)? }
+        return .Ok(payload("RelationshipProfile","profile",relationship_profile(e.db,account,email)?))
+    }
+    let days=numeric(req,"since_days",30)
+    if days>4294967295 || days>96000000 { return .Err("--since $days days is too long") }
+    if !plan.blocked.is_empty() { return .Err("relationship summaries can't use the configured model: ${plan.blocked}") }
+    let dry=opt(req,"dry_run")
+    let calls=0u64
+    let since=now-days.to_i64()*86400
+    let count=0u64
+    let errors=0u64
+    let accounts=e.cfg.accounts.clone()
+    for a in accounts {
+        if !account.is_empty() && a.id!=account { continue }
+        let emails=e.db.query("SELECT DISTINCT trim(email) FROM ($PROFILE_CONTACTS) WHERE account=?1 AND ts>=CAST(?2 AS INTEGER) AND trim(email)!='' ORDER BY 1",[a.id.clone(),"$since"])?
+        for email in emails {
+            if owned_address(a,email) { continue }
+            count+=1
+            if dry && !plan.primary.enabled { continue }
+            match rebuild_relationship(mut e,a.id,email,now,plan,dry) {
+                .Err(_)=>{ errors+=1 }
+                .Ok(run)=>{
+                    if run.sent { calls+=1 }
+                    if run.failed { errors+=1 }
+                }
+            }
+        }
+    }
+    .Ok(payload("RelationshipRebuild","summary",object(["\"contacts\":$count","\"model_calls\":$calls","\"errors\":$errors","\"dry_run\":$dry"])))
+}

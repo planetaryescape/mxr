@@ -1,0 +1,79 @@
+namespace mxr
+
+priv fn reading_status(db:Store,key:str) -> Result<str,str> needs { Platform } {
+    .Ok(db.one("SELECT json_object('later',s.later,'kept',s.kept,'opened',s.opened,'progress',s.progress,'finished',s.finished,'cached',a.error='') FROM (SELECT ? AS item) LEFT JOIN reading_state s USING(item) LEFT JOIN reading_articles a USING(item)",[key.clone()])? ?? "{}")
+}
+
+priv fn reading_links(db:Store,n:Newsletter) -> Result<str,str> needs { Platform } {
+    let entries:Vec<str> = []
+    for l in n.story.links {
+        let key="${n.mail.id}:${l.index}"
+        let raw=reading_status(db,key)?
+        let s=std.json.Cursor.new(raw)
+        let later=numeric(s,"later",0)>0
+        let saved=numeric(s,"cached",0)>0
+        let fields:Vec<str> = [field("item_key",key),field("title",l.title),field("url",l.url),field("domain",l.domain),"\"tracked\":${l.tracked}","\"on_later\":$later","\"article_cached\":$saved"]
+        if !l.blurb.is_empty() { fields.push(field("blurb",l.blurb)) }
+        entries.push(object(fields))
+    }
+    .Ok(array(entries))
+}
+
+priv fn reading_reason(db:Store,id:str) -> Result<str,str> needs { Platform } {
+    let raw=db.one("SELECT entry FROM assessments WHERE message=?",[id.clone()])? ?? ""
+    if raw.is_empty() { return .Ok("Here because: you put it on Later. Later never fades.") }
+    let c=std.json.Cursor.new(raw)
+    let home=arg(c,"home")
+    let also=child_json(c,"also")
+    let kind=if arg(also,"home")=="reading" { place_kind(raw,home,"reading")? } else { assessed_kind(c)? }
+    let k=std.json.Cursor.new(kind)
+    let who=if opt(k,"corrected") { "you" } else { "rule" }
+    .Ok("Here because: ${arg(k,"reason")} ($who).")
+}
+
+priv struct ReadingTime {
+    now:i64
+    wpm:u64
+    on_shelf:bool=false
+    lead:bool=false
+}
+
+priv fn reading_item(db:Store,n:Newsletter,src:Periodical,t:ReadingTime) -> Result<str,str> needs { Platform } {
+    let m=n.mail
+    let key="${m.id}:${n.index}"
+    let state=reading_status(db,key)?
+    let s=std.json.Cursor.new(state)
+    let later=numeric(s,"later",0).to_i64()
+    let saved=later>0
+    let cached=numeric(s,"cached",0)>0
+    let opened=numeric(s,"opened",0)>0
+    let done=numeric(s,"finished",0)>0
+    let stale=saved && t.now-later>2592000 && numeric(s,"kept",0)==0
+    let progress=s.f64_or("progress",0.0) ?? 0.0
+    let fields:Vec<str> = [field("item_key",key),field("account_id",m.account_id),field("message_id",m.id),field("thread_id",m.thread_id),
+        field("kind",if n.index==0 { "issue" } else { "link" }),field("shape",n.story.shape),field("title",n.title),field("source",source_label(m)),
+        field("sender_email",src.sender),"\"words\":${n.words}","\"minutes\":${reading_minutes(n.words,t.wpm)}","\"tracked\":${n.tracked}",
+        field("arrived_at",m.date),"\"lead\":${t.lead}","\"on_later\":$saved","\"still_want_it\":$stale","\"progress\":$progress",
+        "\"opened\":$opened","\"finished\":$done","\"article_cached\":$cached"]
+    if !n.standfirst.is_empty() { fields.push(field("standfirst",n.standfirst)) }
+    if !n.url.is_empty() { fields.push(field("url",n.url)); fields.push(field("domain",n.domain)) }
+    if !src.engagement.is_empty() { fields.push(field("engagement",src.engagement)) }
+    if !src.offer.is_empty() { fields.push(field("unsubscribe_offer",src.offer)) }
+    if n.index==0 && !n.story.links.is_empty() { fields.push("\"links\":${reading_links(db,n)?}") }
+    if db.one("SELECT at FROM filed_mail WHERE message=? AND released IS NULL",[m.id.clone()])? is .Some(at) {
+        fields.push(field("source_filed_at",format_date(number(at).to_i64(),0)))
+    }
+    let why=reading_reason(db,m.id)?
+    if saved {
+        fields.push(field("later_at",format_date(later,0)))
+        if t.on_shelf { why="On Later since ${format_date(local_time(later)?,13).replace("  "," ")}. Later never fades." }
+    } else {
+        let expires=datetime_seconds(m.date)?+src.window
+        let fade="Fades ${reading_day(expires,t.now,true)?} unless you keep it."
+        fields.push(field("expires_at",format_date(expires,0)))
+        fields.push(field("fades",fade))
+        why.push(" $fade")
+    }
+    fields.push(field("why",why))
+    .Ok(object(fields))
+}

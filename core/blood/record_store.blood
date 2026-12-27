@@ -1,0 +1,19 @@
+namespace mxr
+
+priv fn record_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY,account TEXT NOT NULL,dedup TEXT NOT NULL,kind TEXT NOT NULL,issuer TEXT NOT NULL,title TEXT NOT NULL,stamp INTEGER NOT NULL,origin TEXT NOT NULL,created INTEGER NOT NULL,dismissed INTEGER,UNIQUE(account,dedup))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS records_by_date ON records(account,dismissed,stamp DESC,id)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_values(record TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,field TEXT NOT NULL,value TEXT NOT NULL,source TEXT NOT NULL,checked INTEGER NOT NULL,evidence TEXT NOT NULL,message TEXT NOT NULL,changed INTEGER NOT NULL,PRIMARY KEY(record,field,source,message))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_messages(record TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,stage TEXT NOT NULL,filed_by TEXT NOT NULL,PRIMARY KEY(record,message))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS record_evidence ON record_messages(message)",[])?
+    record_index_schema(db)?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS active_record_messages AS SELECT rm.* FROM record_messages rm JOIN records r ON r.id=rm.record WHERE r.dismissed IS NULL",[])
+}
+
+priv fn dismiss_filed_record(db:Store,id:str) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE records SET dismissed=unixepoch() WHERE id=? AND dismissed IS NULL",[id.clone()])
+}
+
+priv fn record_kinds() -> Vec<str> {
+    ["receipt","order","booking","invoice","statement","ticket","contract","warranty","account"]
+}

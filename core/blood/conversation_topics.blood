@@ -1,0 +1,140 @@
+namespace mxr
+
+priv struct TalkTopic {
+    account:str
+    key:str
+    people:Vec<str>
+    thread:str
+    subject:str
+    state:str
+    last:i64
+    latest:str
+    reply:str
+    unread:bool
+    ids:Vec<str>
+    others:Vec<str> = []
+    turn:Option<DeskRow> = .None
+}
+
+priv fn topic_data(t:TalkTopic) -> str needs { Platform } {
+    let shape=if t.key.starts_with("group:") { "group" } else { "one_to_one" }
+    let fields:Vec<str> = [field("account_id",t.account),field("thread_id",t.thread),field("subject",t.subject),field("shape",shape),field("state",t.state),field("last_at",format_date(t.last,0)),"\"message_count\":${t.ids.len()}","\"message_ids\":${std.json.encode(t.ids)}",field("reply_to_message_id",t.reply)]
+    if !t.others.is_empty() { fields.push("\"with\":${std.json.encode(t.others)}") }
+    object(fields)
+}
+
+priv fn topic_rank(state:str) -> u64 {
+    match state { "your_turn" => 0, "waiting" => 1, "quiet" => 2, _ => 3 }
+}
+
+priv fn topic_order(a:TalkTopic,b:TalkTopic) -> std.Ordering {
+    if a.state!=b.state { return if topic_rank(a.state)<topic_rank(b.state) { .Less } else { .Greater } }
+    if a.last!=b.last { return if a.last>b.last { .Less } else { .Greater } }
+    std.text.cmp(a.thread,b.thread)
+}
+
+priv fn topic_band(topics:Vec<TalkTopic>,now:i64) -> str {
+    let band="quiet"
+    for t in topics {
+        if t.state=="your_turn" { return "your_turn" }
+        if t.state=="waiting" || (t.state!="done" && t.last>=now-604800) { band="recent" }
+    }
+    band
+}
+
+priv fn person_links(db:Store,account:str) -> Result<Map<str,str>,str> needs { Platform } {
+    let links:Map<str,str> = Map.new()
+    for item in db.query("SELECT json_object('email',email,'person',person) FROM people_links WHERE account=?",[account.clone()])? {
+        let row=std.json.Cursor.new(item)
+        links.insert(lower(arg(row,"email")),lower(arg(row,"person")))
+    }
+    .Ok(move links)
+}
+
+priv fn note_person(mut names:Map<str,(i64,str)>,links:Map<str,str>,a:Address,ts:i64) {
+    let name=a.name.clone() ?? return
+    if name.trim().is_empty() || name.contains("@") { return }
+    let email=lower(a.email)
+    let primary=links.lookup(email) ?? email.clone()
+    if names.lookup(primary) is .Some(old) && old.0>=ts { return }
+    names.insert(move primary,(ts,name.trim().clone()))
+}
+
+priv fn topic_from_thread(t:DeskThread,turn:Option<DeskRow>,now:i64,large:u64) -> Option<TalkTopic> {
+    let latest:Option<u64> = .None
+    let reply:Option<u64> = .None
+    let unread=false
+    let kept=false
+    let directed=false
+    let crowd=false
+    let copied=false
+    let addressed=false
+    let answered=false
+    let sent:i64=0
+    for i in 0..t.letters.len() {
+        let l=t.letters[i]
+        if l.out==0 && l.inbox!=0 && l.m.flags&1==0 { unread=true }
+        if l.m.flags&48!=0 { continue }
+        if l.m.to.len()+l.m.cc.len()>large { crowd=true }
+        if l.out!=0 { sent=std.num.max(sent,l.seq) }
+        else if personal_letter(l) {
+            if l.rule=="decision" { kept=true }
+            if l.recipient=="cc" || l.rule=="copied" { copied=true } else { addressed=true }
+            if l.answers.contains("they_asked_you") { directed=true }
+        }
+        if l.ts>now+86400 { continue }
+        if newer_letter(t,latest,l.seq) { latest=.Some(i) }
+        if l.out==0 && newer_letter(t,reply,l.seq) { reply=.Some(i) }
+    }
+    let n=latest ?? return .None
+    let l=t.letters[n]
+    let people=t.people.clone()
+    let key="group:${t.id}"
+    if turn is .Some(r) {
+        if !r.person.starts_with("group:") { key="person:${r.person}"; people=[r.person.clone()] }
+    } else {
+        if people.is_empty() { return .None }
+        answered=sent>0 && t.answered>sent
+        if !kept && !directed && ((sent==0 && copied && !addressed) || (crowd && !answered)) { return .None }
+        if people.len()==1 { key="person:${people[0]}" }
+    }
+    let state=if turn is .Some { "your_turn" } else if t.dismissed { "done" } else if l.out!=0 { "waiting" } else { "quiet" }
+    let subject=first_text([clean_subject(l.m.subject),"(no subject)"])
+    .Some(TalkTopic {account:l.m.account_id.clone(),key:move key,people:move people,thread:t.id.clone(),subject:move subject,state,last:l.ts,latest:l.m.id.clone(),reply:t.letters[reply ?? n].m.id.clone(),unread,ids:t.ids.clone(),turn:turn.clone()})
+}
+
+priv fn talk_turns(d:Desk) -> Vec<DeskRow> {
+    let rows=d.owed.clone()
+    for row in d.fresh { rows.push(row.clone()) }
+    for row in d.waiting { if row.back!=0 { rows.push(row.clone()) } }
+    move rows
+}
+
+priv struct Talk {
+    topics:Vec<TalkTopic> = []
+    names:Map<str,(i64,str)>
+    pins:Vec<str>
+}
+
+priv fn gather_talk(db:Store,a:Account,turns:Vec<DeskRow>,threads:Vec<str>,now:i64,large:u64) -> Result<Talk,str> needs { Platform } {
+    let links=person_links(db,a.id)?
+    let names:Map<str,(i64,str)> = Map.new()
+    let pins=db.query("SELECT DISTINCT coalesce(p.person,w.email) AS k FROM cadence_watch w LEFT JOIN people_links p ON p.account=w.account AND p.email=w.email WHERE w.account=? ORDER BY k",[a.id.clone()])?
+    let topics:Vec<TalkTopic> = []
+    let by_thread:Map<str,u64> = Map.new()
+    for i in 0..turns.len() { if turns[i].account==a.id { by_thread.insert(turns[i].thread.clone(),i) } }
+    for thread in desk_threads(db,a,std.json.encode(threads),now)? {
+        for l in thread.letters {
+            if l.out==0 { note_person(mut names,links,l.m.author,l.ts) }
+            else {
+                for address in l.m.to { note_person(mut names,links,address,l.ts) }
+                for address in l.m.cc { note_person(mut names,links,address,l.ts) }
+            }
+        }
+        let turn:Option<DeskRow> = .None
+        if by_thread.lookup(thread.id) is .Some(index) { turn=.Some(turns[index].clone()) }
+        if topic_from_thread(thread,turn,now,large) is .Some(t) { topics.push(t.clone()) }
+    }
+    topics.sort_by(topic_order)
+    .Ok(Talk { topics:move topics,names:move names,pins:move pins })
+}

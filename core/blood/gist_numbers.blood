@@ -1,0 +1,167 @@
+namespace mxr
+
+priv const GIST_MONEY:str=r"(?:US\$|CA\$|C\$|AU\$|A\$|NZ\$|R\$|\$|£|€|¥|₹|₩|₦|₽|₺|₪|฿|\b(?:USD|EUR|GBP|JPY|CNY|INR|ZAR|CAD|AUD|NZD|CHF|SEK|NOK|DKK|PLN|BRL|MXN|KRW|NGN|RUB|TRY|ILS|THB|AED|SGD|HKD)\b)"
+
+priv struct GistNumbers {
+    all:Set<str> = Set.new()
+    bare:Set<str> = Set.new()
+    priced:Set<str> = Set.new()
+    currencies:Set<str> = Set.new()
+}
+
+priv fn gist_money(symbol:str) -> str {
+    match symbol {
+        "US\u{24}" | "\u{24}"=>"USD"
+        "CA\u{24}" | "C\u{24}"=>"CAD"
+        "AU\u{24}" | "A\u{24}"=>"AUD"
+        "NZ\u{24}"=>"NZD"
+        "R\u{24}"=>"BRL"
+        "£"=>"GBP"
+        "€"=>"EUR"
+        "¥"=>"JPY"
+        "₹"=>"INR"
+        "₩"=>"KRW"
+        "₦"=>"NGN"
+        "₽"=>"RUB"
+        "₺"=>"TRY"
+        "₪"=>"ILS"
+        "฿"=>"THB"
+        _=>symbol.clone()
+    }
+}
+
+priv fn gist_spelled(word:str) -> str {
+    match word {
+        "two"=>"2"
+        "three"=>"3"
+        "four"=>"4"
+        "five"=>"5"
+        "six"=>"6"
+        "seven"=>"7"
+        "eight"=>"8"
+        "nine"=>"9"
+        "ten"=>"10"
+        "eleven"=>"11"
+        "twelve"=>"12"
+        "twenty"=>"20"
+        "thirty"=>"30"
+        "forty"=>"40"
+        "fifty"=>"50"
+        "sixty"=>"60"
+        "seventy"=>"70"
+        "eighty"=>"80"
+        "ninety"=>"90"
+        "hundred"=>"100"
+        "thousand"=>"1000"
+        "million"=>"1000000"
+        "billion"=>"1000000000"
+        _=>""
+    }
+}
+
+priv fn gist_decimal(integer:str,fraction:str) -> str {
+    let start=0u64
+    while start+1<integer.len() && integer.byte(start)==48 { start+=1 }
+    let tail=pay_trim_end(fraction,"0")
+    if tail.is_empty() { return integer[start..].clone() }
+    "${integer[start..]}.$tail"
+}
+
+priv fn like_grouped(parts:Vec<str>,marks:Vec<str>,count:u64) -> bool {
+    if parts[0].len()>3 || parts[0].is_empty() { return false }
+    for i in 1..count {
+        if parts[i].len()!=3 || marks[i-1]!=marks[0] { return false }
+    }
+    true
+}
+
+priv fn gist_readings(raw:str) -> Vec<Vec<str>> {
+    let parts:Vec<str> = []
+    let marks:Vec<str> = []
+    let from=0u64
+    for (at,c) in raw.char_indices() {
+        if std.text.is_ascii_digit(raw.byte(at)) { continue }
+        parts.push(raw[from..at].clone())
+        from=at+std.text.char_width(c)
+        marks.push(raw[at..from].clone())
+    }
+    parts.push(raw[from..].clone())
+    if marks.is_empty() { return [[gist_decimal(raw,"")]] }
+    if like_grouped(parts,marks,parts.len()) {
+        let combined=gist_decimal(std.text.join(parts,""),"")
+        if parts.len()==2 && marks[0]=="." { return [[move combined,gist_decimal(parts[0],parts[1])]] }
+        return [[move combined]]
+    }
+    let last=marks.len()
+    let point=marks[last-1]=="." || marks[last-1]==","
+    if point && last>1 && marks[last-1]!=marks[0] && like_grouped(parts,marks,last) {
+        let fraction=parts.pop() ?? return []
+        return [[gist_decimal(std.text.join(parts,""),fraction)]]
+    }
+    if point && last==1 { return [[gist_decimal(parts[0],parts[1])]] }
+    let readings:Vec<Vec<str>> = []
+    for item in parts { readings.push([gist_decimal(item,"")]) }
+    readings
+}
+
+priv fn gist_figures(text:str) -> Result<Vec<Vec<str>>,str> needs { Platform } {
+    let space=r"[ \t\x{a0}\x{202f}]?"
+    let digits=r"[0-9]+(?:[.,'’\x{a0}\x{202f}][0-9]+)*"
+    all_captures("($GIST_MONEY)?$space($digits)(?:$space($GIST_MONEY))?",text,text.len())
+}
+
+priv fn gist_source_numbers(text:str) -> Result<GistNumbers,str> needs { Platform } {
+    let source=GistNumbers {}
+    for item in gist_figures(text)? {
+        let currency=gist_money(first_text([item[1].clone(),item[3].clone()]))
+        for options in gist_readings(item[2]) {
+            for value in options {
+                if currency.is_empty() { source.bare.insert(value.clone()) }
+                else { source.priced.insert("$value:$currency") }
+                source.all.insert(value.clone())
+            }
+        }
+    }
+    for (start,end) in match_ranges(r"\p{L}+",text,text.len())? {
+        let value=gist_spelled(lower(text[start..end].clone()))
+        if !value.is_empty() { source.all.insert(move value) }
+    }
+    for (start,end) in match_ranges(GIST_MONEY,text,text.len())? { source.currencies.insert(gist_money(text[start..end].clone())) }
+    if text.contains("\u{24}") { source.currencies.insert("USD") }
+    if text.contains("CA\u{24}") { source.currencies.insert("AUD") }
+    .Ok(move source)
+}
+
+priv fn gist_verified(source:GistNumbers,claim:str) -> Result<bool,str> needs { Platform } {
+    if matching(r"(?![0-9])\p{N}",claim)? { return .Ok(false) }
+    for item in gist_figures(claim)? {
+        let currency=gist_money(first_text([item[1].clone(),item[3].clone()]))
+        for options in gist_readings(item[2]) {
+            let verified=false
+            for value in options {
+                if currency.is_empty() { verified=source.all.contains(value) }
+                else { verified=source.priced.contains("$value:$currency") || (source.bare.contains(value) && source.currencies.contains(currency)) }
+                if verified { break }
+            }
+            if !verified { return .Ok(false) }
+        }
+    }
+    for (start,end) in match_ranges(r"\p{L}+",claim,claim.len())? {
+        let value=gist_spelled(lower(claim[start..end].clone()))
+        if !value.is_empty() && !source.all.contains(value) { return .Ok(false) }
+    }
+    .Ok(true)
+}
+
+test "a figure in a thread gist has to be in the mail in the same currency" {
+    provide { Platform } {
+        let source=gist_source_numbers("EUR 1.234,50, two tickets at £19 each. Total 38.")
+        assert source is .Ok
+        if source is .Ok(numbers) {
+            assert gist_verified(numbers,"2 at £19 and €1234.5") is .Ok(true)
+            assert gist_verified(numbers,"£1234.50") is .Ok(false)
+            assert gist_verified(numbers,"three tickets") is .Ok(false)
+            assert gist_verified(numbers,"£38") is .Ok(true)
+        }
+    }
+}

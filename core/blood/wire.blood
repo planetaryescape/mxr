@@ -1,0 +1,103 @@
+namespace mxr
+
+priv fn optional_string(value: str) -> str {
+    if value.is_empty() { return "null" }
+    quote(value)
+}
+
+priv fn wire_flags(bits: u32) -> str {
+    let out: Vec<str> = []
+    for (mask,name) in [(1u32,"READ"),(2u32,"STARRED"),(4u32,"DRAFT"),(8u32,"SENT"),(16u32,"TRASH"),(32u32,"SPAM"),(64u32,"ARCHIVED"),(128u32,"ANSWERED")] {
+        if (bits & mask) != 0 { out.push(name.clone()) }
+    }
+    std.text.join(out," | ")
+}
+
+priv fn stored_labels(m:Envelope) -> Vec<str> {
+    if m.source_kind!="fake" { return m.label_provider_ids.clone() }
+    let labels:Vec<str> = []
+    for label in m.label_provider_ids {
+        if label!="UNREAD" { labels.push(label.clone()) }
+    }
+    move labels
+}
+
+priv fn wire_envelope(m: Envelope) -> str {
+    object([
+        field("id",m.id),field("account_id",m.account_id),field("provider_id",m.provider_id),field("thread_id",m.thread_id),
+        "\"message_id_header\":${optional_string(m.message_id_header)}","\"in_reply_to\":${optional_string(m.in_reply_to)}",
+        "\"references\":${std.json.encode(m.references)}","\"from\":${std.json.encode(m.author)}",
+        "\"to\":${std.json.encode(m.to)}","\"cc\":${std.json.encode(m.cc)}","\"bcc\":${std.json.encode(m.bcc)}",
+        field("subject",m.subject),field("date",m.date),field("flags",wire_flags(m.flags)),field("snippet",m.snippet),
+        "\"has_attachments\":${m.has_attachments}","\"size_bytes\":${m.size_bytes}","\"unsubscribe\":${m.unsubscribe.json()}",
+        "\"link_count\":${m.link_count}","\"body_word_count\":${m.body_word_count}",
+        "\"label_provider_ids\":${std.json.encode(stored_labels(m))}","\"keywords\":${std.json.encode(m.keywords)}"
+    ])
+}
+
+priv fn wire_envelopes(items: Vec<Envelope>) -> str {
+    let rows: Vec<str> = []
+    for m in items { rows.push(wire_envelope(m)) }
+    array(rows)
+}
+
+priv fn wire_metadata(mail: Mail,generated:bool) -> str needs { Platform } {
+    let results: Vec<str> = []
+    let languages: Vec<str> = []
+    for h in mail.headers {
+        if lower(h.name) == "received" { break }
+        if lower(h.name) == "authentication-results" { results.push(h.value.clone()) }
+    }
+    for entry in header(mail.headers,"content-language").split(",") {
+        if !entry.trim().is_empty() { languages.push(entry.trim()) }
+    }
+    let list = header(mail.headers,"list-id")
+    let reply = address_list(header(mail.headers,"reply-to"))
+    let headers: Vec<str> = []
+    if !generated { for item in mail.headers { headers.push("${item.name}: ${clean(item.value)}") } }
+    let raw_headers = std.text.join(headers,"\r\n")
+    object([
+        "\"list_id\":${optional_string(list)}","\"auth_results\":${std.json.encode(results)}",
+        "\"content_language\":${std.json.encode(languages)}","\"calendar\":${wire_calendar(mail)}",
+        "\"text_plain_format\":null","\"text_plain_source\":null","\"text_html_source\":null",
+        "\"raw_headers\":${optional_string(raw_headers)}","\"reply_to\":${std.json.encode(reply)}"
+    ])
+}
+
+priv fn endpoint_summary(ep: Endpoint) -> str {
+    if ep.kind == "none" { return "null" }
+    let fields: Vec<str> = [field("type",ep.kind)]
+    if ep.kind == "jmap" && !ep.url.is_empty() {
+        fields.push(field("session_url",ep.url))
+        fields.push("\"bearer_token_ref\":${optional_string(ep.bearer_ref)}")
+    }
+    if ep.kind=="imap" { fields.push("\"max_connections\":${ep.max_connections}") }
+    if ep.kind=="gmail" && !ep.client_id.is_empty() {
+        fields.push(field("credential_source",ep.client_source))
+        fields.push(field("client_id",ep.client_id))
+        fields.push(field("token_ref",ep.token_ref))
+    }
+    if ep.kind=="outlook_personal" || ep.kind=="outlook_work" {
+        fields.push("\"client_id\":${optional_string(ep.client_id)}")
+        fields.push(field("token_ref",ep.token_ref))
+    }
+    if ep.kind == "pop3" || ep.kind == "imap" || ep.kind == "smtp" {
+        fields.push(field("host",ep.host))
+        fields.push("\"port\":${ep.port}")
+        fields.push(field("tls_mode",ep.tls))
+        fields.push("\"use_tls\":${ep.tls != "none"}")
+        if !ep.pin.is_empty() { fields.push(field("tls_cert_sha256",ep.pin)) }
+        if ep.kind == "pop3" { fields.push("\"leave_on_server\":${ep.leave_on_server}") }
+    }
+    if !ep.host.is_empty() || !ep.url.is_empty() {
+        fields.push(field("username",ep.username))
+        fields.push(field("password_ref",ep.secret_ref))
+        fields.push("\"auth_required\":${ep.auth}")
+    }
+    object(fields)
+}
+
+test "IPC flags match the ordered Rust bitflags text" {
+    assert wire_flags(131) == "READ | STARRED | ANSWERED"
+    assert wire_flags(0) == ""
+}

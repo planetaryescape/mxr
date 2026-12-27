@@ -1,0 +1,73 @@
+namespace mxr
+
+priv const RECORD_TOTAL_WEAK:str=r"(?i)\b(total|amount|price|cost|fare|charge)\b"
+
+priv fn record_reference_labels(kind:str) -> Vec<str> {
+    match kind {
+        "order" | "receipt"=>["order","receipt","transaction","document","confirmation"]
+        "booking" | "ticket"=>["booking","confirmation","reservation","pnr","itinerary","ticket","reference","ref"]
+        "invoice"=>["invoice","reference","ref","account"]
+        "statement" | "account"=>["account","customer","policy","reference","ref"]
+        _=>["reference","ref","policy","order","account"]
+    }
+}
+
+priv fn record_reference(text:str,kind:str) -> Result<(str,str,bool),str> needs { Platform } {
+    let labels=record_reference_labels(kind)
+    let best=labels.len()+1
+    let found=""
+    let evidence=""
+    let account=false
+    let cursor=0u64
+    let skip:Vec<str> = ["NUMBER","DETAILS","STATUS","CONFIRMED","SUMMARY","UPDATE","HTTPS","HTTP"]
+    while cursor<text.len() {
+        let (start,end)=find_range(RECORD_REFERENCE_PREFIX,text,cursor)? ?? break
+        cursor=start+std.text.scalar_len(text.byte(start))
+        let rest=text[end..ceil_byte(text,end+4096)].clone()
+        let code=captures(r"^(?:[A-Z0-9][a-zA-Z0-9/-]+\b|[A-Z0-9]{5,8}\b)",rest,0)?
+        if code.is_empty() { continue }
+        let value=code[0].clone()
+        if !matching(r"[0-9]",value)? && !matching(r"^[A-Z]{5,8}$",value)? { continue }
+        cursor=end+value.len()
+        while !value.is_empty() && (value.ends_with("-") || value.ends_with("/")) { value=value[0..value.len()-1].clone() }
+        if value.is_empty() || skip.contains(std.text.upper(value)) { continue }
+        let prefix=captures(r"^[A-Za-z]+",text[start..end].clone(),0)?
+        let label=lower(prefix.get_cloned(0) ?? "")
+        let rank=labels.len()
+        for i in 0..labels.len() { if labels[i]==label { rank=i; break } }
+        if rank>=best { continue }
+        best=rank
+        found=move value
+        evidence=text[start..cursor].trim().clone()
+        account=label=="account" || label=="customer" || label=="policy" || label=="membership"
+        if rank==0 { break }
+    }
+    .Ok((move found,move evidence,account))
+}
+
+priv fn record_total(text:str) -> Result<Option<Money>,str> needs { Platform } {
+    let best=0u64
+    let result:Option<Money> = .None
+    let differs=false
+    for amount in money_matches(text)? {
+        let start=amount.start
+        let from=if start>48 { text.floor_char_boundary(start-48) } else { 0u64 }
+        let section=text[from..start].clone()
+        let index=section.rfind("\n") ?? section.len()
+        let offset=if index<section.len() { index+1 } else { 0u64 }
+        let before=section[offset..section.len()].clone()
+        if matching(RECORD_NOT_TOTAL,before)? { continue }
+        let rank=if matching(RECORD_TOTAL_STRONG,before)? { 3u64 } else if matching(RECORD_TOTAL_WEAK,before)? { 2u64 } else { 1u64 }
+        if rank<best { continue }
+        if best==rank && result is .Some(previous) {
+            if amount.minor!=previous.minor || amount.currency!=previous.currency { differs=true }
+            if amount.minor<previous.minor { continue }
+        } else { differs=false }
+        best=rank
+        let picked=amount.clone()
+        picked.checked=false
+        result=.Some(move picked)
+    }
+    if best==1 && differs { return .Ok(.None) }
+    .Ok(move result)
+}

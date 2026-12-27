@@ -1,0 +1,146 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct DeliveryItem {
+    name:str
+    quantity:Option<i64> = .None
+}
+
+priv struct DeliverySchema {
+    present:bool=false
+    delivery:bool=false
+    stage:str=""
+    carrier:str=""
+    number:str=""
+    url:str=""
+    order:str=""
+    merchant:str=""
+    eta_from:str=""
+    eta_until:str=""
+    items:Vec<DeliveryItem> = []
+}
+
+priv struct ShipmentData {
+    delivery:bool=false
+    order:bool=false
+    values:Map<str,str> = Map.new()
+    items:Vec<DeliveryItem> = []
+}
+
+priv fn schema_status(value:str) -> str {
+    let parts=value.split("/")
+    if parts.is_empty() { return "" }
+    match parts[parts.len()-1] {
+        "OrderProcessing" | "OrderPaymentDue"=>"ordered"
+        "OrderInTransit"=>"in_transit"
+        "OrderPickupAvailable"=>"available_for_pickup"
+        "OrderDelivered"=>"delivered"
+        "OrderProblem"=>"exception"
+        "OrderReturned"=>"returned"
+        "OrderCancelled"=>"cancelled"
+        _=>""
+    }
+}
+
+priv fn end_of_date(value:str) -> str needs { Platform } {
+    if value.len()==10 {
+        let day=std.time.parse_date(value) ?? return ""
+        return arrival_local(std.time.days_from_civil(day),86399)
+    }
+    let time=std.time.parse_rfc3339(value) ?? return ""
+    format_date(time.ns/1000000000,0)
+}
+
+priv fn schema_text(c:std.json.Cursor) -> str {
+    let kind=c.kind() ?? return ""
+    if kind==.Str { return c.as_str() ?? "" }
+    if kind==.Number { return std.text.from_utf8_lossy(c.raw() ?? return "") }
+    ""
+}
+
+priv fn collect_schema(mut data:ShipmentData,node:std.json.Cursor,depth:u64,item:bool) -> Result<str,str> {
+    if depth>64 { return .Err("Schema nesting is too deep") }
+    let cursor=node
+    let title=arg(node,"name")
+    let kind=cursor.kind() ?? return .Err("Invalid JSON-LD")
+    if kind==.Array {
+        while (cursor.next_elem() ?? return .Err("Invalid item list")) is .Some(child) {
+            let nested=collect_schema(mut data,child,depth+1,item)?
+            if title.is_empty() { title=move nested }
+        }
+    }
+    if kind!=.Object { return .Ok(move title) }
+    let names:Vec<str> = ["carrier","provider","merchant","seller"]
+    let fields:Vec<str> = ["orderStatus","deliveryStatus","trackingNumber","trackingUrl","url","orderNumber","confirmationNumber","expectedArrivalFrom","expectedArrivalUntil"]
+    while (cursor.next_field() ?? return .Err("Invalid JSON-LD fields")) is .Some(part) {
+        let key=part.key_str() ?? return .Err("Invalid JSON-LD key")
+        if key=="@type" {
+            let raw=field_json(node,key)
+            let types:Vec<str> = if raw.starts_with("[") { std.json.decode<Vec<str>>(raw) ?? [] } else { [schema_text(part.value)] }
+            for t in types {
+                if t.ends_with("ParcelDelivery") { data.delivery=true }
+                if t.ends_with("Order") { data.order=true }
+            }
+        }
+        if data.values.contains(key) { continue }
+        let value=""
+        if names.contains(key) { value=part.value.as_str() ?? arg(part.value,"name") }
+        if fields.contains(key) { value=schema_text(part.value) }
+        if !value.trim().is_empty() { data.values.insert(key.clone(),move value) }
+    }
+    cursor=node
+    while (cursor.next_field() ?? return .Err("Invalid linked order")) is .Some(part) {
+        let is_item=part.key_eq("itemShipped") || part.key_eq("orderedItem")
+        let nested=collect_schema(mut data,part.value,depth+1,is_item)?
+        if title.is_empty() { title=move nested }
+    }
+    if item && !title.trim().is_empty() {
+        let duplicate=false
+        for entry in data.items { if entry.name==title { duplicate=true; break } }
+        if !duplicate {
+            let quantity=node.opt_i64("orderQuantity") ?? .None
+            if quantity is .None { quantity=node.opt_i64("quantity") ?? .None }
+            data.items.push(DeliveryItem {name:title.clone(),quantity})
+        }
+    }
+    .Ok(move title)
+}
+
+priv fn schema_value(data:ShipmentData,key:str,alternate:str) -> str {
+    data.values.lookup(key) ?? data.values.lookup(alternate) ?? ""
+}
+
+priv fn delivery_schema(html:str) -> Result<DeliverySchema,str> needs { Platform } {
+    let result=DeliverySchema {}
+    let pattern=r###"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"###
+    for (a,b) in match_ranges(pattern,html,128)? {
+        let found=captures(pattern,html[a..b].clone(),0)?
+        if found.is_empty() { continue }
+        let data=ShipmentData {}
+        let raw=found[1].trim()
+        let cursor=std.json.Cursor.new(raw)
+        cursor.skip_value() ?? continue
+        if !cursor.at_end() { continue }
+        if collect_schema(mut data,std.json.Cursor.new(raw),0,false) is .Err { continue }
+        if !data.order && !data.delivery { continue }
+        let next=DeliverySchema {
+            present:true,delivery:data.delivery,stage:schema_status(schema_value(data,"orderStatus","deliveryStatus")),
+            carrier:carrier_code(schema_value(data,"carrier","provider")),number:schema_value(data,"trackingNumber",""),
+            url:schema_value(data,"trackingUrl","url"),order:schema_value(data,"orderNumber","confirmationNumber"),
+            merchant:schema_value(data,"merchant","seller"),
+            eta_from:end_of_date(schema_value(data,"expectedArrivalFrom","")),eta_until:end_of_date(schema_value(data,"expectedArrivalUntil","")),
+            items:data.items.clone()
+        }
+        if next.number.is_empty() && next.stage.is_empty() && next.order.is_empty() && next.eta_from.is_empty() && next.eta_until.is_empty() { continue }
+        if next.delivery { return .Ok(move next) }
+        if !result.present { result=move next }
+    }
+    .Ok(move result)
+}
+
+test "A named shipment takes precedence over an order in embedded structured mail" {
+    provide { Platform } {
+        let found=delivery_schema(r###"<script type="application/ld+json">{"@type":"Order","orderNumber":"first"}</script><script type="application/ld+json">{"@type":["https://schema.org/ParcelDelivery"],"trackingNumber":"AB123456785GB","provider":{"name":"Royal Mail"},"itemShipped":[{"name":"Blue cup","quantity":2},{"name":"Plate"}],"expectedArrivalUntil":"2026-04-02"}</script>"###)
+        assert found is .Ok(v) && v.delivery && v.carrier=="royal_mail" && v.items.len()==2 && v.items[0].quantity==.Some(2) && v.eta_until==arrival_local(20545,86399)
+    }
+}

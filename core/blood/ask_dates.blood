@@ -1,0 +1,150 @@
+namespace mxr
+
+priv const DUE_TRIGGER:str=r"due|pay(?:ment)?\s+by|payable\s+by|no\s+later\s+than|deadline|on\s+or\s+before|by|before|until|expires|renew\s+by"
+
+@derive(std.Json,Eq)
+priv struct AskSpan {
+    start:u64
+    end:u64
+}
+
+priv struct AskDate {
+    span:AskSpan
+    at:i64
+    checked:bool
+}
+
+priv fn ceil_byte(text:str,start:u64) -> u64 {
+    let pos=std.num.min(text.len(),start)
+    while pos<text.len() && !text.is_char_boundary(pos) { pos+=1 }
+    pos
+}
+
+priv fn numeric_due(parts:Vec<str>,us:bool,sent:i64) -> Option<(i64,bool)> {
+    let a=std.num.parse_i64(parts[1]) ?? return .None
+    let b=std.num.parse_i64(parts[2]) ?? return .None
+    let y=std.num.parse_i64(parts[3]) ?? return .None
+    let uk_day=dated_arrival(y,b,a,sent)
+    let us_day=dated_arrival(y,a,b,sent)
+    if uk_day is .Some(uk) {
+        if us_day is .Some(american) { return .Some((if us { american } else { uk },uk==american)) }
+        return .Some((uk,true))
+    }
+    .Some((us_day ?? return .None,true))
+}
+
+priv fn named_due(word:str,day:i64,past:bool) -> Option<(i64,bool)> {
+    if word=="today" { return .Some((day,true)) }
+    if word=="tomorrow" { return .Some((day+1,true)) }
+    let weekday=arrival_weekday(word)
+    if weekday>=0 { return .Some((day+1+(weekday-day_of_week(day)+6)%7,true)) }
+    let m= -1i64
+    let d= -1i64
+    let y= -1i64
+    for w in arrival_tokens(word) {
+        if w=="of" { continue }
+        if arrival_month(w)>0 { m=arrival_month(w); continue }
+        if w.len()==4 && decimal_digits(w) { y=std.num.parse_i64(w) ?? return .None }
+        else { d=arrival_number(w) ?? return .None }
+    }
+    if y>=0 { return .Some((dated_arrival(y,m,d,day) ?? return .None,true)) }
+    let year=std.time.civil_from_days(day).year.to_i64()
+    let candidate=dated_arrival(year,m,d,day) ?? return .None
+    if past && candidate>day { candidate=dated_arrival(year-1,m,d,day) ?? return .None }
+    else if !past && candidate<day { candidate=dated_arrival(year+1,m,d,day) ?? return .None }
+    .Some((candidate,false))
+}
+
+priv fn due_day(date:str,sent:i64,past:bool,us:bool) -> Result<Option<(i64,bool)>,str> needs { Platform } {
+    let parts=captures(DUE_NUMERIC,date,0)?
+    if !parts.is_empty() { return .Ok(numeric_due(parts,us,sent)) }
+    if matching(DUE_ISO,date)? {
+        let parsed=std.time.parse_date(date) ?? return .Ok(.None)
+        return .Ok(.Some((std.time.days_from_civil(parsed),true)))
+    }
+    let word=substitute(DUE_WEEK,lower(date),"")?
+    .Ok(named_due(word,sent,past))
+}
+
+priv fn due_dates(text:str,trigger:str,anchor:i64,us:bool) -> Result<Vec<AskDate>,str> needs { Platform } {
+    let pattern=std.text.join([r"(?i)(?aW:\b)(?:",trigger.clone(),r")(?:\s*(?:on|is|date|by|:|-))*\s*"],"")
+    let dates:Vec<AskDate> = []
+    let cursor=0u64
+    let day=date_days(anchor+zone_offset("",anchor)?)
+    while cursor<text.len() {
+        let (start,pos)=find_range(pattern,text,cursor)? ?? break
+        let phrase=text[pos..ceil_byte(text,pos+48)].clone()
+        let hit=find_range(DUE_DATE,phrase,0)?
+        if hit is .Some(bounds) {
+            let (_,length)=bounds
+            cursor=pos+length
+            let lead=if start<12 { 0 } else { text.floor_char_boundary(start-12) }
+            let past=matching(r"(?i)(?aW:\b)(?:was|were)\s+(?:due|payable)|overdue|past\s+due|expired|lapsed",text[lead..cursor].clone())?
+            let (until,checked)=due_day(text[pos..cursor].clone(),day,past,us)? ?? continue
+            let result=local_candidate("",until*86400+86399)?
+            dates.push(AskDate {span:AskSpan {start,end:cursor},at:result.at,checked})
+        } else { cursor=ceil_byte(text,start+1) }
+    }
+    .Ok(move dates)
+}
+
+priv fn due_count(word:str) -> i64 {
+    match word {
+        "a" | "an"=>1
+        "eleven"=>11
+        "twelve"=>12
+        _=>span_value(word)
+    }
+}
+
+priv fn ask_lifetime(text:str,sent:i64) -> Result<Option<AskDate>,str> needs { Platform } {
+    let (start,end)=find_range(DUE_LIFETIME,text,0)? ?? return .Ok(.None)
+    let values=captures(DUE_LIFETIME,text,start)?
+    let unit=lower(values[2])
+    let seconds=if unit.starts_with("min") { 60i64 } else if unit.starts_with("h") { 3600i64 } else { 86400i64 }
+    .Ok(.Some(AskDate {span:AskSpan {start,end},at:sent+seconds*due_count(lower(values[1])),checked:true}))
+}
+
+priv fn ask_due_dates(text:str,units:Vec<AskSpan>,sent:i64,host:str,currency:str) -> Result<Vec<AskDate>,str> needs { Platform } {
+    let us=host.ends_with(".us") || host.ends_with(".gov") || (currency=="USD" && !host.ends_with(".uk"))
+    let dates=due_dates(text,DUE_TRIGGER,sent,us)?
+    for alternate in due_dates(text,"or",sent,us)? {
+        let earlier=false
+        for unit in units {
+            if unit.start>alternate.span.start || unit.end<alternate.span.end { continue }
+            for other in dates {
+                if other.span.start>=unit.start && other.span.end<=alternate.span.start { earlier=true; break }
+            }
+        }
+        if earlier { dates.push(alternate.clone()) }
+    }
+    for (start,end) in match_ranges(ASK_RELATIVE_DUE,text,text.len())? {
+        let words=arrival_tokens(text[start..end].clone())
+        let count=due_count(words[words.len()-2])
+        if count<=0 { continue }
+        let unit=words[words.len()-1]
+        let until=sent+count*3600
+        if !unit.starts_with("hour") {
+            let days=if unit.starts_with("week") { count*7 } else { count }
+            until=local_candidate("",sent+zone_offset("",sent)?+days*86400)?.at
+        }
+        dates.push(AskDate {span:AskSpan {start,end},at:until,checked:true})
+    }
+    .Ok(move dates)
+}
+
+test "deadlines preserve the sender's date order and confidence" {
+    provide { Platform } {
+        let anchor=20450i64
+        assert due_day("03/04/26",anchor,false,false) is .Ok(.Some((uk,false))) && uk==20546
+        assert due_day("03/04/26",anchor,false,true) is .Ok(.Some((us,false))) && us==20516
+        assert due_day("28/02/24",anchor,false,true) is .Ok(.Some((_,true)))
+        assert due_day("31/02/24",anchor,false,true) is .Ok(.None)
+        assert due_day("Tuesday, 3rd of April 2026",anchor,false,false) is .Ok(.Some((april,true))) && april==20546
+        assert due_day("3 April",anchor,true,false) is .Ok(.Some((past,false))) && past==20181
+        assert due_day("3 April",anchor,false,false) is .Ok(.Some((next,false))) && next==20546
+        let text="💡 Due by 4 June or 5 June, expires in 2 hours"
+        assert ask_due_dates(text,[AskSpan {start:0,end:text.len()}],1748779200,"x.uk","USD") is .Ok(values) && values.len()==3 && values[0].span.start==5 && values[2].at==1748786400
+        assert ask_lifetime("Valid for seven days.",1234) is .Ok(.Some(life)) && life.at==606034
+    }
+}

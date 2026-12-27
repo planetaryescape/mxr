@@ -1,0 +1,137 @@
+namespace mxr
+
+pub shareable extern service Platform {
+    fn mcp_tools(mut out:[u8]) -> u64 = "mx_mcp_tools"
+    fn catalog(mut out:[u8]) -> u64 = "mx_catalog"
+    fn keymap(mut out:[u8]) -> u64 = "mx_keymap"
+    fn weight(table:u32,index:u32) -> i32 = "mx_weight"
+    fn word_weights(bucket:u32) -> u64 = "mx_word_weights"
+    fn normalize(text:[u8],fold:i32,mut out:[u8]) -> i64 = "mx_normalize"
+    fn glob(pattern:[u8],text:[u8]) -> i32 = "mx_glob"
+    fn pattern(pattern:[u8],text:[u8],start:u64,mut offsets:[i64]) -> i32 = "mx_match"
+    fn child_status(pid:u32) -> i32 = "mx_child_status"
+    fn init() = "mx_init"
+    fn charwidth(scalar:i32) -> i32 = "utf8proc_charwidth"
+    fn domain(domain:[u8],mut out:[u8]) -> u64 = "mx_domain"
+    fn dns(name:[u8],service:i32,mut out:[u8]) -> u64 = "mx_dns"
+    fn disk_free(path:[u8]) -> i64 = "mx_disk_free"
+    fn pid() -> i64 = "mx_pid"
+    fn zone(name: [u8], stamp: i64) -> i64 = "mx_zone"
+    fn date(text: [u8]) -> i64 = "mx_date"
+    fn format_date(seconds: i64, format: i32, mut out: [u8]) -> i64 = "mx_format_date"
+    fn seconds() -> i64 = "mx_seconds"
+    fn prompt(mut out:[u8],secret:i32) -> i64 = "mx_prompt"
+    fn finish_send(fd:i64) -> i32 = "mx_finish_send"
+    fn stopped() -> i32 = "mx_stopped"
+    fn lock(path: [u8]) -> i64 = "mx_lock"
+    fn unbind(path: [u8]) -> i32 = "mx_unbind"
+    fn local(path: [u8], server: i32) -> i64 = "mx_local"
+    fn listen(port: u16) -> i64 = "mx_listen"
+    fn port(fd:i64) -> u16 = "mx_port"
+    fn equal(a:[u8],b:[u8]) -> i32 = "mx_equal"
+    fn accept(fd: i64) -> i64 = "mx_accept"
+    fn wait(fds: [i64], ms: i32) -> i64 = "mx_wait"
+    fn connect(host: [u8], port: u16) -> i64 = "mx_connect"
+    fn upgrade(fd: i64, host: [u8], pin: [u8]) -> i64 = "mx_upgrade"
+    fn offer(fd: i64, data: [u8]) -> i32 = "mx_offer"
+    fn send(fd: i64, tls: i64, data: [u8]) -> i32 = "mx_send"
+    fn read(fd: i64, tls: i64, mut data: [u8]) -> i64 = "mx_read"
+    fn pending(tls: i64) -> i32 = "mx_pending"
+    fn close(fd: i64, tls: i64) = "mx_close"
+    fn convert(charset: [u8], data: [u8], mut out: [u8]) -> i64 = "mx_convert"
+    fn digest(algorithm: i32, data: [u8], mut out: [u8]) -> i32 = "mx_digest"
+    fn loopback_ip(host:[u8]) -> i32 = "mx_loopback_ip"
+    fn http(url: [u8], content_type: [u8], auth: [u8], body: [u8], cert: [u8], method: [u8], extra: [u8], scope: i32, limit: u64, timeout_ms: u64, live:u64) -> i64 = "mx_http"
+    fn live_new() -> u64 = "mx_live_new"
+    fn live_ready(id:u64) -> u64 = "mx_live_ready"
+    fn live_read(id:u64,mut out:[u8]) -> u64 = "mx_live_read"
+    fn live_close(id:u64) = "mx_live_close"
+    fn http_headers(handle: i64,mut out:[u8]) -> u64 = "mx_http_headers"
+    fn http_status(handle: i64) -> i64 = "mx_http_status"
+    fn http_size(handle: i64) -> u64 = "mx_http_size"
+    fn http_copy(handle: i64, mut data: [u8]) -> i32 = "mx_http_copy"
+    fn http_free(handle: i64) = "mx_http_free"
+    fn db_open(path: [u8]) -> i64 = "mx_db_open"
+    fn db_close(db: i64) = "mx_db_close"
+    fn db_error(db: i64, mut out: [u8]) -> i64 = "mx_db_error"
+    fn prepare(db: i64, sql: [u8]) -> i64 = "mx_prepare"
+    fn bind(stmt: i64, pos: u32, value: [u8]) -> i32 = "mx_bind"
+    fn step(stmt: i64) -> i32 = "mx_step"
+    fn finalize(stmt: i64) = "mx_finalize"
+    fn blob_read(db:i64,row:i64,start:u32,mut bytes:[u8]) -> i32 = "mx_blob_read"
+    fn blob_write(db:i64,row:i64,start:u32,bytes:[u8]) -> i32 = "mx_blob_write"
+    fn column(stmt: i64, col: u32, mut out: [u8]) -> i64 = "mx_column"
+}
+
+priv fn unbase64(s: str) -> Result<Vec<u8>, str> {
+    let bytes = std.enc.base64_decode_vec_with(s, .Standard, .Lenient) ?? return .Err("Invalid base64 data")
+    .Ok(move bytes)
+}
+
+priv fn stable_id(provider: str, key: str) -> Result<str, str> needs { Platform } {
+    let bytes = std.bytes.Bytes.new()
+    let ns = std.enc.hex_decode_vec("6ba7b8109dad11d180b400c04fd430c8") ?? return .Err("Invalid UUID namespace")
+    bytes.push_bytes(ns.view_of())
+    bytes.push_str("$provider:$key")
+    let out = std.bytes.Bytes.zeroed(20)
+    if Platform.digest(1, bytes.view_of(), mut out.slice_mut(0, 20)) != 0 { return .Err("UUID generation failed") }
+    out.set(6, (out.view_of()[6] & 15) | 80)
+    out.set(8, (out.view_of()[8] & 63) | 128)
+    let hex = std.enc.hex_str(out.view_of()[0..16])
+    .Ok("${hex[0..8]}-${hex[8..12]}-${hex[12..16]}-${hex[16..20]}-${hex[20..32]}")
+}
+
+priv fn new_id() -> Result<str, str> needs { std.sys.Random, std.sys.Clock } {
+    let id = std.Uuid.v7() ?? return .Err("Could not generate a UUID")
+    .Ok(id.text())
+}
+
+priv fn read_text(path: str) -> Result<str, str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return .Err("Cannot read $path as UTF-8")
+    .Ok(move text)
+}
+
+priv fn number(s: str) -> u64 {
+    std.num.parse_u64(s) ?? 0
+}
+
+priv fn quote(text: str) -> str {
+    std.json.encode(text)
+}
+
+priv fn pair(s: str, sep: str) -> (str, str) {
+    let split = std.text.split_once(s, sep) ?? return (s.clone(), "")
+    (split.before, split.after)
+}
+
+priv fn lower(s: str) -> str {
+    std.text.ascii_lower_str(s)
+}
+
+priv fn clean(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if terminal_control(c) || bidi_control(c) {
+            continue
+        }
+        std.text.push_char(mut out, c)
+    }
+    out
+}
+
+priv fn header_safe(s: str) -> bool { clean(s) == s }
+
+priv fn basename(s: str) -> str {
+    let path = clean(s).replace("\\", "/")
+    let names = path.split("/")
+    if names.is_empty() { return "attachment.bin" }
+    let name = names[names.len() - 1].trim()
+    if name == "." || name == ".." || name.is_empty() { return "attachment.bin" }
+    name
+}
+
+priv fn format_date(seconds: i64, style: i32) -> str needs { Platform } {
+    let data = std.bytes.Bytes.zeroed(64)
+    let n = Platform.format_date(seconds, style, mut data.slice_mut(0, 64))
+    std.text.from_utf8_lossy(data.view_of()[0..n.to_u64()])
+}

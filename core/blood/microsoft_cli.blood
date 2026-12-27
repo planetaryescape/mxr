@@ -1,0 +1,51 @@
+namespace mxr
+
+priv fn microsoft_cli_action(o:Options,mut fields:Vec<str>) -> Result<str,str> {
+    let id=o.word(3)
+    let action=o.word(2)
+    let preview=o.flags.contains("--dry-run")
+    let fingerprint=o.get("--fingerprint")
+    if o.words.len()>4 || action=="status" && (!id.is_empty() || preview) { return .Err("Unexpected Microsoft To Do argument") }
+    if o.values.contains("--fingerprint") && (action!="link" || preview) { return .Err("Use --fingerprint only when applying a link") }
+    if !id.is_empty() { fields.push(field("todo_id",id)) }
+    match action {
+        "status"=>.Ok("GetMicrosoftTodoStatus")
+        "sync"=>.Ok("SyncMicrosoftTodos")
+        "link"=>{
+            if id.is_empty() { return .Err("Use todos microsoft link TODO_ID --dry-run") }
+            if !preview && fingerprint.is_empty() { return .Err("Review --dry-run first, then supply its --fingerprint to link that exact preview.") }
+            if !preview { fields.push(field("fingerprint",fingerprint)) }
+            .Ok("SendTodoToMicrosoft")
+        }
+        _=>.Err("Use todos microsoft status, link or sync")
+    }
+}
+
+priv fn microsoft_display(cmd:str,result:std.json.Cursor,format:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let key=match cmd {
+        "GetMicrosoftTodoStatus"=>"status"
+        "SendTodoToMicrosoft"=>"result"
+        _=>"sync"
+    }
+    let raw=field_json(result,key)
+    if format=="json" || format=="jsonl" { return output(raw) }
+    let row=std.json.Cursor.new(raw)
+    if key=="status" {
+        if opt(row,"installed") { return output("ms-todo is installed. Link a task with `mxr todos microsoft link TODO_ID --dry-run`.") }
+        output(terminal_text(arg(row,"hint")))?
+        return output(terminal_text(arg(row,"install_url")))
+    }
+    if key=="result" {
+        output(terminal_text(arg(row,"summary")))?
+        output("Title: ${terminal_text(arg(row,"title"))}")?
+        output("Due: ${terminal_text(first_text([arg(row,"due"),"none"]))}")?
+        output("Schedule: ${terminal_text(first_text([arg(row,"scheduled"),"none"]))}")?
+        for line in arg(row,"notes").split("\n") { output(terminal_text(line))? }
+        return output("Fingerprint: ${terminal_text(arg(row,"fingerprint"))}")
+    }
+    for item in json_items(field_json(row,"results"))? {
+        let entry=std.json.Cursor.new(item)
+        output("${terminal_text(arg(entry,"todo_id"))}: ${terminal_text(arg(entry,"summary"))}")?
+    }
+    .Ok(())
+}

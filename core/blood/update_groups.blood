@@ -1,0 +1,165 @@
+namespace mxr
+
+priv struct UpdateGroup {
+    key:str
+    indices:Vec<u64> = []
+}
+
+priv struct UpdateGroups {
+    map:Map<str,u64> = Map.new()
+    rows:Vec<UpdateGroup> = []
+}
+
+priv struct DigestBoard {
+    look:Vec<DigestLine> = []
+    changed:Vec<DigestLine> = []
+    routine:Vec<DigestLine> = []
+    later:Vec<DigestLine> = []
+    expired:Vec<str> = []
+    missed:u64=0
+    muted:u64=0
+    quiet:u64=0
+    arriving:u64=0
+    shown:Set<str> = Set.new()
+    sources:Set<str> = Set.new()
+    proposed:Vec<(str,str)> = []
+}
+
+priv fn group_index(mut groups:UpdateGroups,key:str,index:u64) {
+    let pos=groups.map.lookup(key) ?? groups.rows.len()
+    if pos==groups.rows.len() {
+        groups.map.insert(key.clone(),pos)
+        groups.rows.push(UpdateGroup {key:key.clone()})
+    }
+    groups.rows[pos].indices.push(index)
+}
+
+priv fn group_name(g:UpdateGroup) -> str { g.key.clone() }
+
+priv fn add_line(mut board:DigestBoard,line:DigestLine) {
+    for id in line.messages { let _=board.shown.insert(id.clone()) }
+    if !line.key.starts_with("parcel:") { let _=board.sources.insert("${line.account}|${line.key}") }
+    match line.section {
+        "needs_a_look" => board.look.push(line.clone())
+        "changed" => board.changed.push(line.clone())
+        _ => board.routine.push(line.clone())
+    }
+}
+
+priv fn tracker_section(items:Vec<UpdateItem>,group:Vec<u64>) -> str {
+    let latest=group[0]
+    for i in group { if items[i].at>=items[latest].at { latest=i } }
+    let outcome=items[latest].fact.tracker.outcome
+    if outcome=="bad" { return "needs_a_look" }
+    let moved=false
+    for i in group {
+        if items[i].breakthrough!=0 { return "needs_a_look" }
+        if items[i].fact.tracker.outcome!=outcome || items[i].signal=="changed" || items[i].signal=="new_source" { moved=true }
+    }
+    if moved { "changed" } else { "routine" }
+}
+
+priv fn fold_alerts(items:Vec<UpdateItem>,groups:Vec<UpdateGroup>) -> Vec<UpdateGroup> {
+    let names:Map<str,str> = Map.new()
+    let merged=UpdateGroups {}
+    for group in groups {
+        let alert=""
+        let at=-62135596800i64
+        for i in group.indices {
+            if !items[i].fact.alert.is_empty() && items[i].at>=at { alert=items[i].fact.alert.clone(); at=items[i].at }
+        }
+        let key=group.key.clone()
+        if !alert.is_empty() {
+            if names.lookup(alert) is .Some(existing) { key=existing.clone() }
+            else { names.insert(move alert,key.clone()) }
+        }
+        for i in group.indices { group_index(mut merged,key,i) }
+    }
+    move merged.rows
+}
+
+priv fn source_lines(cfg:Config,items:Vec<UpdateItem>,source:UpdateGroup,label:str,now:i64) -> Result<Vec<DigestLine>,str> needs { Platform } {
+    let tracked=UpdateGroups {}
+    let needs=UpdateGroups {}
+    let rest:Vec<u64> = []
+    let lines:Vec<DigestLine> = []
+    for i in source.indices {
+        let row=items[i]
+        if !row.fact.tracker.kind.is_empty() { group_index(mut tracked,row.fact.tracker.key,i) }
+        else if signal_rank(row.signal)>2 { group_index(mut needs,row.fact.template,i) }
+        else { rest.push(i) }
+    }
+    tracked.rows.sort_by_key(group_name)
+    needs.rows.sort_by_key(group_name)
+    for group in tracked.rows {
+        let section=tracker_section(items,group.indices)
+        if section=="routine" {
+            for i in group.indices { rest.push(i) }
+        } else {
+            lines.push(source_line(cfg,items,group.indices,"${source.key}|track|${group.key}",section,label,now,false)?)
+        }
+    }
+    for group in fold_alerts(items,needs.rows) {
+        lines.push(source_line(cfg,items,group.indices,"${source.key}|needs|${group.key}","needs_a_look",label,now,false)?)
+    }
+    if !rest.is_empty() {
+        let section="routine"
+        for i in rest { if items[i].signal=="changed" || items[i].signal=="new_source" { section="changed"; break } }
+        lines.push(source_line(cfg,items,rest,"${source.key}|source",section,label,now,false)?)
+    }
+    .Ok(move lines)
+}
+
+priv fn expired_update(m:UpdateItem) -> str needs { Platform } {
+    let kind=match m.fact.window.kind {
+        "code" => "one-time code"
+        "verify_link" => "verify link"
+        "sign_in" => "sign-in alert"
+        _ => "offer"
+    }
+    object([field("account_id",m.account),field("message_id",m.id),field("thread_id",m.thread),field("source_name",m.fact.name),field("fact",m.fact.text),
+        field("kind",kind),field("expired_at",format_date(m.fact.window.until,0))])
+}
+
+priv fn digest_groups(cfg:Config,items:Vec<UpdateItem>,cut:DigestCut,now:i64,seen:i64,list:bool) -> Result<DigestBoard,str> needs { Platform } {
+    let board=DigestBoard {}
+    let recent=UpdateGroups {}
+    let later=UpdateGroups {}
+    for i in 0..items.len() {
+        let row=items[i]
+        if row.parcel!=0 { continue }
+        if !row.fact.window.kind.is_empty() && row.fact.window.until<now {
+            if seen>0 && row.fact.window.until>seen && row.fact.window.until>row.at { board.missed+=1 }
+            if list { board.expired.push(expired_update(row)) }
+            continue
+        }
+        let key="${row.account}|${row.fact.key}"
+        if row.at<=cut.at || row.breakthrough!=0 { group_index(mut recent,key,i) }
+        else {
+            board.arriving+=1
+            if row.setting!="muted" { group_index(mut later,key,i) }
+        }
+    }
+    recent.rows.sort_by_key(group_name)
+    later.rows.sort_by_key(group_name)
+    for group in recent.rows {
+        let first=items[group.indices[0]]
+        if first.setting=="muted" { board.muted+=group.indices.len(); continue }
+        let propose=first.setting=="every_digest" && first.streak>=8 && first.suggested<=now-2592000
+        for made in source_lines(cfg,items,group,cut.label,now)? {
+            if first.setting=="changes_only" && made.section=="routine" { board.quiet+=made.messages.len(); continue }
+            let line=made.clone()
+            if propose {
+                line.extras.push(field("suggestion","You've let go of ${line.name} ${first.streak} digests in a row without opening it. Mute it, or changes only?"))
+                board.proposed.push((line.account.clone(),line.key.clone()))
+                propose=false
+            }
+            add_line(mut board,line)
+        }
+    }
+    for group in later.rows {
+        let section=signal_section(signal_rank(update_signal(items,group.indices)))
+        board.later.push(source_line(cfg,items,group.indices,"${group.key}|since",section,cut.future,now,true)?)
+    }
+    .Ok(move board)
+}

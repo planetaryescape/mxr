@@ -1,0 +1,148 @@
+namespace mxr
+
+priv fn spool_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty("MXR_FAKE_SPOOL_DIR") ?? ""
+}
+
+priv fn spool_control(directory: str, name: str, provider: str) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(directory,name)
+    if provider.is_empty() { return std.sys.Fs.exists(path) ?? false }
+    let value = std.sys.Fs.read_text(path) ?? return false
+    value.trim().is_empty() || value.trim() == provider
+}
+
+priv fn spool_ready(directory: str) -> Result<(),str> needs { std.sys.Fs } {
+    if directory.is_empty() { return .Ok(()) }
+    let text = std.sys.Fs.read_text(std.path.join(directory,"fail")) ?? return .Ok(())
+    let (reason,_) = pair(text.trim(),"\n")
+    let (code,detail) = pair(reason," ")
+    match code {
+        "rate_limit" => {
+            let seconds = std.num.parse_u64(detail.trim()) ?? 60
+            .Err("Rate limited. Retry after $seconds seconds")
+        }
+        "auth" => .Err(if detail.is_empty() { "fake provider rejected the credentials" } else { detail.trim() })
+        "" => .Err("fake provider failure")
+        _ => .Err(reason.trim())
+    }
+}
+
+priv fn label_folder(labels: Vec<str>) -> str {
+    for name in ["INBOX","SENT","DRAFTS","TRASH","SPAM"] {
+        if labels.contains(name) { return name.clone() }
+    }
+    "Archive"
+}
+
+priv fn spool_message(stem: str, text: str) -> Incoming {
+    let id = "spool-$stem"
+    let cleaned = text.replace("\r\n","\n")
+    let (head,body) = pair(cleaned,"\n\n")
+    let labels: Vec<str> = ["INBOX","UNREAD"]
+    let thread = id.clone()
+    let author = "someone@example.com"
+    let raw = "Message-ID: <$id@spool.mxr.local>\r\n"
+    for line in head.split("\n") {
+        let (key,value) = pair(line,":")
+        let item = value.trim()
+        if !header_safe(item) { continue }
+        match lower(key.trim()) {
+            "thread" => thread = "spool-thread-$item"
+            "from" => author = item.clone()
+            "to" => raw.push("To: $item\r\n")
+            "date" => { if datetime_seconds(item) is .Ok { raw.push("Date: $item\r\n") } }
+            "list-unsubscribe" | "list-unsubscribe-post" | "list-id" | "reply-to" | "in-reply-to" | "references" => raw.push("$key: $item\r\n")
+            "subject" => raw.push("Subject: $item\r\n")
+            "labels" => {
+                labels = []
+                for label in item.split(",") {
+                    if !label.trim().is_empty() { labels.push(label.trim()) }
+                }
+            }
+            _ => ()
+        }
+    }
+    raw.push("From: $author\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${body.trim()}")
+    Incoming {
+        key: id.clone(), uid: id.clone(), external_id: move id
+        native_thread: move thread, folder: label_folder(labels)
+        flags: if labels.contains("UNREAD") { 0 } else { 1 }
+        labels: move labels, raw: std.bytes.of_str(raw)
+    }
+}
+
+priv fn spool_arrivals(db: Store, account: Account, directory: str) -> Result<Snapshot,str> needs { std.sys.Fs, Platform } {
+    let snapshot = Snapshot { partial: true, cursor: "ready" }
+    if directory.is_empty() { return .Ok(move snapshot) }
+    let entries = std.sys.Fs.list(directory) ?? return .Err("Cannot list the fake mailbox")
+    let files: Vec<str> = []
+    for entry in entries {
+        if entry.kind is .File && entry.name.ends_with(".msg") && entry.name.len() > 4 { files.push(entry.name.clone()) }
+    }
+    files.sort()
+    for file in files {
+        let stem = file[0..file.len()-4]
+        if !header_safe(stem) { continue }
+        let id = stable_id("${account.id}:fake","spool-$stem")?
+        if db.one("SELECT id FROM messages WHERE id=?",[move id])? is .Some { continue }
+        let text = read_text(std.path.join(directory,file))?
+        snapshot.items.push(spool_message(stem,text))
+    }
+    .Ok(move snapshot)
+}
+
+priv fn receipt(dir: str, prefix: str, json: str) -> Result<(),str> needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let id = new_id()?
+    let path = std.path.join(dir,"$prefix-$id.json")
+    std.sys.Fs.write_durable(path,json,.Stable) ?? return .Err("Cannot persist provider receipt")
+    .Ok(())
+}
+
+priv fn fake_send(d: Outgoing, mime: str) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let dir = spool_dir()
+    if dir.is_empty() { return .Ok(()) }
+    if spool_control(dir,"send-reject","") { return .Err("fake rejection before submission") }
+    let (headers,_) = parse_headers(mime)
+    let parts: Vec<str> = []
+    for p in d.attachments {
+        let bytes = unbase64(p.data)?
+        parts.push(object([field("filename",p.filename),"\"length_bytes\":${bytes.len()}",field("sha256",sha256(bytes.view_of())?)]))
+    }
+    receipt(dir,"accepted",object([field("message_id",header(headers,"message-id")),"\"attachments\":${array(parts)}"]))?
+    while spool_control(dir,"send-pause-after-accept","") && Platform.stopped() == 0 { std.sys.Clock.sleep(std.time.millis(25)) }
+    if Platform.stopped() != 0 || spool_control(dir,"send-uncertain","") { return .Err("timed out waiting for the provider") }
+    .Ok(())
+}
+
+priv fn fake_change(db: Store, before: Envelope, after: Envelope, mutation: str) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let dir = spool_dir()
+    if dir.is_empty() { return db.save_envelope(after) }
+    let id = if mutation.is_empty() { new_id()? } else { mutation.clone() }
+    let message = before.provider_id
+    for phase in ["dispatched","accepted"] {
+        let witness = object([field("mutation_id",id),field("account_id",before.account_id),field("provider_message_id",message),field("phase",phase)])
+        receipt(dir,"mutation-$phase",witness)?
+        if phase == "dispatched" {
+            if spool_control(dir,"mutation-reject",message) { return .Err("fake: mutation rejected before acceptance") }
+            db.save_envelope(after)?
+        }
+    }
+    let deadline = Platform.seconds()+30
+    while Platform.stopped() == 0 && Platform.seconds() < deadline && spool_control(dir,"mutation-pause-after-accept",message) {
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    if Platform.stopped() != 0 || spool_control(dir,"mutation-uncertain",message) { return .Err("fake: reply lost after mutation acceptance") }
+    .Ok(())
+}
+
+test "spooled mail keeps its thread, labels and explicit date" {
+    provide { Platform } {
+        let item = spool_message("345","From: Casey <casey@local.test>\nTo: Jo <jo@local.test>\nSubject: Plan\nThread: roadmap\nLabels: INBOX, work\nDate: 2026-05-01T15:20:00Z\n\nGood morning\n")
+        let mail = parse_mail(item.raw.view_of())
+        assert item.external_id == "spool-345"
+        assert item.native_thread == "spool-thread-roadmap"
+        assert item.flags == 1 && item.labels.contains("work")
+        assert mail.plain == "Good morning"
+        assert header(mail.headers,"date") == "2026-05-01T15:20:00Z"
+    }
+}

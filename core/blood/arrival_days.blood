@@ -1,0 +1,167 @@
+namespace mxr
+
+priv fn arrival_tokens(text:str) -> Vec<str> {
+    let tokens:Vec<str> = []
+    let word=""
+    for c in std.text.lower(text).chars() {
+        if std.text.is_alphanumeric(c) && c!=0x5e74 && c!=0x6708 && c!=0x65e5 { std.text.push_char(mut word,c) }
+        else if !word.is_empty() { tokens.push(move word); word="" }
+    }
+    if !word.is_empty() { tokens.push(move word) }
+    move tokens
+}
+
+priv fn has_term(words:Vec<str>,terms:Vec<str>) -> bool {
+    for word in words { if terms.contains(word) { return true } }
+    false
+}
+
+priv fn has_stem(words:Vec<str>,stems:Vec<str>) -> bool {
+    for word in words { if starts_any(word,stems) { return true } }
+    false
+}
+
+priv fn day_of_week(date:i64) -> i64 { ((date+3)%7+7)%7 }
+
+priv fn working_days(sent:i64,count:i64) -> i64 {
+    let remain=count
+    let day=sent
+    while remain>0 {
+        day+=1
+        if day_of_week(day)<5 { remain-=1 }
+    }
+    day
+}
+
+priv fn dated_arrival(year:i64,month:i64,day:i64,sent:i64) -> Option<i64> {
+    if day<1 || day>31 || month<1 || month>12 || year>9999 { return .None }
+    let current=std.time.civil_from_days(sent).year.to_i64()
+    let start=if year<0 { current-1 } else if year<100 { year+2000 } else { year }
+    let distance=10000000i64
+    let nearest:Option<i64> = .None
+    for i in 0..3 {
+        if year>=0 && i>0 { break }
+        let date=std.time.parse_date("${start+i.to_i64()}-${two_digits(month)}-${two_digits(day)}") ?? continue
+        let candidate=std.time.days_from_civil(date)
+        let delta=if candidate<sent { sent-candidate } else { candidate-sent }
+        if delta<distance { distance=delta; nearest=.Some(candidate) }
+    }
+    move nearest
+}
+
+priv fn arrival_number(text:str) -> Option<i64> {
+    for suffix in ["st","nd","rd","th","er"] {
+        if text.ends_with(suffix) { return .Some(std.num.parse_i64(text[0..text.len()-2]) ?? return .None) }
+    }
+    .Some(std.num.parse_i64(text) ?? return .None)
+}
+
+priv fn arrival_date(tokens:Vec<str>,sent:i64) -> Option<i64> {
+    let weekday= -1i64
+    let month= -1i64
+    let numbers:Vec<i64> = []
+    for token in tokens {
+        if weekday<0 { weekday=arrival_weekday(token) }
+        if month<0 { month=arrival_month(token) }
+        if arrival_number(token) is .Some(value) { numbers.push(value) }
+    }
+    let candidates:Vec<(i64,i64,i64)> = []
+    if month>0 && !numbers.is_empty() { candidates.push((numbers.get_cloned(1) ?? -1,month,numbers[0])) }
+    else if month<0 && numbers.len()==3 && numbers[0]>=1000 { candidates.push((numbers[0],numbers[1],numbers[2])) }
+    else if month<0 && numbers.len()>=2 {
+        let year=numbers.get_cloned(2) ?? -1
+        candidates.push((year,numbers[1],numbers[0]))
+        candidates.push((year,numbers[0],numbers[1]))
+    } else if month<0 && numbers.is_empty() && weekday>=0 { return .Some(sent+(weekday-day_of_week(sent)+7)%7) }
+    let found:Vec<i64> = []
+    for (y,m,d) in candidates {
+        let date=dated_arrival(y,m,d,sent) ?? continue
+        if date<sent || date-sent>366 || found.contains(date) { continue }
+        found.push(date)
+    }
+    if found.len()==1 { return .Some(found[0]) }
+    if found.len()!=2 { return .None }
+    found.sort()
+    if day_of_week(found[0])!=weekday && day_of_week(found[1])==weekday { return .Some(found[1]) }
+    if day_of_week(found[0])==weekday && day_of_week(found[1])!=weekday || found[1]-found[0]>=45 { return .Some(found[0]) }
+    .None
+}
+
+priv fn arrival_span(text:str,sent:i64) -> Option<(i64,i64)> {
+    let tokens=arrival_tokens(text)
+    if has_term(tokens,["today","tonight","heute","aujourd","hoy","vandaag","oggi","hoje","本日","今日"]) { return .Some((sent,sent)) }
+    if has_term(tokens,["tomorrow","morgen","demain","mañana","manana","domani","amanhã","amanha","明日"]) { return .Some((sent+1,sent+1)) }
+    let weeks=has_stem(tokens,["week","woche","semain","seman","weken","settiman"])
+    let days=has_term(tokens,["day","days","tage","tagen","tag","jour","jours","día","días","dia","dias","dag","dagen","giorno","giorni"]) || has_stem(tokens,["werktag","werkdag"])
+    if !days && !weeks {
+        let day=arrival_date(tokens,sent) ?? return .None
+        return .Some((day,day))
+    }
+    let business=has_term(tokens,["working","business","ouvrés","ouvres","hábiles","habiles"]) || has_stem(tokens,["werktag","werkdag","lavorativ","útei","utei"])
+    if has_term(tokens,["next","nächsten","nachsten","prochain","volgende","próximo","proximo"]) {
+        let next=if business { working_days(sent,1) } else { sent+1 }
+        return .Some((next,next))
+    }
+    let counts:Vec<i64> = []
+    for token in tokens {
+        let value=span_value(token)
+        if value==0 || value>90 { return .None }
+        if value>0 { counts.push(if weeks { value*7 } else { value }) }
+    }
+    if counts.is_empty() || counts.len()>2 { return .None }
+    let first=counts[0]
+    let last=counts[counts.len()-1]
+    if last<first || last>90 { return .None }
+    if business && !weeks { return .Some((working_days(sent,first),working_days(sent,last))) }
+    .Some((sent+first,sent+last))
+}
+
+test "Arrival dates use the sent date and reject ambiguous windows" {
+    let sent=20524i64
+    assert arrival_span("tomorrow",sent)==.Some((sent+1,sent+1))
+    assert arrival_span("3-5 working days",sent)==.Some((sent+5,sent+7))
+    assert arrival_span("2 weeks",sent)==.Some((sent+14,sent+14))
+    assert arrival_span("0-5 weeks",sent) is .None
+    assert arrival_span("500 days",sent) is .None
+}
+
+test "Arrival phrases match the delivery module date cases" {
+    let sent=20524i64
+    for (text,wanted) in [
+        ("today","2026-03-12"),
+        ("tomorrow","2026-03-13"),
+        ("morgen","2026-03-13"),
+        ("demain","2026-03-13"),
+        ("heute","2026-03-12"),
+        ("16 mars 2026","2026-03-16"),
+        ("16. März 2026","2026-03-16"),
+        ("2026年3月16日","2026-03-16"),
+        ("Donnerstag","2026-03-12"),
+        ("vendredi","2026-03-13"),
+        ("Thursday","2026-03-12"),
+        ("Sat.","2026-03-14"),
+        ("Thursday 12 March","2026-03-12"),
+        ("Monday, March 16th","2026-03-16"),
+        ("18. March 2026","2026-03-18"),
+        ("2026-03-18","2026-03-18"),
+        ("18/03/2026","2026-03-18"),
+        ("03/18/26","2026-03-18"),
+        ("13.3","2026-03-13"),
+        ("14/03","2026-03-14"),
+        ("12/03/2026","2026-03-12"),
+        ("Fri, 03/04/2026","2026-04-03"),
+        ("2 January",""),
+        ("7 March",""),
+        ("04/05/2026",""),
+        ("31 February",""),
+        ("next day","2026-03-13"),
+    ] {
+        let result=arrival_span(text,sent)
+        if wanted.is_empty() { assert result is .None }
+        else {
+            let expected=std.time.parse_date(wanted) ?? std.time.civil_from_days(0)
+            let day=std.time.days_from_civil(expected)
+            assert result==.Some((day,day))
+        }
+    }
+}

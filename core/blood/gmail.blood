@@ -1,0 +1,167 @@
+namespace mxr
+
+priv const GMAIL_MISSING:str="Gmail resource not found"
+
+priv fn gmail_request(a:Account,method:str,path:str,body:str) -> Result<str,str> needs { Platform } {
+    if a.sync.bearer.is_empty() { return .Err("Sign in to Gmail") }
+    let request=Http { url:"${a.sync.url}/$path",method:method.clone(),authorization:"Bearer ${a.sync.bearer}",media_type:"application/json",limit:MESSAGE_LIMIT,timeout_ms:30000 }
+    let reply=request.exchange(body)?
+    match reply.status {
+        404 => return .Err(GMAIL_MISSING)
+        401 => return .Err("Gmail authentication failed. Reauthorize the account.")
+        403 | 429 => return .Err("Gmail quota or permission limit")
+        400 | 413 | 422 => return .Err("Gmail rejection before submission (${reply.status})")
+        _ => ()
+    }
+    if reply.status<200 || reply.status>=300 { return .Err("Gmail service error (${reply.status})") }
+    if reply.status==204 || reply.bytes.is_empty() && method=="DELETE" { return .Ok("{}") }
+    let raw=std.text.from_utf8_slice(reply.bytes.view_of()) ?? return .Err("Invalid Gmail response encoding")
+    let response=std.json.Cursor.new(raw)
+    if (response.kind() ?? return .Err("Invalid Gmail response"))!=.Object { return .Err("Invalid Gmail response") }
+    response.skip_value() ?? return .Err("Truncated Gmail response")
+    if !response.at_end() { return .Err("Unexpected bytes after Gmail response") }
+    .Ok(move raw)
+}
+
+priv fn gmail_profile(a:Account) -> Result<str,str> needs { Platform } {
+    let raw=gmail_request(a,"GET","profile","")?
+    let profile=std.json.Cursor.new(raw)
+    let email=arg(profile,"emailAddress")
+    if !owned_address(a,lower(email)) { return .Err("The authorized Gmail address does not match this account") }
+    let state=arg(profile,"historyId")
+    if state.is_empty() { return .Err("Gmail did not return a history ID") }
+    .Ok(move state)
+}
+
+priv fn gmail_labels(a:Account) -> Result<Vec<Folder>,str> needs { Platform } {
+    let raw=gmail_request(a,"GET","labels","")?
+    let items=std.json.Cursor.new(raw).field("labels") ?? return .Err("Missing Gmail labels")
+    let folders:Vec<Folder> = []
+    let names:Set<str> = Set.new()
+    while (items.next_elem() ?? return .Err("Invalid Gmail labels")) is .Some(item) {
+        let id=arg(item,"id")
+        let title=arg(item,"name")
+        if id.is_empty() || title.is_empty() || !header_safe(title) || !names.insert(id.clone()) { return .Err("Invalid or duplicate Gmail label") }
+        let role=match id {
+            "INBOX" | "STARRED" | "SPAM" | "TRASH" | "SENT" => lower(id)
+            "DRAFT" => "drafts"
+            _ => if arg(item,"type")=="system" { "other" } else { "custom" }
+        }
+        let color=arg(std.json.Cursor.new(field_json(item,"color")),"backgroundColor")
+        folders.push(Folder { name:move id,title:move title,role:move role,color:move color })
+    }
+    folders.push(Folder { name:"ARCHIVE",role:"archive",title:"Archive" })
+    .Ok(move folders)
+}
+
+priv struct GmailPlan {
+    state:str
+    full:bool=false
+    ids:Vec<str> = []
+    found:Set<str> = Set.new()
+    deleted:Set<str> = Set.new()
+}
+
+priv fn gmail_record(mut plan:GmailPlan,row:std.json.Cursor,deleted:bool) -> Result<(),str> {
+    let id=arg(row,"id")
+    if id.is_empty() || id.len()>500 || !header_safe(id) { return .Err("Invalid Gmail message ID") }
+    if plan.found.insert(id.clone()) { plan.ids.push(id.clone()) }
+    if deleted { let _=plan.deleted.insert(move id) } else { let _=plan.deleted.remove(id) }
+    .Ok(())
+}
+
+priv fn gmail_records(mut plan:GmailPlan,c:std.json.Cursor,key:str,wrapped:bool,deleted:bool) -> Result<(),str> {
+    if (c.opt_field(key) ?? return .Err("Invalid Gmail record list")) is .Some(entries) {
+        let rows=entries
+        while (rows.next_elem() ?? return .Err("Invalid Gmail record")) is .Some(row) {
+            if wrapped { gmail_record(mut plan,row.field("message") ?? return .Err("Missing Gmail message"),deleted)? }
+            else { gmail_record(mut plan,row,deleted)? }
+        }
+    }
+    .Ok(())
+}
+
+priv fn gmail_plan(a:Account,cursor:str) -> Result<GmailPlan,str> needs { Platform } {
+    let full=cursor.is_empty()
+    let state=if full { gmail_profile(a)? } else { cursor.clone() }
+    let plan=GmailPlan { state:move state,full }
+    let base=if full { "messages?maxResults=500&includeSpamTrash=true" } else { "history?maxResults=500&startHistoryId=${url_component(cursor)}" }
+    let tokens:Set<str> = Set.new()
+    let next=""
+    loop {
+        let path=if next.is_empty() { base.clone() } else { "$base&pageToken=${url_component(next)}" }
+        let raw=gmail_request(a,"GET",path,"")?
+        let page=std.json.Cursor.new(raw)
+        if full { gmail_records(mut plan,page,"messages",false,false)? }
+        else {
+            if (page.opt_field("history") ?? return .Err("Invalid Gmail history")) is .Some(entries) {
+                let rows=entries
+                while (rows.next_elem() ?? return .Err("Invalid Gmail change")) is .Some(row) {
+                    gmail_records(mut plan,row,"messages",false,false)?
+                    for key in ["messagesAdded","labelsAdded","labelsRemoved","messagesDeleted"] {
+                        gmail_records(mut plan,row,key,true,key=="messagesDeleted")?
+                    }
+                }
+            }
+            let state=arg(page,"historyId")
+            if state.is_empty() { return .Err("Gmail history has no continuation ID") }
+            plan.state=move state
+        }
+        next=arg(page,"nextPageToken")
+        if next.is_empty() { break }
+        if !tokens.insert(next.clone()) { return .Err("Gmail repeated a page token") }
+    }
+    .Ok(move plan)
+}
+
+priv fn gmail_raw(message:std.json.Cursor) -> Result<Vec<u8>,str> {
+    let raw=arg(message,"raw")
+    if raw.is_empty() { return .Err("Missing Gmail MIME data") }
+    let bytes=std.enc.base64_decode_vec_with(raw,.Url,.Lenient) ?? return .Err("Invalid Gmail MIME encoding")
+    .Ok(move bytes)
+}
+
+priv fn gmail_incoming(a:Account,id:str) -> Result<Incoming,str> needs { Platform } {
+    let raw=gmail_request(a,"GET","messages/${url_component(id)}?format=raw","")?
+    let message=std.json.Cursor.new(raw)
+    if id!=arg(message,"id") { return .Err("Unexpected Gmail message identifier") }
+    let labels=strings(message,"labelIds")
+    let flags:u32=if labels.contains("UNREAD") { 0 } else { 1 }
+    if labels.contains("STARRED") { flags|=2 }
+    if labels.contains("DRAFT") { flags|=4 }
+    if labels.contains("SENT") { flags|=8 }
+    if labels.contains("TRASH") { flags|=16 }
+    if labels.contains("SPAM") { flags|=32 }
+    let folder="ARCHIVE"
+    for candidate in ["TRASH","SPAM","INBOX","DRAFT","SENT"] {
+        if labels.contains(candidate) { folder=candidate.clone(); break }
+    }
+    if folder=="ARCHIVE" { labels.push(folder.clone()); flags|=64 }
+    let stamp=number(arg(message,"internalDate"))/1000
+    let date=if stamp>0 && stamp<=253370764800 { format_date(stamp.to_i64(),0) } else { "" }
+    .Ok(Incoming { folder:move folder,key:id.clone(),uid:id.clone(),flags,external_id:id.clone(),native_thread:arg(message,"threadId"),
+        labels:move labels,internal_date:move date,raw:gmail_raw(message)? })
+}
+
+priv fn fetch_gmail(db:Store,a:Account) -> Result<Snapshot,str> needs { Platform } {
+    let folders=gmail_labels(a)?
+    let state=db.get("cursor:${a.id}")?
+    let plan=match gmail_plan(a,state) {
+        .Ok(p) => move p
+        .Err(why) => {
+            if state.is_empty() || why!=GMAIL_MISSING { return .Err(move why) }
+            gmail_plan(a,"")?
+        }
+    }
+    let snapshot=Snapshot { partial:!plan.full,cursor:plan.state.clone(),folders:move folders }
+    for id in plan.ids {
+        if !plan.deleted.contains(id) {
+            match gmail_incoming(a,id) {
+                .Ok(item) => { snapshot.items.push(move item); continue }
+                .Err(why) => if why!=GMAIL_MISSING { return .Err(move why) }
+            }
+        }
+        if !plan.full { snapshot.removed.push(stable_id("${a.id}:gmail",id)?) }
+    }
+    .Ok(move snapshot)
+}

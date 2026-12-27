@@ -1,0 +1,121 @@
+namespace mxr
+
+priv fn record_day_cli(date:str) -> Result<str,str> needs { Platform } {
+    if date.is_empty() { return .Ok("      ") }
+    let value=format_date(local_time(datetime_seconds(date)?)?,12)
+    if value.starts_with(" ") { return .Ok("0${value.trim()}") }
+    .Ok(move value)
+}
+
+priv fn record_cli_amount(r:std.json.Cursor) -> str {
+    let amount=arg(child_json(r,"amount"),"display")
+    if !amount.is_empty() && strings(r,"unchecked_fields").contains("amount") { amount.push(" ?") }
+    while amount.char_count()<12 { amount=" $amount" }
+    move amount
+}
+
+priv fn record_row_line(r:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let day=record_day_cli(arg(r,"date"))?
+    let issuer=pad_column(brief_cell(first_text([arg(r,"issuer"),"-"]),16),16)
+    let title=pad_column(brief_cell(first_text([arg(r,"title"),arg(r,"kind_label")]),28),28)
+    let reference=pad_column(brief_cell(arg(r,"reference"),12),12)
+    let pdf=if field_json(r,"pdf")=="null" { "-  " } else { "PDF" }
+    output("  $day  $issuer $title ${record_cli_amount(r)}  $reference $pdf  ${arg(r,"id")}")?
+    for key in ["stage_line","detail_line"] {
+        let line=arg(r,key)
+        if !line.is_empty() { output("          ${terminal_text(line)}")? }
+    }
+    .Ok(())
+}
+
+priv fn record_sums_text(r:std.json.Cursor,separator:str) -> Result<str,str> {
+    let amounts:Vec<str> = []
+    for raw in optional_items(r,"totals")? { amounts.push(arg(std.json.Cursor.new(raw),"display")) }
+    .Ok(std.text.join(amounts,separator))
+}
+
+priv fn print_record_rows(r:std.json.Cursor,name:str) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    if name=="change" { output(terminal_text(arg(r,"message")))? }
+    if name=="ledger" {
+        let n=numeric(r,"total",0)
+        output("Records  $n\n${arg(r,"header")}")?
+        let first=arg(child_json(r,"first_run"),"line")
+        if !first.is_empty() { output(first)? }
+        if !arg(r,"empty_state").is_empty() {
+            output("\n${arg(r,"empty_state")}")?
+            if n==0 { output("\u{60}mxr records file MESSAGE_ID\u{60} files one yourself.")? }
+            return .Ok(())
+        }
+        let issuer=child_json(r,"issuer")
+        if !arg(issuer,"name").is_empty() {
+            output("\n${terminal_text(arg(issuer,"name"))}: ${numeric(issuer,"count",0)} records, ${record_sums_text(issuer," and ")?}")?
+        }
+        let moments=optional_items(r,"coming_up")?
+        if !moments.is_empty() { output("\nComing up")? }
+        for raw in moments { output("  ${terminal_text(arg(std.json.Cursor.new(raw),"label"))}")? }
+    }
+    let months=optional_items(r,"months")?
+    let current=""
+    let rows=optional_items(r,"records")?
+    for row in rows {
+        let card=std.json.Cursor.new(row)
+        let month=first_chars(format_date(local_time(datetime_seconds(arg(card,"date"))?)?,11),7)
+        if month!=current {
+            for raw in months {
+                let m=std.json.Cursor.new(raw)
+                if arg(m,"month")!=month { continue }
+                let sum=first_text([record_sums_text(m," + ")?,"no amounts"])
+                output("\n${arg(m,"label")}  ${numeric(m,"count",0)} · $sum")?
+            }
+            current=month.clone()
+        }
+        record_row_line(card)?
+    }
+    let n=rows.len()
+    let count=numeric(r,"matching",numeric(r,"count",0))
+    let start=numeric(r,"offset",0)
+    if count>start+n {
+        let prefix=if name=="list" { "${start+1}-" } else { "" }
+        output("\n$prefix${start+n} of $count shown. Page with --offset.")?
+    }
+    .Ok(())
+}
+
+priv fn print_record_group(c:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    let group=child_json(c,"group")
+    if arg(group,"title").is_empty() { return .Ok(()) }
+    output("Part of ${arg(group,"kind")} \"${terminal_text(arg(group,"title"))}\" (${numeric(group,"count",0)})")
+}
+
+priv fn print_record_card(c:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let issuer=terminal_text(first_text([arg(c,"issuer"),"-"]))
+    output("$issuer · ${arg(c,"kind_label")}")?
+    if !arg(c,"title").is_empty() { output(terminal_text(arg(c,"title")))? }
+    output("")?
+    for row in optional_items(c,"fields")? {
+        let f=std.json.Cursor.new(row)
+        if arg(f,"field")=="issuer" || arg(f,"field")=="title" { continue }
+        let dot=if opt(f,"checked") { " " } else { "○" }
+        let evidence=arg(f,"evidence")
+        let quote=if evidence.is_empty() || evidence==arg(f,"value") { "" } else { ": \"${terminal_text(evidence)}\"" }
+        output("$dot ${pad_column(arg(f,"label"),12)} ${pad_column(arg(f,"value"),24)} (${arg(f,"source_label")}$quote)")?
+    }
+    if !arg(c,"stage_line").is_empty() { output("\n${terminal_text(arg(c,"stage_line"))}")? }
+    print_record_group(c)?
+    let files=optional_items(c,"documents")?
+    if !files.is_empty() { output("\nDocuments")? }
+    for doc in files {
+        let f=std.json.Cursor.new(doc)
+        let note=if opt(f,"on_disk") { "" } else { "  (downloads when opened)" }
+        output("  ${terminal_text(arg(f,"filename"))}  ${numeric(f,"size_bytes",0)/1024} KB$note")?
+    }
+    let sources=optional_items(c,"sources")?
+    if !sources.is_empty() { output("\nFrom ${sources.len()} emails")? }
+    for row in sources {
+        let f=std.json.Cursor.new(row)
+        output("  ${record_day_cli(arg(f,"date"))?}  ${pad_column(arg(f,"stage"),12)} ${brief_cell(arg(f,"subject"),50)}  ${arg(f,"message_id")}")?
+    }
+    let count=numeric(c,"issuer_records",0)
+    if count>0 { output("\nAlso from $issuer: $count more records (mxr records --issuer \"$issuer\")")? }
+    output("\n${terminal_text(arg(c,"why"))}")
+}

@@ -1,0 +1,176 @@
+namespace mxr
+
+priv fn parcel_opening(text:str,limit:u64) -> str {
+    let scan=sign_opening(text,32000)
+    let out=""
+    let started=false
+    let space=false
+    let letter=false
+    for (i,c) in scan.char_indices() {
+        if out.len()>=limit { break }
+        if c==0xad || c==0x34f || c>=0x200b && c<=0x200f || c>=0x202a && c<=0x202e || c>=0x2060 && c<=0x206f || c==0xfeff { continue }
+        if c=='\n' || c=='\r' {
+            if started { out.push("\n"); started=false }
+            space=false
+            letter=false
+            continue
+        }
+        if c==' ' || c=='\t' || c==0xa0 {
+            space=started
+            letter=false
+            continue
+        }
+        if space { out.push(" "); space=false }
+        if c==0x2019 && letter && i+3<scan.len() && scan.is_char_boundary(i+3) && std.text.is_alphabetic(std.text.decode_char(scan,i+3).c) { out.push("'") }
+        else { std.text.push_char(mut out,c) }
+        started=true
+        letter=std.text.is_alphanumeric(c)
+    }
+    out.trim_end()
+}
+
+priv fn character_before(text:str,i:u64) -> std.text.Char {
+    if i==0 { return ' ' }
+    let pos=text.floor_char_boundary(i-1)
+    if pos<text.len() && text.is_char_boundary(pos) { return std.text.decode_char(text,pos).c }
+    ' '
+}
+
+priv fn character_after(text:str,i:u64) -> std.text.Char {
+    if i<text.len() && text.is_char_boundary(i) { return std.text.decode_char(text,i).c }
+    ' '
+}
+
+priv fn parcel_character(c:std.text.Char) -> bool { std.text.is_alphanumeric(c) && !unspaced(c) }
+
+priv fn word_measurements(text:str) -> (u64,u64,bool) {
+    let digits=0u64
+    let letters=0u64
+    let small=false
+    for c in text.chars() {
+        if c>='0' && c<='9' { digits+=1 }
+        if c>='a' && c<='z' { small=true; letters+=1 }
+        if c>='A' && c<='Z' { letters+=1 }
+    }
+    (digits,letters,small)
+}
+
+priv fn number_shape(text:str,digits:u64,letters:u64,small:bool) -> str {
+    if letters==0 { return if contains_any(text,["-",".","/","_"]) { "parts" } else { "digits" } }
+    if small { return "small" }
+    if digits>=letters { return "code" }
+    "letters"
+}
+
+priv fn number_pattern(text:str) -> str {
+    let out=""
+    let prior=" "
+    let run=0u64
+    let padded="$text "
+    for c in padded.chars() {
+        let kind=if c>='0' && c<='9' { "D" } else if c>='a' && c<='z' || c>='A' && c<='Z' { "A" } else { std.text.from_scalar(c) }
+        if kind!=prior {
+            if run>0 {
+                out.push(prior)
+                if prior=="A" || prior=="D" { out.push("$run") }
+            }
+            run=0
+            prior=move kind
+        }
+        run+=1
+    }
+    move out
+}
+
+priv fn number_end(text:str,start:u64,end:u64) -> Result<u64,str> needs { Platform } {
+    let ups=text[start..end].starts_with("1Z ")
+    let spaces=0u64
+    let last=end
+    for i in start..end {
+        if text.byte(i)!=' ' { continue }
+        if ups && i-start-spaces>=18 { return .Ok(i) }
+        if !ups && matching(PARCEL_WHEN,text[i+1..text.len()].clone())? { last=i }
+        spaces+=1
+    }
+    .Ok(last)
+}
+
+priv fn parcel_numbers(text:str) -> Result<Vec<MailValue>,str> needs { Platform } {
+    let values:Vec<MailValue> = []
+    if !has_digit(text) { return .Ok(move values) }
+    let links=match_ranges(PARCEL_LINK,text,2000)?
+    let cursor=0u64
+    while cursor<text.len() && values.len()<200 {
+        let (start,finish)=find_range(PARCEL_NUMBER,text,cursor)? ?? break
+        cursor=finish
+        let raw=text[start..finish].clone()
+        if !has_digit(raw) { continue }
+        if raw.contains(" ") {
+            if find_range(PARCEL_LABEL,raw,0)? is .Some(label) { let (_,n)=label; cursor=start+n; continue }
+            if matching(PARCEL_YEAR,raw)? && matching(PARCEL_MONTH_BEFORE,text[0..start].clone())? { cursor=start+5; continue }
+        }
+        let end=number_end(text,start,finish)?
+        cursor=end
+        if end-start>40 || end-start<3 { continue }
+        let shown=text[start..end].clone()
+        let (digits,letters,small)=word_measurements(shown)
+        if digits<3 { continue }
+        let before=character_before(text,start)
+        let after=character_after(text,end)
+        if before==0xa3 || before==36 || before==0x20ac || after=='%' || parcel_character(before) || parcel_character(after) { continue }
+        if matching(PARCEL_OTHER,shown)? { continue }
+        let skip=false
+        for (l,r) in links { if l<end && start<r { skip=true; break } }
+        if !skip { values.push(MailValue {start,end,value:shown.clone(),shape:number_shape(shown,digits,letters,small)}) }
+    }
+    .Ok(move values)
+}
+
+priv fn value_position(value:MailValue) -> u64 { value.start*65536+65535-std.num.min(65535u64,value.end) }
+
+priv fn parcel_days(text:str,join:bool) -> Result<Vec<MailValue>,str> needs { Platform } {
+    let found:Vec<MailValue> = []
+    let digits=has_digit(text)
+    let hinted=contains_any(lower(text),parcel_day_hints())
+    if !digits && !hinted { return .Ok(move found) }
+    for (shape,expression) in parcel_day_patterns() {
+        if shape=="hours" || shape=="date" { if !digits { continue } }
+        else if shape!="span" && !hinted { continue }
+        for (start,end) in match_ranges(expression,text,200)? {
+            let value=text[start..end].trim()
+            if shape=="hours" && !contains_any(lower(value),[":",".","am","pm","uhr"]) { continue }
+            found.push(MailValue {start,end,value:move value,shape:shape.clone()})
+        }
+    }
+    found.sort_by_key(value_position)
+    let values:Vec<MailValue> = []
+    let pos=0u64
+    let count=0u64
+    for v in found {
+        if v.start<pos { continue }
+        if count>=200 { break }
+        count+=1
+        let between=lower(text[pos..v.start].trim())
+        pos=v.end
+        if join && !values.is_empty() && v.shape!="hours" && v.shape!="span" && (between=="-" || between=="–" || between=="—" || between=="to" || between=="and" || between=="until") {
+            let i=values.len()-1
+            if values[i].shape!="range" && values[i].shape!="span" && values[i].shape!="hours" {
+                let start=values[i].start
+                values[i]=MailValue {start,end:v.end,value:text[start..v.end].clone(),shape:"range"}
+                continue
+            }
+        }
+        values.push(v.clone())
+    }
+    .Ok(move values)
+}
+
+test "Parcel values keep shipment codes separate from dates, money and links" {
+    provide { Platform } {
+        let numbers=parcel_numbers("ref: AB-1720, £149.00 on 2024-01-12 https://shop.example/p/124151")
+        assert numbers is .Ok(found) && found.len()==1 && found[0].value=="AB-1720"
+        let days=parcel_days("Arriving tomorrow between 9:00 and 13:15",true)
+        assert days is .Ok(found) && found.len()==2 && found[0].shape=="tomorrow" && found[1].shape=="hours"
+        assert number_pattern("AB123-99")=="A2D3-D2"
+    }
+}

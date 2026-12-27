@@ -1,0 +1,103 @@
+namespace mxr
+
+priv struct FoundCode {
+    code:str=""
+    score:i32= -2147483647
+    odds:f32=0.0
+    source:i64= -1
+}
+
+priv fn code_book() -> Lexicon { lexicon(lexicon_codes(),["code","reference","offer","number","later"]) }
+
+priv fn more_code_signs(mut signs:Set<str>,value:MailValue,words:Vec<str>) {
+    let shape=value.shape
+    let plain=value.value.replace("-","")
+    if shape=="upper" || shape=="letters" || shape=="lower" || shape=="words" {
+        let score=wordlike(value.value)
+        let label=if score< -8 { "random" } else if score< -2 { "odd" } else if score<3 { "unclear" } else if score<7 { "likely" } else { "word" }
+        let _=signs.insert("=looks $label")
+        let _=signs.insert("=looks $label $shape")
+    }
+    if shape=="mixed" {
+        let i=0u64
+        while i<plain.len() && std.text.is_ascii_alpha(plain.byte(i)) { i+=1 }
+        if i>=5 && i<plain.len() && decimal_digits(plain[i..plain.len()]) && wordlike(plain[0..i])>=0 { let _=signs.insert("=word+digits") }
+    }
+    if plain.len()==4 && (value.value.starts_with("19") || value.value.starts_with("20")) { let _=signs.insert("=year") }
+    if shape=="upper" || shape=="letters" || shape=="lower" {
+        for word in words {
+            if word!=value.value && std.text.eq_ignore_ascii_case(word,value.value) { let _=signs.insert("=ordinary word"); break }
+        }
+    }
+}
+
+priv fn consider_code(mut best:FoundCode,book:Lexicon,subject:str,body:str,source:i64) -> Result<(),str> needs { Platform } {
+    let text="$subject\n${sign_opening(body,6000)}"
+    let values=code_values(text)?
+    if values.is_empty() { return .Ok(()) }
+    let page=sign_page(book,text,subject.len())
+    let words=word_parts(text,true)
+    for v in values {
+        let signs=page_signs(book,page,text,values,v)
+        more_code_signs(mut signs,v,words)
+        let score= -54i32
+        for key in signs.items_view() { score+=Platform.weight(5,word_hash(0x811c9dc5,key)%65536) }
+        if score>best.score {
+            best.score=score
+            best.code=v.value.clone()
+            best.source=if v.start>=subject.len() { source } else { -1 }
+        }
+    }
+    .Ok(())
+}
+
+priv fn find_code(book:Lexicon,title:str,texts:Vec<str>) -> Result<Option<FoundCode>,str> needs { Platform } {
+    let best=FoundCode {}
+    let subject=sign_opening(title,500).replace("\r"," ").replace("\n"," ")
+    for i in 0..texts.len() {
+        if !texts[i].trim().is_empty() { consider_code(mut best,book,subject,texts[i],i.to_i64())? }
+    }
+    if best.code.is_empty() { consider_code(mut best,book,subject,"",0)? }
+    if best.score<22 { return .Ok(.None) }
+    best.odds=1.0/(1.0+std.f32.exp(-best.score.to_f32()/10.0))
+    .Ok(.Some(move best))
+}
+
+priv fn grade_codes(raw:str) -> Result<(u64,u64,u64),str> needs { Platform } {
+    let book=code_book()
+    let total=0u64
+    let correct=0u64
+    let wrong=0u64
+    for line in raw.split("\n") {
+        if line.trim().is_empty() { continue }
+        let item=std.json.Cursor.new(line)
+        let kind=arg(item,"kind")
+        if kind=="s" { total+=1 }
+        if find_code(book,arg(item,"subject"),[arg(item,"text")])? is .Some(result) {
+            if kind=="s" && bare_number(result.code)==bare_number(arg(item,"code")) { correct+=1 }
+            else if kind!="a" { wrong+=1 }
+        }
+    }
+    .Ok((total,correct,wrong))
+}
+
+test "One-time codes clear the held-out minimums for recall and precision" {
+    provide { std.sys.Host,Platform } {
+        let raw=std.sys.Fs.read_text("packages/mail-codes/tests/held-out.jsonl") ?? ""
+        let result=grade_codes(raw)
+        if result is .Ok(counts) {
+            let (total,correct,wrong)=counts
+            std.sys.Stdio.eprintln("Codes: $correct of $total, $wrong wrong")
+            assert total>0 && correct*100>=total*75 && correct*100>=(correct+wrong)*97
+        } else { assert false }
+    }
+}
+
+test "Code detection handles grouped, vertical and mixed tokens but ignores references" {
+    provide { Platform } {
+        let book=code_book()
+        assert find_code(book,"Your sign-in code",["Use 157 392 to sign in"]) is .Ok(.Some(a)) && a.code=="157392"
+        assert find_code(book,"Your sign-in code",["1\n5\n7\n3\n9\n2\n"]) is .Ok(.Some(b)) && b.code=="157392"
+        assert find_code(book,"Your order is coming",["Track it at https://store.example/orders/154928/"]) is .Ok(.None)
+    }
+}

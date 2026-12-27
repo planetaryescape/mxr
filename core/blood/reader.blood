@@ -1,0 +1,132 @@
+namespace mxr
+
+priv struct ReaderText {
+    text:str=""
+    quote:bool=false
+    signature:bool=false
+    footer:bool=false
+    preserved:bool=false
+    only_quoted:bool=false
+}
+
+priv fn reader_lines(body:str) -> Vec<str> {
+    let lines:Vec<str> = []
+    for line in body.lines() { lines.push(line.clone()) }
+    move lines
+}
+
+priv fn signature_start(lines:Vec<str>,end:u64) -> Result<u64,str> needs { Platform } {
+    for i in 0..end { if lines[i]=="--" || lines[i]=="-- " { return .Ok(i) } }
+    let i=end
+    while i>0 && end-i<5 {
+        i-=1
+        if matching(READ_SIGNATURES,lines[i].trim())? { return .Ok(i) }
+    }
+    i=end
+    let n=0u64
+    while i>0 {
+        i-=1
+        let line=lines[i].trim()
+        if line.is_empty() {
+            if n>=3 { return .Ok(i+1) }
+            n=0
+        } else if line.len()<60 && (contains_any(line,["@","http","www."]) || matching(r"\p{N}[\p{N}\s()-]{7}",line)?) { n+=1 }
+        else { break }
+    }
+    .Ok(end)
+}
+
+priv fn reader_range(lines:Vec<str>,limit:u64) -> Result<(u64,u64),str> needs { Platform } {
+    let end=limit
+    let i=end
+    while i>0 {
+        i-=1
+        let line=lines[i].trim()
+        if line.is_empty() { continue }
+        if matching(READ_BOILERPLATE,line)? { end=i } else if end!=limit { break }
+    }
+    let start=0u64
+    for j in 0..end {
+        let line=lines[j].trim()
+        if line.is_empty() { continue }
+        if !matching(READ_TRACKING,line)? { break }
+        start=j+1
+    }
+    i=end
+    while i>start {
+        i-=1
+        let line=lines[i].trim()
+        if line.is_empty() { continue }
+        if !matching(READ_TRACKING,line)? { break }
+        end=i
+    }
+    .Ok((start,end))
+}
+
+priv fn read_letter(body:str,prior:Vec<PriorLetter>,authored:bool) -> Result<ReaderText,str> needs { Platform } {
+    let result=ReaderText {}
+    let lines=reader_lines(body)
+    let cut=lines.len()
+    let last=0u64
+    let quote=lines.len()
+    for i in 0..lines.len() {
+        let text=lines[i].trim_start()
+        if matching(READ_FORWARD,text)? {
+            if authored { cut=i; break }
+            result.preserved=true
+        }
+        if cut==lines.len() && strong_header(lines,i)? { cut=i; if authored { break } }
+        if i>=cut { continue }
+        if text.starts_with(">") { quote=std.num.min(quote,i) }
+        else if !text.is_empty() { last=i }
+    }
+    let kept:Vec<str> = []
+    if result.preserved { kept=move lines }
+    else {
+        result.preserved=!authored && quote<last
+        for i in 0..cut {
+            if lines[i].trim_start().starts_with(">") && (!result.preserved || i>=last) { continue }
+            if !result.preserved && matching(READ_WROTE,lines[i])? { continue }
+            kept.push(lines[i].clone())
+        }
+        result.quote=kept.len()!=lines.len()
+    }
+    let end=if result.preserved { kept.len() } else { earlier_lines(kept,prior)? }
+    if end!=kept.len() { result.quote=true }
+    let limit=earlier_tail(kept,signature_start(kept,end)?,prior)
+    result.signature=limit!=end
+    let (start,stop)=reader_range(kept,limit)?
+    result.footer=start>0 || stop!=limit
+    let clean:Vec<str> = []
+    let blank=false
+    for i in start..stop {
+        let line=kept[i].trim_end()
+        if line.is_empty() && blank { continue }
+        blank=line.is_empty()
+        clean.push(line.clone())
+    }
+    let text=std.text.join(clean,"\n").trim().clone()
+    if text.is_empty() && !body.trim().is_empty() {
+        result.only_quoted=true
+        result.quote=true
+        if !authored { text="(only quoted text)" }
+    } else if !result.quote && !result.signature && !result.footer {
+        text=std.text.join(kept,"\n").trim_end().clone()
+        let index=0u64
+        while index<text.len() && text.byte(index)=='\n' { index+=1 }
+        text=text[index..text.len()].clone()
+    }
+    result.text=move text
+    .Ok(move result)
+}
+
+test "reader separates inline answers, repeated mail and signature blocks" {
+    provide { Platform } {
+        let earlier=PriorLetter {body:"Can you send the contract today?\nI need it for the new agreement."}
+        assert read_letter("Sure.\nCan you send the contract today?\nI need it for the new agreement.",[earlier],true) is .Ok(text) && text.text=="Sure." && text.quote
+        assert read_letter("> Is it done?\nYes\n> When?\nToday",[],true) is .Ok(a) && a.text=="Yes\nToday"
+        assert read_letter("> Is it done?\nYes",[],false) is .Ok(b) && b.preserved && b.text.starts_with(">")
+        assert read_letter("view this email in your browser\nHello\n-- \nAlex",[],true) is .Ok(c) && c.text=="Hello" && c.signature && c.footer
+        assert read_letter("On Wed someone wrote:\n> Please sign.",[],false) is .Ok(d) && d.only_quoted
+    }
+}

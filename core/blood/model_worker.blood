@@ -1,0 +1,73 @@
+namespace mxr
+
+priv struct ModelTask {
+    id:str
+    kind:str
+    hash:str
+    plan:ModelPlan
+    input:ModelInput
+    keys:ModelKeys
+    timeout:u64
+    runtime:ModelRuntime
+}
+
+priv struct ModelReply {
+    id:str
+    kind:str
+    hash:str
+    plan:ModelPlan
+    runtime:ModelRuntime
+    answer:Result<ModelAnswer,str>
+}
+
+priv fn model_task(e:Engine,kind:str,id:str,hash:str,plan:ModelPlan,input:ModelInput) -> Result<ModelTask,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let keys=plan_keys(e.cfg,plan)?
+    .Ok(ModelTask { kind:kind.clone(),id:id.clone(),hash:hash.clone(),plan:plan.clone(),input:input.clone(),keys:move keys,timeout:e.cfg.language.background_secs,runtime:e.language.clone() })
+}
+
+priv fn model_worker(work:std.sync.Channel<ModelTask>,results:std.sync.Channel<ModelReply>) needs { Platform } {
+    loop {
+        let task=std.sync.Channel.recv(work) ?? break
+        if Platform.stopped()!=0 || std.sync.Channel.is_closed(work) { break }
+        let runtime=task.runtime.clone()
+        let answer=perform_model(task.plan,task.input,task.keys,task.timeout,mut runtime)
+        let reply=ModelReply { id:task.id.clone(),kind:task.kind.clone(),hash:task.hash.clone(),plan:task.plan.clone(),runtime:move runtime,answer:move answer }
+        if std.sync.Channel.send(results,move reply) is .Err { break }
+    }
+}
+
+priv fn observe_worker(mut e:Engine,reply:ModelReply) {
+    let feature=reply.plan.feature.clone()
+    for row in reply.runtime.observations {
+        let c=std.json.Cursor.new(row)
+        if arg(c,"feature")==feature { model_observe(mut e.language,feature,arg(c,"failure")); break }
+    }
+    if !reply.plan.routed && !reply.plan.chain {
+        e.language.pause_until=reply.runtime.pause_until
+        e.language.background_failures=reply.runtime.background_failures
+    } else {
+        for destination in reply.plan.routes {
+            let key=route_key(destination)
+            if reply.runtime.health.lookup(key) is .Some(h) { e.language.health.insert(key.clone(),h.clone()) }
+            if reply.runtime.providers.lookup(destination.provider) is .Some(h) { e.language.providers.insert(destination.provider.clone(),h.clone()) }
+        }
+    }
+}
+
+priv fn tick_models(mut e:Engine,work:std.sync.Channel<ModelTask>,results:std.sync.Channel<ModelReply>) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Process } {
+    let replies:Vec<ModelReply> = []
+    std.sync.Channel.drain(results,mut replies)
+    for reply in replies {
+        if reply.kind=="gist" { accept_gist(mut e,reply)? }
+        if reply.kind=="relationship" { accept_relationship(mut e,reply)? }
+        if reply.kind=="importance" { accept_importance(mut e,reply)? }
+        if reply.kind=="delivery" { accept_parcel(mut e,reply)? }
+        if reply.kind=="resolution" { accept_resolution(mut e,reply)? }
+    }
+    if !e.gists.pending.is_empty() && e.gists.active.len()<std.num.min(2u64,e.cfg.language.gist_concurrency) {
+        enqueue_gist(mut e,work)?
+    }
+    dispatch_resolution(mut e,work)?
+    dispatch_parcel(mut e,work)?
+    dispatch_importance(mut e,work)
+}

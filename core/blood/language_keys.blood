@@ -1,0 +1,88 @@
+namespace mxr
+
+priv struct ModelKeys {
+    tokens:Map<str,str> = Map.new()
+    status:Vec<str> = []
+}
+
+priv fn model_providers() -> Vec<str> { ["anthropic","openai","openrouter"] }
+
+priv fn model_env(provider:str) -> str {
+    match provider { "openai"=>"OPENAI_API_KEY","anthropic"=>"ANTHROPIC_API_KEY",_=>"OPENROUTER_API_KEY" }
+}
+
+priv fn provider_name(provider:str) -> str {
+    match provider { "anthropic"=>"Anthropic","openai"=>"OpenAI","openrouter"=>"OpenRouter",_=>"OpenAI compatible" }
+}
+
+priv fn model_key_status(provider:str,path:str,stored:bool,env:bool) -> str {
+    let name=model_env(provider)
+    let fields:Vec<str> = [field("provider",provider),field("env_var",name),"\"present\":${stored || env}"]
+    if stored || env {
+        fields.push(field("source",if stored { "stored" } else { "env" }))
+        fields.push(field("location",if stored { path.clone() } else { name.clone() }))
+    }
+    object(fields)
+}
+
+priv fn key_inventory(cfg:Config) -> Result<ModelKeys,str> needs { std.sys.Env,std.sys.Fs } {
+    let secrets=credential_entries(profile_file(cfg.secret_path)?)?
+    let keys=ModelKeys {}
+    let service=credential_service(cfg.instance,"mxr/llm-key")
+    for provider in model_providers() {
+        let value=(std.sys.Env.var(model_env(provider)) ?? "").trim().clone()
+        let stored=false
+        for row in secrets {
+            if row.get_str("service")==.Some(service.clone()) && row.get_str("account")==.Some(provider.clone()) {
+                value=row.get_str("secret") ?? return .Err("Malformed secret entry")
+                stored=true
+                break
+            }
+        }
+        keys.status.push(model_key_status(provider,cfg.secret_path,stored,!value.is_empty()))
+        if !value.is_empty() { keys.tokens.insert(provider.clone(),move value) }
+    }
+    .Ok(move keys)
+}
+
+priv fn clean_model_key(key:str) -> Result<str,str> {
+    let value=key.trim()
+    if value.is_empty() { return .Err("the key is empty") }
+    if value.len()>512 { return .Err("the key is longer than 512 characters") }
+    for i in 0..value.len() {
+        if value.byte(i)<33 || value.byte(i)>126 { return .Err("the key has spaces, line breaks or non-ASCII characters; pass only the key itself") }
+    }
+    .Ok(value.clone())
+}
+
+priv fn change_model_key(mut e:Engine,c:std.json.Cursor,set_key:bool) -> Result<str,str> needs { std.sys.Env,std.sys.Fs } {
+    let provider=arg(c,"provider")
+    if !model_providers().contains(provider) { return .Err("Unknown model provider") }
+    let dry=opt(c,"dry_run")
+    let value=if set_key { clean_model_key(arg(c,"key"))? } else { "" }
+    let input=profile_file(e.cfg.secret_path)?
+    let updated=changed_credential(e.cfg,input,"mxr/llm-key",provider,value)?
+    let changed=set_key || updated!=input
+    if !dry {
+        write_profile(e.cfg.secret_path,input,updated)?
+        e.language.providers.remove(provider)
+    }
+    let env=!(std.sys.Env.var(model_env(provider)) ?? "").trim().is_empty()
+    let after=model_key_status(provider,e.cfg.secret_path,set_key,env)
+    .Ok(payload("LlmKeyChange","change",object([field("provider",provider),"\"dry_run\":$dry","\"changed\":$changed","\"after\":$after"])))
+}
+
+priv fn plan_keys(cfg:Config,plan:ModelPlan) -> Result<ModelKeys,str> needs { std.sys.Env,std.sys.Fs } {
+    let keys=ModelKeys {}
+    if !plan.blocked.is_empty() || !plan.primary.enabled || plan.demo { return .Ok(move keys) }
+    let managed=if plan.routed || plan.chain { key_inventory(cfg)? } else { ModelKeys {} }
+    for route in plan.routes {
+        if !route.provider.is_empty() {
+            if managed.tokens.lookup(route.provider) is .Some(value) { keys.tokens.insert(route.provider.clone(),value.clone()) }
+        } else if !route.api_key_env.is_empty() {
+            let token=std.sys.Env.var(route.api_key_env) ?? ""
+            keys.tokens.insert("env:${route.api_key_env}",move token)
+        }
+    }
+    .Ok(move keys)
+}

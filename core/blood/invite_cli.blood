@@ -1,0 +1,65 @@
+namespace mxr
+
+priv fn invite_options(o: Options,mut fields: Vec<str>) -> Result<str,str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1)
+    let id=o.word(2)
+    let dry=o.flags.contains("--dry-run")
+    fields.push("\"dry_run\":$dry")
+    if o.word(0)=="invite" {
+        if id.is_empty() { return .Err("Specify the invitation message") }
+        fields.push(field("message_id",id))
+        if action=="show" { return .Ok("GetInvite") }
+        if action!="reply" { return .Err("Choose show or reply") }
+        fields.push(field("action",o.word(3)))
+        return .Ok("RespondInvite")
+    }
+    if action=="caldav" {
+        match id {
+            "status" | "" => return .Ok("GetCalDavStatus")
+            "connect" => {
+                let password=request_password("CalDAV password or app password")?
+                let connection=object([field("url",o.get("--url")),field("username",o.get("--username")),field("password",password)])
+                fields.push("\"connection\":$connection")
+                return .Ok("SetCalDavConnection")
+            }
+            "disconnect" => { fields.push("\"connection\":null"); return .Ok("SetCalDavConnection") }
+            "push" | "delete" => {
+                fields.push(field("message_id",o.word(3)))
+                fields.push("\"force\":${o.flags.contains("--force")}")
+                if id=="push" { return .Ok("PushCalendarEventCalDav") }
+                return .Ok("DeleteCalendarEventCalDav")
+            }
+            _ => return .Err("Unknown CalDAV action")
+        }
+    }
+    if action=="ics" {
+        fields.push(field("message_id",id))
+        return .Ok("ExportCalendarIcs")
+    }
+    if action=="backfill" { return .Ok("BackfillCalendarInvites") }
+    fields.push("\"limit\":${options_limit(o)?}")
+    if action=="events" {
+        if o.values.contains("--since-utc") {
+            let since=std.num.parse_i64(o.get("--since-utc")) ?? return .Err("Specify an integer Unix timestamp")
+            fields.push("\"since_utc\":$since")
+        }
+        return .Ok("ListCalendarEvents")
+    }
+    if action=="list" || action.is_empty() { return .Ok("ListInvites") }
+    .Err("Unknown invitation action")
+}
+
+priv fn print_ics(c: std.json.Cursor,o: Options) -> Result<(),str> needs { std.sys.Fs,std.sys.Stdio } {
+    let path=o.get("--out")
+    let text=arg(c,"ics")
+    let name=arg(c,"filename")
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    if !path.is_empty() && path!="-" {
+        if !o.flags.contains("--dry-run") { write_new(path,text)? }
+        if json { return output(object([field("filename",name),field("path",path),"\"bytes\":${text.len()}"])) }
+        return output(path)
+    }
+    if json { return output(object([field("filename",name),field("ics",text)])) }
+    std.sys.Stdio.write_out(text) ?? return .Err("Could not write invitation")
+    .Ok(())
+}

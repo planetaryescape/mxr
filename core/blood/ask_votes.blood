@@ -1,0 +1,253 @@
+namespace mxr
+
+priv const ASK_SECURITY:str=r"(?i)\b((verification|security|one[- ]time|login|sign[- ]in|access|confirmation) code|passcode|\botp\b|new sign[- ]?in (to|from|on|detected)|sign[- ]in attempt|login attempt|was this you|password (reset|change)|reset your password)"
+
+priv struct VoteContext {
+    base:AskTags
+    state:str
+    automated:bool
+    speaker:str
+    request:bool
+    promise:bool
+    shipping:bool
+    imperative:bool
+    question:bool
+    offering:bool
+    paragraph:str
+}
+
+priv fn vote(base:AskTags,rule:str,act:str,state:str,action:str,actor:str) -> AskVote {
+    AskVote {rule:rule.clone(),tags:AskTags {act:act.clone(),actor:actor.clone(),state:state.clone(),action:action.clone(),amount:base.amount.clone(),due:base.due.clone(),reference:base.reference.clone()}}
+}
+
+priv fn speech_vote(ctx:VoteContext,rule:str,speech:Speech,action:str) -> AskVote {
+    vote(ctx.base,rule,speech.act,if speech.declined { "cancelled" } else { ctx.state.clone() },action,speech.actor)
+}
+
+priv fn speech_wrapped(text:str,prefix:str) -> bool {
+    let head=text.trim_start()
+    if head.is_empty() || !std.text.is_ascii_lower(head.byte(0)) { return false }
+    let end=prefix.len()
+    while end>0 && (prefix.byte(end-1)==' ' || prefix.byte(end-1)=='\t') { end-=1 }
+    let tail=prefix[0..end]
+    if tail.ends_with("\n\n") || tail.ends_with("\r\n\r\n") { return false }
+    let line=tail.trim_end()
+    !line.is_empty() && !line.ends_with(".") && !line.ends_with("?") && !line.ends_with("!") && !line.ends_with(":") && !line.ends_with(";")
+}
+
+priv fn speech_context(base:AskTags,input:AskInput,text:str,prefix:str,action:str) -> Result<VoteContext,str> needs { Platform } {
+    let automatic= !input.owner && !input.human
+    let question=text.ends_with("?") && matching(VOTE_WH_CLAUSE_QUESTION,text)?
+    let offering=input.human && matching(VOTE_LET_ME_PROMISE,text.trim_start())?
+    let shipping=matching(VOTE_ORDER_SHIPPING_NOTICE,text)? || matching(VOTE_ORDER_SHIPPING_NOTICE,input.subject)?
+    let request=matching(VOTE_REQUEST,text)?
+    let state="pending"
+    if matching(VOTE_CANCELLED,text)? { state="cancelled" }
+    else if matching(VOTE_DONE,text)? { state="done" }
+    else if !request && carries_speaker(prefix,VOTE_OFFER_SPEAKER)? { state="hypothetical" }
+    else if !question && !offering && (if_applies(text)? || if_applies(last_clause(prefix,true))?) { state="conditional" }
+    let promise= !shipping && (matching(VOTE_PROMISE,text)? || !request && carries_speaker(prefix,VOTE_FUTURE_SPEAKER)?)
+    let imperative= !speech_wrapped(text,prefix) && starts_any(lower(text),["send ","provide ","upload ","book ","contact ","review ","sign ","sign:","verify ","confirm ","activate "])
+    let paragraphs=prefix.split("\n\n")
+    .Ok(VoteContext {base:base.clone(),state,automated:automatic,speaker:promise_actor(input),request:matching(VOTE_REQUEST,action)?,promise,shipping,imperative,question,offering,paragraph:paragraphs[paragraphs.len()-1].clone()})
+}
+
+priv fn document_votes(mut votes:Vec<AskVote>,ctx:VoteContext,doc:Reading,text:str) -> Result<(),str> needs { Platform } {
+    if doc.status=="complete" || doc.status=="credit" || doc.status=="automatic" {
+        votes.push(vote(ctx.base,"document_state","information","done","pay","nobody"))
+    } else if doc.required_fields_present {
+        let failed=doc.status=="failed"
+        let start=if failed { request_verb(VOTE_REVIEW,text,true)? } else { request_verb(VOTE_PAY_PROMISE,text,false)? }
+        let prefix=last_clause(text[0..(start ?? 0)].clone(),false)
+        let speech=action_speech(prefix,ctx.speaker,ctx.base.actor,ctx.promise,ctx.request,true)?
+        if !speech.act.is_empty() { votes.push(speech_vote(ctx,"document_required_fields",speech,if failed { "fix_payment" } else { "pay" })) }
+    } else if doc.kind=="offer" { votes.push(vote(ctx.base,"offer","offer",ctx.state,"other","nobody")) }
+    .Ok(())
+}
+
+priv fn security_notice(text:str,subject:str,prefix:str,paragraph:str) -> Result<bool,str> needs { Platform } {
+    .Ok(matching(ASK_SECURITY,text)? || matching(ASK_SECURITY,subject)? || matching(ASK_SECURITY,paragraph)? || matching(VOTE_SECURITY_COMPROMISE_SECTION,prefix)? || matching(VOTE_SECURITY_COMPROMISE_SECTION,subject)?)
+}
+
+priv fn voted_action(votes:Vec<AskVote>,action:str) -> bool {
+    for v in votes { if v.tags.action==action { return true } }
+    false
+}
+
+priv fn verb_votes(mut votes:Vec<AskVote>,ctx:VoteContext,doc:Reading,input:AskInput,text:str,action:str,prefix:str) -> Result<(),str> needs { Platform } {
+    let explicit=ctx.request || ctx.promise || ctx.imperative
+    let verbs:Vec<(str,str,bool)> = [(VOTE_SIGN,"sign",false),(VOTE_VERIFY,"verify",false),(VOTE_SEND,"send",true),(VOTE_PROVIDE,"provide",true),(VOTE_UPLOAD,"upload",true),(VOTE_BOOK,"book",true),(VOTE_REVIEW,"review",true),(VOTE_CONTACT,"contact",false)]
+    for (pattern,rule,tail) in verbs {
+        if ctx.automated && (rule=="contact" || rule=="book" || rule=="review") { continue }
+        let start=request_verb(pattern,action,tail)? ?? continue
+        if ctx.automated && rule=="sign" && matching(VOTE_DELIVERY_SIGNATURE_ONLY,action)? && matching(VOTE_SHIPPING_SUBJECT,input.subject)? { continue }
+        if rule=="contact" && matching(VOTE_SUPPORT_CONTACT,action)? { continue }
+        if rule=="book" && matching(VOTE_PROMO_BOOK,action)? { continue }
+        let transfer=rule=="send" || rule=="provide" || rule=="upload"
+        let direct=explicit
+        if ctx.automated && transfer { direct=ctx.request || ctx.promise }
+        else if ctx.automated && rule=="verify" { direct=direct || matching(VOTE_VERIFY_REQUESTED,action)? || matching(VOTE_VERIFY_REQUESTED,input.subject)? }
+        let head=action[0..start].clone()
+        if matching(VOTE_SPEAKER_OFFER_QUESTION,head)? { continue }
+        let (at,_)=find_range(VOTE_PROMISE,action,0)? ?? (action.len(),0u64)
+        let intended= !ctx.shipping && !matching(VOTE_REQUEST,head)? && (at<=start || !ctx.request && carries_speaker(prefix,VOTE_FUTURE_SPEAKER)?)
+        let speech=action_speech(head,ctx.speaker,ctx.base.actor,intended,direct,rule=="sign" && matching(VOTE_SIGN_REQUIREMENT,action)?)?
+        if speech.act.is_empty() || speech.act=="commitment" && ctx.shipping { continue }
+        if transfer && includes_delivery(text)? { continue }
+        if rule=="verify" && security_notice(text,input.subject,prefix,ctx.paragraph)? {
+            votes.push(vote(ctx.base,"security_notice","information",ctx.state,rule,"nobody"))
+            continue
+        }
+        if rule=="review" && (doc.kind=="failed_payment" || matching(VOTE_REPLY,action)?) { continue }
+        if rule=="send" && (doc.kind=="bill" || voted_action(votes,"sign")) { continue }
+        votes.push(speech_vote(ctx,rule,speech,if rule=="review" { "other" } else { rule.clone() }))
+    }
+    if ctx.promise && !ctx.request && matching(VOTE_PAY_PROMISE,text)? { votes.push(vote(ctx.base,"promise_pay","commitment",ctx.state,"pay",ctx.speaker)) }
+    .Ok(())
+}
+
+priv fn reply_speech(text:str,ctx:VoteContext,input:AskInput) -> Result<Speech,str> needs { Platform } {
+    let words=text.trim_start().clone()
+    let greeting=salutation(text,false)?
+    if !greeting.is_empty() {
+        let pos=std.num.min(words.find(",") ?? words.len(),words.find(":") ?? words.len())
+        if pos<words.len() { words=words[pos+1..words.len()].trim_start().clone() }
+    }
+    let question=words.ends_with("?") || matching(VOTE_REQUEST,words)?
+    let (at,_)=find_range(VOTE_REPLY,words,0)? ?? (words.len(),0u64)
+    if !question && at<words.len() {
+        let prefix=words[0..at].clone()
+        let speech=reply_statement(prefix,ctx.speaker,ctx.base.actor)?
+        if speech.act=="information" && !speech.declined {
+            if carries_speaker(prefix,VOTE_FUTURE_SPEAKER)? { speech.act="commitment" }
+            else if carries_speaker(prefix,VOTE_OFFER_SPEAKER)? { speech.act="offer" }
+        }
+        if !speech.act.is_empty() { return .Ok(move speech) }
+    }
+    if question || at==0 || input.owner && ctx.base.actor=="correspondent" && matching(VOTE_BARE_INTERROGATIVE,words)? || matching(VOTE_REPLY_WITHDRAWAL,words.trim())? {
+        return .Ok(Speech {act:"question",actor:ctx.base.actor.clone()})
+    }
+    .Ok(Speech {act:"information",actor:"nobody"})
+}
+
+priv fn asks_reply(ctx:VoteContext,input:AskInput,text:str,subject:bool) -> Result<bool,str> needs { Platform } {
+    if matching(VOTE_REPLY,text)? { return .Ok(true) }
+    if matching(VOTE_PLEASANTRY,text)? { return .Ok(false) }
+    .Ok(text.ends_with("?") && (matching(VOTE_QUESTION,text)? || ctx.question || !subject && matching(VOTE_COLON_QUESTION,text)?) || input.owner && ctx.base.actor=="correspondent" && matching(VOTE_BARE_INTERROGATIVE,text)?)
+}
+
+
+priv fn implied_vote(ctx:VoteContext,input:AskInput,text:str,action:str,subject:bool) -> Result<Option<AskVote>,str> needs { Platform } {
+    let actor=ctx.base.actor
+    if input.human && !ctx.shipping && ctx.speaker!="nobody" && (ctx.offering || matching(VOTE_BARE_PROMISE,text.trim_start())? || matching(VOTE_AND_WILL_PROMISE,text)?) {
+        return .Ok(.Some(vote(ctx.base,"conversational_promise","commitment",ctx.state,"other",ctx.speaker)))
+    }
+    if !input.owner && actor=="owner" {
+        if ctx.base.due is .Some && matching(VOTE_RENEW_DEADLINE,action)? { return .Ok(.Some(vote(ctx.base,"renew_deadline","obligation",ctx.state,"renew_or_cancel","owner"))) }
+        if ctx.base.due is .Some && matching(VOTE_DEADLINE_CONTACT,action)? { return .Ok(.Some(vote(ctx.base,"deadline_contact","obligation",ctx.state,"contact","owner"))) }
+        if matching(VOTE_EXPIRING_CREDENTIAL,action)? { return .Ok(.Some(vote(ctx.base,"expiring_credential","obligation",ctx.state,"renew_or_cancel","owner"))) }
+        if input.human && matching(VOTE_PERSONAL_LETS,action)? { return .Ok(.Some(vote(ctx.base,"personal_nudge","request",ctx.state,"other","owner"))) }
+    }
+    if input.owner && actor=="correspondent" && matching(VOTE_OUTBOUND_INTEREST,action)? { return .Ok(.Some(vote(ctx.base,"outbound_interest","request",ctx.state,"send",actor))) }
+    if !ctx.automated && (ctx.request || ctx.imperative) && request_verb(VOTE_CHANGE,action,true)? is .Some && !matching(VOTE_REPLY,action)? {
+        return .Ok(.Some(vote(ctx.base,"change","request",ctx.state,"other",actor)))
+    }
+    if matching(VOTE_RSVP,action)? {
+        if !input.human || matching(VOTE_PUBLIC_EVENT,action)? || matching(VOTE_PUBLIC_EVENT,ctx.paragraph)? { return .Ok(.Some(vote(ctx.base,"public_event_offer","offer",ctx.state,"reply","nobody"))) }
+        return .Ok(.Some(vote(ctx.base,"authored_rsvp","request",ctx.state,"reply",actor)))
+    }
+    if feedback_invitation(text)? || matching(VOTE_SURVEY_INVITE,text)? { return .Ok(.Some(vote(ctx.base,"optional_feedback","offer",ctx.state,"reply","nobody"))) }
+    if asks_reply(ctx,input,text,subject)? { return .Ok(.Some(speech_vote(ctx,"reply",reply_speech(text,ctx,input)?,"reply"))) }
+    if ctx.state!="pending" || matching(VOTE_PLEASANTRY,text)? { return .Ok(.Some(vote(ctx.base,"non_action","information",ctx.state,"other","nobody"))) }
+    .Ok(.None)
+}
+
+priv fn has_own_text(facts:AskFacts) -> bool {
+    for zone in facts.zones { if zone.kind=="authored" && !zone.text.trim().is_empty() { return true } }
+    false
+}
+
+priv fn ask_votes(input:AskInput,facts:AskFacts,zone:u64,text:str,prefix:str,fields:AskTags,doc:Reading) -> Result<Vec<AskVote>,str> needs { Platform } {
+    if input.role=="list" || input.bulk { return .Ok([vote(fields,"genre","offer","pending","other","nobody")]) }
+    let subject=facts.zones[zone].kind=="subject"
+    if subject && !input.pending && !has_own_text(facts) { return .Ok([vote(fields,"context_only","information","pending","other","nobody")]) }
+    if !input.owner && !input.human && matching(VOTE_FORM_RECEIPT_SUBJECT,input.subject)? { return .Ok([vote(fields,"form_receipt","information","done","other","nobody")]) }
+    let (end,_)=find_range(VOTE_PURPOSE,text,0)? ?? (text.len(),0u64)
+    let action=text[0..end].clone()
+    let base=fields.clone()
+    base.actor=request_actor(text,prefix,input)?
+    let ctx=speech_context(base,input,text,prefix,action)?
+    let votes:Vec<AskVote> = []
+    if !completion_title(text)?.is_empty() && (matching(VOTE_REQUEST,text)? || includes_delivery(text)?) { votes.push(vote(base,"required_completion","obligation",ctx.state,"other",base.actor)) }
+    document_votes(mut votes,ctx,doc,action)?
+    verb_votes(mut votes,ctx,doc,input,text,action,prefix)?
+    if votes.is_empty() && implied_vote(ctx,input,text,action,subject)? is .Some(v) { votes.push(v.clone()) }
+    .Ok(move votes)
+}
+
+priv fn ask_uncertain(text:str,doc:Reading) -> Result<bool,str> needs { Platform } {
+    .Ok(doc.kind=="bill" || doc.kind=="statement" || doc.kind=="failed_payment" || matching(VOTE_NEEDS_ATTENTION,text)? || matching(VOTE_REQUEST,text)? || matching(VOTE_PROMISE,text)? || request_verb(VOTE_SIGN,text,false)? is .Some || matching(VOTE_VERIFY,text)?)
+}
+
+priv fn vote_answer(tags:Option<AskTags>,replied:bool) -> str {
+    let t=tags ?? return "not_sure"
+    if t.state!="pending" && t.state!="failed" { return "nothing" }
+    if t.actor=="owner" {
+        if t.action=="reply" && (t.act=="request" || t.act=="question") { return if replied { "nothing" } else { "asks_you_to_reply" } }
+        if t.act=="request" || t.act=="obligation" { return "asks_you" }
+        if t.act=="commitment" { return "you_promised" }
+    } else if t.actor=="correspondent" {
+        if t.act=="request" || t.act=="question" || t.act=="obligation" { return "you_asked_them" }
+        if t.act=="commitment" { return "they_promised_you" }
+    } else if t.actor=="everyone" && (t.act=="request" || t.act=="commitment" || t.act=="obligation") { return "not_sure" }
+    "nothing"
+}
+
+priv fn agreed_tags(votes:Vec<AskVote>) -> Option<AskTags> {
+    if votes.is_empty() { return .None }
+    for v in votes { if v.tags!=votes[0].tags { return .None } }
+    .Some(votes[0].tags.clone())
+}
+
+priv fn has_rule(votes:Vec<AskVote>,rule:str) -> bool {
+    for v in votes { if v.rule==rule { return true } }
+    false
+}
+
+priv fn assess_unit(facts:AskFacts,zone:u64,span:AskSpan,input:AskInput,joined:bool) -> Result<AskUnit,str> needs { Platform } {
+    let all=facts.zones[zone].text
+    let text=all[span.start..span.end].clone()
+    let (document,fields)=read_document(facts,zone,span,text,input.human)?
+    let votes=ask_votes(input,facts,zone,text,all[0..span.start].clone(),fields,document)?
+    let tags=agreed_tags(votes)
+    let answer=vote_answer(tags,input.replied)
+    if !joined {
+        if has_rule(votes,"authored_rsvp") && tags is .Some(t) && t.actor=="owner" && t.state=="pending" { answer="asks_you" }
+        if answer=="asks_you_to_reply" && !input.human { answer="nothing" }
+        let settled= !votes.is_empty()
+        for v in votes { if v.tags.state=="pending" || v.tags.state=="failed" { settled=false } }
+        if settled { answer="nothing" }
+        if answer=="not_sure" && tags is .None && !ask_uncertain(text,document)? { answer="nothing" }
+        if text.len()>2048 && (answer=="asks_you" || answer=="you_promised") { answer="not_sure" }
+    }
+    .Ok(AskUnit {zone,span:span.clone(),votes:move votes,tags:move tags,document:move document,answer})
+}
+
+
+priv fn single_request(text:str,human:bool,owner:bool) -> Result<AskUnit,str> needs { Platform } {
+    let input=AskInput {body:text.clone(),role:if owner { "unknown" } else { "alone_to" },human,owner}
+    let facts=ask_facts(input)?
+    let _=extract_zone(mut facts,1,1769000000,"example.com")?
+    assess_unit(facts,1,AskSpan {start:0,end:text.len()},input,false)
+}
+
+test "task decisions distinguish obligation, request, promise and withdrawal" {
+    provide { Platform } {
+        assert single_request("Please sign and send it back by 29 December 2026.",true,false) is .Ok(a) && a.answer=="asks_you" && a.tags is .Some(t) && t.action=="sign"
+        assert single_request("Please let me know what works.",true,false) is .Ok(b) && b.answer=="asks_you_to_reply"
+        assert single_request("I'll send the agreement tomorrow.",true,true) is .Ok(c) && c.answer=="you_promised"
+        assert single_request("Your payment of £120 is due by 18 January 2026.",false,false) is .Ok(d) && d.answer=="asks_you" && d.tags is .Some(f) && f.action=="pay"
+        assert single_request("Thanks for your payment.",false,false) is .Ok(e) && e.answer=="nothing"
+        assert single_request("Please verify your account. Your verification code is 451210.",false,false) is .Ok(g) && g.answer=="nothing"
+    }
+}

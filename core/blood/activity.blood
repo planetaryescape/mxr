@@ -1,0 +1,259 @@
+namespace mxr
+
+pub struct Activity {
+    enabled:bool=true
+    subjects:bool=true
+    recipients:bool=true
+    queries:bool=true
+    links:bool=false
+    ephemeral:i64=30
+    standard:i64=90
+    important:i64=365
+    paused_until:i64=0
+    prune:i64=0
+}
+
+pub struct Action {
+    name:str
+    kind:str=""
+    target:str=""
+    account:str=""
+    mutation:str=""
+    detail:str="null"
+}
+
+priv fn activity_settings(doc:toml.Value) -> Result<Activity,str> needs { std.sys.Env } {
+    let row=doc.get_table("activity") ?? toml.Value.Table { entries:[] }
+    let a=Activity {
+        enabled:(row.get_bool("enabled") ?? true) && std.sys.Env.var("MXR_ACTIVITY")!=.Some("off")
+        subjects:row.get_bool("track_subjects") ?? true
+        recipients:row.get_bool("track_recipient_handles") ?? true
+        queries:row.get_bool("track_search_queries") ?? true
+        links:row.get_bool("track_link_clicks") ?? false
+    }
+    if row.get_table("retention") is .Some(days) {
+        a.ephemeral=days.get_int("ephemeral_days") ?? 30
+        a.standard=days.get_int("standard_days") ?? 90
+        a.important=days.get_int("important_days") ?? 365
+        for n in [a.ephemeral,a.standard,a.important] {
+            if n<0 || n>1000000 { return .Err("Invalid activity retention") }
+        }
+    }
+    .Ok(move a)
+}
+
+priv fn activity_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS user_activity(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER NOT NULL,account_id TEXT,source TEXT NOT NULL,action TEXT NOT NULL,target_kind TEXT,target_id TEXT,tier TEXT NOT NULL,context_json TEXT CHECK(json_valid(context_json) OR context_json IS NULL),redacted INTEGER NOT NULL DEFAULT 0,mutation_id TEXT)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS activity_date ON user_activity(ts DESC,id DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS activity_target ON user_activity(target_kind,target_id,ts DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS activity_account ON user_activity(account_id,ts DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS activity_tier ON user_activity(tier,ts)",[])?
+    db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS activity_index USING fts5(action,target_id,context_json,tokenize='unicode61 remove_diacritics 2')",[])?
+    let insert="INSERT INTO activity_index(rowid,action,target_id,context_json) SELECT new.id,new.action,new.target_id,new.context_json WHERE new.redacted=0;"
+    db.exec("CREATE TRIGGER IF NOT EXISTS activity_insert AFTER INSERT ON user_activity BEGIN $insert END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS activity_update AFTER UPDATE OF context_json,redacted ON user_activity BEGIN DELETE FROM activity_index WHERE rowid=old.id; $insert END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS activity_delete AFTER DELETE ON user_activity BEGIN DELETE FROM activity_index WHERE rowid=old.id; END",[])
+}
+
+priv fn unix_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns/1000000 }
+
+priv fn retention_tier(name:str) -> str {
+    if name=="thread.flag_reply_later" || name=="thread.unflag_reply_later" { return "important" }
+    if name.starts_with("view.") || name=="app.start" || name=="app.stop" { return "ephemeral" }
+    let (kind,_)=pair(name,".")
+    match kind {
+        "mail" | "draft" | "account" | "rule" | "screener" | "reminder" | "activity" => "important"
+        _ => "standard"
+    }
+}
+
+pub fn Activity.active(a:Activity) -> bool needs { std.sys.Clock } {
+    a.enabled && a.paused_until<=unix_ms()
+}
+
+pub fn Activity.record(a:Activity,db:Store,source:str,item:Action) -> Result<(),str> needs { Platform,std.sys.Clock } {
+    if !a.enabled || item.name.is_empty() || !a.links && item.name=="link.click" { return .Ok(()) }
+    let now=unix_ms()
+    if a.paused_until>now && item.name!="activity.paused" && item.name!="activity.resumed" { return .Ok(()) }
+    let id=if !a.recipients && item.kind=="sender" { "" } else { item.target.clone() }
+    let tier=retention_tier(item.name)
+    if tier!="important" {
+        let last=db.one("SELECT id FROM user_activity WHERE id>(SELECT coalesce(max(id),0)-32 FROM user_activity) AND ts>=? AND source=? AND action=? AND coalesce(target_kind,'')=? AND coalesce(target_id,'')=? AND coalesce(account_id,'')=? AND redacted=0 AND coalesce(json_remove(context_json,'$.count'),'{}')=coalesce(json_remove(nullif(?,'null'),'$.count'),'{}') ORDER BY id DESC LIMIT 1",
+            ["${now-250}",source.clone(),item.name.clone(),item.kind.clone(),id.clone(),item.account.clone(),item.detail.clone()])?
+        if last is .Some(previous) {
+            return db.exec("UPDATE user_activity SET ts=?, context_json=json_set(coalesce(context_json,'{}'),'$.count',coalesce(json_extract(context_json,'$.count'),1)+1) WHERE id=?",["$now",previous.clone()])
+        }
+    }
+    db.exec("INSERT INTO user_activity(ts,account_id,source,action,target_kind,target_id,tier,context_json,mutation_id) VALUES(?,nullif(?,''),?,?,nullif(?,''),nullif(?,''),?,nullif(?,'null'),nullif(?,''))",
+        ["$now",item.account.clone(),source.clone(),item.name.clone(),item.kind.clone(),move id,move tier,item.detail.clone(),item.mutation.clone()])
+}
+
+priv fn tick_activity(mut e:Engine) -> Result<(),str> needs { Platform,std.sys.Clock } {
+    if !e.activity.enabled { return .Ok(()) }
+    let now=unix_ms()
+    if e.activity.paused_until>0 && e.activity.paused_until<=now {
+        e.activity.paused_until=0
+        e.activity.record(e.db,"daemon",Action { name:"activity.resumed",detail:"{\"auto\":true}" })?
+    }
+    if now<e.activity.prune { return .Ok(()) }
+    for (tier,days) in [("ephemeral",e.activity.ephemeral),("standard",e.activity.standard),("important",e.activity.important)] {
+        if days>0 { e.db.exec("DELETE FROM user_activity WHERE tier=? AND ts<?",[tier.clone(),"${now-days*86400000}"])? }
+    }
+    e.activity.prune=now+86400000
+    .Ok(())
+}
+
+priv fn action_name(cmd:str,req:std.json.Cursor) -> (str,str) {
+    match cmd {
+        "GetThread" => ("thread.open","thread")
+        "SummarizeThread" | "GetThreadGist" => ("thread.summarize","thread")
+        "Search" | "TriageSearch" => ("search.run","search")
+        "CreateSavedSearch" => ("search.save","search")
+        "DeleteSavedSearch" => ("search.delete","search")
+        "UpdateSavedSearch" => ("search.rename","search")
+        "RunSavedSearch" => ("saved.open","search")
+        "SetFlags" => ("mail.read","message")
+        "SetKeywords" => ("mail.keywords","message")
+        "Snooze" => ("mail.snooze","message")
+        "Unsnooze" => ("mail.unsnooze","message")
+        "Unsubscribe" => ("mail.unsubscribe","message")
+        "UnsubscribePurge" => ("mail.unsubscribe_purge","sender")
+        "CommitUnsubscribePreview" => ("mail.unsubscribe_preview.commit","sender")
+        "SetReplyLater" => (if opt(req,"flag") { "thread.flag_reply_later" } else { "thread.unflag_reply_later" },"message")
+        "SetAutoReminder" => ("reminder.set","message")
+        "CancelAutoReminder" => ("reminder.clear","message")
+        "SetSenderKind" => ("sender.kind","sender")
+        "PinMessages" => (if opt(req,"pinned") { "message.pin" } else { "message.unpin" },"message")
+        "SweepPlace" => ("place.sweep","")
+        "DismissDeskThreads" => ("desk.done_waiting","thread")
+        "RestoreDeskThreads" => ("desk.waiting_again","thread")
+        "ResolveDeskItems" => ("desk.done","thread")
+        "DeferThreads" => ("desk.later","thread")
+        "PrepareReply" => ("mail.reply","message")
+        "PrepareForward" => ("mail.forward","message")
+        "RespondInvite" => ("mail.calendar_rsvp","message")
+        "DraftCompose" => ("draft.create","draft")
+        "SaveDraft" => ("draft.save","draft")
+        "DeleteDraft" | "CancelScheduledSend" => ("draft.discard","draft")
+        "UpdateDraft" | "ApplyComposeProposal" | "DraftRefine" | "SetReplyDraftAudience" => ("draft.update","draft")
+        "RetryDraftSync" => ("draft.retry_sync","draft")
+        "ResolveDraftConflict" => ("draft.resolve_conflict","draft")
+        "EnsureReplyDraft" => ("draft.ensure_reply","message")
+        "SendStoredDraft" | "SendDraft" | "ScheduleSend" => ("mail.send","draft")
+        "RecoverSendOutcome" => ("mail.send","send_operation")
+        "CreateLabel" | "RenameLabel" => ("mail.label","label")
+        "DeleteLabel" => ("mail.unlabel","label")
+        "SetSnippet" => ("snippet.create","snippet")
+        "DeleteSnippet" => ("snippet.delete","snippet")
+        "SetSignature" => ("snippet.create","signature")
+        "DeleteSignature" => ("snippet.delete","signature")
+        "SetScreenerDecision" => (if arg(req,"decision")=="block" { "screener.block" } else { "screener.allow" },"sender")
+        "ClearScreenerDecision" => ("screener.allow","sender")
+        "UpsertRule" | "UpsertRuleForm" => ("rule.update","rule")
+        "DeleteRule" => ("rule.delete","rule")
+        "DryRunRules" => ("rule.test","rule")
+        "UpsertAccountConfig" => ("account.add","account")
+        "SetAccountIdentity" => ("account.identity","account")
+        "RemoveAccountConfig" => ("account.remove","account")
+        "SetDefaultAccount" => ("account.rename","account")
+        "CompleteAuthSession" => ("account.signin","account")
+        "SyncNow" | "SyncAll" => ("account.sync","account")
+        "UndoMutation" => ("mail.archive","mutation")
+        "RecordReadingEngagement" => (if opt(req,"opened") { "reading.open" } else { "" },"reading_item")
+        "SetReadingLater" => (if opt(req,"later") { "reading.later" } else { "reading.unlater" },"reading_item")
+        "FetchArticle" => ("reading.fetch_article","reading_item")
+        "SaveHighlight" => ("reading.highlight","reading_item")
+        "UpdateHighlight" => ("reading.highlight_note","reading_highlight")
+        "RemoveHighlight" => ("reading.highlight_remove","reading_highlight")
+        "SendReadingToMarginalia" => ("reading.marginalia_send","reading_item")
+        "SendTodoToMicrosoft" => ("todo.microsoft_link","todo")
+        _ => ("","")
+    }
+}
+
+priv fn log_request(e:Engine,source:str,request:std.json.Cursor,result:str) -> Result<(),str> needs { Platform,std.sys.Clock } {
+    if !e.activity.active() || opt(request,"dry_run") { return .Ok(()) }
+    let cmd=arg(request,"cmd")
+    let reply=std.json.Cursor.new(result)
+    if arg(reply,"kind")=="AccountOperation" && !opt(std.json.Cursor.new(field_json(reply,"result")),"ok") { return .Ok(()) }
+    let (name,kind)=action_name(cmd,request)
+    let target=arg(request,"${kind}_id")
+    let account=arg(request,"account_id")
+    let mutation=arg(reply,"mutation_id")
+    let fields:Vec<str> = []
+    if cmd=="Mutation" {
+        let m=request
+        let change=mutation_change(m)?
+        kind="message"
+        name=match change.action {
+            "trash" => "mail.trash", "spam" => "mail.mark_spam", "star" => "mail.star", "unstar" => "mail.unstar"
+            "read" => "mail.read", "unread" => "mail.unread", "label" | "labels" => "mail.label", "unlabel" => "mail.unlabel"
+            "move" => "mail.move", "route" => "mail.route", _ => "mail.archive"
+        }
+        let ids=strings(m,"message_ids")
+        target=ids.get_cloned(0) ?? ""
+        fields.push("\"count\":${ids.len()}")
+        fields.push("\"target_ids\":${std.json.encode(ids)}")
+        mutation=arg(std.json.Cursor.new(field_json(reply,"result")),"mutation_id")
+        if !mutation.is_empty() { fields.push(field("mutation_id",mutation)) }
+    }
+    if name.is_empty() { return .Ok(()) }
+    if kind=="reading_item" {
+        target=arg(request,"item_key")
+        match cmd {
+            "SetReadingLater"=>{
+                let ids=strings(request,"item_keys")
+                target=ids.get_cloned(0) ?? ""
+                fields.push("\"count\":${ids.len()}")
+                fields.push("\"target_ids\":${std.json.encode(ids)}")
+            }
+            "RecordReadingEngagement"=>{
+                let value=std.f64.clamp(request.f64_or("progress",0.0) ?? 0.0,0.0,1.0)
+                fields.push("\"progress_pct\":${std.f64.round(value*100.0).to_u64()}")
+            }
+            "FetchArticle"=>fields.push("\"refresh\":${opt(request,"refresh")}")
+            "SaveHighlight"=>{
+                fields.push("\"quote_chars\":${arg(request,"quote").char_count()}")
+                fields.push("\"has_note\":${field_json(request,"note")!="null"}")
+            }
+            _=>{}
+        }
+    }
+    if kind=="reading_highlight" {
+        target=arg(request,"highlight_id")
+        if cmd=="UpdateHighlight" { fields.push("\"has_note\":${!arg(request,"note").trim().is_empty()}") }
+    }
+    if kind=="draft" {
+        let d=std.json.Cursor.new(field_json(request,"draft"))
+        if target.is_empty() { target=arg(d,"id") }
+        if target.is_empty() { target=arg(reply,"draft_id") }
+        if account.is_empty() { account=arg(d,"account_id") }
+        let subject=if arg(d,"subject").is_empty() { arg(request,"subject") } else { arg(d,"subject") }
+        if e.activity.subjects && !subject.is_empty() { fields.push(field("subject",first_chars(subject,200))) }
+    }
+    if kind=="account" {
+        let a=std.json.Cursor.new(field_json(request,"account"))
+        let key=arg(request,"key")
+        if key.is_empty() { key=arg(a,"key") }
+        if !key.is_empty() { target=key.clone(); fields.push(field("key",key)) }
+        if e.activity.recipients && !arg(a,"email").is_empty() { fields.push(field("email",arg(a,"email"))) }
+    }
+    if kind=="search" {
+        if e.activity.queries && !arg(request,"query").is_empty() { fields.push(field("query",first_chars(arg(request,"query"),500))) }
+        if !arg(request,"mode").is_empty() { fields.push(field("mode",first_chars(arg(request,"mode"),30))) }
+    }
+    if kind=="sender" { target=arg(request,"email") }
+    if kind=="rule" { target=arg(request,"rule") }
+    if kind=="signature" || kind=="snippet" || kind=="label" || kind=="search" { target=arg(request,"name") }
+    if account.is_empty() && kind=="message" && !target.is_empty() && e.db.message(target) is .Ok(item) { account=item.account_id.clone() }
+    if !account.is_empty() && e.cfg.index(account) is .Ok(i) { account=e.cfg.accounts[i].id.clone() }
+    let detail=if fields.is_empty() { "null" } else { object(fields) }
+    e.activity.record(e.db,source,Action {name:move name,kind:move kind,target:move target,account:move account,mutation:move mutation,detail:move detail})
+}
+
+test "important activity never uses short retention" {
+    assert retention_tier("thread.flag_reply_later")=="important"
+    assert retention_tier("mail.read")=="important"
+    assert retention_tier("thread.open")=="standard"
+    assert retention_tier("view.inbox")=="ephemeral"
+}

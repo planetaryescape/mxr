@@ -1,0 +1,232 @@
+namespace mxr
+
+priv struct Peer {
+    socket: Stream
+    source: str = ""
+    local_only: bool = false
+    http: bool = false
+    sse: bool = false
+    sequence: u64 = 0
+    heartbeat: i64 = 0
+}
+
+priv fn local_read(cmd: str, req: std.json.Cursor) -> bool {
+    match cmd {
+        "GetKeymap" | "GetModeGuide" | "GetThreadPreviews" | "GetStatus" | "GetDaemonIdentity" | "Ping" | "GetArchiveWorkspace" | "ListAccounts" | "ListLabels" | "GetThread" | "ListThreads" | "GetHeaders" | "ListEnvelopes" | "ListEnvelopesByIds" | "GetEnvelope" | "ListDrafts" => true
+        "Search" | "Count" => {
+            let mode = lower(arg(req,"mode"))
+            mode.is_empty() || mode == "lexical"
+        }
+        _ => false
+    }
+}
+
+priv fn matches_workspace(actual: str, expected: std.json.Cursor) -> bool {
+    let active = std.json.Cursor.new(actual)
+    arg(active,"workspace_id") == arg(expected,"workspace_id") && arg(active,"recovery_generation") == arg(expected,"recovery_generation")
+}
+
+priv fn handle(mut e: Engine, mut p: Peer, frame: std.json.Cursor) -> Result<str, str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let req = frame.field("payload") ?? return .Err("Missing IPC payload")
+    if arg(req,"type") != "Request" { return .Err("Expected a request") }
+    let source = frame.str_or("source","cli") ?? return .Err("Invalid client")
+    let cmd = arg(req,"cmd")
+    if cmd == "DeclareClient" {
+        if !p.source.is_empty() || source != arg(req,"kind") { return .Err("Invalid client declaration") }
+        check_declaration(e.cfg.access,source)?
+        let version = numeric(req,"protocol_version",0)
+        if version < MIN_PROTOCOL || version > PROTOCOL { return .Err("protocol_mismatch") }
+        match source {
+            "human" | "cli" | "tui" | "script" | "web" | "daemon" | "agent" | "mcp" | "assistant" => p.source = move source
+            _ => return .Err("Unknown client kind")
+        }
+        return .Ok(data("Ack",""))
+    }
+    if p.source.is_empty() || source != p.source { return .Err("DeclareClient must match this connection") }
+    if cmd == "RestrictToLocalReads" {
+        p.local_only = true
+        return .Ok(data("Ack",""))
+    }
+    if p.local_only && !local_read(cmd,req) { return .Err("This connection allows local reads only") }
+    let expected = frame.opt_field("expected_workspace") ?? return .Err("Invalid workspace")
+    verify_workspace(e.workspace,cmd,expected)?
+    if cmd=="StartAuthSession" || cmd=="GetAuthSession" || cmd=="CompleteAuthSession" || cmd=="CancelAuthSession" || cmd=="AuthorizeAccountConfig" || cmd=="OpenAttachment" || cmd=="DownloadAttachment" { authorize_request(e,req,p.source)? }
+    if cmd=="StartAuthSession" || cmd=="GetAuthSession" || cmd=="CompleteAuthSession" || cmd=="CancelAuthSession" || cmd=="AuthorizeAccountConfig" { return signin_command(mut e,req,p.source) }
+    if cmd=="OpenAttachment" || cmd=="DownloadAttachment" { return materialize_file(e,req) }
+    dispatch_as(mut e,req,p.source)
+}
+
+priv fn exchange(mut e: Engine, mut peer: Peer) -> Result<(), str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let raw = peer.socket.receive_frame()?
+    let frame = std.json.Cursor.new(raw)
+    let request_id = frame.field("id") ?? return .Err("Missing request id")
+    let id = request_id.as_u64() ?? return .Err("Invalid request id")
+    let result = handle(mut e,mut peer,frame)
+    let response = reply(id,result)
+    if response.len() > FRAME_LIMIT {
+        return peer.socket.write_frame(reply(id,.Err("Response exceeds 16 MiB")))
+    }
+    peer.socket.write_frame(response)
+}
+
+priv fn run_server(mut e: Engine, listener: i64, work:std.sync.Channel<TaskSync>,reading:std.sync.Channel<MirrorSync>,models:std.sync.Channel<ModelTask>,results:std.sync.Channel<ModelReply>) -> Result<(), str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let bridge = if e.cfg.bridge_port > 0 { Platform.listen(e.cfg.bridge_port) } else { -1i64 }
+    if bridge < 0 && e.cfg.bridge_port > 0 { return .Err("Cannot bind the local HTTP bridge") }
+    defer { if bridge >= 0 { Platform.close(bridge,0) } }
+    let peers: Vec<Peer> = []
+    let next_contacts=Platform.seconds()+300
+    let next_placement=Platform.seconds()+30
+    let next_tasks=Platform.seconds()+60
+    let next_style=0i64
+    let next_records=Platform.seconds()+2
+    while Platform.stopped() == 0 && !e.shutdown {
+        tick_activity(mut e)?
+        if Platform.seconds()>=e.next_purge {
+            if purge_history(e,false) is .Err { e.history_errors+=1 }
+            e.next_purge=Platform.seconds()+86400
+        }
+        if tick_models(mut e,models,results) is .Err(error) { std.sys.Stdio.eprintln("Model queue: $error") }
+        tick_signins(mut e)
+        tick_sync(mut e)?
+        tick_job(mut e)?
+        if tick_archive(mut e) is .Err(reason) { std.sys.Stdio.eprintln("Archive processing stopped: $reason") }
+        tick_timers(mut e)?
+        poll_install(mut e.install)
+        tick_chimes(mut e.chimes,e.cfg.chimes,e.journal)
+        if Platform.seconds()>=next_placement {
+            next_placement=Platform.seconds()+30
+            if arrival_tick(mut e) is .Err(reason) { std.sys.Stdio.eprintln(reason) }
+            if e.reading_due {
+                match reading_tick(e,reading) {
+                    .Ok=>e.reading_due=false
+                    .Err(reason)=>std.sys.Stdio.eprintln(reason)
+                }
+            }
+            if !judge_ready(e) && importance_scan(e.db,"",Platform.seconds(),true) is .Err(reason) { std.sys.Stdio.eprintln(reason) }
+        }
+        if Platform.seconds()>=next_contacts {
+            next_contacts=Platform.seconds()+300
+            if contact_tick(mut e) is .Err(reason) { std.sys.Stdio.eprintln(reason) }
+        }
+        if Platform.seconds()>=next_tasks {
+            next_tasks=Platform.seconds()+schedule_links(e,work)
+        }
+        let scanning=tick_deliveries(mut e)
+        if e.refresh_styles || Platform.seconds()>=next_style {
+            e.refresh_styles=false
+            match style_tick(mut e,models) {
+                .Ok(more)=>{ next_style=if more { 0 } else { Platform.seconds()+5 }; scanning=scanning || more }
+                .Err(reason)=>{ next_style=Platform.seconds()+60; std.sys.Stdio.eprintln(reason) }
+            }
+        }
+        if Platform.seconds()>=next_records {
+            match scan_records(mut e,32) {
+                .Ok(more)=>{ next_records=if more { 0 } else { Platform.seconds()+2 }; scanning=scanning || more }
+                .Err(reason)=>{ next_records=Platform.seconds()+60; std.sys.Stdio.eprintln(reason) }
+            }
+        }
+        broadcast(mut peers,e)
+        let fds: Vec<i64> = [listener]
+        if bridge >= 0 { fds.push(bridge) }
+        let listeners = fds.len()
+        let ready: i64 = -1
+        for p in peers {
+            if p.socket.offset < p.socket.buffer.len() { ready = fds.len().to_i64() }
+            fds.push(p.socket.fd)
+        }
+        for w in e.watches {
+            if w.stream.offset < w.stream.buffer.len() || Platform.pending(w.stream.tls) > 0 { ready = fds.len().to_i64() }
+            fds.push(w.stream.fd)
+        }
+        if ready < 0 { ready = Platform.wait(fds.view_of(),if scanning { 0 } else if !e.archive_queue.is_empty() { 0 } else if e.job_pending || !e.gists.active.is_empty() { 10 } else { 250 }) }
+        if ready == -2 { return .Err("Daemon socket poll failed") }
+        if ready < 0 { continue }
+        if ready.to_u64() < listeners {
+            let fd = Platform.accept(fds[ready.to_u64()])
+            if fd < 0 { continue }
+            if fds.len() >= 1023 { Platform.close(fd,0); continue }
+            peers.push(Peer { socket: Stream { fd }, http: ready != 0 })
+            continue
+        }
+        let i = ready.to_u64() - listeners
+        if i < peers.len() {
+            if peers[i].http {
+                if !peers[i].sse && bridge_exchange(mut e,mut peers[i]) is .Ok && peers[i].sse { continue }
+                let p = peers.swap_remove(i) ?? return .Err("Lost HTTP connection")
+                p.socket.close()
+                continue
+            }
+            if exchange(mut e,mut peers[i]) is .Err {
+                let p = peers.swap_remove(i) ?? return .Err("Lost daemon connection")
+                p.socket.close()
+            }
+        } else {
+            let at = i - peers.len()
+            let line = e.watches[at].stream.line()
+            if line is .Ok(event) && !event.contains(" EXISTS") && !event.contains(" EXPUNGE") && !event.contains(" FETCH") && !event.contains(" BYE") { continue }
+            let watch = e.watches.swap_remove(at) ?? return .Err("Lost mail watch")
+            watch.stream.close()
+            if line is .Ok {
+                if sync_one(mut e, watch.account) is .Err(reason) { std.sys.Stdio.eprintln(reason) }
+            }
+        }
+    }
+    publish(mut e.journal,"ServerStopping","\"boot_id\":${quote(e.journal.boot)},\"deadline_at\":${Platform.seconds()+1}")
+    broadcast(mut peers,e)
+    for p in move peers { p.socket.close() }
+    .Ok(())
+}
+
+priv fn serve(config_dir: str, data_dir: str, path: str, bridge: bool,port: u16) -> Result<(), str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio,std.tasks.Tasks } {
+    let cfg = load_config(config_dir)?
+    if bridge && port>0 { cfg.bridge_port=port }
+    if !bridge || path.is_empty() { cfg.bridge_port=0 }
+    if cfg.bridge_port>0 && cfg.bridge_token.is_empty() {
+        cfg.bridge_token=bridge_secret(config_dir)?
+    }
+    std.sys.Fs.make_dir_all(data_dir) ?? return .Err("Cannot create the data directory")
+    let directory = std.path.resolve(data_dir) ?? return .Err("Cannot resolve the data directory")
+    let lock = Platform.lock(std.path.join(directory,"mxr-blood.lock"))
+    if lock < 0 { return .Err("Cannot lock the profile. Another daemon may be running.") }
+    defer Platform.close(lock,0)
+    let db = Store.open(std.path.join(directory,"mxr-blood.db"))?
+    let engine = Engine { db: move db, data_dir:directory.clone(), cfg: move cfg, workspace: "", started: Platform.seconds() }
+    let result = serve_engine(mut engine,path)
+    for login in engine.signins { if login.listener>=0 { Platform.close(login.listener,0) } }
+    for watch in move engine.watches { watch.stream.close() }
+    engine.db.close()
+    result
+}
+
+priv fn serve_engine(mut engine: Engine, path: str) -> Result<(), str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio,std.tasks.Tasks } {
+    engine.db.migrate()?
+    operational_schema(engine.db)?
+    engine.socket_path=path.clone()
+    activity_schema(engine.db)?
+    engine.activity=engine.cfg.activity.clone()
+    job_schema(engine.db)?
+    engine.db.exec("UPDATE timers SET state='blocked',outcome='Interrupted during provider operation' WHERE state IN ('sending','waking')",[])?
+    engine.journal.boot = new_id()?
+    engine.next_sync = Platform.seconds()+engine.cfg.sync_interval
+    let owner = engine.db.get("workspace")?
+    if owner.is_empty() {
+        let id = new_id()?
+        owner = object([field("workspace_id",id), field("recovery_generation",new_id()?)])
+        engine.db.set("workspace",owner)?
+    }
+    engine.workspace = move owner
+    contact_tick(mut engine)?
+    for i in 0..engine.cfg.accounts.len() {
+        load_addresses(engine.db,mut engine.cfg.accounts[i])?
+        if engine.cfg.accounts[i].sync.kind == "fake" { sync_one(mut engine,i)? }
+    }
+    if path.is_empty() { return serve_connections(mut engine,-1) }
+    let parent=std.path.parent(path) ?? "."
+    if !parent.is_empty() && parent!="." { std.sys.Fs.make_dir_all(parent) ?? return .Err("Cannot create the socket directory") }
+    let listener = Platform.local(path,1)
+    if listener < 0 { return .Err("Cannot bind the daemon socket at $path") }
+    let outcome = serve_connections(mut engine,listener)
+    Platform.close(listener,0)
+    if Platform.unbind(path) != 0 { return .Err("Cannot remove the daemon socket") }
+    outcome
+}

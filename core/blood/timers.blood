@@ -1,0 +1,92 @@
+namespace mxr
+
+priv fn timer_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS timers(kind TEXT NOT NULL,target TEXT NOT NULL,account TEXT NOT NULL,entry TEXT NOT NULL,due INTEGER NOT NULL,state TEXT NOT NULL,attempt INTEGER NOT NULL DEFAULT 0,outcome TEXT NOT NULL DEFAULT '',PRIMARY KEY(kind,target))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS timer_due ON timers(state,due,kind)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS reply_later(id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,marked INTEGER NOT NULL,due INTEGER)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS waiting_replies ON reply_later(due,marked)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS remove_schedule AFTER DELETE ON drafts BEGIN DELETE FROM timers WHERE kind='send' AND target=old.id; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS remove_reminder AFTER DELETE ON messages BEGIN DELETE FROM timers WHERE kind='reminder' AND target=old.id; END",[])
+}
+
+priv fn set_timer(db: Store,kind: str,id: str,account: str,due: i64,entry: str,state: str) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT OR REPLACE INTO timers(kind,target,account,entry,due,state) VALUES(?,?,?,?,?,?)",[kind.clone(),id.clone(),account.clone(),entry.clone(),"$due",state.clone()])
+}
+
+priv fn timer_stamp(req: std.json.Cursor,key: str,h: Hours) -> Result<i64,str> needs { Platform } {
+    let value=arg(req,key)
+    if !value.is_empty() { return datetime_seconds(value) }
+    scheduled_time(arg(req,"phrase"),h)
+}
+
+priv fn mark_reply(db: Store,id: str,enabled: bool) -> Result<(),str> needs { Platform } {
+    if !enabled { return db.exec("DELETE FROM reply_later WHERE id=?",[id.clone()]) }
+    db.exec("INSERT OR REPLACE INTO reply_later(id,marked) VALUES(?,?)",[id.clone(),"${Platform.seconds()}"])
+}
+
+priv fn reply_request(e: Engine,req: std.json.Cursor,account: str) -> Result<str,str> needs { Platform } {
+    let cmd=arg(req,"cmd")
+    if cmd=="ListReplyQueue" {
+        let rows=e.db.envelopes("SELECT m.envelope FROM reply_later r JOIN messages m ON r.id=m.id WHERE (r.due IS NULL OR r.due<=?) AND (?='' OR m.account=?) ORDER BY max(r.marked,coalesce(r.due,0)) DESC,m.id",["${Platform.seconds()}",account.clone(),account.clone()])?
+        return .Ok(payload("ReplyQueue","messages",wire_envelopes(rows)))
+    }
+    let id=if cmd=="SetReplyLater" { arg(req,"message_id") } else { arg(req,"sent_message_id") }
+    let m=e.db.message(id)?
+    if !account.is_empty() && account!=m.account_id { return .Err("Message outside selected account") }
+    let dry=opt(req,"dry_run")
+    if cmd=="SetReplyLater" {
+        let flag=std.json.decode<bool>(field_json(req,"flag")) ?? return .Err("Missing reply-later flag")
+        if !dry { mark_reply(e.db,id,flag)? }
+    } else if cmd=="SetAutoReminder" {
+        let due=timer_stamp(req,"remind_at",e.cfg.hours)?
+        if !dry { set_timer(e.db,"reminder",id,m.account_id,due,"{}","ready")? }
+        else { return .Ok(data("ReminderPreview",field("remind_at",format_date(due,0)))) }
+    } else if !dry { retire_timer(e.db,"reminder",id)? }
+    .Ok(data("Ack",""))
+}
+
+priv fn due_reminder(db: Store,id: str) -> Result<(),str> needs { Platform } {
+    mark_reply(db,id,true)?
+    db.exec("INSERT OR REPLACE INTO returned_threads SELECT target,due,1 FROM timers WHERE kind='reminder' AND target=?",[id.clone()])?
+    retire_timer(db,"reminder",id)
+}
+
+priv fn check_reminders(mut e: Engine, now: i64) -> Result<(),str> needs { Platform } {
+    let threads: Set<str> = Set.new()
+    let rows=e.db.envelopes("SELECT m.envelope FROM timers t JOIN messages m ON m.id=t.target WHERE t.kind='reminder' AND t.state='ready' AND t.due<=? ORDER BY t.due,t.target LIMIT 128",["$now"])?
+    for m in rows {
+        let reply=e.db.one("SELECT 1 FROM replies r JOIN correspondence c ON r.id=c.id WHERE r.parent=? AND c.outbound=0 AND c.draft=0 LIMIT 1",[m.id.clone()])?
+        if reply is .Some { retire_timer(e.db,"reminder",m.id)?; continue }
+        e.db.exec("BEGIN IMMEDIATE",[])?
+        e.db.finish(due_reminder(e.db,m.id))?
+        if threads.insert(m.thread_id.clone()) { publish(mut e.journal,"ReminderTriggered",field("sent_message_id",m.id)) }
+    }
+    for m in e.db.envelopes("SELECT m.envelope FROM reply_later r JOIN messages m ON m.id=r.id WHERE r.due<=? ORDER BY r.due,r.id LIMIT 128",["$now"])? {
+        e.db.exec("INSERT OR REPLACE INTO returned_threads SELECT id,due,0 FROM reply_later WHERE due IS NOT NULL AND id=?",[m.id.clone()])?
+        e.db.exec("UPDATE reply_later SET marked=due,due=NULL WHERE id=?",[m.id.clone()])?
+        if threads.insert(m.thread_id.clone()) { publish(mut e.journal,"ReplyLaterReturned",field("message_id",m.id)) }
+    }
+    .Ok(())
+}
+
+priv fn tick_timers(mut e: Engine) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    let now=Platform.seconds()
+    if e.last_timer==now { return .Ok(()) }
+    e.last_timer=now
+    check_reminders(mut e,now)?
+    let rows=e.db.query("SELECT entry FROM timers WHERE kind='snooze' AND state='ready' AND due<=? AND (attempt=0 OR attempt<=?) ORDER BY due,target LIMIT 16",["$now","${now-60}"])?
+    for raw in rows {
+        let mail=read_snooze(raw)?
+        if wake_mail(mut e,mail) is .Err(error) {
+            e.db.exec("UPDATE timers SET attempt=?,outcome=? WHERE kind='snooze' AND target=?",["$now",first_chars(clean(error),200),mail.message_id.clone()])?
+        }
+    }
+    for raw in e.db.query("SELECT entry FROM timers WHERE kind='snooze' AND state='parking' AND attempt<=? LIMIT 16",["${now-60}"])? {
+        let row=read_snooze(raw)?
+        if reconcile_snooze(e.db,row) is .Err {
+            e.db.exec("UPDATE timers SET attempt=? WHERE kind='snooze' AND target=?",["$now",row.message_id.clone()])?
+        }
+    }
+    flush_drafts(mut e,now)?
+    flush_sends(mut e,now)
+}

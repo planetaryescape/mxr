@@ -1,0 +1,120 @@
+namespace mxr
+
+priv fn model_thread(db:Store,id:str) -> Result<Vec<Envelope>,str> needs { Platform } {
+    let rows=db.envelopes("SELECT envelope FROM messages m WHERE thread=? AND (json_extract(envelope,'$.flags')&48)=0 AND NOT EXISTS(SELECT 1 FROM message_labels l WHERE l.message=m.id AND upper(l.label) IN ('TRASH','SPAM')) ORDER BY date,id",[id.clone()])?
+    if rows.is_empty() { rows=db.envelopes("SELECT envelope FROM messages WHERE thread=? ORDER BY date,id",[id.clone()])? }
+    if rows.is_empty() { return .Err("thread $id not found") }
+    .Ok(move rows)
+}
+
+priv fn thread_snapshot(rows:Vec<Envelope>) -> str {
+    let people:Set<str> = Set.new()
+    for m in rows {
+        let _=people.insert(m.author.email.clone())
+        for addr in m.to { let _=people.insert(addr.email.clone()) }
+    }
+    let text="# Thread snapshot (LLM disabled)\n\n- ${rows.len()} message(s), ${people.len()} participant(s).\n"
+    if !rows.is_empty() {
+        let last=rows[rows.len()-1]
+        text.push("- Latest: ${last.subject} from ${last.author.email} on ${first_chars(last.date,10)}.\n")
+    }
+    move text
+}
+
+priv fn contact_snapshot(db:Store,account:str,email:str) -> Result<str,str> needs { Platform } {
+    let result="# $email\n\n"
+    let args:Vec<str> = [account.clone(),email.clone()]
+    let item=db.one("SELECT json_object('in',inbound,'out',outbound,'last_in',strftime('%Y-%m-%d',received,'unixepoch'),'last_out',strftime('%Y-%m-%d',sent,'unixepoch'),'cadence',coalesce(cadence/86400.0,0.0)) FROM known_contacts WHERE account=? AND email=?",args)?
+    let row=item ?? return .Ok("$result- No prior interaction recorded.\n")
+    let c=std.json.Cursor.new(row)
+    result.push("- ${numeric(c,"in",0)} inbound, ${numeric(c,"out",0)} outbound.\n")
+    if !arg(c,"last_in").is_empty() { result.push("- Last inbound: ${arg(c,"last_in")}.\n") }
+    if !arg(c,"last_out").is_empty() { result.push("- Last outbound: ${arg(c,"last_out")}.\n") }
+    if field_json(c,"cadence")!="null" { result.push("- Reply cadence p50: ${style_number(c,"cadence",1)}d.\n") }
+    .Ok(move result)
+}
+
+
+priv const CONTACT_BRIEF:str="Briefly summarize the user's relationship with this contact for someone returning to it after a gap. Output STRICT JSON: {\"summary\": str (markdown)}\nIf no useful summary is possible, return an empty summary."
+priv const THREAD_BRIEF:str="Summarize what's currently true about this email thread for someone returning to it after a long gap. Output STRICT JSON: {\"summary\": str (markdown), \"citations\": [{\"msg_id\": str, \"quote\": str}]}\n\nCite ONLY msg_id values that appear in the [msg_id=...] markers. If you can't summarize meaningfully, return a one-line note and an empty citations array."
+
+@derive(std.Json)
+priv struct BriefCitation {
+    msg_id:str=""
+    quote:str=""
+}
+
+@derive(std.Json)
+priv struct BriefAnswer {
+    summary:str=""
+    citations:Vec<BriefCitation> = []
+}
+
+priv fn cached_brief(db:Store,kind:str,id:str,hash:str) -> Result<Option<str>,str> needs { Platform } {
+    db.one("SELECT json_set(value,'$.from_cache',json('true')) FROM model_notes WHERE scope=? AND id=? AND digest=? AND json_valid(value)",[kind.clone(),id.clone(),hash.clone()])
+}
+
+priv fn briefing_prompt(db:Store,rows:Vec<Envelope>) -> Result<ModelInput,str> needs { Platform } {
+    let transcript=""
+    for m in rows {
+        let mail=db.mail(m.id)?
+        let raw=if mail.plain.is_empty() || mail.plain_from_html { m.snippet.clone() } else { mail.plain.clone() }
+        let body=read_letter(raw,[],true)?.text
+        let date=m.date.replace("Z","+00:00")
+        transcript.push("[msg_id=${m.id}]\nFrom: ${m.author.email}\nDate: $date\nSubject: ${m.subject}\n$body\n\n")
+    }
+    .Ok(ModelInput { system:"$THREAD_BRIEF\n\n$MAIL_GUARD",user:"THREAD:\n${mail_block(transcript)}\n\nReturn JSON only.",max_tokens:700,temperature:"0.1" })
+}
+
+priv fn briefing_request(mut e:Engine,req:std.json.Cursor,account:str,cmd:str) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let contact=cmd=="GetRecipientBriefing"
+    let kind=if contact { "RecipientBriefing" } else { "ThreadBriefing" }
+    let id=if contact { std.text.lower(arg(req,"email")) } else { arg(req,"thread_id") }
+    let rows:Vec<Envelope> = []
+    let owner=account.clone()
+    let body=""
+    let allowed:Set<str> = Set.new()
+    let evidence=""
+    if contact {
+        body=contact_snapshot(e.db,owner,id)?
+        evidence=body.clone()
+    } else {
+        rows=model_thread(e.db,id)?
+        owner=rows[0].account_id.clone()
+        body=thread_snapshot(rows)
+        for m in rows {
+            allowed.insert(m.id.clone())
+            evidence.push("${m.id}\n${m.date}\n")
+        }
+    }
+    let hash=sha256("$owner\n$evidence")?
+    let key=if contact { "$owner/$id" } else { id.clone() }
+    if !opt(req,"refresh") {
+        if cached_brief(e.db,kind,key,hash)? is .Some(value) { return .Ok(payload(kind,"briefing",value)) }
+    }
+    let citations:Vec<str> = []
+    let plan=model_plan(e.cfg,"briefing")
+    let enabled=plan.primary.enabled && plan.blocked.is_empty()
+    if enabled {
+        let input=if contact { ModelInput { system:"$CONTACT_BRIEF\n\n$MAIL_GUARD",user:mail_block(body),max_tokens:500,temperature:"0.1" } }
+            else { briefing_prompt(e.db,rows)? }
+        let answer=match complete(mut e,plan,input) {
+            .Ok(reply)=>reply.clone()
+            .Err(error)=>return .Err("Briefing LLM error: $error")
+        }
+        if contact {
+            let summary=arg(std.json.Cursor.new(answer.text.trim()),"summary")
+            if !summary.is_empty() { body=summary.clone() }
+        } else {
+            let parsed=std.json.decode<BriefAnswer>(answer.text.trim()) ?? return .Err(model_json_error("Briefing",answer.text.trim()))
+            body=parsed.summary.clone()
+            for cite in parsed.citations {
+                if !allowed.contains(cite.msg_id) { continue }
+                citations.push(object([field("message_id",cite.msg_id),field("thread_id",id),field("field","body"),field("quote",cite.quote)]))
+            }
+        }
+    }
+    let result=object([field("thread_id",id),field("body_markdown",body),"\"citations\":${array(citations)}",field("generated_at",format_date(Platform.seconds(),0)),"\"from_cache\":false"])
+    if enabled { store_model_note(e.db,kind,key,owner,hash,result)? }
+    .Ok(payload(kind,"briefing",result))
+}

@@ -1,0 +1,40 @@
+namespace mxr
+
+priv fn feature_state(enabled:bool,reason:str) -> str {
+    if !reason.is_empty() { return object([field("status","degraded"),field("reason",reason)]) }
+    object([field("status",if enabled { "healthy" } else { "disabled" })])
+}
+
+priv fn model_state(e:Engine,feature:str,fallback:str) -> str needs { Platform } {
+    let plan=model_plan(e.cfg,feature)
+    if !plan.blocked.is_empty() { return feature_state(false,plan.blocked) }
+    for raw in e.language.observations {
+        let row=std.json.Cursor.new(raw)
+        if arg(row,"feature")!=feature { continue }
+        if arg(row,"status")=="succeeded" { return feature_state(true,"") }
+        let reason=match arg(row,"failure") {
+            "unreachable" => "endpoint unreachable"
+            "rate_limited" => "rate limited"
+            "timeout" => "request timed out"
+            "unauthorized" => "authentication failed"
+            "empty" => "empty response"
+            _ => "provider error"
+        }
+        return feature_state(false,"last observed model request failed: $reason")
+    }
+    if e.cfg.language.base.enabled { return feature_state(true,"") }
+    feature_state(false,fallback)
+}
+
+priv fn feature_health(e:Engine) -> str needs { Platform } {
+    let healthy=feature_state(true,"")
+    let enabled=!e.cfg.disabled.contains("humanizer")
+    let why=if enabled && e.cfg.language.humanize_auto && !e.cfg.language.base.enabled {
+        "LLM disabled; detection works but auto-fix is unavailable"
+    } else { "" }
+    let profile=model_state(e,"relationship_summary","LLM disabled; stylometry remains available but summaries are skipped")
+    let promises=model_state(e,"commitments","LLM disabled; stored commitments remain readable")
+    object(["\"search\":$healthy","\"voice_match\":$healthy","\"semantic\":${feature_state(false,"")}",
+        "\"summarize\":${model_state(e,"summarize","")}","\"relationship_profile\":$profile","\"commitments\":$promises",
+        "\"draft_assist\":${model_state(e,"draft_assist","")}","\"humanizer\":${feature_state(enabled,why)}"])
+}

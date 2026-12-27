@@ -1,0 +1,61 @@
+namespace mxr
+
+priv fn bill_things() -> Vec<(str,str)> { [
+    ("council tax", "council tax"),
+    ("water", "water bill"),
+    ("electricity", "electricity bill"),
+    ("energy", "energy bill"),
+    ("gas", "gas bill"),
+    ("broadband", "broadband bill"),
+    ("phone", "phone bill"),
+    ("mobile", "mobile bill"),
+    ("internet", "internet bill"),
+    ("credit card", "credit card bill"),
+    ("rent", "rent"),
+    ("service charge", "service charge"),
+    ("school fees", "school fees"),
+    ("nursery", "nursery fees"),
+    ("parking", "parking charge"),
+    ("penalty charge", "penalty charge"),
+    ("tax", "tax bill")
+] }
+
+priv fn name_noise() -> Vec<str> { [
+    "no-reply",
+    "noreply",
+    "no reply",
+    "do-not-reply",
+    "donotreply",
+    "notifications",
+    "notification",
+    "billing",
+    "accounts",
+    "account",
+    "support",
+    "team",
+    "customer service",
+    "payments",
+    "info",
+    "hello",
+    "mailer"
+] }
+
+priv const TODO_NOT_ACTION:str=r###"(?i)unsubscribe|opt[\s-]?out|e?mail\s+preferences|privacy|terms|cookie|facebook\.|twitter\.|instagram\.|linkedin\.|youtube\.|tiktok\.|\bx\.com|apps\.apple\.com|play\.google\.com|view\s+(this\s+)?(email\s+)?in\s+(your\s+)?browser"###
+
+priv const TODO_BILL:str=r###"(?i)\b(pay(\s+(now|online|here|it|your\s+bill|(your\s+)?invoice|bill))?|make\s+a\s+payment|view\s+(and\s+pay\s+)?(your\s+)?(bill|invoice)|settle)\b"###
+
+priv const TODO_FIX:str=r###"(?i)\b(update|fix|retry|try\s+again|payment\s+(method|details)|billing|card\s+details)\b"###
+
+priv const TODO_RENEW:str=r###"(?i)\b(renew|renewal|get\s+(a\s+)?quote|review\s+your\s+(policy|renewal|plan|cover))\b"###
+
+priv const TODO_VERIFY:str=r###"(?i)\b(verify|confirm|activate|validate)\b"###
+
+priv const TODO_SIGN:str=r###"(?i)\b(sign|review\s+(and|&)\s+sign|review\s+document|view\s+document|docusign)\b"###
+
+priv const TODO_RSVP:str=r###"(?i)\b(rsvp|accept|respond|reply|register|attend|let\s+us\s+know)\b"###
+
+priv const TODO_OTHER:str=r###"(?i)\b(confirm|manage|view)\b"###
+
+priv const TODO_BARE_URL:str=r###"https?://[^\s<>"')\]]+"###
+
+priv const TODO_BANK_DETAILS:str=r###"(?i)\b(sort code|account number|iban|bank transfer|bacs|routing number)\b"###

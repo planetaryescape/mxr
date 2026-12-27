@@ -1,0 +1,91 @@
+namespace mxr
+
+priv struct Speech {
+    act:str=""
+    actor:str=""
+    declined:bool=false
+}
+
+priv fn reply_statement(raw:str,speaker:str,recipient:str) -> Result<Speech,str> needs { Platform } {
+    let head=raw.trim_start().clone()
+    if starts_any(lower(head),["if ","unless "]) {
+        let comma=head.find(",") ?? return .Ok(Speech {})
+        head=head[comma+1..head.len()].trim_start().clone()
+    }
+    let statement=captures(RPLY_SUBJECT,head,0)?
+    if statement.is_empty() { return .Ok(Speech {}) }
+    let predicate=statement[2]
+    let first=lower(statement[1])=="i" || lower(statement[1])=="we"
+    if first && matching(RPLY_NOMINAL_REQUEST,predicate)? && !matching(r"(?i)(?:^|\s)to(?:\s|$)",predicate)? { return .Ok(Speech {act:"request",actor:recipient.clone()}) }
+    if matching(RPLY_ADDRESSED,predicate)? { return .Ok(Speech {act:"question",actor:recipient.clone()}) }
+    let actor=if first { speaker.clone() } else { "third_party" }
+    let act=if matching(RPLY_COMMITMENT,predicate)? { "commitment" } else if matching(RPLY_OFFER,predicate)? { "offer" } else { "information" }
+    .Ok(Speech {act,actor:move actor,declined:matching(RPLY_DECLINED,predicate)?})
+}
+
+priv fn action_speech(prefix:str,speaker:str,recipient:str,promise:bool,explicit:bool,required:bool) -> Result<Speech,str> needs { Platform } {
+    let speech=reply_statement(prefix,speaker,recipient)?
+    if speech.act=="question" && (explicit || required) { speech.act="request" }
+    if !speech.act.is_empty() { return .Ok(move speech) }
+    if promise { return .Ok(Speech {act:"commitment",actor:speaker.clone()}) }
+    if explicit { return .Ok(Speech {act:"request",actor:recipient.clone()}) }
+    if required { return .Ok(Speech {act:"obligation",actor:recipient.clone()}) }
+    .Ok(Speech {})
+}
+
+priv fn feedback_invitation(text:str) -> Result<bool,str> needs { Platform } {
+    if matching(RPLY_FEEDBACK,text)? { return .Ok(true) }
+    let pos=text.find("?") ?? return .Ok(false)
+    .Ok(matching(RPLY_EXPERIENCE,text[0..pos].clone())? && matching(RPLY_FEEDBACK,text[pos+1..text.len()].trim().clone())?)
+}
+
+priv fn last_clause(text:str,paragraph:bool) -> str {
+    let split=text.replace(".","?").replace("!","?")
+    if paragraph { split=split.replace("\r\n\r\n","?").replace("\n\n","?") }
+    else { split=split.replace("\n","?").replace(";","?") }
+    let parts=split.split("?")
+    parts[parts.len()-1].clone()
+}
+
+priv fn request_verb(pattern:str,text:str,tail:bool) -> Result<Option<u64>,str> needs { Platform } {
+    for (a,b) in match_ranges(pattern,text,text.len())? {
+        if pattern==VOTE_SIGN && lower(text[a..b].clone()).ends_with("sign") && matching(VOTE_SIGN_PHRASAL_TAIL,text[b..text.len()].clone())? { continue }
+        if tail && text.byte(b-1)==' ' {
+            let word=false
+            for c in text[b..text.len()].chars() {
+                if c=='?' || c=='!' || c=='.' || c=='\n' { break }
+                if c=='_' || std.text.is_alphanumeric(c) { word=true; break }
+            }
+            if !word { continue }
+        }
+        return .Ok(.Some(a))
+    }
+    .Ok(.None)
+}
+
+priv fn carries_speaker(prefix:str,pattern:str) -> Result<bool,str> needs { Platform } {
+    let preceding=last_clause(prefix,false)
+    let tail=lower(preceding.trim_end())
+    if !tail.ends_with(" and") && !tail.ends_with(" then") { return .Ok(false) }
+    for (_,b) in match_ranges(pattern,preceding,preceding.len())? {
+        if std.text.is_alphabetic(character_after(preceding,b)) { return .Ok(true) }
+    }
+    .Ok(false)
+}
+
+priv fn if_applies(text:str) -> Result<bool,str> needs { Platform } {
+    if matching(VOTE_CONDITIONAL,text)? { return .Ok(true) }
+    if find_range(VOTE_FEEL_FREE,text,0)? is .Some(hit) {
+        let (at,_)=hit
+        let (_,end)=find_range(VOTE_REQUEST,text,0)? ?? return .Ok(true)
+        if end>at || matching(VOTE_PLEASE_FEEL_FREE,text)? { return .Ok(true) }
+    }
+    for (a,b) in match_ranges(VOTE_IF_WORD,text,text.len())? {
+        let skip=false
+        for pattern in [VOTE_QUESTION_IF,VOTE_NONPAYMENT_CONSEQUENCE] {
+            for (l,r) in match_ranges(pattern,text,text.len())? { if l<=a && r>=b { skip=true; break } }
+        }
+        if !skip { return .Ok(true) }
+    }
+    .Ok(false)
+}

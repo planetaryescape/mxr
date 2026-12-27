@@ -1,0 +1,81 @@
+namespace mxr
+
+priv fn archive_directory() -> Result<str,str> needs { std.sys.Env,std.sys.Fs } {
+    let root=std.path.join(profile_paths(false)?.data,"archive-operations")
+    std.sys.Fs.make_dir_all(root) ?? return .Err("Could not open the archive journal")
+    .Ok(move root)
+}
+
+priv fn archive_caller(root:str) -> Result<str,str> needs { std.sys.Fs,std.sys.Clock,std.sys.Random } {
+    let path=std.path.join(root,"caller-id")
+    if !(std.sys.Fs.exists(path) ?? return .Err("Cannot inspect archive caller")) {
+        let id=new_id()?
+        let temporary=std.path.join(root,".caller-id-$id.tmp")
+        std.sys.Fs.write_durable(temporary,id,.Stable) ?? return .Err("Cannot write archive caller")
+        let linked=try std.sys.Fs.link_os(std.path.OsPath.from_str(temporary),std.path.OsPath.from_str(path))
+        std.sys.Fs.remove(temporary) ?? return .Err("Could not remove temporary caller file")
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(root)) ?? return .Err("Cannot sync archive caller")
+        if linked is .Err && !(std.sys.Fs.exists(path) ?? false) { return .Err("Cannot retain archive caller") }
+    }
+    let id=read_text(path)?
+    let _=std.Uuid.parse(id) ?? return .Err("Invalid archive caller")
+    .Ok(move id)
+}
+
+priv fn archive_path(root:str,id:str) -> Result<str,str> {
+    let _=std.Uuid.parse(id) ?? return .Err("Invalid archive operation id")
+    .Ok(std.path.join(root,"$id.json"))
+}
+
+priv fn archive_record(root:str,id:str) -> Result<ArchiveOperation,str> needs { std.sys.Fs } {
+    let path=archive_path(root,id)?
+    let op=std.json.decode<ArchiveOperation>(read_text(path)?) ?? return .Err("Invalid archive receipt at $path")
+    if op.identity.operation_id!=id { return .Err("Archive journal identity conflict") }
+    .Ok(move op)
+}
+
+priv fn archive_retain(root:str,op:ArchiveOperation) -> Result<(),str> needs { std.sys.Fs } {
+    let path=archive_path(root,op.identity.operation_id)?
+    if std.sys.Fs.exists(path) ?? return .Err("Cannot read archive journal") {
+        let saved=archive_record(root,op.identity.operation_id)?
+        if saved.identity!=op.identity || saved.review_id!=op.review_id { return .Err("Archive journal identity conflict") }
+    }
+    std.sys.Fs.write_durable(path,std.json.encode(op),.Stable) ?? return .Err("Cannot retain archive review")
+    .Ok(())
+}
+
+priv fn archive_started(op:ArchiveOperation) -> i64 { op.started_at }
+
+priv fn archive_records(root:str) -> Result<Vec<ArchiveOperation>,str> needs { std.sys.Fs } {
+    let ops:Vec<ArchiveOperation> = []
+    for item in std.sys.Fs.list(root) ?? return .Err("Cannot read archive journal") {
+        if item.kind is .File && item.name.ends_with(".json") {
+            ops.push(archive_record(root,item.name[0..item.name.len()-5])?)
+        }
+    }
+    ops.sort_by_key(archive_started)
+    .Ok(move ops)
+}
+
+priv fn archive_rpc(mut s:Stream,cmd:str,id:ArchiveId,items:Vec<str>,review:str) -> Result<ArchiveOperation,str> needs { Platform } {
+    let fields:Vec<str> = ["\"identity\":${std.json.encode(id)}"]
+    if cmd!="GetArchiveOperation" {
+        fields.push("\"mutation\":{\"mutation\":\"Archive\",\"message_ids\":${std.json.encode(items)}}")
+    }
+    add_text(mut fields,"review_id",review)
+    let reply=invoke(mut s,cmd,fields)?
+    let op=std.json.decode<ArchiveOperation>(field_json(std.json.Cursor.new(reply),"operation")) ?? return .Err("Invalid archive response")
+    if op.identity!=id || !review.is_empty() && op.review_id!=review { return .Err("Archive response identity conflict") }
+    .Ok(move op)
+}
+
+priv fn archive_submit(mut s:Stream,review:ArchiveOperation,wait:bool) -> Result<ArchiveOperation,str> needs { Platform,std.sys.Clock } {
+    let ids:Vec<str> = []
+    for row in review.items { ids.push(row.message_id.clone()) }
+    let result=archive_rpc(mut s,"SubmitArchive",review.identity,ids,review.review_id)?
+    while result.running && wait {
+        std.sys.Clock.sleep(std.time.millis(100))
+        result=archive_rpc(mut s,"GetArchiveOperation",review.identity,[],"")?
+    }
+    .Ok(move result)
+}

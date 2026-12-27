@@ -1,0 +1,215 @@
+namespace mxr
+
+priv fn account_token(profile:AgentProfile,key:str) -> bool {
+    if key.is_empty() { return false }
+    for token in profile.allowed_accounts { if lower(token)==lower(key) { return true } }
+    false
+}
+
+priv fn account_granted(e:Engine,profile:AgentProfile,id:str) -> bool {
+    if id.is_empty() { return false }
+    if account_token(profile,id) { return true }
+    for account in e.cfg.accounts {
+        if account.id==id || account.email==id || account.key==id {
+            return account_token(profile,account.email) || account_token(profile,account.key) || account_token(profile,account.id)
+        }
+    }
+    false
+}
+
+priv fn all_granted(e:Engine,profile:AgentProfile) -> bool needs { Platform } {
+    if e.cfg.configured.is_empty() { return false }
+    for account in e.cfg.configured {
+        if !account_token(profile,account.key) && !account_token(profile,account.email) { return false }
+    }
+    let ids=e.db.query("SELECT DISTINCT account FROM messages UNION SELECT DISTINCT account FROM drafts",[])
+    let .Ok(found)=ids else { return false }
+    for id in found { if !account_granted(e,profile,id) { return false } }
+    true
+}
+
+priv fn verify_targets(e:Engine,profile:AgentProfile,scope:str,ids:Vec<str>,denied:str) -> Result<(),str> needs { Platform } {
+    if ids.is_empty() { return .Err(denied.clone()) }
+    let query=match scope {
+        "message" | "messages" => "SELECT account FROM messages WHERE id=?"
+        "thread" | "threads" => "SELECT DISTINCT account FROM messages WHERE thread=?"
+        "highlight" => "SELECT account FROM messages WHERE id IN (SELECT message FROM highlights WHERE id=?)"
+        "draft" => "SELECT account FROM drafts WHERE id=?1 UNION SELECT account FROM submissions WHERE draft=?1"
+        "todo" | "todos" => "SELECT account FROM todos WHERE id=?"
+        "record" | "records" => "SELECT account FROM records WHERE id=?"
+        "delivery" => "SELECT account FROM deliveries WHERE id=?"
+        "commitment" => "SELECT account FROM promises WHERE id=?"
+        "decision" => "SELECT account FROM decisions WHERE id=?"
+        "move" => "SELECT account FROM mode_corrections WHERE id=?"
+        "undo" => "SELECT DISTINCT json_extract(v.value,'$.account') FROM undo u,json_each(u.items) v WHERE u.id=?"
+        "category_undo" => "SELECT DISTINCT m.account FROM category_undo u,json_each(u.snapshot) v JOIN messages m ON m.id=json_extract(v.value,'$.message_id') WHERE u.id=?"
+        _ => return .Err(denied.clone())
+    }
+    for id in ids {
+        let accounts=e.db.query(query,[id.clone()])?
+        if accounts.is_empty() {
+            if scope=="draft" { return .Err("Draft not found: $id") }
+            if scope=="thread" || scope=="threads" { return .Err("Thread not found: $id") }
+            return .Err(denied.clone())
+        }
+        for account in accounts {
+            if !account_granted(e,profile,account) { return .Err(denied.clone()) }
+        }
+    }
+    .Ok(())
+}
+
+priv fn check_scoped_draft(e:Engine,profile:AgentProfile,draft:std.json.Cursor,denied:str) -> Result<(),str> needs { Platform } {
+    if !account_granted(e,profile,arg(draft,"account_id")) { return .Err(denied.clone()) }
+    let key=arg(draft,"id")
+    if !key.is_empty() && e.db.scalar("SELECT EXISTS(SELECT 1 FROM drafts WHERE id=?)",[key.clone()])?!=0 {
+        verify_targets(e,profile,"draft",[key.clone()],denied)?
+    }
+    for name in ["reply_to","reply_to_message_id","forward_from","source_message_id","in_reply_to_id"] {
+        let message=arg(draft,name)
+        if !message.is_empty() && valid_owner_id(message) { verify_targets(e,profile,"message",[move message],denied)? }
+    }
+    .Ok(())
+}
+
+priv fn check_accounts(e:Engine,profile:AgentProfile,cmd:str,req:std.json.Cursor,denied:str) -> Result<(),str> needs { Platform } {
+    let scope=access_scope(cmd)
+    let account=arg(req,"account_id")
+    if scope=="unscoped" || scope=="sync" || scope=="GetFreshness" && account.is_empty() { return .Ok(()) }
+    let global="$denied; it spans every account, so name an allowed account where the request takes one"
+    if scope=="all" || scope=="recovery" || scope=="assistant" {
+        if (scope=="recovery" || cmd=="CreateCategory" || cmd=="PreviewCategoryName" || cmd=="RenameCategory" || cmd=="DeleteCategory" || cmd=="PreviewDeleteCategory") && all_granted(e,profile) { return .Ok(()) }
+        return .Err(move global)
+    }
+    if !account.is_empty() && !account_granted(e,profile,account) { return .Err(denied.clone()) }
+    match scope {
+        "listing" => {
+            let ids=strings(req,"thread_ids")
+            if !ids.is_empty() { return verify_targets(e,profile,"threads",ids,denied) }
+            if account.is_empty() { return .Err(move global) }
+            let label=arg(req,"label_id")
+            if label.is_empty() { return .Ok(()) }
+            let id=e.cfg.accounts[e.cfg.index(account)?].id
+            for folder in e.db.folders(id)? {
+                if stable_id("$id:label",folder.name)?==label { return .Ok(()) }
+            }
+            return .Err(denied.clone())
+        }
+        "account" | "category_list" | "person" | "ListDraftSyncStatuses" | "GetFreshness" => {
+            if account.is_empty() { return .Err(move global) }
+        }
+        "filters" | "selection" => {
+            let root=if scope=="filters" { "filters" } else { "selection" }
+            let key=arg(child_json(req,root),"account_id")
+            if !account_granted(e,profile,key) { return .Err(denied.clone()) }
+        }
+        "key" | "account_form" => {
+            let key=if scope=="key" { arg(req,"key") } else { arg(child_json(req,"account"),"key") }
+            if !account_token(profile,key) { return .Err(denied.clone()) }
+        }
+        "auth" => {
+            for auth in e.signins {
+                if auth.id==arg(req,"session_id") && account_token(profile,auth.key) { return .Ok(()) }
+            }
+            return .Err(denied.clone())
+        }
+        "message" | "todo" | "thread" | "draft" | "delivery" | "record" | "commitment" | "highlight" => {
+            return verify_targets(e,profile,scope,[arg(req,"${scope}_id")],denied)
+        }
+        "messages" | "threads" | "records" | "todos" => {
+            let kind=scope[0..scope.len()-1].clone()
+            return verify_targets(e,profile,scope,strings(req,"${kind}_ids"),denied)
+        }
+        "mutation" => {
+            let input=mutation_part(req)
+            if !arg(req,"search").is_empty() { return .Err(denied.clone()) }
+            return verify_targets(e,profile,"messages",strings(input,"message_ids"),denied)
+        }
+        "sent_message" => return verify_targets(e,profile,"message",[arg(req,"sent_message_id")],denied)
+        "reading_item" | "reading_items" | "SyncMarginaliaHighlights" => {
+            if scope=="SyncMarginaliaHighlights" && arg(req,"item_key").is_empty() { return .Err(move global) }
+            let keys:Vec<str> = if scope=="reading_items" { strings(req,"item_keys") } else { [arg(req,"item_key")] }
+            let ids:Vec<str> = []
+            for item in keys { ids.push(newsletter_key(item)?.0.clone()) }
+            return verify_targets(e,profile,"messages",ids,denied)
+        }
+        "reading_edition" => if account.is_empty() && !all_granted(e,profile) { return .Err(move global) }
+        "decision" => return verify_targets(e,profile,scope,[arg(req,"id")],denied)
+        "move" => return verify_targets(e,profile,scope,[field_json(req,"correction_id")],denied)
+        "undo" | "category_undo" => return verify_targets(e,profile,scope,[arg(req,"mutation_id")],denied)
+        "category_preview" => {
+            let spec=take_review(e.db,"membership",arg(req,"preview_token"),false)?
+            let change=std.json.decode<CategoriesSelected>(spec) ?? return .Err(denied.clone())
+            return verify_targets(e,profile,"messages",change.messages,denied)
+        }
+        "memberships" | "importance" | "mode" => {
+            if scope=="memberships" && account.is_empty() && !all_granted(e,profile) { return .Err(denied.clone()) }
+            let messages=strings(req,"message_ids")
+            let threads=strings(req,"thread_ids")
+            if !messages.is_empty() { verify_targets(e,profile,"messages",messages,denied)? }
+            if !threads.is_empty() { verify_targets(e,profile,"threads",threads,denied)? }
+            if messages.is_empty() && threads.is_empty() && account.is_empty() && !all_granted(e,profile) { return .Err(denied.clone()) }
+        }
+        "desk" => {
+            for row in optional_items(req,"items")? {
+                let c=std.json.Cursor.new(row)
+                verify_targets(e,profile,"thread",[arg(c,"thread_id")],denied)?
+                let promise=arg(c,"commitment_id")
+                if !promise.is_empty() { verify_targets(e,profile,"commitment",[move promise],denied)? }
+            }
+        }
+        "draft_body" => return check_scoped_draft(e,profile,child_json(req,"draft"),denied)
+        "compose" => {
+            let message=arg(req,"source_message_id")
+            let thread=arg(req,"thread_id")
+            if message.is_empty() && thread.is_empty() && account.is_empty() { return .Err(move global) }
+            if !message.is_empty() { verify_targets(e,profile,"message",[message.clone()],denied)? }
+            if !thread.is_empty() { verify_targets(e,profile,"thread",[thread.clone()],denied)? }
+        }
+        "promise" | "assist" => {
+            let input=child_json(req,if scope=="promise" { "source" } else { "draft" })
+            if !arg(input,"draft_id").is_empty() { return verify_targets(e,profile,"draft",[arg(input,"draft_id")],denied) }
+            if !arg(input,"message_id").is_empty() { return verify_targets(e,profile,"message",[arg(input,"message_id")],denied) }
+            if !arg(input,"thread_id").is_empty() { return verify_targets(e,profile,"thread",[arg(input,"thread_id")],denied) }
+            return check_scoped_draft(e,profile,child_json(input,"draft"),denied)
+        }
+        "attachment" | "chunk" => {
+            let meta=if scope=="attachment" { child_json(req,"metadata") } else { req }
+            if !account_granted(e,profile,arg(meta,"account_id")) { return .Err(denied.clone()) }
+            return verify_targets(e,profile,"draft",[arg(meta,"draft_id")],denied)
+        }
+        "microsoft" => {
+            if !arg(req,"todo_id").is_empty() { return verify_targets(e,profile,"todo",[arg(req,"todo_id")],denied) }
+            if account.is_empty() && !all_granted(e,profile) { return .Err(move global) }
+        }
+        "rule" | "rule_form" => {
+            if all_granted(e,profile) && cmd!="RuleTreatment" { return .Ok(()) }
+            let form=child_json(req,"form")
+            if scope=="rule_form" && !account_granted(e,profile,arg(form,"account_id")) { return .Err(denied.clone()) }
+            let key=if scope=="rule" { arg(req,"rule") } else { arg(form,"id") }
+            if !key.is_empty() {
+                let raw=find_rule(e.db,key)?
+                if !account_granted(e,profile,arg(std.json.Cursor.new(raw),"account_id")) { return .Err(denied.clone()) }
+            }
+        }
+        "archive" => {
+            let identity=std.json.decode<ArchiveId>(field_json(req,"identity")) ?? return .Err(denied.clone())
+            let raw=e.db.one("SELECT value FROM operations WHERE id=?",[operation_key(identity)?])? ?? return .Err(denied.clone())
+            let review=std.json.decode<ArchiveReview>(raw) ?? return .Err(denied.clone())
+            for item in review.operation.items {
+                if !account_granted(e,profile,item.account_id) { return .Err(denied.clone()) }
+            }
+        }
+        "job" => {
+            let job=load_job(e.db,arg(req,"job_id"))? ?? return .Err(denied.clone())
+            let targets=e.db.query("SELECT message FROM selections WHERE token=?",[job.token.clone()])?
+            if !targets.is_empty() { verify_targets(e,profile,"messages",targets,denied)? }
+            for part in job.accounts {
+                if !account_granted(e,profile,part.account_id) { return .Err(denied.clone()) }
+            }
+            if targets.is_empty() && job.accounts.is_empty() { return .Err(denied.clone()) }
+        }
+        _ => return .Err(denied.clone())
+    }
+    .Ok(())
+}

@@ -1,0 +1,201 @@
+namespace mxr
+
+priv struct SearchParser {
+    words:Vec<str>
+    pos:u64=0
+    clauses:Vec<SearchStep> = []
+}
+
+priv struct Predicate {
+    step:u64
+}
+
+priv fn query_words(query:str) -> Result<Vec<str>,str> {
+    let words:Vec<str> = []
+    let i=0u64
+    while i<query.len() {
+        if words.len()>=1024 { return .Err("Too many search terms") }
+        let start=i
+        let first=query.byte(i)
+        i+=1
+        if first<=32 { continue }
+        if first=='"' {
+            let closed=false
+            while i<query.len() {
+                let ch=query.byte(i)
+                i+=1
+                if ch=='\\' && i<query.len() { i+=1; continue }
+                if ch=='"' { closed=true; break }
+            }
+            if !closed { return .Err("Unclosed quote in search") }
+        } else if first!='-' && first!='(' && first!=')' && first!='{' && first!='}' && first!=':' {
+            while i<query.len() {
+                let ch=query.byte(i)
+                if ch<=32 || ch=='(' || ch==')' || ch=='{' || ch=='}' || ch==':' || ch=='"' { break }
+                i+=1
+            }
+        }
+        words.push(query[start..i].clone())
+    }
+    .Ok(move words)
+}
+
+priv fn next_word(p:SearchParser) -> str {
+    if p.pos<p.words.len() { p.words[p.pos].clone() } else { "" }
+}
+
+priv fn search_value(mut p:SearchParser) -> Result<str,str> {
+    let raw=next_word(p)
+    if raw.is_empty() || has_term([lower(raw)],["(",")","{","}",":","-","or","and","not","around"]) {
+        return .Err("Invalid search query: expected value")
+    }
+    p.pos+=1
+    let value=unquote(raw)
+    if value.starts_with("+") && value.len()>1 { value=value[1..value.len()].clone() }
+    if value.is_empty() { return .Err("Empty search term") }
+    .Ok(move value)
+}
+
+priv fn single_predicate(mut p:SearchParser,step:SearchStep) -> Predicate {
+    let slot=p.clauses.len()
+    p.clauses.push(step.clone())
+    Predicate {step:slot}
+}
+
+priv fn joined_predicate(mut p:SearchParser,op:str,l:Predicate,r:Predicate) -> Predicate {
+    let slot=p.clauses.len()
+    p.clauses.push(SearchStep {kind:op.clone(),left:l.step,right:r.step})
+    Predicate {step:slot}
+}
+
+priv fn negated_predicate(mut p:SearchParser,v:Predicate) -> Predicate {
+    let slot=p.clauses.len()
+    p.clauses.push(SearchStep {kind:"NOT",left:v.step})
+    Predicate {step:slot}
+}
+
+priv fn field_group(mut p:SearchParser,key:str) -> Result<Predicate,str> needs { Platform } {
+    let prior:Option<Predicate> = .None
+    let op="AND"
+    loop {
+        let word=lower(next_word(p))
+        if word==")" { p.pos+=1; break }
+        if word.is_empty() { return .Err("Invalid search query: unmatched parenthesis") }
+        if word=="and" || word=="or" { op=std.text.upper(word); p.pos+=1; continue }
+        let negative=word=="not" || word=="-"
+        if negative { p.pos+=1 }
+        let value=search_value(mut p)?
+        let item=single_predicate(mut p,field_condition(key,value)?)
+        if negative { item=negated_predicate(mut p,item) }
+        if prior is .Some(left) { item=joined_predicate(mut p,op,left,item) }
+        prior=.Some(move item)
+        op="AND"
+    }
+    .Ok(prior ?? return .Err("Invalid search query: expected value"))
+}
+
+priv fn query_text(mut p:SearchParser,quoted:bool,first:str) -> Result<Predicate,str> {
+    let value=first.clone()
+    let distance:Option<u64> = .None
+    let parts=first.split_whitespace()
+    if quoted && parts.len()==4 && lower(parts[1])=="around" {
+        let n=std.num.parse_u64(parts[2]) ?? 4294967296
+        if n<=4294967295 {
+            value="${parts[0]} ${parts[3]}"
+            distance=.Some(n)
+        }
+    }
+    if lower(next_word(p))=="around" {
+        p.pos+=1
+        let number=search_value(mut p)?
+        let n=std.num.parse_u64(number) ?? return .Err("Invalid AROUND distance")
+        if n>4294967295 { return .Err("Invalid AROUND distance") }
+        let right=search_value(mut p)?
+        distance=.Some(n)
+        value="$value $right"
+    }
+    .Ok(single_predicate(mut p,text_condition(value,quoted || distance is .Some,distance)))
+}
+
+priv fn query_operand(mut p:SearchParser,depth:u64) -> Result<Predicate,str> needs { Platform } {
+    if depth>32 { return .Err("Search nested too deeply") }
+    let word=next_word(p)
+    if word=="-" || lower(word)=="not" {
+        p.pos+=1
+        let v=query_operand(mut p,depth+1)?
+        return .Ok(negated_predicate(mut p,v))
+    }
+    if word=="(" || word=="{" {
+        p.pos+=1
+        let group=query_expression(mut p,depth+1,0,word=="{")?
+        let end=if word=="(" { ")" } else { "}" }
+        if next_word(p)!=end { return .Err("Invalid search query: unmatched group") }
+        p.pos+=1
+        return .Ok(move group)
+    }
+    let first=search_value(mut p)?
+    if next_word(p)==":" {
+        p.pos+=1
+        let key=lower(first)
+        if next_word(p)=="(" {
+            p.pos+=1
+            return field_group(mut p,key)
+        }
+        let value=search_value(mut p)?
+        return .Ok(single_predicate(mut p,field_condition(key,value)?))
+    }
+    query_text(mut p,word.starts_with("\""),first)
+}
+
+priv fn query_expression(mut p:SearchParser,depth:u64,minimum:u64,brace:bool) -> Result<Predicate,str> needs { Platform } {
+    let left=query_operand(mut p,depth)?
+    loop {
+        let word=lower(next_word(p))
+        if word.is_empty() || word==")" || word=="}" { break }
+        let precedence=if brace || word=="or" { 1u64 } else { 2u64 }
+        if precedence<minimum { break }
+        if word=="or" || word=="and" { p.pos+=1 }
+        let right=query_expression(mut p,depth,precedence+1,brace)?
+        left=joined_predicate(mut p,if precedence==1 { "OR" } else { "AND" },left,right)
+    }
+    .Ok(move left)
+}
+
+priv fn parse_structured_query(query:str,account:str) -> Result<Filter,str> needs { Platform } {
+    let p=SearchParser {words:query_words(query)?}
+    let filter=Filter {}
+    let prefix:Option<Predicate> = .None
+    if !account.is_empty() {
+        prefix=.Some(single_predicate(mut p,SearchStep {sql:"account=?",args:[account.clone()]}))
+        filter.expression="account=? AND "
+        filter.args.push(account.clone())
+    }
+    let root=if p.words.is_empty() { single_predicate(mut p,SearchStep {kind:"range",sql:"1"}) } else { query_expression(mut p,0,0,false)? }
+    if p.pos!=p.words.len() { return .Err("Invalid search query: unexpected closing group") }
+    if p.clauses.len()>512 { return .Err("Too many search terms") }
+    if !p.words.is_empty() { root=scoped_predicate(mut p,root) }
+    filter.expression.push("(${predicate_sql(p.clauses,root.step,mut filter.args)})")
+    if prefix is .Some(scope) { let _=joined_predicate(mut p,"AND",scope,root) }
+    filter.steps=move p.clauses
+    .Ok(move filter)
+}
+
+priv fn parse_filter(query:str,account:str) -> Result<Filter,str> needs { Platform } {
+    let result=parse_structured_query(query,account)
+    if result is .Ok { return move result }
+    let raw=query.trim()
+    if raw.ends_with(" OR") || raw.ends_with(" AND") || raw.ends_with(" NOT") { return move result }
+    if raw.starts_with("-") || contains_any(raw,[":","(",")","{","}","\""," AND "," OR "," NOT "]) { return move result }
+    if query.len()>16384 || record_tokens(raw).len()>128 { return move result }
+    let text=prose_query(raw,false)
+    if text.is_empty() { return move result }
+    let step=SearchStep {kind:"text",args:[text.clone()]}
+    let filter=Filter {expression:"rowid IN (SELECT rowid FROM mail_index WHERE mail_index MATCH ?)",args:[text.clone()],steps:[step.clone()]}
+    if !account.is_empty() {
+        filter.expression.push(" AND account=?")
+        filter.args.push(account.clone())
+        filter.steps.push(SearchStep {sql:"account=?",args:[account.clone()]})
+        filter.steps.push(SearchStep {kind:"AND",left:0,right:1})
+    }
+    .Ok(move filter)
+}

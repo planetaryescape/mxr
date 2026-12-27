@@ -1,0 +1,63 @@
+namespace mxr
+
+priv fn sender_host(email:str) -> str {
+    let parts=email.trim().split("@")
+    if parts.len()<2 { return "" }
+    let value=parts[parts.len()-1]
+    let end=value.len()
+    while end>0 && (value.byte(end-1)=='.' || value.byte(end-1)=='>') { end-=1 }
+    lower(value[0..end].clone())
+}
+
+priv fn source_domain(email:str) -> str needs { Platform } {
+    let host=sender_host(email)
+    if host.is_empty() { return "" }
+    first_text([base_domain(host),host.clone()])
+}
+
+priv fn source_key(email:str,list_id:str,subject:str) -> Result<str,str> needs { Platform } {
+    let host=first_text([source_domain(email),lower(email.trim())])
+    let found=captures(r"(?i)^\s*(?:(?:re|fwd?):\s*)*\[([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)\]",subject,0)?
+    if !found.is_empty() { return .Ok("$host/${lower(found[1])}") }
+    let parts=list_id.split("<")
+    if !parts.is_empty() {
+        let label=lower(std.text.trim_matches(parts[parts.len()-1],">").trim())
+        if !label.is_empty() && label!=host && !label.ends_with(".$host") { return .Ok("$host#$label") }
+    }
+    .Ok(move host)
+}
+
+priv fn capitalise(text:str) -> str {
+    let first=first_chars(text,1)
+    "${std.text.upper(first)}${text[first.len()..text.len()]}"
+}
+
+priv fn update_name(display:str,email:str,key:str) -> str needs { Platform } {
+    let name=std.text.trim_matches(display.trim(),"\"")
+    if name.is_empty() || name.contains("@") {
+        let (root,_)=pair(source_domain(email),".")
+        name=capitalise(root)
+    } else {
+        let normalized=lower(name)
+        for suffix in [" notifications"," notification"," alerts"," no-reply"," noreply"," updates"] {
+            if normalized.ends_with(suffix) && name.len()>suffix.len() { name=name[0..name.len()-suffix.len()].trim(); break }
+        }
+    }
+    let (_,repo)=pair(key,"/")
+    if !repo.is_empty() && !name.contains(repo) { name.push(" $repo") }
+    move name
+}
+
+priv fn branded_name(name:str,host:str) -> str {
+    if host.is_empty() || std.text.eq_ignore_ascii_case(name,host) { return name.clone() }
+    "$name ($host)"
+}
+
+test "Repository tags and foreign mailing lists narrow the update source" {
+    provide { Platform } {
+        assert source_key("alerts@mail.camden.gov.uk","","Council tax") is .Ok("camden.gov.uk")
+        assert source_key("notify@github.com","<hub.example>","Re: [Acme/Web] Issue") is .Ok("github.com/acme/web")
+        assert source_key("news@sender.example","<weekly.lists.other.example>","Hello") is .Ok("sender.example#weekly.lists.other.example")
+        assert update_name("Shop Notifications","mail@shop.test","shop.test")=="Shop"
+    }
+}

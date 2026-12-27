@@ -1,0 +1,152 @@
+namespace mxr
+
+priv const INLINE_LIMIT:u64=15728640
+
+priv fn html_attributes(tag: str) -> Vec<Header> {
+    let attrs: Vec<Header> = []
+    let i:u64=0
+    while i<tag.len() {
+        while i<tag.len() && (std.text.is_ascii_space(tag.byte(i)) || tag.byte(i)=='/') { i+=1 }
+        let start=i
+        while i<tag.len() && !std.text.is_ascii_space(tag.byte(i)) && tag.byte(i)!='=' && tag.byte(i)!='/' { i+=1 }
+        if i==start { break }
+        let name=lower(tag[start..i].clone())
+        while i<tag.len() && std.text.is_ascii_space(tag.byte(i)) { i+=1 }
+        if attrs.len()>=66 { break }
+        if i==tag.len() || tag.byte(i)!='=' { attrs.push(Header { name:move name,value:"" }); continue }
+        i+=1
+        while i<tag.len() && std.text.is_ascii_space(tag.byte(i)) { i+=1 }
+        if i==tag.len() { break }
+        let delim=tag.byte(i)
+        let quoted=delim=='"' || delim==39
+        if quoted { i+=1 }
+        let value=i
+        while i<tag.len() && (if quoted { tag.byte(i)!=delim } else { !std.text.is_ascii_space(tag.byte(i)) }) { i+=1 }
+        attrs.push(Header { name:move name,value:html_entities(tag[value..i].trim()) })
+        if i<tag.len() { i+=1 }
+    }
+    move attrs
+}
+
+priv fn image_src(tag: str) -> str {
+    header(html_attributes(tag),"src")
+}
+
+priv fn image_kind(src: str) -> str {
+    let (scheme,_)=pair(src,":")
+    let prefix=lower(scheme)
+    if prefix=="data" { return "data_uri" }
+    if prefix=="cid" { return "cid" }
+    if src.starts_with("//") || prefix=="http" || prefix=="https" { return "remote" }
+    if prefix=="file" { return "file" }
+    if src.contains("/") || src.contains("\\") { return "content_location" }
+    "file"
+}
+
+priv fn image_media(bytes: [u8]) -> str {
+    if bytes.len()>=8 && bytes[0]==137 && std.bytes.starts_with(bytes[1..8],"PNG\r\n\u{1a}\n") { return "image/png" }
+    if bytes.len()>=3 && bytes[0]==255 && bytes[1]==216 && bytes[2]==255 { return "image/jpeg" }
+    if std.bytes.starts_with(bytes,"GIF87a") || std.bytes.starts_with(bytes,"GIF89a") { return "image/gif" }
+    if bytes.len()>=12 && std.bytes.starts_with(bytes,"RIFF") && std.bytes.starts_with(bytes[8..12],"WEBP") { return "image/webp" }
+    if bytes.len()>=12 && std.bytes.starts_with(bytes[4..12],"ftypavif") { return "image/avif" }
+    ""
+}
+
+priv fn image_content(mail: Mail, source: str, kind: str,remote: bool) -> Result<Vec<u8>,str> needs { Platform } {
+    if kind=="remote" {
+        if !remote { return .Err("Remote content disabled") }
+        let url=if source.starts_with("//") { "https:$source" } else { source.clone() }
+        return Http { url:move url,public_only:true,limit:INLINE_LIMIT }.request("")
+    }
+    if kind=="data_uri" {
+        let (meta,encoded)=pair(source,",")
+        if !lower(meta).starts_with("data:image/") || !lower(meta).ends_with(";base64") || encoded.len()>std.enc.base64_encoded_len(INLINE_LIMIT,.Standard) {
+            return .Err("Unsupported inline image encoding")
+        }
+        return unbase64(encoded)
+    }
+    let (_,cid)=pair(source,":")
+    let normalized=lower(std.text.trim_matches(cid,"<>"))
+    for part in mail.attachments {
+        if kind=="cid" {
+            if normalized.is_empty() || lower(part.content_id)!=normalized { continue }
+        } else if lower(part.location)!=lower(source) && lower(part.filename)!=lower(basename(source)) { continue }
+        if part.size_bytes>INLINE_LIMIT { return .Err("Inline image exceeds 15 MiB") }
+        if !lower(part.mime_type).starts_with("image/") { return .Err("This attachment is not an image") }
+        return unbase64(part.data)
+    }
+    .Err("No matching inline attachment")
+}
+
+priv fn image_bytes(mail: Mail,source: str,kind: str,remote: bool) -> Result<(Vec<u8>,str),str> needs { Platform } {
+    let bytes=image_content(mail,source,kind,remote)?
+    if bytes.len()>INLINE_LIMIT { return .Err("Inline image exceeds 15 MiB") }
+    let media=image_media(bytes.view_of())
+    if media.is_empty() { return .Err("Unsupported inline image format") }
+    .Ok((move bytes,move media))
+}
+
+priv fn cached_file(e: Engine,bytes: [u8],name: str) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let digest=sha256(bytes)?
+    let dir=std.path.join(std.path.join(e.data_dir,"attachments"),digest)
+    std.sys.Fs.make_dir_all(dir) ?? return .Err("Cannot create the attachment cache")
+    let path=std.path.join(dir,basename(name))
+    if std.sys.Fs.exists(path) ?? return .Err("Cannot check cached file") {
+        let existing=std.sys.Fs.read_regular_bounded_nofollow(path,bytes.len) ?? return .Err("Unsafe or damaged cached file")
+        if sha256(existing.view_of())?!=digest { return .Err("Cached attachment has changed") }
+    } else { write_new(path,bytes)? }
+    .Ok(move path)
+}
+
+priv fn inline_chunk(req: std.json.Cursor,mail: Mail,sources: Vec<str>) -> Result<str,str> needs { Platform } {
+    let source=arg(req,"source")
+    let length=numeric(req,"length",0)
+    let offset=numeric(req,"offset",0)
+    if length==0 || length>CHUNK_LIMIT { return .Err("Inline image chunk length is outside the transfer limit") }
+    if !sources.contains(source) { return .Err("Inline image source is not present in this message") }
+    let kind=image_kind(source)
+    if kind=="remote" || kind=="file" { return .Err("External and file sources are refused") }
+    let (bytes,mime)=image_bytes(mail,source,kind,false)?
+    if offset>bytes.len() { return .Err("Invalid inline image offset") }
+    let end=std.num.min(offset+length,bytes.len())
+    let encoded=std.enc.base64_str(bytes.view_of()[offset..end],.Standard)
+    let chunk=object(["\"offset\":$offset","\"total_length\":${bytes.len()}",field("mime_type",mime),field("data_base64",encoded)])
+    .Ok(payload("InlineImageChunk","chunk",chunk))
+}
+
+priv fn image_assets(e: Engine,req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    let id=arg(req,"message_id")
+    let mail=e.db.mail(id)?
+    let sources: Vec<str> = []
+    let _=scan_html(mail.html,mut sources,true)
+    if arg(req,"cmd")=="ReadInlineImage" { return inline_chunk(req,mail,sources) }
+    let remote=opt(req,"allow_remote")
+    let assets: Vec<str> = []
+    for source in sources {
+        let kind=image_kind(source)
+        let status="ready"
+        let detail=""
+        let path=""
+        let media=""
+        match image_bytes(mail,source,kind,remote) {
+            .Ok((bytes,mime)) => {
+                let (_,suffix)=pair(mime,"/")
+                path=cached_file(e,bytes.view_of(),"image.$suffix")?
+                media=move mime
+            }
+            .Err(reason) => {
+                status=if kind=="remote" && !remote { "blocked" } else if reason=="No matching inline attachment" { "missing" } else { "failed" }
+                detail=move reason
+            }
+        }
+        assets.push(object([field("source",source),field("kind",kind),field("status",status),"\"mime_type\":${optional_string(media)}",
+            "\"path\":${optional_string(path)}","\"detail\":${optional_string(detail)}"]))
+    }
+    .Ok(data("HtmlImageAssets","${field("message_id",id)},\"assets\":${array(assets)}"))
+}
+
+test "HTML image selection ignores quoted src text, scripts, comments and duplicates" {
+    let sources: Vec<str> = []
+    let _=scan_html(r#"<img alt="foo src=x" src='cid:ok'><img SRC=cid:ok><script><img src=no></script><!-- <img src=bad> --><IMG src="//host/a?x=1&amp;b=2">"#,mut sources,true)
+    assert sources==["cid:ok","//host/a?x=1&b=2"]
+}

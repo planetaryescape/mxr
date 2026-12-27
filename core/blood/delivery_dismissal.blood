@@ -1,0 +1,59 @@
+namespace mxr
+
+priv fn delivery_template(subject:str) -> str {
+    let text=subject.trim()
+    while !text.is_empty() {
+        let head=lower(first_chars(text,4))
+        if head.starts_with("re:") || head.starts_with("fw:") { text=text[3..text.len()].trim_start() }
+        else if head=="fwd:" { text=text[4..text.len()].trim_start() }
+        else { break }
+    }
+    let terms:Vec<str> = []
+    let word=""
+    for c in "$text ".chars() {
+        if std.text.is_alphanumeric(c) || c=='-' || c=='_' { std.text.push_char(mut word,c) }
+        else if !word.is_empty() {
+            terms.push(if has_digit(word) { "#" } else { std.text.lower(word) })
+            word=""
+        }
+    }
+    std.text.join(terms," ")
+}
+
+priv fn similar_template(first:str,second:str) -> bool {
+    if first.is_empty() || second.is_empty() { return false }
+    if first==second { return true }
+    let a=first.split(" ")
+    let b=second.split(" ")
+    if a.len()<3 || b.len()<3 { return false }
+    let prefix=0u64
+    while prefix<a.len() && prefix<b.len() && a[prefix]==b[prefix] { prefix+=1 }
+    prefix*4>=std.num.max(a.len(),b.len())*3
+}
+
+priv fn delivery_shape(input:DeliveryInput,s:DeliverySignal) -> u64 {
+    let bits=0u64
+    if input.unsubscribe { bits|=1 }
+    if !s.tracking.is_empty() { bits|=2 }
+    if !s.order.is_empty() { bits|=4 }
+    if s.source=="schema" { bits|=8 }
+    if input.links>=15 { bits|=16 }
+    if input.words<120 { bits|=32 }
+    if belongs_to(input.domain,parcel_meal_domains()) { bits|=64 }
+    bits
+}
+
+priv fn suppressed_shipment(db:Store,m:Envelope,input:DeliveryInput,s:DeliverySignal) -> Result<bool,str> needs { Platform } {
+    let bits=delivery_shape(input,s)&10
+    let terms=db.query("SELECT subject FROM delivery_dismissals WHERE account=?1 AND email=?2 AND (shape & ?3)=CAST(?3 AS INTEGER)",[m.account_id.clone(),m.author.email.clone(),"$bits"])?
+    if terms.is_empty() { return .Ok(false) }
+    let current=delivery_template(m.subject)
+    for other in terms { if similar_template(other,current) { return .Ok(true) } }
+    .Ok(false)
+}
+
+test "Dismissal templates remove numbers and standard reply headers" {
+    assert delivery_template(" Re: Fwd: Your order AB-12345 is on the way! ")=="your order # is on the way"
+    assert similar_template("your order # arrived","your order # shipped")
+    assert !similar_template("your order","your payment")
+}

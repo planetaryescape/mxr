@@ -1,0 +1,110 @@
+namespace mxr
+
+priv fn key_context(name:str) -> str {
+    match name {
+        "todos"=>"todo"
+        "notices"=>"updates"
+        "newsletters"=>"reading"
+        "records"=>"archive"
+        _=>name.clone()
+    }
+}
+
+priv fn valid_chord(key:str) -> bool {
+    if key.is_empty() { return false }
+    for token in key.split(" ") {
+        if token.is_empty() { return false }
+        if token!="+" && (token.starts_with("+") || token.ends_with("+") || token.contains("++")) { return false }
+    }
+    true
+}
+
+priv fn terminal_chord(key:str) -> str {
+    let chords=key.replace("Mod+","Ctrl+").split(" ")
+    if chords.len()>2 { return "the TUI's sequences are two keys long" }
+    if chords.len()==2 && chords[0].char_count()!=1 { return "a TUI sequence starts with a single character" }
+    for c in chords {
+        if c.char_count()==1 || named_keys().contains(c) { continue }
+        if c.starts_with("Ctrl+Shift+") { return "most terminals send Ctrl+Shift+ as plain Ctrl+" }
+        if !terminal_alias(c).is_empty() { return "terminals send this as Tab, Enter, Backspace or Escape" }
+        if !c.starts_with("Ctrl+") || c.char_count()!=6 { return "the TUI reads a character, Ctrl plus a character, or a named key" }
+    }
+    ""
+}
+
+priv fn binding_problems(action:KeyAction,keys:Vec<str>) -> Vec<str> {
+    let id=action.id
+    if action.palette_only { return ["$id: ${action.label} runs from the palette and has no key"] }
+    let places=action.scopes.clone()
+    let tui=false
+    for binding in action.tui {
+        for context in binding.contexts {
+            places.push(context.clone())
+            if !binding.keys.is_empty() && remap_contexts().contains(context) { tui=true }
+        }
+    }
+    let overlay=!places.is_empty()
+    for context in places { if !overlays().contains(context) { overlay=false; break } }
+    if overlay { return ["$id: ${action.label} is an overlay's key; every overlay answers to the same keys (blueprint 35's overlay grammar), so keys.toml can't change it"] }
+    let web=action.clients.contains("web")
+    if !web && !tui { return ["$id: ${action.label} is a key on a TUI screen or overlay, which keeps its own keys; keys.toml changes keys in the web app, the mail list, the reader and the modes"] }
+    let seen:Set<str> = Set.new()
+    let errors:Vec<str> = []
+    for key in keys {
+        if !seen.insert(key.clone()) { errors.push("$id: `$key` is listed twice"); continue }
+        if !valid_chord(key) { errors.push("$id: `$key` is not a key; spell it as `mxr keys` prints keys, e.g. `x`, `g x`, `Mod+Shift+k`"); continue }
+        let reserved=browser_key(key)
+        if web && !reserved.is_empty() { errors.push("$id: the browser keeps `$key` ($reserved), so the web app never sees it") }
+        if tui {
+            let why=terminal_chord(key)
+            if !why.is_empty() { errors.push("$id: `$key`: $why") }
+        }
+    }
+    move errors
+}
+
+priv fn mode_key_problems(mut map:Keymap,doc:toml.Value) {
+    if doc is .Table(entries) {
+        for row in entries {
+            let name=row.key
+            let ctx=key_context(name)
+            if !mode_sections().contains(ctx) {
+                if !has_term([name.clone()],["mail_list","message_view","thread_view","actions","single_keys"]) { map.problems.push("[$name] is not a keys.toml section; use actions, mail_list, message_view, thread_view or a mode: now, messages, todos, catchup, expired, notices, newsletters, records") }
+                continue
+            }
+            let keys:Vec<str> = []
+            let actions:Set<str> = Set.new()
+            if row.value is .Table(items) {
+                for item in items {
+                    let key=item.key
+                    let label="[$name] `$key`"
+                    let id=row.value.get_str(key) ?? { map.problems.push("$label: the action must be a string"); continue }
+                    if !valid_chord(key) { map.problems.push("$label: not a key; spell it as `mxr keys` prints it, e.g. `x`, `g x`, `Ctrl+d`"); continue }
+                    let alias=terminal_alias(key)
+                    if !alias.is_empty() { map.problems.push("$label: terminals send this as $alias, so it can't be bound on its own"); continue }
+                    if key.contains("Ctrl+") && key.contains("Shift+") { map.problems.push("$label: most terminals send Ctrl+Shift+ as plain Ctrl+"); continue }
+                    if !id.is_empty() {
+                        let i=shortcut_index(map,id) ?? { map.problems.push("$label: no action $id; `mxr keys --client tui --context $name` lists them"); continue }
+                        if map.actions[i].tui.is_empty() { map.problems.push("$label: $id is not a TUI action"); continue }
+                        let _=actions.insert(key.clone())
+                    }
+                    keys.push(key.clone())
+                }
+            } else { map.problems.push("[$name] must be a table of key = \"action\"") }
+            keys.sort()
+            for key in keys {
+                for other in keys {
+                    if other.starts_with("$key ") { map.problems.push("[$name] `$key` is also the start of `$other`, so `$other` can never complete"); break }
+                }
+                if actions.contains(key) && starts_shortcuts(map,ctx,key) { map.problems.push("[$name] `$key` starts default sequences such as `$key …`; binding it alone hides them") }
+            }
+        }
+    }
+}
+
+priv fn starts_shortcuts(map:Keymap,ctx:str,key:str) -> bool {
+    for a in map.actions { for b in a.tui {
+        if b.contexts.contains(ctx) { for chord in b.keys { if chord.starts_with("$key ") { return true } } }
+    } }
+    false
+}

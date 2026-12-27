@@ -1,0 +1,137 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Tracking {
+    number:str=""
+    carrier:str=""
+    url:str=""
+}
+
+priv fn tracking_valid(method:str,serial:str,check:str) -> bool {
+    if method.is_empty() { return true }
+    if serial.is_empty() || check.len()!=1 { return false }
+    let sequence=serial.clone()
+    if method.ends_with("+91") && !(serial.len()>=2 && serial.byte(0)=='9' && serial.byte(1)>='1' && serial.byte(1)<='5') { sequence="91$serial" }
+    if method.ends_with("+4") && !serial.starts_with("4") { sequence="4$serial" }
+    if method.ends_with("+5") && !serial.starts_with("5") { sequence="5$serial" }
+    let value=check.byte(0).to_u64()
+    let wanted=if value>=65 { value-55 } else { value-48 }
+    if method=="mod7" { return (std.num.parse_u64(sequence) ?? return false)%7==wanted }
+    if method=="mod_37_36" {
+        let sum=36u64
+        for i in 0..sequence.len() {
+            let b=sequence.byte(i).to_u64()
+            sum+=if b>=65 { b-55 } else { b-48 }
+            if sum>36 { sum-=36 }
+            sum*=2
+            if sum>36 { sum-=37 }
+        }
+        return (37-sum)%36==wanted
+    }
+    if method=="s10" && sequence.len()!=8 { return false }
+    let postal:[u64;8]=[8,6,4,2,3,5,9,7]
+    let fedex:[u64;3]=[1,3,7]
+    let sum=0u64
+    for i in 0..sequence.len() {
+        let index=if method.ends_with("r") || method=="luhn" || method=="fedex" { sequence.len()-i-1 } else { i }
+        let b=sequence.byte(index).to_u64()
+        let digit=if b>=65 { (b-3)%10 } else { b-48 }
+        if method=="s10" { sum+=digit*postal[i] }
+        else if method=="fedex" { sum+=digit*fedex[i%3] }
+        else if method=="luhn" {
+            let d=if i%2==0 { digit*2 } else { digit }
+            sum+=if d>9 { d-9 } else { d }
+        } else if method.starts_with("mod10") && method.len()>=7 { sum+=digit*(method.byte(5+i%2).to_u64()-48) }
+        else { return false }
+    }
+    if method=="s10" {
+        let digit=11-sum%11
+        return (if digit==11 { 5u64 } else if digit==10 { 0u64 } else { digit })==wanted
+    }
+    if method=="fedex" { return sum%11%10==wanted }
+    (10-sum%10)%10==wanted
+}
+
+priv fn regional_format(b:str,hint:str) -> str {
+    let n=b.len()
+    if n==13 && std.text.is_ascii_upper(b.byte(0)) && std.text.is_ascii_upper(b.byte(1)) && decimal_digits(b[2..11]) && tracking_valid("s10",b[2..10],b[10..11]) {
+        let name=courier_number(b)
+        if !name.is_empty() { return carrier_code(name) }
+    }
+    if n==16 && (b.starts_with("H") || b.starts_with("T")) && decimal_digits(b[6..n]) { return "evri" }
+    if n>=18 && n<=20 && b.starts_with("JD00") && decimal_digits(b[4..n]) { return "yodel" }
+    if n>=12 && n<=15 && (b.starts_with("TBA") || b.starts_with("TBC") || b.starts_with("TBM")) && decimal_digits(b[3..n]) { return "amazon" }
+    if n==18 && b.starts_with("YT") && decimal_digits(b[2..n]) { return "yunexpress" }
+    if n>=16 && n<=20 && b.starts_with("LP") && decimal_digits(b[2..n]) { return "cainiao" }
+    if n>=13 && n<=19 && b.starts_with("4PX") { return "4px" }
+    if n==14 && (b.starts_with("1550") || b.starts_with("1597")) && decimal_digits(b) { return "dpd" }
+    if n>=10 && n<=14 && carrier_code(hint)=="dpd" && decimal_digits(b) { return "dpd" }
+    ""
+}
+
+priv fn validate_tracking(raw:str,hint:str) -> Result<Option<Tracking>,str> needs { Platform } {
+    let number=bare_number(raw)
+    if number.len()<8 || number.len()>35 || !has_digit(number) { return .Ok(.None) }
+    let regional=regional_format(number,hint)
+    if !regional.is_empty() {
+        let url=if regional=="evri" { "https://www.evri.com/track/parcel/$number" } else { "" }
+        return .Ok(.Some(Tracking {number:move number,carrier:move regional,url:move url}))
+    }
+    for (company,pattern,method,template) in tracking_formats() {
+        let found=captures(pattern,number,0)?
+        if !found.is_empty() && tracking_valid(method,found[1],found[2]) {
+            let url=template.replace("%s",number)
+            return .Ok(.Some(Tracking {number:move number,carrier:carrier_code(company),url:move url}))
+        }
+    }
+    .Ok(.None)
+}
+
+priv fn extract_tracking(text:str,hint:str) -> Result<Vec<Tracking>,str> needs { Platform } {
+    let seen:Set<str> = Set.new()
+    let out:Vec<Tracking> = []
+    if !has_digit(text) { return .Ok(move out) }
+    for pattern in [r"[0-9A-Za-z]{8,35}",r"(?:[0-9A-Za-z]{1,6}[ \-]){2,}[0-9A-Za-z]{1,6}"] {
+        for (start,end) in match_ranges(pattern,text,4096)? {
+            let number=bare_number(text[start..end])
+            if !seen.insert(number.clone()) { continue }
+            if validate_tracking(number,hint)? is .Some(t) { out.push(t.clone()) }
+        }
+    }
+    .Ok(move out)
+}
+
+priv fn parcel_tracking(parcel:ParcelAssessment,checked:Vec<Tracking>) -> Vec<Tracking> {
+    if parcel.kind_odds[0]<0.7 { return checked.clone() }
+    let carrier=carrier_code(parcel.courier)
+    let order=std.text.ascii_upper_str(parcel.order)
+    let out:Vec<Tracking> = []
+    for number in parcel.numbers {
+        if number.len()<8 || order==number && parcel.numbers.len()>1 { continue }
+        let result=Tracking {number:number.clone(),carrier:carrier.clone()}
+        for t in checked { if t.number==number { result=t.clone(); break } }
+        out.push(move result)
+    }
+    if out.is_empty() {
+        for t in checked {
+            if t.number!=order && (t.number.len()>=16 || !decimal_digits(t.number) || !carrier.is_empty() && t.carrier==carrier) {
+                out.push(t.clone())
+                break
+            }
+        }
+    }
+    move out
+}
+
+test "Tracking recognizes UPS and USPS, validates S10 and rejects changed digits" {
+    provide { Platform } {
+        let numbers=extract_tracking("Your UPS tracking is 1Z5R89390357567127 and USPS 9400111899560438600329","")
+        assert numbers is .Ok(found) && found.len()==2 && found[0].carrier=="ups" && found[1].carrier=="usps"
+        assert extract_tracking("1Z5R89390357567128","") is .Ok(invalid) && invalid.is_empty()
+        assert validate_tracking("AB123456785GB","") is .Ok(.Some(v)) && v.carrier=="royal_mail"
+        assert validate_tracking("AB123456789GB","") is .Ok(.None)
+        assert validate_tracking("1550 1797 031 176","") is .Ok(.Some(p)) && p.carrier=="dpd"
+        assert validate_tracking("6582717946","DPD") is .Ok(.Some(w)) && w.carrier=="dpd"
+        assert validate_tracking("6582717940","") is .Ok(.None)
+    }
+}

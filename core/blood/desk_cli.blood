@@ -1,0 +1,129 @@
+namespace mxr
+
+priv fn desk_lanes() -> Vec<(str,str)> {
+    [("owed","You owe"),("due","Due"),("waiting","Waiting on"),("people_new","New from people")]
+}
+
+priv fn desk_summary(row:std.json.Cursor) -> str {
+    let counts:Vec<str> = []
+    for (name,_) in desk_lanes() {
+        let lane=std.json.Cursor.new(field_json(row,name))
+        let n=numeric(lane,"total",0)
+        if n==0 { continue }
+        counts.push(match name {
+            "owed"=>"${count_words(n,"reply","replies")} owed"
+            "due"=>"${count_words(n,"promise","promises")} due"
+            "waiting"=>"waiting on ${count_words(n,"thread","threads")}"
+            _=>"${count_words(n,"new message","new messages")} from people"
+        })
+    }
+    if counts.is_empty() { "Nothing needs you right now." } else { "${capitalise(std.text.join(counts,", "))}." }
+}
+
+priv fn desk_row_text(r:std.json.Cursor,fmt:str,gist:str,with_gists:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    let thread=arg(r,"thread_id")
+    if fmt=="ids" { return output(thread) }
+    let lane=arg(r,"lane")
+    let email=arg(r,"counterparty_email")
+    let subject=arg(r,"subject")
+    let reason=arg(r,"reason")
+    let at=arg(r,"since").replace("Z","+00:00")
+    let age=std.num.parse_i64(field_json(r,"age_seconds")) ?? return .Err("Invalid Desk age")
+    let usual=field_json(r,"usual_seconds")
+    let about=arg(std.json.Cursor.new(gist),"gist")
+    let ask=arg(std.json.Cursor.new(field_json(std.json.Cursor.new(gist),"ask")),"summary")
+    if fmt=="csv" {
+        let pace=if usual=="null" { "" } else { usual.clone() }
+        let suffix=if with_gists { ",${csv_cell(terminal_text(about))},${csv_cell(terminal_text(ask))}" } else { "" }
+        return output("$lane,$thread,${arg(r,"message_id")},${csv_cell(email)},${csv_cell(subject)},${csv_cell(reason)},$at,$age,$pace,${opt(r,"overdue")}$suffix")
+    }
+    let who=first_text([arg(r,"counterparty_name"),email.clone()])
+    if lane=="due" { who="to $who" }
+    if !ask.is_empty() && (lane=="owed" || lane=="people_new") { reason=ask.clone() }
+    let what=if subject.is_empty() { reason.clone() } else { "$subject · $reason" }
+    let label=if age<0 { "in ${short_duration(-age)}" } else { short_duration(age) }
+    if usual!="null" && lane!="due" { label.push(" · usually ${short_duration(std.num.parse_i64(usual) ?? return .Err("Invalid reply pace"))}") }
+    output("  ${pad_column(brief_cell(who,22),22)}  ${pad_column(brief_cell(what,58),58)}  $label")?
+    if !about.is_empty() { output("                          ${brief_cell(about,58)}")? }
+    .Ok(())
+}
+
+priv fn desk_display(raw:str,o:Options,gists:Vec<str>) -> Result<(),str> needs { std.sys.Stdio } {
+    let fmt=o.get("--format")
+    let with_gists=o.flags.contains("--gists")
+    if fmt=="json" { return output(if with_gists { set_json(raw,"gists",array(gists))? } else { raw.clone() }) }
+    let desk=std.json.Cursor.new(raw)
+    let table=fmt!="ids" && fmt!="jsonl" && fmt!="csv"
+    if table { output(desk_summary(desk))? }
+    if fmt=="csv" {
+        let suffix=if with_gists { ",gist,ask" } else { "" }
+        output("lane,thread_id,message_id,counterparty_email,subject,reason,since,age_seconds,usual_seconds,overdue$suffix")?
+    }
+    for (key,title) in desk_lanes() {
+        let lane=std.json.Cursor.new(field_json(desk,key))
+        let count=numeric(lane,"total",0)
+        if count==0 { continue }
+        let rows=json_items(field_json(lane,"rows"))?
+        if table { output("\n$title $count")? }
+        for text in rows {
+            let r=std.json.Cursor.new(text)
+            let gist="null"
+            for item in gists {
+                if arg(std.json.Cursor.new(item),"thread_id")==arg(r,"thread_id") { gist=item.clone(); break }
+            }
+            if fmt=="jsonl" { output(if with_gists { set_json(text,"gist",gist)? } else { text.clone() })? }
+            else { desk_row_text(r,fmt,gist,with_gists)? }
+        }
+        if table && count>rows.len() { output("  and ${count-rows.len()} more (--limit to see them)")? }
+    }
+    if table {
+        let other=std.json.Cursor.new(field_json(desk,"elsewhere"))
+        let counts:Vec<str> = []
+        for (key,title) in [("reading","Newsletters"),("paper_trail","Notices"),("deliveries","Deliveries"),("invites","Invites"),("screener","Screener")] {
+            let n=numeric(other,key,0)
+            if n>0 { counts.push("$title $n") }
+        }
+        if !counts.is_empty() { output("\nEverything else: ${std.text.join(counts," · ")}")? }
+    }
+    .Ok(())
+}
+
+priv fn desk_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    let fmt=o.get("--format")
+    if op.is_empty() {
+        let fields:Vec<str> = ["\"lane_limit\":${option_number(o,"--limit",25,4294967295)?}"]
+        add_text(mut fields,"account_id",o.get("--account"))
+        let raw=invoke(mut s,"GetDesk",fields)?
+        return desk_display(raw,o,[])
+    }
+    let dry=o.flags.contains("--dry-run")
+    let ids=more_words(o,2)
+    if ids.is_empty() { return .Err("Specify at least one thread") }
+    if op=="done" || op=="later" { return change_desk_cli(mut s,o,ids) }
+    let fields:Vec<str> = ["\"thread_ids\":${std.json.encode(ids)}","\"dry_run\":$dry"]
+    if op=="restore" {
+        let raw=invoke(mut s,"RestoreDeskThreads",fields)?
+        let n=numeric(std.json.Cursor.new(raw),"restored",0)
+        if fmt=="json" || fmt=="jsonl" { return output(object(["\"restored\":$n","\"dry_run\":$dry"])) }
+        let verb=if dry { "Would wait again" } else { "Waiting again" }
+        return output("$verb on ${count_words(n,"conversation","conversations")}.")
+    }
+    if op!="dismiss" { return .Err("Unknown Desk action") }
+    let raw=invoke(mut s,"DismissDeskThreads",fields)?
+    let threads=field_json(std.json.Cursor.new(raw),"threads")
+    if fmt=="json" { return output(object(["\"dry_run\":$dry","\"threads\":$threads"])) }
+    if fmt=="jsonl" { return print_rows(threads,fmt) }
+    let rows=json_items(threads)?
+    if fmt=="csv" { output("account_id,thread_id")? }
+    else if fmt!="ids" {
+        let verb=if dry { "Would stop waiting on" } else { "Done waiting on" }
+        output("$verb ${count_words(rows.len(),"conversation","conversations")}.")?
+    }
+    for item in rows {
+        let row=std.json.Cursor.new(item)
+        let id=arg(row,"thread_id")
+        output(if fmt=="csv" { "${arg(row,"account_id")},$id" } else if fmt=="ids" { id.clone() } else { "  $id" })?
+    }
+    .Ok(())
+}

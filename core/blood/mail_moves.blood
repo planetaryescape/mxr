@@ -1,0 +1,107 @@
+namespace mxr
+
+priv fn finish_text(db:Store,outcome:Result<str,str>) -> Result<str,str> needs { Platform } {
+    match outcome {
+        .Err(reason)=>{ db.exec("ROLLBACK",[])?; .Err(reason.clone()) }
+        .Ok(value)=>{ db.finish(.Ok(()))?; .Ok(value.clone()) }
+    }
+}
+
+priv fn set_sender_kind(mut e:Engine,account:str,req:std.json.Cursor) -> Result<str,str> needs { Platform } {
+    let email=lower(arg(req,"sender_email").trim())
+    if email.is_empty() { return .Err("sender email cannot be empty") }
+    let kind=arg(req,"kind")
+    let mode=kind_home(kind)
+    if !kind.is_empty() && mode.is_empty() { return .Err("Unknown sender kind") }
+    let old=e.db.one("SELECT choice FROM sender_choices WHERE account=? AND sender=?",[account.clone(),email.clone()])? ?? ""
+    let c=MailCorrection {scope:"sender",account:account.clone(),sender:email.clone(),before:old.clone(),after:first_text([mode.clone(),"auto"]),source:"sender"}
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    let _=finish_text(e.db,sender_correction(e.db,mut c,true))?
+    let fields:Vec<str> = [field("account_id",account),field("sender_email",email)]
+    if !mode.is_empty() { fields.push(field("sender_kind",home_kind(mode))) }
+    if !old.is_empty() { fields.push(field("previous",home_kind(old))) }
+    publish(mut e.journal,"ModesChanged",field("account_id",account))
+    .Ok(data("SenderKindSet",std.text.join(fields,",")))
+}
+
+priv fn moved_outcome(c:MailCorrection,m:Envelope,dry:bool,copy:str,ask:bool,id:str,aspect:str) -> str {
+    let fields:Vec<str> = [field("account_id",c.account),field("message_id",c.message),field("thread_id",m.thread_id),field("sender_email",c.sender),field("from",c.before),field("to",c.after),"\"sender\":${c.scope=="sender"}","\"dry_run\":$dry",field("copy",copy)]
+    if ask {
+        fields.push(field("ask_sender","Always for this sender? (P)"))
+        fields.push(field("hint","X moves just this email. P sends everything from this sender there from now on."))
+    }
+    if !id.is_empty() { fields.push("\"correction_id\":$id") }
+    add_text(mut fields,"aspect_id",aspect)
+    payload("MessageMoved","outcome",object(fields))
+}
+
+priv fn apply_move(e:Engine,mut c:MailCorrection,m:Envelope,also:bool,dry:bool) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Process,std.sys.Fs } {
+    let db=e.db
+    let name=mode_name(c.after)
+    if name.is_empty() { return .Err("Unknown mode") }
+    if c.scope=="sender" {
+        if c.after=="todo" || c.after=="archive" { return .Err("A sender's mail can go to Messages, Notices or Newsletters.") }
+        if dry { return .Ok(moved_outcome(c,m,true,"Would send all mail from ${c.sender} to $name.",false,"","")) }
+        let id=sender_correction(db,mut c,false)?
+        return .Ok(moved_outcome(c,m,false,"All mail from ${c.sender} goes to $name.",false,id,""))
+    }
+    let now=Platform.seconds()
+    let copy=""
+    let ask=false
+    let aspect=""
+    if c.after=="todo" {
+        if db.scalar("SELECT count(*) FROM todos WHERE source=? AND state='open'",[c.message.clone()])?>0 {
+            return .Ok(moved_outcome(c,m,dry,"Already in Todos.",false,"",""))
+        }
+        let title=first_text([m.subject.trim().clone(),"Follow up on this email"])
+        let task=manual_todo(e,std.json.Cursor.new(object([field("title",title),field("message_id",m.id)])),now)?
+        if dry { return .Ok(moved_outcome(c,m,dry,"Would add to Todos.",false,"","")) }
+        save_todo(db,task)?
+        aspect=task.id.clone()
+        copy="Added to Todos."
+    } else if c.after=="archive" {
+        if db.scalar("SELECT count(*) FROM active_record_messages WHERE message=?",[m.id.clone()])?>0 {
+            return .Ok(moved_outcome(c,m,dry,"Already in Records.",false,"",""))
+        }
+        let doc=manual_document(e,m,"")?
+        if dry { return .Ok(moved_outcome(c,m,dry,"Would file in Records.",false,"","")) }
+        aspect=save_record(db,m,doc,"manual","",now)?.id
+        regroup_records(db,m.account_id)?
+        copy="Filed in Records."
+    } else if c.before==c.after && !also {
+        if c.source!="not_sure" || dry { return .Ok(moved_outcome(c,m,dry,"Already in $name.",false,"","")) }
+        copy="Kept in $name."
+    } else {
+        if dry {
+            let preview=if c.before==c.after { "Would keep only in $name." } else { "Would move to $name." }
+            return .Ok(moved_outcome(c,m,true,preview,false,"",""))
+        }
+        c.prior=db.one("SELECT json_object('mode',mode,'changed',changed) FROM mail_moves WHERE message=?",[m.id.clone()])? ?? "{}"
+        db.exec("INSERT OR REPLACE INTO mail_moves(message,mode,changed) VALUES(?,?,?)",[m.id.clone(),c.after.clone(),"$now"])?
+        copy=if c.before==c.after { "Now only in $name." } else { "Moved to $name." }
+        ask=true
+    }
+    db.exec("INSERT OR IGNORE INTO arrival_ledger(message,first_seen,home) VALUES(?,?,?)",[m.id.clone(),"${datetime_seconds(m.date)?}",c.before.clone()])?
+    if !aspect.is_empty() { c.prior=object([field("aspect",aspect)]) }
+    let id=store_correction(db,c)?
+    .Ok(moved_outcome(c,m,dry,copy,ask,id,aspect))
+}
+
+priv fn move_message(mut e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Random,std.sys.Clock,std.sys.Process,std.sys.Fs,std.sys.Env } {
+    let m=e.db.message(arg(req,"message_id"))?
+    let scope=if opt(req,"sender") { "sender" } else { "email" }
+    let source=arg(req,"source").trim().clone()
+    if source.is_empty() { source=if scope=="sender" { "sender" } else { "move" } }
+    else if source!="not_sure" { return .Err("unknown source \u{60}$source\u{60}; use not_sure or leave it out") }
+    ensure_todos(mut e,m.account_id)?
+    let raw=e.db.one("SELECT json_object('home',home,'rule',rule,'also',also) FROM mode_mail WHERE id=?",[m.id.clone()])? ?? return .Err("No message ${m.id}.")
+    let detail=std.json.Cursor.new(raw)
+    let c=MailCorrection {account:m.account_id.clone(),message:m.id.clone(),scope:move scope,source:move source,sender:lower(m.author.email.trim()),before:arg(detail,"home"),rule:arg(detail,"rule"),after:arg(req,"mode")}
+    let dry=opt(req,"dry_run")
+    let also=!arg(detail,"also").is_empty()
+    if dry { return apply_move(e,mut c,m,also,true) }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    let result=finish_text(e.db,apply_move(e,mut c,m,also,false))?
+    publish(mut e.journal,"ModesChanged",field("account_id",m.account_id))
+    .Ok(move result)
+}

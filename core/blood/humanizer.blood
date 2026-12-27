@@ -1,0 +1,157 @@
+namespace mxr
+
+priv struct WritingHit {
+    category:str
+    start:u64
+    matched:str
+    suggestion:str=""
+    serial:u64=0
+}
+
+priv struct WritingReport {
+    score:u64=100
+    hits:Vec<WritingHit> = []
+}
+
+priv fn writing_weight(category:str) -> u64 {
+    match category {
+        "sycophanticopener" | "knowledgecutoffdisclaimer"=>10
+        "negativeparallelism"=>8
+        "ingtailclause" | "collaborativeartifact"=>6
+        "emdashoveruse" | "copulaavoidance"=>5
+        "aivocabulary" | "promotionallanguage" | "figurativelandscape" | "figurativekey" | "highlightverb" | "challengesprospects"=>4
+        _=>3
+    }
+}
+
+priv fn writing_matches(text:str,folded:str,category:str,terms:Vec<str>,suggestion:str,mut hits:Vec<WritingHit>) {
+    for term in terms {
+        let pos=0u64
+        while pos<folded.len() {
+            let start=folded.find_from(term,pos) ?? break
+            pos=start+term.len()
+            hits.push(WritingHit {category:category.clone(),start,matched:text[start..pos].clone(),suggestion:suggestion.clone()})
+        }
+    }
+}
+
+priv fn writing_lines(text:str,mut hits:Vec<WritingHit>) {
+    let offset=0u64
+    for row in text.split("\n") {
+        let line=if row.ends_with("\r") { row[0..row.len()-1].clone() } else { row.clone() }
+        let trimmed=line.trim_start()
+        let start=offset+line.len()-trimmed.len()
+        if trimmed.starts_with("- **") && trimmed.contains("**:") {
+            hits.push(WritingHit {category:"inlineheadercolonlist",start,matched:trimmed.clone()})
+        }
+        if trimmed.ends_with(":") && trimmed.byte(0)>=128 {
+            hits.push(WritingHit {category:"emojiheading",start,matched:trimmed.clone()})
+        }
+        if trimmed.starts_with("#") {
+            let words=trimmed.split_whitespace()
+            let capitals=0u64
+            for i in 1..words.len() {
+                let first=first_chars(words[i],1)
+                if std.text.upper(first)==first && std.text.lower(first)!=first { capitals+=1 }
+            }
+            if capitals>=4 { hits.push(WritingHit {category:"titlecaseheading",start,matched:trimmed.clone()}) }
+        }
+        offset+=line.len()+1
+    }
+}
+
+priv fn writing_punctuation(text:str,mut hits:Vec<WritingHit>) {
+    writing_matches(text,text,"curlyquotes",["“","”","‘","’"],"Use straight quotes.",mut hits)
+    let sentences=0u64
+    let first=0u64
+    let commas=0u64
+    for i in 0..text.len()+1 {
+        let c=if i<text.len() { text.byte(i) } else { '.' }
+        if c==',' { commas+=1 }
+        if c=='.' || c=='!' || c=='?' {
+            if i<text.len() { sentences+=1 }
+            if commas>=2 {
+                let sentence=text[first..i].clone()
+                hits.push(WritingHit {category:"ruleofthree",start:text.find(sentence) ?? first,matched:sentence.trim(),suggestion:"Prefer the exact number of points needed."})
+            }
+            first=i+1
+            commas=0
+        }
+    }
+    let dashes=text.split("—").len()-1
+    if dashes*100>15*std.num.max(1u64,sentences) {
+        writing_matches(text,text,"emdashoveruse",["—"],"Use straight quotes.",mut hits)
+    }
+}
+
+priv fn writing_order(a:WritingHit,b:WritingHit) -> std.Ordering {
+    if a.start!=b.start { return if a.start<b.start { .Less } else { .Greater } }
+    if a.serial==b.serial { return .Equal }
+    if a.serial<b.serial { .Less } else { .Greater }
+}
+
+priv fn writing_candidates(text:str) -> Vec<WritingHit> {
+    let hits:Vec<WritingHit> = []
+    humanizer_terms(text,lower(text),mut hits)
+    writing_punctuation(text,mut hits)
+    writing_lines(text,mut hits)
+    if text.len()>80 && (text.split("**").len()-1)*40>text.len() {
+        hits.push(WritingHit {category:"excessiveboldface",start:0,matched:"excessive boldface",suggestion:"Use plain text."})
+    }
+    for i in 0..hits.len() { hits[i].serial=i }
+    hits.sort_by(writing_order)
+    move hits
+}
+
+priv fn weak_writing_hit(category:str) -> bool {
+    match category {
+        "emdashoveruse" | "hedgingstack" | "excessiveboldface" | "inlineheadercolonlist" | "emojiheading" | "titlecaseheading" | "curlyquotes"=>true
+        _=>false
+    }
+}
+
+priv fn writing_score(text:str,hits:Vec<WritingHit>) -> WritingReport {
+    let report=WritingReport {}
+    let i=0u64
+    while i<hits.len() {
+        let end=text.find_from("\n\n",hits[i].start) ?? text.len()
+        let j=i+1
+        let mixed=false
+        while j<hits.len() && hits[j].start<end {
+            if hits[j].category!=hits[i].category { mixed=true }
+            j+=1
+        }
+        for k in i..j {
+            let hit=hits[k]
+            if !mixed && weak_writing_hit(hit.category) { continue }
+            let cost=writing_weight(hit.category)
+            report.score-=std.num.min(cost,report.score)
+            report.hits.push(hit.clone())
+        }
+        i=j
+    }
+    move report
+}
+
+priv fn writing_report(text:str) -> WritingReport {
+    writing_score(text,writing_candidates(text))
+}
+
+priv fn writing_result(report:WritingReport) -> str {
+    let hits:Vec<str> = []
+    for h in report.hits {
+        if hits.len()==8 { break }
+        let fields:Vec<str> = [field("category",h.category),field("matched",h.matched)]
+        add_text(mut fields,"suggestion",h.suggestion)
+        hits.push(object(fields))
+    }
+    object(["\"score\":${report.score}","\"hits\":${array(hits)}"])
+}
+
+test "a single kind of weak cue never lowers the score on its own" {
+    assert writing_report("“Can we meet?”").score==100
+    assert writing_report("A dash — here.\n\nAnother — there.").score==100
+    let both=writing_report("I’ll send it — today.")
+    assert both.score==92 && both.hits.len()==2
+    assert writing_report("Great question! We delve into a vibrant tapestry, highlighting crucial steps. Hope this helps.").score==62
+}

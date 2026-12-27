@@ -1,0 +1,172 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Style {
+    formality_score:f64=0.0
+    avg_sentence_len:f64=0.0
+    sentence_count:u64=0
+    word_count:u64=0
+    emoji_rate_per_1k_chars:f64=0.0
+    exclamation_rate_per_msg:f64=0.0
+    questions_per_msg:f64=0.0
+    contraction_rate:f64=0.0
+    lowercase_opener_rate:f64=0.0
+}
+
+priv struct StyleSample {
+    id:str
+    date:i64
+    metrics:Style
+}
+
+priv struct StyleCorpus {
+    rows:Vec<StyleSample> = []
+    input:std.bytes.Bytes=std.bytes.Bytes.new()
+    sum:Style=Style {}
+    weight:f64=0.0
+    words:f64=0.0
+    sentences:f64=0.0
+}
+
+priv fn writing_style(text:str) -> Style {
+    let s=Style {}
+    let first=true
+    let contractions=0u64
+    let symbols=0u64
+    for c in text.chars() {
+        if c==46 || c==33 || c==63 { s.sentence_count+=1 }
+        if c==33 { s.exclamation_rate_per_msg+=1.0 }
+        if c==63 { s.questions_per_msg+=1.0 }
+        if std.text.is_alphabetic(c) {
+            if first && std.text.upper_char(c)!=c { s.lowercase_opener_rate=1.0 }
+            first=false
+        } else if c>127 { symbols+=1 }
+    }
+    for w in text.split_whitespace() {
+        if w.contains("'") { contractions+=1; s.word_count+=1; continue }
+        for c in w.chars() { if std.text.is_alphanumeric(c) { s.word_count+=1; break } }
+    }
+    s.sentence_count=std.num.max(s.sentence_count,1u64)
+    s.avg_sentence_len=s.word_count.to_f64()/s.sentence_count.to_f64()
+    if s.word_count>0 { s.contraction_rate=contractions.to_f64()/s.word_count.to_f64() }
+    if !text.is_empty() { s.emoji_rate_per_1k_chars=symbols.to_f64()*1000.0/text.len().to_f64() }
+    let casual=s.contraction_rate*3.0+s.exclamation_rate_per_msg/s.sentence_count.to_f64()+s.lowercase_opener_rate+std.f64.min(s.emoji_rate_per_1k_chars/20.0,1.0)
+    s.formality_score=(std.f64.min(s.avg_sentence_len/24.0,1.0)+1.0-std.f64.min(casual,1.0))/2.0
+    move s
+}
+
+priv fn add_style(mut c:StyleCorpus,id:str,text:str,date:i64,now:i64) {
+    let s=writing_style(text)
+    c.rows.push(StyleSample {id:id.clone(),date,metrics:s.clone()})
+    let days=std.num.max(0i64,(now-date)/86400)
+    if days>1825 { return }
+    let weight=std.f64.pow(0.5,days.to_f64()/90.0)
+    c.weight+=weight
+    c.sum.formality_score+=s.formality_score*weight
+    c.sum.avg_sentence_len+=s.avg_sentence_len*weight
+    c.words+=s.word_count.to_f64()*weight
+    c.sentences+=s.sentence_count.to_f64()*weight
+    c.sum.emoji_rate_per_1k_chars+=s.emoji_rate_per_1k_chars*weight
+    c.sum.exclamation_rate_per_msg+=s.exclamation_rate_per_msg*weight
+    c.sum.questions_per_msg+=s.questions_per_msg*weight
+    c.sum.contraction_rate+=s.contraction_rate*weight
+    c.sum.lowercase_opener_rate+=s.lowercase_opener_rate*weight
+    c.input.push_str(id)
+    c.input.push_byte(0)
+    c.input.push_str(text)
+    c.input.push_byte(0)
+    c.input.push_u64_be(date.to_u64())
+    c.input.push_byte(0)
+}
+
+priv fn style_average(c:StyleCorpus) -> Result<(Style,str),str> needs { Platform } {
+    if c.weight==0.0 { return .Ok((Style {},"")) }
+    let s=c.sum.clone()
+    s.formality_score/=c.weight
+    s.avg_sentence_len/=c.weight
+    s.word_count=std.f64.round(c.words).to_u64()
+    s.sentence_count=std.f64.round(c.sentences).to_u64()
+    s.emoji_rate_per_1k_chars/=c.weight
+    s.exclamation_rate_per_msg/=c.weight
+    s.questions_per_msg/=c.weight
+    s.contraction_rate/=c.weight
+    s.lowercase_opener_rate/=c.weight
+    .Ok((move s,sha256(c.input.view_of())?))
+}
+
+priv fn sample_date(v:StyleSample) -> i64 { v.date }
+priv fn style_order(a:StyleSample,b:StyleSample) -> std.Ordering {
+    if a.metrics.formality_score<b.metrics.formality_score { return .Less }
+    if a.metrics.formality_score>b.metrics.formality_score { return .Greater }
+    .Equal
+}
+
+priv fn style_modes(samples:Vec<StyleSample>) -> str {
+    let sorted=samples.clone()
+    sorted.sort_by(style_order)
+    let size=(sorted.len()+2)/3
+    let modes:Vec<str> = []
+    let pos=0u64
+    for name in ["casual","neutral","formal"] {
+        if pos>=sorted.len() { break }
+        let score=0.0
+        let average=0.0
+        let ids:Vec<str> = []
+        let end=std.num.min(sorted.len(),pos+size)
+        for j in pos..end {
+            score+=sorted[j].metrics.formality_score
+            average+=sorted[j].metrics.avg_sentence_len
+            if ids.len()<3 { ids.push(sorted[j].id.clone()) }
+        }
+        let n=(end-pos).to_f64()
+        modes.push(object([field("register",name),"\"formality_score\":${score/n}","\"avg_sentence_len\":${average/n}","\"exemplar_message_ids\":${std.json.encode(ids)}"]))
+        pos=end
+    }
+    array(modes)
+}
+
+priv fn style_shift(values:Vec<f64>,threshold:f64,places:u64) -> str {
+    if values.len()<8 { return "" }
+    let split=values.len()-3
+    let prior=0.0
+    for i in 0..split { prior+=values[i] }
+    prior/=split.to_f64()
+    let variance=0.0
+    for i in 0..split {
+        let delta=values[i]-prior
+        variance+=delta*delta
+    }
+    let minimum=std.f64.max(2.0*std.f64.sqrt(variance/split.to_f64()),threshold)
+    let after=0.0
+    let higher=true
+    let lower_all=true
+    for i in split..values.len() {
+        if values[i]<=prior+minimum { higher=false }
+        if values[i]>=prior-minimum { lower_all=false }
+        after+=values[i]
+    }
+    if !higher && !lower_all { return "" }
+    "shifted from ${std.text.fmt_f64_fixed_ties_even(prior,places)} to ${std.text.fmt_f64_fixed_ties_even(after/3.0,places)}"
+}
+
+priv fn style_change(mut changes:Vec<str>,label:str,samples:Vec<StyleSample>) {
+    if samples.len()<8 { return }
+    let rows=samples.clone()
+    rows.sort_by_key(sample_date)
+    let tone:Vec<f64> = []
+    let words:Vec<f64> = []
+    for row in rows { tone.push(row.metrics.formality_score); words.push(row.metrics.avg_sentence_len) }
+    let a=style_shift(tone,0.15,2)
+    let b=style_shift(words,4.0,1)
+    if !a.is_empty() { changes.push("$label formality $a") }
+    if !b.is_empty() { changes.push("$label sentence length $b") }
+}
+
+test "changes in writing style need three recent samples outside the earlier range" {
+    assert style_shift([0.4,0.4,0.4,0.4,0.4,0.5,0.9,1.0],0.15,2)==""
+    assert style_shift([0.4,0.4,0.4,0.4,0.4,0.8,0.9,1.0],0.15,2)=="shifted from 0.40 to 0.90"
+    let formal=writing_style("Thank you for this detailed explanation. We will review the changes shortly.")
+    let casual=writing_style("great! we're done?")
+    assert formal.formality_score>casual.formality_score
+    assert casual.contraction_rate>0.33 && casual.word_count==3 && casual.sentence_count==2
+}

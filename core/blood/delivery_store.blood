@@ -1,0 +1,89 @@
+namespace mxr
+
+priv fn shipment_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY,account TEXT NOT NULL,data TEXT NOT NULL,code TEXT GENERATED ALWAYS AS (json_extract(data,'$.key')),last INTEGER GENERATED ALWAYS AS (json_extract(data,'$.last')),thread TEXT GENERATED ALWAYS AS (json_extract(data,'$.thread')),order_no TEXT GENERATED ALWAYS AS (json_extract(data,'$.order')) COLLATE NOCASE,delivered INTEGER GENERATED ALWAYS AS (json_extract(data,'$.delivered')),resolved INTEGER GENERATED ALWAYS AS (json_extract(data,'$.resolved')),dismissed INTEGER GENERATED ALWAYS AS (json_extract(data,'$.dismissed')),UNIQUE(account,code))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS shipment_orders ON deliveries(account,order_no,last DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS shipment_activity ON deliveries(account,dismissed,delivered,last DESC)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS delivery_messages(delivery TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,message TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,stage TEXT NOT NULL,detected INTEGER NOT NULL,PRIMARY KEY(delivery,message))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS deliveries_by_message ON delivery_messages(message)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS delivery_dismissals(delivery TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,account TEXT NOT NULL,email TEXT NOT NULL COLLATE NOCASE,subject TEXT NOT NULL,shape INTEGER NOT NULL,PRIMARY KEY(delivery,email,subject))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS dismissed_sender ON delivery_dismissals(account,email)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS delivery_scan(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,stamp TEXT NOT NULL,pending INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS pending_delivery_models ON delivery_scan(stamp) WHERE pending=2",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS pending_shipments ON delivery_scan(stamp,account) WHERE pending=1",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS new_delivery_scan AFTER INSERT ON messages BEGIN INSERT INTO delivery_scan VALUES(new.id,new.account,new.date,1) ON CONFLICT(message) DO UPDATE SET stamp=excluded.stamp,pending=1; END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS changed_delivery_scan AFTER UPDATE OF digest,envelope ON messages WHEN old.digest!=new.digest OR (json_extract(old.envelope,'$.flags') & 60)!=(json_extract(new.envelope,'$.flags') & 60) BEGIN UPDATE delivery_scan SET stamp=new.date,pending=1 WHERE message=new.id; END",[])?
+    db.exec("INSERT INTO delivery_scan SELECT id,account,date,1 FROM messages WHERE NOT EXISTS (SELECT 1 FROM delivery_scan WHERE message=id) ON CONFLICT DO NOTHING",[])
+}
+
+priv fn decode_shipment(raw:str) -> Result<Shipment,str> {
+    .Ok(std.json.decode<Shipment>(raw) ?? return .Err("Invalid stored delivery"))
+}
+
+priv fn shipment_by_key(db:Store,account:str,key:str) -> Result<Option<Shipment>,str> needs { Platform } {
+    let raw=db.one("SELECT data FROM deliveries WHERE account=? AND code=?",[account.clone(),key.clone()])? ?? return .Ok(.None)
+    .Ok(.Some(decode_shipment(raw)?))
+}
+
+priv fn load_delivery(db:Store,id:str) -> Result<Shipment,str> needs { Platform } {
+    let raw=db.one("SELECT data FROM deliveries WHERE id=?",[id.clone()])? ?? return .Err("delivery not found")
+    decode_shipment(raw)
+}
+
+priv fn store_delivery(db:Store,row:Shipment) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO deliveries(id,account,data) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",[row.id.clone(),row.account.clone(),std.json.encode(row)])
+}
+
+priv fn shipment_order(db:Store,account:str,s:DeliverySignal,key:str) -> Result<Option<Shipment>,str> needs { Platform } {
+    let rows=db.query("SELECT data FROM deliveries WHERE account=? AND (order_no=? OR code=?) ORDER BY last DESC",[account.clone(),s.order.clone(),key.clone()])?
+    let fallback:Option<Shipment> = .None
+    let matching_item=false
+    for raw in rows {
+        let row=decode_shipment(raw)?
+        if row.key!=key && shipment_key("",first_text([row.merchant.clone(),row.carrier.clone()]),row.order,"")!=key { continue }
+        if !same_shipment(row,s) { continue }
+        if !s.shipment.is_empty() && std.text.eq_ignore_ascii_case(s.shipment,row.shipment) { return .Ok(.Some(move row)) }
+        if !matching_item && !s.items.is_empty() && !row.items.is_empty() && items_overlap(row.items,s.items) {
+            matching_item=true
+            fallback=.Some(move row)
+        } else if fallback is .None { fallback=.Some(move row) }
+    }
+    .Ok(move fallback)
+}
+
+priv fn lookup_shipment(db:Store,account:str,s:DeliverySignal,thread:str,at:i64) -> Result<Option<Shipment>,str> needs { Platform } {
+    let compatible:Vec<Shipment> = []
+    if !s.key.is_empty() {
+        let by_order=order_key(s)
+        if by_order!=s.key {
+            if shipment_by_key(db,account,s.key)? is .Some(exact) && same_shipment(exact,s) { return .Ok(.Some(exact.clone())) }
+        }
+        if !by_order.is_empty() {
+            if shipment_order(db,account,s,by_order)? is .Some(row) { return .Ok(.Some(row.clone())) }
+        }
+    } else {
+        let rows=db.query("SELECT data FROM deliveries WHERE account=?1 AND dismissed=0 AND resolved=0 AND delivered=0 AND ((?2!='' AND thread=?2) OR (last BETWEEN ?3 AND ?4 AND ((?5!='' AND lower(trim(json_extract(data,'$.merchant')))=lower(trim(?5))) OR (?6!='' AND lower(trim(json_extract(data,'$.carrier')))=lower(trim(?6)))))) ORDER BY (thread=?2) DESC,last DESC LIMIT 10",
+            [account.clone(),thread.clone(),"${at-1814400}","${at+1814400}",s.merchant.clone(),s.carrier.clone()])?
+        for raw in rows {
+            let row=decode_shipment(raw)?
+            if !same_shipment(row,s) || !compatible_text(row.merchant.trim(),s.merchant.trim()) { continue }
+            if !thread.is_empty() && row.thread==thread { return .Ok(.Some(move row)) }
+            compatible.push(move row)
+        }
+    }
+    if !thread.is_empty() {
+        if shipment_by_key(db,account,"thread:$thread")? is .Some(row) && same_shipment(row,s) && compatible_text(row.merchant.trim(),s.merchant.trim()) {
+            return .Ok(.Some(row.clone()))
+        }
+    }
+    if compatible.len()==1 { return .Ok(.Some(compatible[0].clone())) }
+    let match_shop:Option<Shipment> = .None
+    if !s.merchant.trim().is_empty() {
+        for row in compatible {
+            if !std.text.eq_ignore_ascii_case(row.merchant.trim(),s.merchant.trim()) { continue }
+            if match_shop is .Some { return .Ok(.None) }
+            match_shop=.Some(row.clone())
+        }
+    }
+    .Ok(move match_shop)
+}

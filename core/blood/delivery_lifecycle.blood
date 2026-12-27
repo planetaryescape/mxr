@@ -1,0 +1,147 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct Shipment {
+    id:str=""
+    account:str=""
+    key:str=""
+    merchant:str=""
+    carrier:str=""
+    tracking:str=""
+    url:str=""
+    order:str=""
+    shipment:str=""
+    status:str=""
+    eta_from:str=""
+    eta_until:str=""
+    delivered:i64=0
+    items:Vec<DeliveryItem> = []
+    confidence:f64=0.0
+    source:str=""
+    thread:str=""
+    last:i64=0
+    stage_at:i64=0
+    eta_at:i64=0
+    created:i64=0
+    updated:i64=0
+    resolved:i64=0
+    dismissed:i64=0
+    closed:str=""
+}
+
+priv fn delivery_rank(stage:str) -> u64 {
+    match stage {
+        "ordered"=>10
+        "info_received"=>20
+        "in_transit"=>30
+        "exception" | "attempt_fail" | "available_for_pickup" | "out_for_delivery"=>40
+        "returned"=>90
+        "expired"=>95
+        "cancelled"=>96
+        "delivered"=>100
+        _=>0
+    }
+}
+
+priv fn delivery_follows(stage:str,current:str,newer:bool) -> bool {
+    if !newer {
+        if stage=="cancelled" { return delivery_rank(current)<30 }
+        return delivery_rank(stage)>delivery_rank(current)
+    }
+    delivery_rank(stage)>=if current=="cancelled" { 30u64 } else { delivery_rank(current) }
+}
+
+priv fn item_words(items:Vec<DeliveryItem>) -> Vec<str> {
+    let seen:Set<str> = Set.new()
+    let words:Vec<str> = []
+    for item in items {
+        let token=""
+        for c in std.text.lower("${item.name} ").chars() {
+            if std.text.is_alphanumeric(c) { std.text.push_char(mut token,c); continue }
+            if token.len()>=3 && seen.insert(token.clone()) { words.push(move token) }
+            token=""
+        }
+    }
+    move words
+}
+
+priv fn item_fingerprint(items:Vec<DeliveryItem>) -> str {
+    let words=item_words(items)
+    if words.is_empty() { return "" }
+    words.sort()
+    fnv1a_hex(std.text.join(words," "))
+}
+
+priv fn fnv1a(text:str) -> u64 {
+    let hash=0xcbf29ce484222325u64
+    for i in 0..text.len() { hash=std.u64.wrapping_mul(hash^text.byte(i).to_u64(),0x100000001b3) }
+    hash
+}
+
+priv fn fnv1a_hex(text:str) -> str {
+    std.text.fmt_hex_u64(fnv1a(text),16)
+}
+
+priv fn items_overlap(left:Vec<DeliveryItem>,right:Vec<DeliveryItem>) -> bool {
+    let a=item_words(left)
+    let b=item_words(right)
+    a.is_empty() || b.is_empty() || has_term(a,b)
+}
+
+priv fn compatible_text(a:str,b:str) -> bool { a.is_empty() || b.is_empty() || std.text.eq_ignore_ascii_case(a,b) }
+
+priv fn same_shipment(row:Shipment,s:DeliverySignal) -> bool {
+    let number=tracking_primary(s)
+    if !compatible_text(row.tracking,number) || !compatible_text(row.shipment,s.shipment) { return false }
+    !row.tracking.is_empty() || !number.is_empty() || row.items.is_empty() || s.items.is_empty() || items_overlap(row.items,s.items)
+}
+
+priv fn order_key(s:DeliverySignal) -> str {
+    shipment_key("",first_text([s.merchant.clone(),s.carrier.clone()]),s.order,"")
+}
+
+priv fn merge_shipment(mut row:Shipment,s:DeliverySignal,thread:str,at:i64,now:i64) {
+    let stage=if s.stage.is_empty() { "in_transit" } else { s.stage.clone() }
+    if row.status.is_empty() || delivery_follows(stage,row.status,at>=row.stage_at) {
+        row.status=stage.clone()
+        row.stage_at=at
+        if stage=="delivered" && row.delivered==0 { row.delivered=at }
+        if delivery_rank(stage)>=95 { if row.resolved==0 { row.resolved=now } }
+        else { row.resolved=0 }
+    }
+    let number=tracking_primary(s)
+    if !s.key.is_empty() && (row.key.starts_with("thread:") || !number.is_empty() && row.tracking.is_empty() && order_key(s)!=s.key) { row.key=s.key.clone() }
+    if row.tracking.is_empty() { row.tracking=move number }
+    if row.carrier.is_empty() { row.carrier=s.carrier.clone() }
+    if row.url.is_empty() { row.url=s.url.clone() }
+    if row.order.is_empty() { row.order=s.order.clone() }
+    if row.shipment.is_empty() { row.shipment=s.shipment.clone() }
+    if row.merchant.is_empty() { row.merchant=s.merchant.clone() }
+    if row.source.is_empty() { row.source=s.source.clone() }
+    if (!s.eta_from.is_empty() || !s.eta_until.is_empty()) && (at>=row.eta_at || row.eta_from.is_empty() && row.eta_until.is_empty()) {
+        row.eta_from=s.eta_from.clone()
+        row.eta_until=s.eta_until.clone()
+        row.eta_at=at
+    }
+    if row.items.is_empty() { row.items=s.items.clone() }
+    if !thread.is_empty() { row.thread=thread.clone() }
+    if s.confidence.to_f64()>row.confidence { row.confidence=s.confidence.to_f64() }
+    row.last=std.num.max(row.last,at)
+    row.updated=now
+}
+
+test "Shipping history takes the latest estimate and respects out of order cancellations" {
+    let row=Shipment {key:"thread:1"}
+    let ordered=DeliverySignal {key:"shop|1234",stage:"ordered",order:"1234",merchant:"Shop",eta_until:"2026-04-12T23:59:59Z"}
+    let moving=DeliverySignal {key:"TRACK",tracking:[Tracking {number:"TRACK"}],stage:"in_transit",eta_from:"2026-04-10T09:00:00Z"}
+    merge_shipment(mut row,moving,"1",10,12)
+    merge_shipment(mut row,ordered,"1",1,12)
+    merge_shipment(mut row,DeliverySignal {stage:"cancelled"},"1",5,12)
+    assert row.status=="in_transit" && row.order=="1234" && row.key=="TRACK" && row.eta_until.is_empty()
+    merge_shipment(mut row,DeliverySignal {stage:"cancelled"},"1",12,12)
+    assert row.resolved==12
+    merge_shipment(mut row,DeliverySignal {stage:"out_for_delivery"},"1",13,17)
+    assert row.resolved==0 && row.status=="out_for_delivery"
+    merge_shipment(mut row,DeliverySignal {stage:"delivered"},"1",15,17)
+    assert row.delivered==15 && row.resolved==17
+}

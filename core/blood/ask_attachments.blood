@@ -1,0 +1,130 @@
+namespace mxr
+
+priv struct FileExcerpt {
+    name:str
+    text:str
+}
+
+priv fn unique_bill(readings:Vec<AttachedBill>) -> Option<AttachedBill> {
+    if readings.len()==1 { return .Some(readings[0].clone()) }
+    let chosen:Option<AttachedBill> = .None
+    for r in readings {
+        if !r.document.required_fields_present { continue }
+        if chosen is .Some { return .None }
+        chosen=.Some(r.clone())
+    }
+    move chosen
+}
+
+priv fn supplement_bill(mut a:Asks,input:AskInput,index:u64,r:AttachedBill) -> Result<bool,str> needs { Platform } {
+    let u=a.units[index].clone()
+    let amount=r.tags.amount ?? return .Ok(false)
+    let due=r.tags.due
+    for i in 0..a.facts.amounts.len() {
+        let m=a.facts.amounts[i]
+        if !ask_within(u.zone,u.span,m.zone,m.span) { continue }
+        if m.minor<=0 || a.facts.amounts[amount].minor!=m.minor || a.facts.amounts[amount].currency!=m.currency { return .Ok(false) }
+        if a.facts.amounts[amount].zone!=u.zone { amount=i }
+    }
+    for i in 0..a.facts.dates.len() {
+        let d=a.facts.dates[i]
+        if !ask_within(u.zone,u.span,d.zone,d.span) { continue }
+        if due is .Some(n) && a.facts.dates[n].at!=d.at { return .Ok(false) }
+        if due is .None || (due is .Some(n) && a.facts.dates[n].zone!=u.zone) { due=.Some(i) }
+    }
+    let text=ask_quote(a,u)
+    if due is .None && r.document.status!="past_due" && !matching(DOC_NOW,text)? { return .Ok(false) }
+    let prefix=a.facts.zones[u.zone].text[..u.span.start].clone()
+    let doc=u.document.clone()
+    doc.required_fields_present=true
+    if r.document.status=="past_due" { doc.status="past_due" }
+    let (_,fields)=read_document(a.facts,u.zone,u.span,text,input.human)?
+    let votes=ask_votes(input,a.facts,u.zone,text,prefix,fields,doc)?
+    for i in 0..votes.len() {
+        if votes[i].tags.action!="pay" { continue }
+        votes[i].tags.amount=.Some(amount)
+        votes[i].tags.due=due
+        if votes[i].tags.reference is .None { votes[i].tags.reference=r.tags.reference }
+        votes[i].rule="attachment_${votes[i].rule}"
+    }
+    let tags=agreed_tags(votes)
+    let resolved=vote_answer(tags,input.replied)
+    a.units[index]=AskUnit { zone:u.zone,span:u.span.clone(),votes:move votes,tags:move tags,document:move doc,answer:resolved.clone() }
+    .Ok(resolved=="asks_you")
+}
+
+priv fn suppress_subject_bill(mut a:Asks) {
+    for i in 0..a.units.len() {
+        let zone=a.units[i].zone
+        if a.facts.zones[zone].kind!="subject" { continue }
+        let kind=a.units[i].document.kind
+        if kind!="bill" && kind!="statement" { continue }
+        let reference=false
+        for r in a.facts.references { if r.zone==zone { reference=true; break } }
+        if !reference { a.units[i].answer="nothing" }
+    }
+}
+
+priv fn include_files(mut a:Asks,input:AskInput,files:Vec<FileExcerpt>) -> Result<(),str> needs { Platform } {
+    if files.is_empty() || input.owner || input.role=="list" || input.bulk { return .Ok(()) }
+    let readings:Vec<AttachedBill> = []
+    for file in files {
+        let text=bill_layout(file.text)?
+        if text.is_empty() { continue }
+        let zone=a.facts.zones.len()
+        a.facts.zones.push(AskZone {kind:"attachment",text:move text,author:.Some(input.sender.clone())})
+        a.attachments.push(object(["\"zone\":$zone",field("filename",file.name)]))
+        let _=extract_zone(mut a.facts,zone,input.sent,sender_host(input.sender))?
+        if bill_reading(a.facts,zone,file.name)? is .Some(r) { readings.push(r.clone()) }
+    }
+    if readings.is_empty() { return .Ok(()) }
+    let failed=false
+    let incomplete:Vec<u64> = []
+    let complete:Vec<u64> = []
+    for i in 0..a.units.len() {
+        let u=a.units[i]
+        let zone=a.facts.zones[u.zone].kind
+        if zone!="subject" && zone!="authored" { continue }
+        let doc=u.document
+        if doc.kind=="payment_confirmation" || doc.kind=="credit" || doc.kind=="automatic_payment" || doc.kind=="offer" { return .Ok(()) }
+        if doc.kind=="failed_payment" { failed=true }
+        if zone!="authored" { continue }
+        if (doc.kind=="bill" || doc.kind=="statement") && (doc.status=="due" || doc.status=="past_due") && !doc.required_fields_present { incomplete.push(i) }
+        if u.answer=="asks_you" && u.tags is .Some(t) && t.action=="pay" { complete.push(i) }
+    }
+    let selected=unique_bill(readings)
+    if incomplete.len()==1 && selected is .Some(r) && supplement_bill(mut a,input,incomplete[0],r)? {
+        suppress_subject_bill(mut a)
+        return .Ok(())
+    }
+    if !complete.is_empty() {
+        if complete.len()==1 && selected is .Some(r) && r.tags.reference is .Some(n) {
+            let i=complete[0]
+            if a.units[i].tags is .Some(t) && t.reference is .None {
+                let tags=t.clone()
+                tags.reference=.Some(n)
+                a.units[i].tags=.Some(move tags)
+                for k in 0..a.units[i].votes.len() {
+                    if a.units[i].votes[k].tags.reference is .None { a.units[i].votes[k].tags.reference=.Some(n) }
+                }
+            }
+        }
+        return .Ok(())
+    }
+    if failed { return .Ok(()) }
+    let notes:Vec<str> = []
+    for z in a.facts.zones { if z.kind=="subject" || z.kind=="authored" { notes.push(z.text.clone()) } }
+    let body=std.text.join(notes,"\n").trim()
+    let sparse=body.char_count()<=160 || matching(FILE_ATTACH_HINT,body)?
+    let shown=false
+    for r in readings {
+        if !r.document.required_fields_present || !sparse && !r.named { continue }
+        let tags:Option<AskTags> = .Some(r.tags.clone())
+        let answer=vote_answer(tags,input.replied)
+        if answer=="asks_you" { shown=true }
+        let votes:Vec<AskVote> = [AskVote {rule:"attachment_bill_document",tags:r.tags.clone()}]
+        a.units.push(AskUnit {zone:r.zone,span:r.span.clone(),votes:move votes,tags:move tags,document:r.document.clone(),answer})
+    }
+    if shown { suppress_subject_bill(mut a) }
+    .Ok(())
+}

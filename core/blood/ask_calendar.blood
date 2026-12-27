@@ -1,0 +1,71 @@
+namespace mxr
+
+priv fn viewer_status(c:Calendar) -> str {
+    if c.method!="REQUEST" || !c.rsvp || c.viewer.is_empty() { return "" }
+    if c.answer=="accepted" || c.answer=="tentative" || c.answer=="declined" { return "answered" }
+    if !c.answer.is_empty() && c.answer!="needs_action" { return "" }
+    "pending"
+}
+
+priv fn invite_status(db:Store,m:Envelope,mail:Mail,owner:bool) -> Result<str,str> needs { Platform } {
+    if owner || m.flags&32!=0 { return .Ok("") }
+    let c=mail.calendar ?? return .Ok("")
+    let status=viewer_status(c)
+    if status!="pending" || c.uid.is_empty() || c.organizer.is_empty() { return .Ok(status) }
+    let args:Vec<str> = [m.account_id.clone(),c.uid.clone(),c.recurrence.clone(),lower(c.organizer),"${number(c.sequence)}",c.viewer.clone(),m.date.clone()]
+    let matching="i.account=?1 AND i.uid=?2 AND i.recurrence=?3 AND i.organizer=?4 AND i.sequence>=CAST(?5 AS INTEGER) AND (f.flags&36)=0"
+    let sent="i.sequence=CAST(?5 AS INTEGER) AND f.outbound=1 AND f.flags&8!=0 AND f.sender=?6 COLLATE NOCASE AND f.ts>=unixepoch(?7) AND EXISTS(SELECT 1 FROM json_each(f.envelope,'$.to') WHERE json_extract(value,'$.email')=?4 COLLATE NOCASE)"
+    let answered="json_array_length(m.mail,'$.calendar.attendees')=1 AND json_extract(m.mail,'$.calendar.attendees[0].email')=?6 COLLATE NOCASE AND upper(json_extract(m.mail,'$.calendar.attendees[0].partstat')) IN ('ACCEPTED','TENTATIVE','DECLINED')"
+    let event="upper(json_extract(m.mail,'$.calendar.method'))"
+    let sql="SELECT $event FROM invites i JOIN messages m ON m.id=i.message JOIN mail_facts f ON f.id=i.message WHERE $matching AND ($event='CANCEL' OR ($event='REQUEST' AND i.sequence>CAST(?5 AS INTEGER)) OR ($event='REPLY' AND $sent AND $answered)) ORDER BY i.sequence DESC,$event='CANCEL' DESC LIMIT 1"
+    let result=db.one(sql,args)? ?? return .Ok("pending")
+    .Ok(if result=="REQUEST" { "superseded" } else { "answered" })
+}
+
+priv fn include_ask_calendar(mut a:Asks,c:Calendar) needs { Platform } {
+    let quote=c.summary.clone()
+    if quote.is_empty() {
+        for line in c.raw.split("\n") {
+            if line.contains("RSVP=TRUE") { quote=line.trim_end().clone(); break }
+        }
+    }
+    if quote.len()>2048 { quote="" }
+    let zone=a.facts.zones.len()
+    let author:Option<str> = if c.organizer.is_empty() { .None } else { .Some(c.organizer.clone()) }
+    let span=AskSpan { start:0,end:quote.len() }
+    let tags=AskTags { act:"request",actor:"owner",action:"reply" }
+    let votes:Vec<AskVote> = [AskVote { rule:"ics_request_rsvp_needs_action",tags:tags.clone() }]
+    a.facts.zones.push(AskZone { kind:"calendar",author:move author,text:move quote })
+    a.units.push(AskUnit { zone,span:move span,votes:move votes,tags:.Some(move tags),document:Reading { required_fields_present:true },answer:"asks_you" })
+    a.pending=false
+    a.calendar=calendar_metadata(c)
+}
+
+priv fn calendar_todo(mut t:Todo,asks:Asks,m:Envelope,cfg:Config,first:bool,now:i64) -> Result<(),str> needs { Platform } {
+    let c=std.json.Cursor.new(asks.calendar)
+    let organizer=child_json(c,"organizer")
+    t.verb="rsvp"
+    t.title="RSVP to ${fact_clip(first_text([arg(c,"summary").trim().clone(),"the invite"]),60)}"
+    t.origin="ics"
+    t.counterparty=first_text([arg(organizer,"name"),arg(organizer,"email")])
+    t.event_start=arg(c,"starts_at_utc")
+    if t.reason.is_empty() { t.reason="an invite asking for your reply (calendar invite)" }
+    set_todo_field(mut t,"kind","ics","an invite asking for a reply",true)
+    set_todo_field(mut t,"title","ics","the invite's summary",true)
+    if !t.event_start.is_empty() { set_todo_field(mut t,"event_start","ics","the invite's start",true) }
+    let key="${lower(m.author.email)}|calendar|${first_text([arg(c,"uid"),m.id.clone()])}|${arg(c,"recurrence_id")}"
+    retime_todo(mut t,cfg.hours.morning)?
+    place_todo(mut t,now,cfg.catchup_days,first)?
+    t.dedup=asks_dedup(t,key)?
+    .Ok(())
+}
+
+priv fn finish_invite(db:Store,id:str,now:i64) -> Result<(),str> needs { Platform } {
+    db.exec("UPDATE todos SET state='done',data=json_set(data,'$.state','done','$.done_at',?1,'$.updated_at',?1),changed=$now WHERE source=?2 AND state='open' AND json_extract(data,'$.kind')='rsvp' AND json_extract(data,'$.origin')='ics'",[format_date(now,0),id.clone()])
+}
+
+priv fn later_revision(db:Store,t:Todo,old:Todo) -> Result<bool,str> needs { Platform } {
+    if t.origin!="ics" || old.origin!="ics" { return .Ok(false) }
+    let sql="SELECT 1 FROM invites a JOIN invites b ON b.account=a.account AND b.organizer=a.organizer AND b.uid=a.uid AND b.recurrence=a.recurrence WHERE a.message=?1 AND b.message=?2 AND a.uid!='' AND a.organizer!='' AND a.sequence>b.sequence"
+    .Ok(db.one(sql,[t.source_message_id.clone(),old.source_message_id.clone()])? is .Some)
+}

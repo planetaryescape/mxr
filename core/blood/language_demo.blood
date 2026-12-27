@@ -1,0 +1,87 @@
+namespace mxr
+
+priv fn model_demo(cfg:Config) -> bool {
+    cfg.instance=="mxr-demo" || cfg.instance=="mxr-blood-demo" || cfg.directory.ends_with("/blood-demo")
+}
+
+priv fn demo_gist(user:str) -> str {
+    let blocks=user.split("[msg_id=")
+    let answer="null"
+    let index=blocks.len()
+    while index>1 {
+        index-=1
+        let (id,rest)=pair(blocks[index],"]")
+        let (header,content)=pair(rest,"\nSubject:")
+        if !header.contains("From:") || header.contains("(you)") { continue }
+        for line in pair(content,"\n").1.split("\n") {
+            let end=line.find("?") ?? continue
+            let start=0u64
+            for i in 0..end { if line.byte(i)==46 || line.byte(i)==33 { start=i+1 } }
+            let sentence=line[start..end+1].trim()
+            if sentence.len()<12 { continue }
+            answer=object([field("msg_id",id),field("quote",sentence),field("summary","answer the question in the latest message")])
+            break
+        }
+        if answer!="null" { break }
+    }
+    object(["\"ask\":$answer",field("gist","The team agreed to ship the v0.6 cut on Friday; one question is still open.")])
+}
+
+priv fn demo_subject(user:str) -> str {
+    let lines=user.split("\n")
+    for i in 0..std.num.min(40u64,lines.len()) {
+        let line=lower(lines[i].trim())
+        if line.starts_with("subject:") && !line[8..].trim().is_empty() { return first_chars(line[8..].trim(),80) }
+    }
+    "this thread"
+}
+
+priv fn demo_completion(input:ModelInput) -> str {
+    let system=lower(input.system)
+    let user=input.user.clone()
+    if system.contains("ghostwriting") && user.contains("[MY DRAFT SO FAR]\n") {
+        let after=pair(user,"[MY DRAFT SO FAR]\n").1
+        let typed=pair(pair(after,"\n").1,"\n=====").0
+        if user.contains("[EDIT ONLY THIS]") { return typed }
+        return "Hi,\n\n$typed\n\nWhat date do you need it by? [[?: the date they need it by]]\n\nAlex"
+    }
+    if system.contains("reader gist") { return demo_gist(user) }
+    let subject=demo_subject(user)
+    let excerpt=first_chars(user,400)
+    if system.contains("briefing") { return DEMO_BRIEFING.replace("{subject_hint}",subject) }
+    if contains_any(system,["summarize","thread summaries","triage verdict"]) { return DEMO_SUMMARIZE.replace("{subject_hint}",subject) }
+    if system.contains("draft email replies") || (system.contains("draft") && contains_any(system,["new","compose"])) { return DEMO_DRAFTNEW }
+    if contains_any(system,["voice","register"]) { return DEMO_VOICEMATCH.replace("{}",excerpt) }
+    if contains_any(system,["humanize","humanise"]) { return DEMO_HUMANIZEREWRITE.replace("{}",excerpt) }
+    if system.contains("coverage") { return DEMO_ANSWERCOVERAGE }
+    if system.contains("commitment") { return DEMO_COMMITMENTS }
+    if contains_any(system,["decisions","decision log"]) { return DEMO_DECISIONLOG }
+    if system.contains("relationship") { return DEMO_RELATIONSHIPSUMMARY }
+    if contains_any(system,["expert","who answers"]) { return DEMO_EXPERT }
+    if contains_any(system,["ask","question","citation"]) { return DEMO_ARCHIVEASK }
+    DEMO_GENERIC
+}
+
+priv const DEMO_BRIEFING:str="Briefing — {subject_hint}\n\nPeople: Alex (lead), Diana (review), Carol (platform).\nStatus: on track, two open follow-ups.\nDecisions: ship v0.6 on Friday; defer migration to next week.\nCommitments: you owe Alex a Friday confirmation; Diana owes a perf summary.\nRisk: search regression is unconfirmed but plausible."
+
+priv const DEMO_SUMMARIZE:str="ACTION REQUIRED — confirm the Friday v0.6 cut\n\nSummary of {subject_hint}:\n- Alex and the build team agreed to ship the v0.6 cut by Friday.\n- Open question: should the migration run before or after the freeze window?\n- Diana flagged a perf regression in the search path that needs a follow-up.\n\nNext steps:\n- Reply to Alex confirming the Friday cut.\n- Loop Diana in on the perf thread."
+
+priv const DEMO_DRAFTNEW:str="Thanks for the heads-up — that timing works on my end. I'll have the Friday cut ready and will loop you in once the migration window is locked. If anything shifts, I'll send a follow-up before EOD Thursday so we have a clean handoff."
+
+priv const DEMO_VOICEMATCH:str="Voice-matched draft:\n\n{}\n\n(Tone: warm, direct, low-formality — calibrated to your recent outbound register.)"
+
+priv const DEMO_HUMANIZEREWRITE:str="{}\n\n(Rewritten for plain-spoken tone; removed AI tells like \"delve\", \"in conclusion\", and the em-dash hedge.)"
+
+priv const DEMO_ANSWERCOVERAGE:str="Coverage: 2 of 3 questions answered.\n- \"Is the Friday cut still on?\" — addressed.\n- \"What about the migration window?\" — addressed.\n- \"Who owns the perf follow-up?\" — NOT addressed."
+
+priv const DEMO_COMMITMENTS:str="[\n  {\n    \"kind\": \"yours\",\n    \"summary\": \"Confirm Friday v0.6 cut to Alex\",\n    \"due\": \"this week\",\n    \"evidence_message_ids\": [\"msg_d4f0c1\"]\n  },\n  {\n    \"kind\": \"owed\",\n    \"summary\": \"Diana to share perf-regression summary\",\n    \"due\": \"Thursday EOD\",\n    \"evidence_message_ids\": [\"msg_e91a32\"]\n  }\n]"
+
+priv const DEMO_DECISIONLOG:str="[\n  {\n    \"topic\": \"v0.6 release timing\",\n    \"decision\": \"Ship the Friday cut at 17:00 local. Skip the late-Thursday changes.\",\n    \"decided_by\": [\"alex@work.com\", \"you\"],\n    \"evidence_message_ids\": [\"msg_d4f0c1\"]\n  },\n  {\n    \"topic\": \"schema migration\",\n    \"decision\": \"Defer migration to the following sprint; keep current schema for v0.6.\",\n    \"decided_by\": [\"alex@work.com\", \"carol@work.com\"],\n    \"evidence_message_ids\": [\"msg_b1e2a8\"]\n  }\n]"
+
+priv const DEMO_RELATIONSHIPSUMMARY:str="Relationship profile:\n- High response-cadence collaborator; replies within ~2 hours on average.\n- Predominantly work-context; rare off-hours threads.\n- Open commitments: 1 of yours, 2 of theirs.\n- Tone: direct, technical, low-formality. Matches your default voice."
+
+priv const DEMO_EXPERT:str="Likely best person to ask: Diana (carol@work.com is a strong second choice).\nDiana has answered 4 prior questions on this topic over the past quarter, with an average\nresponse time of 90 minutes."
+
+priv const DEMO_ARCHIVEASK:str="Based on the thread history:\nWe decided on Tuesday to ship v0.6 by Friday and to defer the schema migration to the following week. Alex confirmed the freeze window starts at 17:00 local. Open follow-up: Diana to share a perf-regression summary by EOD Thursday.\n\nCitations: [msg_d4f0c1, msg_e91a32]"
+
+priv const DEMO_GENERIC:str="Demo response: this is a canned reply from `mxr demo`. Configure an `[llm]` section and an API key to get real model output."

@@ -1,0 +1,162 @@
+namespace mxr
+
+priv struct CliSelection {
+    ids:Vec<str> = []
+    rows:Vec<str> = []
+    threads:u64=0
+    capped:bool=false
+    searched:bool=false
+}
+
+priv fn select_cli(mut s:Stream,o:Options,start:u64,limited:bool) -> Result<CliSelection,str> needs { Platform,std.sys.Stdio } {
+    let account=cli_account_id(mut s,o.get("--account"))?
+    let selected=CliSelection {ids:more_words(o,start),searched:o.values.contains("--search")}
+    if selected.searched {
+        if !selected.ids.is_empty() { return .Err("Choose a search or explicit message IDs") }
+        let query=o.get("--search")
+        if query.trim().is_empty() { return .Err("The search cannot be empty") }
+        let limit=if limited && o.flags.contains("--first") { 1u64 } else if limited { option_number(o,"--limit",1001,4294967295)? } else { 1001u64 }
+        if limit==0 { return .Err("Choose a positive limit") }
+        let fields:Vec<str> = [field("query",query),"\"limit\":${std.num.min(limit,1000u64)}","\"offset\":0",field("mode","lexical"),field("sort","DateDesc"),"\"explain\":false","\"limit_from_config\":false"]
+        add_text(mut fields,"account_id",account)
+        let raw=invoke(mut s,"Search",fields)?
+        let c=std.json.Cursor.new(raw)
+        if field_json(c,"degraded")!="null" { return .Err("Search is incomplete. Rebuild the index before selecting messages.") }
+        for item in optional_items(c,"results")? { selected.ids.push(arg(std.json.Cursor.new(item),"message_id")) }
+        selected.capped=limit>1000 && opt(c,"has_more")
+    } else if selected.ids.is_empty() && !std.sys.Stdio.is_tty(0) {
+        selected.ids=input_utf8(FRAME_LIMIT)?.split_whitespace()
+    }
+    if selected.ids.is_empty() { return .Err("No messages matched") }
+    let seen:Set<str> = Set.new()
+    let ids:Vec<str> = []
+    for id in selected.ids {
+        let _=std.Uuid.parse(id) ?? return .Err("Invalid message ID")
+        if seen.insert(id.clone()) { ids.push(id.clone()) }
+    }
+    selected.ids=move ids
+    let envelopes=invoke(mut s,"ListEnvelopesByIds",["\"message_ids\":${std.json.encode(selected.ids)}"])?
+    let threads:Set<str> = Set.new()
+    let rows:Map<str,str> = Map.new()
+    for item in optional_items(std.json.Cursor.new(envelopes),"envelopes")? {
+        let row=std.json.Cursor.new(item)
+        if !account.is_empty() && arg(row,"account_id")!=account { return .Err("Message is outside the selected account") }
+        let _=threads.insert(arg(row,"thread_id"))
+        rows.insert(arg(row,"id"),item.clone())
+    }
+    for id in selected.ids {
+        let row=rows.lookup(id) ?? return .Err("Message $id was not found")
+        selected.rows.push(row.clone())
+    }
+    selected.threads=threads.len()
+    .Ok(move selected)
+}
+
+priv fn mutation_description(o:Options) -> Result<(str,str),str> {
+    let target=o.word(1)
+    match o.word(0) {
+        "read" => .Ok(("SetRead","mark as read"))
+        "unread" => .Ok(("SetRead","mark as unread"))
+        "read-archive" => .Ok(("ReadAndArchive","mark as read and archive"))
+        "trash" => .Ok(("Trash","trash"))
+        "spam" => .Ok(("Spam","mark as spam"))
+        "star" => .Ok(("Star","star"))
+        "unstar" => .Ok(("Star","unstar"))
+        "label" => .Ok(("Label","add label '$target'"))
+        "unlabel" => .Ok(("Unlabel","remove label '$target'"))
+        "move" => .Ok(("Move","move to '$target'"))
+        "route" => {
+            let to=o.get("--to")
+            let from=o.get("--from-queue")
+            if to.is_empty() || from.is_empty() { return .Err("Use --to and --from-queue to choose labels") }
+            let action="route to $to, remove $from"
+            if o.flags.contains("--archive") { action.push(", mark read and archive") }
+            .Ok(("Route",move action))
+        }
+        _ => .Err("Unknown message action")
+    }
+}
+
+priv fn show_cli_selection(selection:CliSelection,action:str,dry:bool,reply:str,format:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let c=std.json.Cursor.new(reply)
+    let job=!dry && arg(c,"kind")=="JobStarted"
+    let count=selection.ids.len()
+    let fields:Vec<str> = [field("action",action),"\"dry_run\":$dry","\"message_ids\":${std.json.encode(selection.ids)}"]
+    if selection.capped {
+        fields.push("\"capped\":true")
+        if format!="json" && format!="jsonl" { std.sys.Stdio.eprintln("Only the newest 1,000 messages are selected. Narrow the search to reach the rest.") }
+    }
+    if format=="ids" {
+        for id in selection.ids { output(id)? }
+        return .Ok(())
+    }
+    if !job {
+        fields.push("\"selected_messages\":$count")
+        fields.push("\"selected_threads\":${selection.threads}")
+    }
+    if dry {
+        fields.push("\"requested\":$count")
+        let messages:Vec<str> = []
+        if format=="csv" { output("action,dry_run,message_id,from,subject")? }
+        if format=="table" { output("Would ${terminal_text(action)} for $count message(s) in ${selection.threads} thread(s)")? }
+        for item in selection.rows {
+            let row=std.json.Cursor.new(item)
+            let sender=child_json(row,"from")
+            let from=first_text([arg(sender,"name"),arg(sender,"email")])
+            let id=arg(row,"id")
+            let subj=arg(row,"subject")
+            let message:Vec<str> = [field("message_id",id),field("from",from),field("subject",subj)]
+            match format {
+                "json" => messages.push(object(message))
+                "jsonl" => {
+                    message.push(field("action",action))
+                    message.push("\"dry_run\":true")
+                    if selection.capped { message.push("\"capped\":true") }
+                    output(object(message))?
+                }
+                "csv" => output("${csv_cell(action)},true,$id,${csv_cell(from)},${csv_cell(subj)}")?
+                _ => output("$id  ${terminal_text(from)}  ${terminal_text(subj)}")?
+            }
+        }
+        if format!="json" { return .Ok(()) }
+        fields.push("\"messages\":${array(messages)}")
+    } else if job {
+        let raw=field_json(c,"job")
+        if format=="table" { return output("Started ${terminal_text(action)} job ${arg(std.json.Cursor.new(raw),"job_id")} for $count message(s).") }
+        fields.push("\"job\":$raw")
+    } else {
+        let result=child_json(c,"result")
+        let n=numeric(result,"succeeded",0)
+        if format=="table" { return output("${terminal_text(action)}: $n of $count succeeded") }
+        if format=="csv" { return output("action,dry_run,requested,succeeded,skipped,failed\n${csv_cell(action)},false,$count,$n,${numeric(result,"skipped",0)},${numeric(result,"failed",0)}") }
+        fields.push("\"result\":${field_json(c,"result")}")
+    }
+    output(object(fields))
+}
+
+priv fn mutation_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let name=o.word(0)
+    let (mutation,action)=mutation_description(o)?
+    let labelled=name=="move" || name=="label" || name=="unlabel"
+    if labelled && o.word(1).is_empty() { return .Err("Specify the label") }
+    let selected=select_cli(mut s,o,if labelled { 2 } else { 1 },false)?
+    let fmt=cli_output_format(o)
+    if o.flags.contains("--dry-run") { return show_cli_selection(selected,action,true,"{}",fmt) }
+    if !o.flags.contains("--yes") && (name=="trash" || name=="spam" || selected.searched || selected.ids.len()>1) {
+        if !std.sys.Stdio.is_tty(0) { return .Err("Use --dry-run to preview or --yes to confirm") }
+        show_cli_selection(selected,action,true,"{}","table")?
+        if !confirm_cli("Continue? [y/N] ")? { return .Err("Cancelled") }
+    }
+    let fields:Vec<str> = [field("mutation",mutation),"\"message_ids\":${std.json.encode(selected.ids)}","\"dry_run\":false"]
+    if labelled { fields.push(field("target_label",o.word(1))) }
+    if mutation=="SetRead" { fields.push("\"read\":${name=="read"}") }
+    if mutation=="Star" { fields.push("\"starred\":${name=="star"}") }
+    if mutation=="Route" {
+        fields.push(field("to_label",o.get("--to")))
+        fields.push(field("from_queue_label",o.get("--from-queue")))
+        fields.push("\"archive\":${o.flags.contains("--archive")}")
+    }
+    let cmd=if o.flags.contains("--async") || selected.searched && selected.ids.len()>=200 { "StartMutationJob" } else { "Mutation" }
+    let response=invoke(mut s,cmd,fields)?
+    show_cli_selection(selected,action,false,response,fmt)
+}

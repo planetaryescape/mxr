@@ -1,0 +1,59 @@
+namespace mxr
+
+priv fn charge_fact(c:Card,key:str,label:str,value:str,copy:str) -> str {
+    let f=record_find(c.facts,key) ?? RecordFact {field:key.clone(),value:""}
+    let fields:Vec<str> = [field("field",key),field("label",label),field("value",value),field("copy",copy),field("source",f.source),field("source_label",record_source_label(f.source)),"\"checked\":${f.checked}"]
+    add_text(mut fields,"evidence",f.evidence)
+    add_text(mut fields,"message_id",f.message)
+    object(fields)
+}
+
+priv fn derived_charge(n:u64,key:str,label:str,value:str,checked:bool,evidence:str) -> str {
+    object([field("field",key),field("label",label),field("value",value),field("copy",value),field("source","derived"),field("source_label","your $n charges"),"\"checked\":$checked",field("evidence",evidence)])
+}
+
+priv fn subscription_fields(s:Subscription,first:Card,last:Card) -> str needs { Platform } {
+    let n=s.charges.len()
+    let interval=s.cycle.interval
+    let checked=n>=3
+    for c in s.charges { if !c.checked { checked=false } }
+    let out:Vec<str> = [charge_fact(last,"issuer","Issuer",s.issuer,s.issuer)]
+    if !s.product.is_empty() { out.push(charge_fact(last,"title","Plan",s.product,s.product)) }
+    let proof=if n>=3 { "$n charges about $interval apart" } else { "seen twice, $interval apart; unconfirmed until the next charge" }
+    out.push(derived_charge(n,"cadence","Every",interval,checked,proof))
+    if !s.currency.is_empty() {
+        if s.amount is .Some(m) { out.push(charge_fact(last,"amount","Amount",format_money(m,s.currency),format_money(m,""))) }
+        if s.annual is .Some(yearly) {
+            out.push(derived_charge(n,"yearly_cost","A year",format_money(yearly,s.currency),checked && s.amount_checked,"the newest amount times ${s.cycle.yearly} charges a year"))
+        }
+    }
+    let start=charge_date(s.charges[0].day)
+    let end=charge_date(s.charges[n-1].day)
+    out.push(charge_fact(first,"issued_at","Since",start,start))
+    out.push(charge_fact(last,"issued_at","Last charge",end,end))
+    if s.expected is .Some(at) {
+        out.push(derived_charge(n,"next_expected","Next charge",charge_date(at),false,"expected $interval after the last charge; a guess until it comes"))
+    }
+    out.push(derived_charge(n,"status","Status",s.status,false,s.reason))
+    array(out)
+}
+
+priv fn charge_history(s:Subscription,mut fields:Vec<str>) needs { Platform } {
+    let rows:Vec<str> = []
+    let changes:Vec<str> = []
+    for i in 0..s.charges.len() {
+        let c=s.charges[i]
+        let date=record_day(c.day)
+        let parts:Vec<str> = ["\"record_ids\":${std.json.encode(c.ids)}",field("date",date),"\"checked\":${c.checked}"]
+        if !s.currency.is_empty() && c.minor is .Some(b) {
+            parts.push("\"amount\":${money_data(b,s.currency)}")
+            if i>0 && !same_price(s.charges[i-1].minor,c.minor) && s.charges[i-1].minor is .Some(a) {
+                let label="${format_money(a,s.currency)} to ${format_money(b,s.currency)} on ${charge_date(c.day)}"
+                changes.push(object([field("date",date),field("record_id",c.ids[0]),"\"from\":${money_data(a,s.currency)},\"to\":${money_data(b,s.currency)}",field("label",label)]))
+            }
+        }
+        rows.push(object(parts))
+    }
+    fields.push("\"charges\":${array(rows)}")
+    if !changes.is_empty() { fields.push("\"price_changes\":${array(changes)}") }
+}

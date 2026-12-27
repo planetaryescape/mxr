@@ -1,0 +1,204 @@
+namespace mxr
+
+priv fn suggestion_row(c:std.json.Cursor,extra:Vec<str>) -> str {
+    let fields=extra.clone()
+    for key in ["body","model","humanizer","rewrite_iterations","inferred_register","inferred_length","voice_match","context_note","provenance"] {
+        fields.push("\"$key\":${field_json(c,key)}")
+    }
+    object(fields)
+}
+
+priv fn writing_preferences(o:Options) -> Result<Vec<str>,str> {
+    let fields:Vec<str> = []
+    let style=o.get("--register")
+    let length=o.get("--length")
+    if !style.is_empty() {
+        if style!="neutral" && style!="casual" && style!="formal" { return .Err("Choose casual, neutral or formal") }
+        fields.push(field("register",style))
+    }
+    if !length.is_empty() {
+        if length!="short" && length!="medium" && length!="long" { return .Err("Choose short, medium or long") }
+        fields.push(field("length_hint",length))
+    }
+    .Ok(move fields)
+}
+
+priv fn draft_assist_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let instruction=first_text([o.get("--instruct"),o.word(2)])
+    if instruction.is_empty() { return .Err("Give an instruction, or use --instruct") }
+    if o.words.len()>3 || (!o.get("--instruct").is_empty() && o.words.len()>2) { return .Err("Provide the instruction once") }
+    let search=o.clone()
+    if search.words.len()==3 { let removed=search.words.pop() ?? return .Err("Missing instruction") }
+    let ids=cli_summary_threads(mut s,search)?
+    if ids.is_empty() { return .Err("No threads matched") }
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    let rows:Vec<str> = []
+    if fmt=="csv" { output("thread_id,model,body")? }
+    for id in ids {
+        let fields=writing_preferences(o)?
+        fields.push(field("instruction",instruction))
+        fields.push(field("thread_id",id))
+        let raw=match invoke(mut s,"DraftCompose",fields) {
+            .Ok(value)=>value.clone()
+            .Err(error)=>{
+                if fmt!="json" && fmt!="jsonl" { return .Err(error.clone()) }
+                rows.push(object([field("thread_id",id),field("error",error)]))
+                continue
+            }
+        }
+        let c=std.json.Cursor.new(raw)
+        let model=arg(c,"model")
+        let text=arg(c,"body")
+        match fmt {
+            "csv"=>output("$id,${csv_cell(model)},${csv_cell(text)}")?
+            "ids"=>output(id)?
+            "json" | "jsonl"=>rows.push(suggestion_row(c,[field("thread_id",id)]))
+            _=>{
+                if ids.len()>1 { output("--- $id ---")? }
+                output(terminal_text(text))?
+                std.sys.Stdio.eprintln("\n[via ${terminal_text(model)}]")
+                if field_json(c,"context_note")!="null" { std.sys.Stdio.eprintln(terminal_text(arg(c,"context_note"))) }
+            }
+        }
+    }
+    if fmt=="json" && rows.len()==1 { return output(rows[0]) }
+    if fmt=="json" || fmt=="jsonl" { return print_rows(array(rows),fmt) }
+    .Ok(())
+}
+
+priv fn draft_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let op=o.word(1)
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    let raw=""
+    if op.is_empty() {
+        let to=o.get("--to")
+        if to.is_empty() { return .Err("Pass --to for a new draft") }
+        if !o.values.contains("--purpose") { return .Err("Pass --purpose for a new draft") }
+        let fields=writing_preferences(o)?
+        fields.push(field("account_id",cli_owner(mut s,o)?))
+        fields.push("\"to\":${std.json.encode(Address { email:to.clone() })}")
+        fields.push(field("instruction",o.get("--purpose")))
+        raw=invoke(mut s,"DraftCompose",fields)?
+    } else if op=="refine" {
+        if o.word(2).is_empty() || o.words.len()>3 { return .Err("Specify the draft id to refine") }
+        let knobs:Vec<str> = []
+        for flag in ["shorter","warmer","more-formal","less-emoji"] { knobs.push("\"${flag.replace("-","_")}\":${o.flags.contains("--$flag")}") }
+        if o.values.contains("--add-context") { knobs.push(field("add_context",o.get("--add-context"))) }
+        raw=invoke(mut s,"DraftRefine",[field("draft_id",o.word(2)),"\"knobs\":${object(knobs)}"])?
+    } else if op=="eval" {
+        let set=first_text([o.get("--eval-set"),"mine"])
+        let rewrite=o.flags.contains("--rewrite")
+        if set=="quick" {
+            if rewrite { return .Err("--rewrite only applies to \u{60}mxr draft eval --set mine\u{60}") }
+            raw=invoke(mut s,"DraftEvalQuick",[])?
+        } else if set=="mine" {
+            let fields:Vec<str> = ["\"limit\":${option_number(o,"--limit",10,4294967295)?}","\"rewrite\":$rewrite"]
+            if o.values.contains("--account") { fields.push(field("account_id",cli_owner(mut s,o)?)) }
+            raw=invoke(mut s,"DraftEval",fields)?
+        } else { return .Err("Choose --set quick or --set mine") }
+        let c=std.json.Cursor.new(raw)
+        if fmt=="json" { return output(object(["\"cases\":${field_json(c,"cases")}","\"summary\":${field_json(c,"summary")}"])) }
+        print_rows(field_json(c,"cases"),fmt)?
+        if fmt=="jsonl" { return output(object(["\"summary\":${field_json(c,"summary")}"])) }
+        return .Ok(())
+    } else { return .Err("Choose draft, draft refine or draft eval") }
+    let c=std.json.Cursor.new(raw)
+    match fmt {
+        "json" | "jsonl"=>output(suggestion_row(c,[]))
+        "csv"=>output("model,rewrite_iterations,body\n${csv_cell(arg(c,"model"))},${numeric(c,"rewrite_iterations",0)},${csv_cell(arg(c,"body"))}")
+        "ids"=>.Ok(())
+        _=>{
+            output(terminal_text(arg(c,"body")))?
+            std.sys.Stdio.eprintln("\n[via ${terminal_text(arg(c,"model"))}]")
+            if field_json(c,"context_note")!="null" { std.sys.Stdio.eprintln(terminal_text(arg(c,"context_note"))) }
+            .Ok(())
+        }
+    }
+}
+
+priv fn cli_proposal_target(mut s:Stream,o:Options) -> Result<str,str> needs { Platform } {
+    let count=0u64
+    for name in ["--compose-draft","--reply-to","--forward"] { if o.values.contains(name) { count+=1 } }
+    if o.flags.contains("--new") { count+=1 }
+    if count!=1 { return .Err("Choose one of --draft, --reply-to, --forward or --new") }
+    if o.values.contains("--compose-draft") { return .Ok(object([field("kind","stored"),field("draft_id",o.get("--compose-draft"))])) }
+    if o.values.contains("--reply-to") { return .Ok(object([field("kind","reply"),field("message_id",o.get("--reply-to")),"\"all\":${o.flags.contains("--all")}"])) }
+    let to=address_list(o.get("--to"))
+    if to.is_empty() { return .Err("Pass --to with the recipient") }
+    let list="\"to\":${std.json.encode(to)}"
+    if o.values.contains("--forward") { return .Ok(object([field("kind","forward"),field("message_id",o.get("--forward")),move list])) }
+    if !o.values.contains("--account") || !o.values.contains("--subject") { return .Err("--new needs --account, --to and --subject") }
+    .Ok(object([field("kind","new"),field("account_id",cli_owner(mut s,o)?),field("subject",o.get("--subject")),move list]))
+}
+
+priv fn proposal_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs } {
+    let fmt=first_text([o.get("--format"),if std.sys.Stdio.is_tty(1) { "table" } else { "json" }])
+    let json=fmt=="json" || fmt=="jsonl"
+    let op=o.word(1)
+    if op=="models" {
+        let raw=invoke(mut s,"GetComposeModels",[])?
+        let models=field_json(std.json.Cursor.new(raw),"models")
+        if json { return output(models) }
+        for item in optional_items(std.json.Cursor.new(models),"choices")? {
+            let choice=std.json.Cursor.new(item)
+            let place=if opt(choice,"cloud") { "cloud" } else { "this machine" }
+            let info=first_text([arg(choice,"unavailable_reason"),arg(choice,"sees")])
+            output(terminal_text("${arg(choice,"id")}  $place  $info"))?
+        }
+        return .Ok(())
+    }
+    let draft=o.get("--compose-draft")
+    if op=="apply" {
+        let id=o.word(2)
+        if draft.is_empty() || id.is_empty() || o.words.len()!=3 { return .Err("Pass a proposal id and --draft") }
+        let fields:Vec<str> = [field("proposal_id",id),field("draft_id",draft)]
+        if o.flags.contains("--dry-run") { fields.push("\"dry_run\":true") }
+        let raw=invoke(mut s,"ApplyComposeProposal",fields)?
+        if json { return output(object([field("draft_id",draft),field("text_hash",arg(std.json.Cursor.new(raw),"text_hash"))])) }
+        if o.flags.contains("--dry-run") { return output("The proposal applies to draft $draft.") }
+        return output("Updated draft $draft.")
+    }
+    let target=cli_proposal_target(mut s,o)?
+    let text=""
+    if o.values.contains("--text") {
+        let path=o.get("--text")
+        text=if path=="-" { input_utf8(FRAME_LIMIT)? } else { text_bounded(path,FRAME_LIMIT)? }
+    } else if !draft.is_empty() {
+        let stored=invoke(mut s,"GetDraft",[field("draft_id",draft)])?
+        let c=child_json(std.json.Cursor.new(stored),"draft")
+        if field_json(c,"body_html")!="null" { return .Err("Draft $draft has an HTML body; writing help works on markdown drafts") }
+        text=body_regions(arg(c,"body_markdown")).text
+    }
+    let fields:Vec<str> = ["\"draft\":$target",field("text",text)]
+    let adjust:Vec<str> = []
+    for flag in ["shorter","warmer","more-formal","proofread"] { adjust.push("\"${flag.replace("-","_")}\":${o.flags.contains("--$flag")}") }
+    fields.push("\"adjust\":${object(adjust)}")
+    for name in ["instruction","model","revise"] {
+        if o.values.contains("--$name") { fields.push(field(name,o.get("--$name"))) }
+    }
+    let action=""
+    for name in ["write","finish","polish"] {
+        if o.flags.contains("--$name") {
+            if !action.is_empty() { return .Err("Choose one writing action") }
+            action=name.clone()
+        }
+    }
+    if !action.is_empty() { fields.push(field("action",action)) }
+    if o.values.contains("--select") {
+        let value=o.get("--select")
+        let error="--select takes START..END (byte offsets), got '$value'"
+        let (a,b)=pair(value,"..")
+        let start=std.num.parse_u64(a.trim()) ?? return .Err(error.clone())
+        let end=std.num.parse_u64(b.trim()) ?? return .Err(error.clone())
+        if start>4294967295 || end>4294967295 { return .Err(error.clone()) }
+        fields.push("\"selection\":{\"start\":$start,\"end\":$end}")
+    }
+    let raw=invoke(mut s,"ComposeAssist",fields)?
+    let result=field_json(std.json.Cursor.new(raw),"proposal")
+    if json { return output(result) }
+    let c=std.json.Cursor.new(result)
+    output(terminal_text(arg(c,"text")))?
+    for gap in optional_items(c,"gaps")? { output(terminal_text("Check ${arg(std.json.Cursor.new(gap),"label")}"))? }
+    if !draft.is_empty() { output("mxr compose apply ${arg(c,"proposal_id")} --draft $draft")? }
+    .Ok(())
+}

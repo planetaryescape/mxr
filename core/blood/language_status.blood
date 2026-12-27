@@ -1,0 +1,143 @@
+namespace mxr
+
+priv fn model_label(id:str) -> str {
+    match id {
+        "gemma4:latest"=>"Gemma 4"
+        "gpt-6-luna"=>"GPT-6 Luna"
+        "gpt-5.6-terra"=>"GPT-5.6 Terra"
+        "claude-haiku-5-5"=>"Claude Haiku 5.5"
+        "claude-sonnet-5-5"=>"Claude Sonnet 5.5"
+        _=>id.clone()
+    }
+}
+
+priv fn bare_model(id:str) -> str {
+    if id.ends_with(":latest") { return id[0..id.len()-7].clone() }
+    id.clone()
+}
+
+priv fn current_model(cfg:LanguageConfig,compose:bool) -> str {
+    if compose { return first_text([cfg.compose_model.clone(),cfg.base.model.clone()]) }
+    let selected=model_for(cfg,"assistant").model
+    for id in cfg.models {
+        if bare_model(id)==bare_model(selected) { return id.clone() }
+    }
+    move selected
+}
+
+priv fn model_choice(cfg:Config,keys:ModelKeys,id:str,compose:bool) -> str needs { Platform } {
+    let service=if compose { cfg.language.base.clone() } else { model_for(cfg.language,"assistant") }
+    let routes=hosted_routes(id,service.base_url,service.context_window)
+    let cloud=!routes.is_empty() || !model_local(service.base_url)
+    let missing=!routes.is_empty()
+    for route in routes { if keys.tokens.contains(route.provider) { missing=false } }
+    let limited=cloud && !cfg.language.allow_cloud
+    let reason=if model_demo(cfg) { "The demo profile runs a built-in script, not a model." }
+        else if !service.enabled { "AI features are off. Turn them on: mxr config set llm.enabled true" }
+        else if missing { "Add an ${provider_name(routes[0].provider)} key: mxr llm key set ${routes[0].provider}" }
+        else if !compose && limited { "The assistant reads across your mailbox, so mxr keeps it on this machine until you allow this: mxr config set llm.allow_cloud_relationship_data true" }
+        else { "" }
+    let sees=if limited { "this conversation only" } else { "this conversation and your past mail" }
+    let fields:Vec<str> = [field("id",id),field("label",model_label(id)),"\"cloud\":$cloud",field("sees",sees),"\"available\":${reason.is_empty()}"]
+    if !reason.is_empty() { fields.push(field("unavailable_reason",reason)) }
+    object(fields)
+}
+
+priv fn model_choices(cfg:Config,keys:ModelKeys,compose:bool,current:str) -> str needs { Platform } {
+    let choices:Vec<str> = []
+    for id in cfg.language.models { choices.push(model_choice(cfg,keys,id,compose)) }
+    object([field("current",current),"\"choices\":${array(choices)}"])
+}
+
+priv fn change_assistant_model(mut e:Engine,c:std.json.Cursor,keys:ModelKeys) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let model=arg(c,"model").trim().clone()
+    let dry=opt(c,"dry_run")
+    if !e.cfg.language.models.contains(model) {
+        return .Err("`$model` isn't one of the assistant's models. Choose one of: ${std.text.join(e.cfg.language.models,", ")}")
+    }
+    let choice=model_choice(e.cfg,keys,model,false)
+    let reason=arg(std.json.Cursor.new(choice),"unavailable_reason")
+    if !reason.is_empty() { return .Err("${model_label(model)} can't be used yet. $reason") }
+    let previous=current_model(e.cfg.language,false)
+    let changed=previous!=model
+    if changed && !dry {
+        let cfg=e.cfg.language.clone()
+        let settings=cfg.overrides.lookup("assistant") ?? ModelOverride {}
+        settings.model=.Some(model.clone())
+        cfg.overrides.insert("assistant",move settings)
+        store_language(mut e,cfg)?
+    }
+    let after=model_choices(e.cfg,keys,false,model)
+    .Ok(payload("AssistantModelChange","change",object(["\"dry_run\":$dry","\"changed\":$changed",field("previous",previous),"\"models\":$after"])))
+}
+
+priv fn assistant_availability(cfg:Config) -> str needs { Platform } {
+    let plan=model_plan(cfg,"assistant")
+    let reason=if !plan.primary.enabled { "No AI model is set up. Choose one in Settings, or run `mxr llm config`, then try again." }
+        else if !plan.blocked.is_empty() { "The assistant reads across your mailbox, and your privacy settings keep that on this machine: ${plan.blocked}" }
+        else { "" }
+    let available=reason.is_empty()
+    let info=if available { field("model",plan.primary.model) } else { field("reason",reason) }
+    object(["\"available\":$available","\"leaves_machine\":${available && plan.cloud}",move info])
+}
+
+priv fn language_status(e:Engine,keys:ModelKeys) -> str needs { Platform,std.sys.Env } {
+    let cfg=e.cfg.language.clone()
+    let base=cfg.base.clone()
+    let routed=base.enabled && !model_demo(e.cfg) && !hosted_routes(base.model,base.base_url,base.context_window).is_empty()
+    let provider=if !base.enabled { "noop" } else if routed { "routed" } else { "openai_compatible" }
+    let model=if base.enabled { base.model.clone() } else { "noop" }
+    let url=if base.enabled && !routed { quote(base.base_url) } else { "null" }
+    let env=if routed { "" } else { base.api_key_env.clone() }
+    let has_key=if routed { !keys.tokens.is_empty() } else { !env.is_empty() && std.sys.Env.var_non_empty(env) is .Some(_) }
+    let window=if base.enabled { base.context_window } else { 0 }
+    let now=Platform.seconds()
+    let features:Vec<str> = []
+    for feature in model_features() {
+        features.push(feature_status(model_plan(e.cfg,feature),e.language,keys,now))
+    }
+    let held:Vec<str> = []
+    for job in ["relationship_summary","delivery_extraction","todo_resolution"] {
+        let count=e.language.backfill.lookup(job) ?? 0
+        held.push(object([field("job",job),"\"inputs\":$count"]))
+    }
+    let fields:Vec<str> = [
+        "\"enabled\":${base.enabled}",field("provider",provider),field("model",model),field("configured_model",base.model),
+        "\"base_url\":$url","\"api_key_env\":${optional_string(env)}","\"api_key_present\":$has_key","\"context_window\":$window",
+        "\"supports_streaming\":false","\"request_timeout_secs\":${base.request_timeout_secs}","\"allow_cloud_relationship_data\":${cfg.allow_cloud}",
+        "\"observations\":${array(e.language.observations)}","\"features\":${array(features)}","\"keys\":${array(keys.status)}",
+        "\"background_live_only\":true","\"backfill_held\":${array(held)}"
+    ]
+    if !cfg.fallback.is_empty() { fields.push(field("fallback_model",cfg.fallback)) }
+    let issue=fallback_issue(cfg)
+    if !issue.is_empty() { fields.push(field("fallback_error",issue)) }
+    if e.language.pause_until>now { fields.push(field("background_paused_until",format_date(e.language.pause_until,0))) }
+    object(fields)
+}
+
+priv fn language_request(mut e:Engine,c:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Env,std.sys.Fs } {
+    let cmd=arg(c,"cmd")
+    match cmd {
+        "SetLlmKey" | "RemoveLlmKey"=>return change_model_key(mut e,c,cmd=="SetLlmKey")
+        "GetLlmConfig"=>return .Ok(payload("LlmConfig","config",language_json(e.cfg.language)))
+        "UpdateLlmConfig"=>{
+            let updated=language_settings(e.cfg.language,child_json(c,"config"),true)?
+            store_language(mut e,updated)?
+            return .Ok(payload("LlmConfig","config",language_json(e.cfg.language)))
+        }
+        "ReloadLlmConfig"=>{
+            let cfg=load_config(e.cfg.directory)?
+            e.cfg.language=cfg.language.clone()
+            e.language.observations=[]
+            return .Ok(data("Ack",""))
+        }
+        "GetAssistantAvailability"=>return .Ok(payload("AssistantAvailability","availability",assistant_availability(e.cfg)))
+        _=>()
+    }
+    let keys=key_inventory(e.cfg)?
+    if cmd=="GetLlmStatus" { return .Ok(payload("LlmStatus","snapshot",language_status(e,keys))) }
+    if cmd=="SetAssistantModel" { return change_assistant_model(mut e,c,keys) }
+    let compose=cmd=="GetComposeModels"
+    let models=model_choices(e.cfg,keys,compose,current_model(e.cfg.language,compose))
+    .Ok(payload(if compose { "ComposeModels" } else { "AssistantModels" },"models",models))
+}

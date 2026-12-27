@@ -1,0 +1,100 @@
+namespace mxr
+
+priv fn combine_asks(facts:AskFacts,earlier:AskUnit,current:AskUnit) -> Result<bool,str> needs { Platform } {
+    if earlier.zone!=current.zone { return .Ok(false) }
+    let before=earlier.tags ?? return .Ok(false)
+    let after=current.tags ?? return .Ok(false)
+    if before.action!="reply" || before.state!="pending" || after.action!="reply" { return .Ok(false) }
+    let text=facts.zones[current.zone].text
+    if text[earlier.span.end..current.span.start].contains("\n\n") { return .Ok(false) }
+    let value=text[current.span.start..current.span.end].clone()
+    if before.actor==after.actor && after.state=="cancelled" && matching(VOTE_REPLY_WITHDRAWAL,value.trim())? { return .Ok(true) }
+    if before.act!="question" || after.act!="offer" { return .Ok(false) }
+    let question=text[earlier.span.start..earlier.span.end].clone()
+    .Ok(question.ends_with("?") && matching(RPLY_EXPERIENCE,question)? && matching(RPLY_FEEDBACK,value)?)
+}
+
+priv fn inherit_reference(facts:AskFacts,mut units:Vec<AskUnit>) {
+    let subject=facts.references.len()
+    for i in 0..facts.references.len() {
+        let r=facts.references[i]
+        if facts.zones[r.zone].kind!="subject" { continue }
+        if subject==facts.references.len() { subject=i }
+        else if facts.references[subject].kind!=r.kind || facts.references[subject].value!=r.value { return }
+    }
+    if subject==facts.references.len() { return }
+    let index=units.len()
+    for i in 0..units.len() {
+        if facts.zones[units[i].zone].kind!="authored" { continue }
+        if units[i].tags is .Some(t) && (t.action=="pay" || t.action=="fix_payment") {
+            if index!=units.len() || t.reference is .Some { return }
+            index=i
+        }
+    }
+    if index==units.len() { return }
+    let tags=units[index].tags.clone() ?? return
+    tags.reference=.Some(subject)
+    units[index].tags=.Some(move tags)
+    for j in 0..units[index].votes.len() { units[index].votes[j].tags.reference=.Some(subject) }
+}
+
+priv fn body_matches_subject(facts:AskFacts,units:Vec<AskUnit>,subject:AskTags) -> bool {
+    let count=0u64
+    let unnamed=false
+    for unit in units {
+        if facts.zones[unit.zone].kind!="authored" { continue }
+        let body=unit.tags ?? continue
+        if body.action!=subject.action { continue }
+        count+=1
+        if body.reference is .Some(b) && subject.reference is .Some(a) {
+            if facts.references[a].value==facts.references[b].value { return true }
+        } else { unnamed=true }
+    }
+    count==1 && unnamed
+}
+
+priv fn assess_requests(input:AskInput,fingerprint:str) -> Result<Asks,str> needs { Platform } {
+    let facts=ask_facts(input)?
+    let units:Vec<AskUnit> = []
+    let host=sender_host(input.sender)
+    for zone in 0..facts.zones.len() {
+        let spans=extract_zone(mut facts,zone,input.sent,host)?
+        let kind=facts.zones[zone].kind
+        if kind!="subject" && kind!="authored" && !(kind=="advertising" && input.human) { continue }
+        for span in spans {
+            let unit=assess_unit(facts,zone,span,input,false)?
+            if !units.is_empty() && combine_asks(facts,units[units.len()-1],unit)? {
+                let i=units.len()-1
+                let full=AskSpan {start:units[i].span.start,end:span.end}
+                units[i]=assess_unit(facts,zone,full,input,true)?
+            } else { units.push(move unit) }
+        }
+    }
+    inherit_reference(facts,mut units)
+    for i in 0..units.len() {
+        if facts.zones[units[i].zone].kind!="subject" { continue }
+        let subject=units[i].tags ?? continue
+        if input.pending || body_matches_subject(facts,units,subject) {
+            units[i].tags=.None
+            units[i].answer="nothing"
+        }
+    }
+    .Ok(Asks {id:input.id.clone(),account:input.account.clone(),hash:fingerprint.clone(),pending:input.pending,facts:move facts,units:move units})
+}
+
+test "subject duplicates and quoted instructions contribute no new tasks" {
+    provide { Platform } {
+        let input=AskInput {sender:"sender@example.com",subject:"Please sign the agreement",body:"Please sign the agreement by Friday.\nOn Monday someone wrote:\n> Please pay £100 by tomorrow.",sent:1768890000,role:"alone_to",human:true}
+        if assess_requests(input,"fingerprint") is .Ok(answer) {
+            let summary=ask_summary(answer)
+            assert summary.units.len()==1 && summary.units[0].unit==1 && summary.units[0].zone==1 && summary.units[0].due is .Some
+        } else { assert false }
+        let notice=AskInput {subject:"Invoice #AX245",body:"Your payment of £190 is due tomorrow.",sent:1768890000,role:"alone_to"}
+        if assess_requests(notice,"fingerprint") is .Ok(answer) {
+            let result=ask_summary(answer)
+            assert result.units.len()==2
+            assert result.units[0].answer=="not_sure" && result.units[0].tags is .None
+            assert result.units[1].answer=="asks_you" && result.units[1].reference is .Some(r) && r.value=="ax245"
+        } else { assert false }
+    }
+}

@@ -1,0 +1,81 @@
+namespace mxr
+
+priv fn issue_paragraphs(paragraphs:Vec<ReadParagraph>) -> str {
+    let out=""
+    let listing=false
+    for p in paragraphs {
+        let tag=match p.kind {
+            "list_item"=>"li"
+            "heading"=>"h2"
+            "quote"=>"blockquote"
+            _=>"p"
+        }
+        if tag=="li" && !listing { out.push("<ul>") }
+        if tag!="li" && listing { out.push("</ul>") }
+        listing=tag=="li"
+        let text=reader_entity(p.text).replace("\"","&quot;")
+        out.push("<$tag>$text</$tag>")
+    }
+    if listing { out.push("</ul>") }
+    move out
+}
+
+priv fn marginalia_response(sent:str,key:str,title:str,client:Marginalia,view:str,bytes:u64,fetch:str,dry:bool,prior:bool,created:bool) -> str {
+    let copy=if dry && !prior { "Would send to ${client.host}." } else if created { "Sent to Marginalia." } else { "Already in Marginalia." }
+    let fields:Vec<str> = [field("item_key",key),"\"dry_run\":$dry",field("host",client.host),field("title",title),field("view",view),"\"bytes\":$bytes","\"already_sent\":$prior",field("copy",copy)]
+    add_text(mut fields,"fetch_first",fetch)
+    if !sent.is_empty() { fields.push("\"marginalia\":$sent") }
+    payload("MarginaliaSend","send",object(fields))
+}
+
+priv fn marginalia_send(e:Engine,req:std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Fs,std.sys.Env } {
+    let client=current_marginalia(e.cfg)?
+    let db=e.db
+    let dry=opt(req,"dry_run")
+    let n=newsletter(db,arg(req,"item_key"))?
+    let m=n.mail
+    let key="${m.id}:${n.index}"
+    if db.one("SELECT json_object('details',json(details),'view',json_extract(article,'$.view')) FROM marginalia WHERE item=? AND host=?",[key.clone(),client.base.clone()])? is .Some(row) {
+        let old=std.json.Cursor.new(row)
+        return .Ok(marginalia_response(field_json(old,"details"),key,n.title,client,arg(old,"view"),0,"",dry,true,false))
+    }
+    let cached=db.one("SELECT article FROM reading_articles WHERE item=? AND error='' AND article!=''",[key.clone()])? ?? ""
+    let fetch=if cached.is_empty() && n.index!=0 { n.domain.clone() } else { "" }
+    if !fetch.is_empty() && !dry {
+        let get=object([field("item_key",key),"\"refresh\":false"])
+        let result=article_request(db,std.json.Cursor.new(get))?
+        cached=field_json(child_json(std.json.Cursor.new(result),"fetch"),"article")
+        if cached=="null" { return .Err("the article couldn't be fetched, so nothing was sent to Marginalia; open it in a browser instead") }
+    }
+    let title=n.title.clone()
+    let view=if cached.is_empty() && n.index==0 { "issue" } else { "article" }
+    let fields:Vec<str> = [field("externalId","mxr:$key")]
+    let html=""
+    if view=="issue" {
+        html=reading_fragment(db.mail(m.id)?.html,"",n.words)?
+        if html.is_empty() { html=issue_paragraphs(n.story.paragraphs) }
+        fields.push(field("author",source_label(m)))
+        fields.push("\"publishedAt\":${datetime_seconds(m.date)?*1000}")
+    } else if !cached.is_empty() {
+        let c=std.json.Cursor.new(cached)
+        html=arg(c,"html")
+        title=first_text([arg(c,"title"),n.title.clone()])
+        fields.push(field("url",first_text([arg(c,"final_url"),n.url.clone()])))
+        add_text(mut fields,"author",first_text([arg(c,"byline"),arg(c,"site_name")]))
+    }
+    if dry { return .Ok(marginalia_response("",key,n.title,client,view,html.len(),fetch,true,false,false)) }
+    fields.push(field("title",title))
+    fields.push(field("html",html))
+    let response=marginalia_call(client,"",object(fields))?
+    let c=std.json.Cursor.new(response)
+    let id=arg(c,"articleId")
+    let link=arg(c,"readUrl")
+    let created=c.bool_or("created",false) ?? return .Err(MARGINALIA_BAD)
+    if id.is_empty() || field_json(c,"created")=="null" { return .Err(MARGINALIA_BAD) }
+    let url=reading_http(link) ?? return .Err(MARGINALIA_BAD)
+    if "${url.origin()}/"!=client.base { return .Err("$MARGINALIA_BAD: the reading address isn't on the connected Marginalia site") }
+    let details=object([field("article_id",id),field("read_url",link),field("sent_at",format_date(Platform.seconds(),0))])
+    let info=object([field("view",view),"\"attempt\":0"])
+    db.exec("INSERT OR REPLACE INTO marginalia(item,message,host,article,details) VALUES(?,?,?,?,?)",[key.clone(),m.id.clone(),client.base.clone(),move info,details.clone()])?
+    .Ok(marginalia_response(details,key,title,client,view,html.len(),fetch,false,false,created))
+}

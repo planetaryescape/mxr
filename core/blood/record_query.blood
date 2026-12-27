@@ -1,0 +1,140 @@
+namespace mxr
+
+priv struct RecordQuery {
+    asked:str="any"
+    kinds:Vec<str> = []
+    year:i64=0
+    month:i64=0
+    terms:Vec<str> = []
+}
+
+priv fn query_record_kinds(word:str) -> Vec<str> {
+    match word {
+        "receipt" | "receipts"=>["receipt","order"]
+        "order" | "orders" | "purchase" | "purchases"=>["order","receipt"]
+        "booking" | "bookings" | "reservation" | "reservations" | "flight" | "flights" | "hotel" | "hotels" | "trip" | "trips"=>["booking","ticket"]
+        "ticket" | "tickets"=>["ticket","booking"]
+        "invoice" | "invoices"=>["invoice"]
+        "bill" | "bills"=>["invoice","statement"]
+        "statement" | "statements"=>["statement"]
+        "contract" | "contracts" | "agreement" | "lease"=>["contract"]
+        "warranty" | "warranties" | "guarantee"=>["warranty","order"]
+        "account" | "policy"=>["account"]
+        _=>[]
+    }
+}
+
+priv fn record_tokens(text:str) -> Vec<str> {
+    let words:Vec<str> = []
+    let token=""
+    for c in std.text.lower(text).chars() {
+        if std.text.is_alphanumeric(c) { std.text.push_char(mut token,c) }
+        else if !token.is_empty() { words.push(move token); token="" }
+    }
+    if !token.is_empty() { words.push(move token) }
+    move words
+}
+
+priv fn query_month(word:str) -> i64 {
+    if word.len()<3 { return 0 }
+    let months=["january","february","march","april","may","june","july","august","september","october","november","december"]
+    for i in 0..months.len() {
+        if months[i].starts_with(word) { return i.to_i64()+1 }
+    }
+    0
+}
+
+priv fn parse_record_query(text:str) -> RecordQuery {
+    let q=RecordQuery {}
+    let stop:Vec<str> = ["the","a","an","my","for","of","in","on","at","to","from","with","what","whats","what's","was","is","it","me","show","find","get","give","last","i","did","do","and","or","that","this","which","where","our","your"]
+    let line=" ${std.text.lower(text).replace("?"," ").replace(","," ").replace("\""," ").replace("'"," ")} "
+    let phrases=["booking ref","booking reference","order number","confirmation number","how much","reference","ref","number","code","confirmation","pnr","amount","total","cost","price","paid","spent","date","when","pdf","document","copy"]
+    for phrase in phrases {
+        let padded=" $phrase "
+        if !line.contains(padded) { continue }
+        if q.asked=="any" {
+            q.asked=match phrase {
+                "how much" | "amount" | "total" | "cost" | "price" | "paid" | "spent"=>"amount"
+                "date" | "when"=>"date"
+                "pdf" | "document" | "copy"=>"document"
+                _=>"reference"
+            }
+        }
+        for word in phrase.split_whitespace() {
+            for kind in query_record_kinds(word) { if !q.kinds.contains(kind) { q.kinds.push(kind.clone()) } }
+        }
+        line=line.replace(padded," ")
+    }
+    for word in line.split_whitespace() {
+        if stop.contains(word) { continue }
+        let kinds=query_record_kinds(word)
+        if !kinds.is_empty() {
+            for kind in kinds { if !q.kinds.contains(kind) { q.kinds.push(kind.clone()) } }
+            continue
+        }
+        if word.len()==4 && decimal_digits(word) {
+            let year=std.num.parse_i64(word) ?? 0
+            if year>=1990 && year<=2100 { q.year=year; continue }
+        }
+        let month=query_month(word)
+        if month!=0 { q.month=month; continue }
+        for term in record_tokens(word) { q.terms.push(term.clone()) }
+    }
+    move q
+}
+
+priv struct RankedRecord {
+    index:u64
+    score:u64
+    start:i64
+}
+
+priv fn record_rank_order(a:RankedRecord,b:RankedRecord) -> std.Ordering {
+    if a.score!=b.score { return if a.score>b.score { .Less } else { .Greater } }
+    if a.start!=b.start { return if a.start<b.start { .Less } else { .Greater } }
+    if a.index==b.index { return .Equal }
+    if a.index<b.index { .Less } else { .Greater }
+}
+
+priv fn record_term(term:str,words:Vec<str>) -> bool {
+    for w in words {
+        if w==term || (term.len()>=3 && w.starts_with(term)) { return true }
+    }
+    false
+}
+
+priv fn rank_records(all:Ledger,q:RecordQuery) -> Vec<RankedRecord> {
+    let ranked:Vec<RankedRecord> = []
+    if q.terms.is_empty() && q.kinds.is_empty() && q.year==0 && q.month==0 { return move ranked }
+    for i in 0..all.cards.len() {
+        let c=all.cards[i]
+        if !q.kinds.is_empty() && !q.kinds.contains(c.kind) { continue }
+        let start=c.dates.lookup("span_start") ?? 9223372036854775807i64
+        if q.year!=0 || q.month!=0 {
+            let date=std.time.civil_from_days(date_days(c.stamp))
+            let span=std.time.civil_from_days(date_days(c.dates.lookup("span_start") ?? c.stamp))
+            if q.year!=0 && q.year!=date.year.to_i64() && q.year!=span.year.to_i64() { continue }
+            if q.month!=0 && q.month!=date.month.to_i64() && q.month!=span.month.to_i64() { continue }
+        }
+        let group=arg(std.json.Cursor.new(all.groups.lookup(c.id) ?? "{}"),"title")
+        let reference=record_tokens(c.reference)
+        let issuer=record_tokens(c.issuer)
+        let place=record_tokens(c.place)
+        let title=record_tokens("$group ${c.title}")
+        let score=if q.kinds.is_empty() { 0u64 } else { 3u64 }
+        let hit=true
+        for term in q.terms {
+            if record_term(term,reference) { score+=10 }
+            else if record_term(term,issuer) { score+=6 }
+            else if record_term(term,place) { score+=5 }
+            else if record_term(term,title) { score+=4 }
+            else { hit=false; break }
+        }
+        if !hit { continue }
+        if q.asked=="reference" && !c.reference.is_empty() { score+=1 }
+        if q.asked=="amount" && c.amount is .Some { score+=1 }
+        ranked.push(RankedRecord {index:i,score,start})
+    }
+    ranked.sort_by(record_rank_order)
+    move ranked
+}

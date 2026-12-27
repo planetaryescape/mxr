@@ -1,0 +1,209 @@
+namespace mxr
+
+priv struct Finding {
+    code: str
+    level: str
+    text: str
+}
+
+priv fn authored_text(body: str) -> str {
+    let value=""
+    for line in body.lines() {
+        let text=line.trim()
+        if text=="--" || text=="---------- Forwarded message ----------" { break }
+        if text.starts_with(">") || text.starts_with("On ") && text.ends_with("wrote:") { continue }
+        value.push("$line\n")
+    }
+    value
+}
+
+priv fn gap_text(text: str) -> str {
+    let decoded=text.replace("&lbrack;","[").replace("&lsqb;","[").replace("&quest;","?").replace("&colon;",":")
+    let output=""
+    let start:u64=0
+    while start<decoded.len() {
+        let mark=decoded.find_from("&#",start) ?? break
+        output.push(decoded[start..mark])
+        start=mark+2
+        let hex=decoded[start..decoded.len()].starts_with("x") || decoded[start..decoded.len()].starts_with("X")
+        let first=if hex { start+1 } else { start }
+        let end=first
+        while end<decoded.len() && end-first<12 {
+            let b=decoded.byte(end)
+            if !std.text.is_ascii_digit(b) && !(hex && std.enc.hex_nibble(b) is .Some) { break }
+            end+=1
+        }
+        let digits=decoded[first..end]
+        let code=if hex { std.num.parse_u64_radix(digits,16) ?? 0 } else { std.num.parse_u64(digits) ?? 0 }
+        if code==0 || code>1114111 || (code>=55296 && code<=57343) { output.push("&#"); continue }
+        std.text.push_scalar(mut output,code.to_u32())
+        if end<decoded.len() && decoded.byte(end)==';' { end+=1 }
+        start=end
+    }
+    output.push(decoded[start..decoded.len()])
+    output
+}
+
+priv fn card_candidate(text: str) -> bool {
+    let digits: Vec<u8> = []
+    for i in 0..text.len()+1 {
+        let b=if i==text.len() { 0u8 } else { text.byte(i) }
+        if std.text.is_ascii_digit(b) { if digits.len()<20 { digits.push(b-'0') }; continue }
+        if b==' ' || b=='-' { continue }
+        if digits.len()>=12 && digits.len()<=19 {
+            let sum:u32=0
+            for j in 0..digits.len() {
+                let n=digits[digits.len()-j-1].to_u32()
+                if j%2==1 { n*=2; if n>9 { n-=9 } }
+                sum+=n
+            }
+            if sum%10==0 { return true }
+        }
+        if !digits.is_empty() { digits=[] }
+    }
+    false
+}
+
+priv fn scan_content(d: Outgoing,pending: bool,mut issues: Vec<Finding>) -> Result<(),str> needs { Platform } {
+    let body=authored_text(d.body)
+    let hay="${d.subject}\n$body"
+    let raw=d.html.clone() ?? d.body.clone()
+    if gap_text("${d.subject}\n$raw\n${html_to_text(raw)}\n${d.body}").contains("[[?:") {
+        issues.push(Finding {code:"unfilled_gap",level:"blocker",text:"Fill in the unfinished placeholders before sending."})
+    }
+    if d.html is .Some { hay.push("\n$raw\n${html_to_text(raw)}") }
+    let key=r#"(?:-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{16,}\b|\bghp_[A-Za-z0-9]{20,}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b|\bAKIA[0-9A-Z]{16}\b|(?i:\b(?:api[_-]?key|client[_-]?secret)\s*[:=]\s*['"]?[A-Za-z0-9_-]{12,}|\baws[_-]?(?:access[_-]?key(?:[_-]?id)?|secret[_-]?(?:access[_-]?)?key)\s*[:=]\s*\S+))"#
+    if matching(key,hay)? {
+        issues.push(Finding {code:"pii_secret",level:"blocker",text:"The draft appears to contain credentials."})
+    }
+    if matching(r"\b\d{3}-\d{2}-\d{4}\b",hay)? || card_candidate(hay) {
+        issues.push(Finding {code:"pii_secret",level:"warning",text:"Check the draft for sensitive personal or payment information."})
+    }
+    if !pending && d.attachments.is_empty() && d.managed.is_empty() {
+        let positive=r"(?im)\b(?:(?:see|please\s+find)\s+attach(?:ed|ment)|i(?:['’]?ve|\s+have)\s+attached|i(?:['’]?m|\s+am)\s+attaching|(?:attached|enclosed)\s+(?:is|are|please|herewith|for|to)|attachments?\s+(?:is|are|enclosed|included)|attached\.?\s*$)"
+        if matching(positive,hay)? && !matching(r"(?i)\b(?:not\s+attach(?:ed|ment)|without\s+attachment|no\s+attachment)\b",hay)? {
+            issues.push(Finding {code:"missing_attachment",level:"warning",text:"The draft mentions an attachment but no file is attached."})
+        }
+    }
+    .Ok(())
+}
+
+priv fn scan_recipients(db: Store,a: Account,d: Outgoing,req: std.json.Cursor,mut issues: Vec<Finding>) -> Result<(),str> needs { Platform } {
+    let addresses: Set<str> = Set.new()
+    for group in [d.to.clone(),d.cc.clone(),d.bcc.clone()] {
+        for address in group {
+            if !mailbox_address(address) { issues.push(Finding {code:"invalid_recipient",level:"blocker",text:"Check the recipient address."}) }
+            let _=addresses.insert(lower(address))
+        }
+    }
+    if addresses.is_empty() { issues.push(Finding {code:"no_recipients",level:"blocker",text:"Add at least one recipient."}) }
+    let ctx=std.json.Cursor.new(field_json(req,"context"))
+    if d.intent!="reply_all" && !opt(ctx,"reply_all") { return .Ok(()) }
+    let source=arg(ctx,"original_message_id")
+    if source.is_empty() { source=d.original.clone() }
+    if source.is_empty() && !d.in_reply_to.is_empty() {
+        source=db.one("SELECT id FROM correspondence WHERE account=? AND header=? LIMIT 1",[a.id.clone(),thread_key(d.in_reply_to)])? ?? ""
+    }
+    if !source.is_empty() {
+        let original=db.message(source)?
+        if original.account_id!=a.id { return .Err("Reply target belongs to another account") }
+        for group in [original.to.clone(),original.cc.clone()] {
+            for address in group {
+                if !owned_address(a,address.email) && address.email!=original.author.email && !addresses.contains(lower(address.email)) {
+                    issues.push(Finding {code:"missing_reply_all_recipient",level:"blocker",text:"Reply all is missing ${address.email}."})
+                }
+            }
+        }
+    }
+    if d.to.len()+d.cc.len()>2 {
+        let (first,_)=pair(d.body,"\n\n")
+        let names=captures(r"(?m)^\s*(?i:hi|hey|hello|dear)?\s*([A-Z][a-zA-Z'’\-]{1,30})\s*[,\-:!]",first,0)?
+        if !names.is_empty() && !matching(r"(?im)^\s*(?:hi|hey|hello|dear)?\s*(?:team|all|folks|everyone|y'?all|guys)\b",first)? {
+            for address in addresses.items_view() {
+                if address.starts_with(lower(names[1])) {
+                    issues.push(Finding {code:"reply_all",level:"warning",text:"The greeting names one recipient in a group reply."})
+                    break
+                }
+            }
+        }
+    }
+    .Ok(())
+}
+
+priv fn safety_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS safety_checks(token TEXT PRIMARY KEY,draft TEXT NOT NULL,command TEXT NOT NULL,expires INTEGER NOT NULL)",[])
+}
+
+priv fn safety_report(e: Engine,a: Account,d: Outgoing,req: std.json.Cursor,pending: bool,hash: str,check: bool,send: bool) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let findings: Vec<Finding> = []
+    scan_recipients(e.db,a,d,req,mut findings)?
+    scan_content(d,pending,mut findings)?
+    let blocked=false
+    let hard=false
+    let verdict="safe"
+    for issue in findings {
+        if issue.level=="warning" { verdict="warn" }
+        if issue.level=="blocker" {
+            blocked=true
+            if issue.code=="unfilled_gap" || issue.code=="invalid_recipient" || issue.code=="no_recipients" { hard=true }
+        }
+    }
+    let token=""
+    let now=Platform.seconds()
+    if blocked {
+        verdict="blocked"
+        if send {
+            if hard { return .Err("Fix incomplete text and recipient errors before sending") }
+            let offered=arg(req,"override_safety_token")
+            let sql="DELETE FROM safety_checks WHERE token=? AND draft=? AND command=? AND expires>? RETURNING token"
+            if e.db.one(sql,[offered.clone(),d.id.clone(),hash.clone(),"$now"])? is .None { return .Err("Draft blocked. Review the current safety report before sending.") }
+        } else if check && !hard {
+            token=new_id()?
+            e.db.exec("DELETE FROM safety_checks WHERE expires<=?",["$now"])?
+            e.db.exec("INSERT INTO safety_checks VALUES(?,?,?,?)",[token.clone(),d.id.clone(),hash.clone(),"${now+600}"])?
+        }
+    }
+    let issues: Vec<str> = []
+    for issue in findings {
+        let auth=if issue.level=="blocker" { optional_string(token) } else { "null" }
+        issues.push(object([field("code",issue.code),field("severity",issue.level),field("message",issue.text),
+            "\"citations\":[]","\"detail\":null","\"override_token\":$auth"]))
+    }
+    .Ok(object(["\"allowed\":${!blocked}",field("verdict",verdict),"\"issues\":${array(issues)}",field("checked_at",format_date(now,0))]))
+}
+
+
+priv fn preview_draft(e: Engine,a: Account,d: Outgoing,req: std.json.Cursor,token: SendIdentity,hash: str,bytes: u64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let context=arg(req,"cmd")
+    let pending: Vec<Resource> = []
+    if field_json(req,"pending_attachments")!="null" {
+        pending=std.json.decode<Vec<Resource>>(field_json(req,"pending_attachments")) ?? return .Err("Invalid pending attachments")
+        let ids: Set<str> = Set.new()
+        for m in d.managed { let _=ids.insert(m.id.clone()) }
+        for m in pending {
+            valid_resource(m)?
+            if m.draft_id!=d.id || m.account_id!=d.account_id || !ids.insert(m.id.clone()) { return .Err("Pending attachment conflicts with its owner or another resource") }
+        }
+    }
+    let save_needed=true
+    if context=="PreviewDraft" && e.db.one("SELECT id FROM drafts WHERE id=?",[d.id.clone()])? is .Some {
+        let saved=draft_from_store(e.db,d.id)?
+        if saved.revision!=d.revision || saved.account_id!=d.account_id { return .Err("Draft revision changed") }
+        save_needed=!pending.is_empty() || send_command(saved)?!=hash
+    } else if context=="SendStoredDraft" { save_needed=false }
+    let check=context=="CheckDraftSafety" || opt(req,"check")
+    let report=safety_report(e,a,d,req,!pending.is_empty(),hash,check,false)?
+    if check { return .Ok(payload("DraftSafetyReportResponse","report",report)) }
+    let sender=sender_for(a,d.sender,"")?
+    let recipients=delivery_list(d)?
+    .Ok(object([field("kind","DraftPreview"),"\"requires_save\":$save_needed","\"draft\":${draft_json(d)}",
+        "\"from\":${std.json.encode(sender)}","\"workspace\":${e.workspace}","\"send_identity\":${std.json.encode(token)}",
+        "\"pending_attachments\":${std.json.encode(pending)}","\"report\":$report","\"recipients\":${std.json.encode(recipients)}",
+        "\"bytes\":$bytes","\"dry_run\":true"]))
+}
+
+test "payment warnings require a valid check digit" {
+    assert card_candidate("test 4242 4242 4242 4242 ok")
+    assert !card_candidate("test 4242 4242 4242 4243 ok")
+    assert gap_text("&#x5b;&#91;&quest;&#58; date]]")=="[[?: date]]"
+}

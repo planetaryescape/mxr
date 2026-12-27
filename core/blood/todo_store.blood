@@ -1,0 +1,107 @@
+namespace mxr
+
+priv fn todo_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS todos(id TEXT PRIMARY KEY,account TEXT NOT NULL,thread TEXT,source TEXT,dedup TEXT NOT NULL,state TEXT NOT NULL,data TEXT NOT NULL,changed INTEGER NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS thread_todos ON todos(account,thread,state)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS source_todos ON todos(account,dedup)",[])?
+    promise_schema(db)?
+    resolution_schema(db)?
+    link_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS todo_corrections(id TEXT PRIMARY KEY,todo TEXT NOT NULL REFERENCES todos(id) ON DELETE CASCADE,reason TEXT NOT NULL,prior TEXT NOT NULL,expected TEXT NOT NULL,created INTEGER NOT NULL,undone INTEGER)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS todo_runs(account TEXT PRIMARY KEY,version TEXT NOT NULL,scanned INTEGER NOT NULL,reached TEXT,seen INTEGER)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS todo_pending(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS pending_todo_account ON todo_pending(account)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS project_ask AFTER INSERT ON ask_entries BEGIN INSERT INTO todo_pending VALUES(new.message,new.account) ON CONFLICT DO NOTHING; END",[])?
+    db.exec("INSERT OR IGNORE INTO todo_pending SELECT message,account FROM ask_entries WHERE NOT EXISTS(SELECT 1 FROM todo_runs r WHERE r.account=ask_entries.account AND r.version=?)",[ASK_POLICY])
+}
+
+priv fn save_todo(db:Store,t:Todo) -> Result<(),str> needs { Platform } {
+    if t.id.is_empty() || t.account_id.is_empty() { return .Err("Missing todo identity") }
+    let data=std.json.encode(t)
+    db.exec("INSERT INTO todos(id,account,thread,source,dedup,state,data,changed) VALUES(?1,?2,nullif(?3,''),nullif(?4,''),?5,?6,?7,?8) ON CONFLICT(id) DO UPDATE SET thread=excluded.thread,source=excluded.source,dedup=excluded.dedup,state=excluded.state,data=excluded.data,changed=excluded.changed",
+        [t.id.clone(),t.account_id.clone(),t.thread_id.clone(),t.source_message_id.clone(),t.dedup.clone(),t.state.clone(),move data,"${datetime_seconds(t.updated_at)?}"])
+}
+
+priv fn new_todo_id() -> Result<str,str> needs { std.sys.Clock,std.sys.Random } {
+    .Ok("todo_${new_id()?.replace("-","")}")
+}
+
+priv fn project_todo(db:Store,mut t:Todo) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if t.kind=="other" && t.due_at.is_empty() && db.scalar("SELECT count(*) FROM assessments WHERE message=? AND (home!='messages' OR json_extract(entry,'$.who')!='person')",[t.source_message_id.clone()])?>0 { return .Ok(()) }
+    let previous=db.one("SELECT data FROM todos WHERE account=? AND dedup=?",[t.account_id.clone(),t.dedup.clone()])?
+    let alert=t.kind=="payment_failed" && todo_evidence(t,"alert_notice")=="payment_failed"
+    if previous is .Some(raw) {
+        let old=decode_todo(raw)?
+        if old.user_touched || old.origin=="user" || alert && old.state!="open" { return .Ok(()) }
+        if old.source_message_id!=t.source_message_id && !later_revision(db,t,old)? && db.scalar("SELECT EXISTS(SELECT 1 FROM messages WHERE id=? AND rowid>(SELECT rowid FROM messages WHERE id=?))",[old.source_message_id.clone(),t.source_message_id.clone()])?>0 { return .Ok(()) }
+        t.id=old.id.clone()
+        t.created_at=old.created_at.clone()
+        t.scheduled_for=old.scheduled_for.clone()
+        t.surfaced_at=old.surfaced_at.clone()
+        t.catchup=old.catchup.clone()
+        if old.state!="expired" || t.state!="open" {
+            t.state=old.state.clone()
+            t.expired_at=old.expired_at.clone()
+            t.expired_at_birth=old.expired_at_birth
+        }
+        t.done_at=old.done_at.clone()
+        t.dismissed_at=old.dismissed_at.clone()
+    } else {
+        if alert { return .Ok(()) }
+        t.id=new_todo_id()?
+    }
+    save_todo(db,t)
+}
+
+priv fn project_message(e:Engine,id:str,first:bool,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let m=e.db.message(id)?
+    if m.flags&48!=0 { return .Ok(()) }
+    let raw=e.db.one("SELECT assessment FROM ask_entries WHERE message=?",[id.clone()])? ?? return .Ok(())
+    let asks=std.json.decode<Asks>(raw) ?? return .Err("Invalid stored task assessment")
+    let keys:Vec<str> = []
+    for i in 0..asks.units.len() {
+        let task=detected_todo(e.cfg,asks,i,m,first,now)? ?? continue
+        keys.push(task.dedup.clone())
+        project_todo(e.db,mut task)?
+        link_detected_promise(e.db,task)?
+    }
+    e.db.exec("DELETE FROM todos WHERE source=? AND dedup LIKE 'asks|%' AND state='open' AND json_extract(data,'$.user_touched')=0 AND dedup NOT IN (SELECT value FROM json_each(?))",[id.clone(),std.json.encode(keys)])
+}
+
+priv fn todo_scan(mut e:Engine,account:str,first:bool,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let db=e.db.clone()
+    let rows=db.query("SELECT p.message FROM todo_pending p JOIN messages m ON m.id=p.message WHERE p.account=? ORDER BY m.date DESC,m.id DESC",[account.clone()])?
+    for id in rows { project_message(e,id,first,now)? }
+    if !rows.is_empty() { scan_resolutions(mut e,account)? }
+    db.exec("DELETE FROM todo_pending WHERE account=?",[account.clone()])?
+    if first && !rows.is_empty() {
+        db.exec("INSERT OR REPLACE INTO todo_runs(account,version,scanned,reached) SELECT ?1,?2,count(*),min(date) FROM messages WHERE account=?1",[account.clone(),ASK_POLICY])?
+    }
+    if !rows.is_empty() {
+        let sql="UPDATE todos SET state='expired',data=json_set(data,'$.state','expired','$.catchup','overflow','$.expired_at',?1,'$.updated_at',?1,'$.expired_at_birth',json('true')),changed=?2 WHERE id IN (SELECT id FROM todos WHERE state='open' AND json_extract(data,'$.catchup')='pending' ORDER BY json_extract(data,'$.act_by_at')='',json_extract(data,'$.act_by_at'),json_extract(data,'$.source_date') DESC,id LIMIT -1 OFFSET 25)"
+        db.exec(sql,[format_date(now,0),"$now"])?
+    }
+    .Ok(())
+}
+
+priv fn expire_todos(db:Store,account:str,now:i64) -> Result<(),str> needs { Platform } {
+    let sql="UPDATE todos SET state='expired',changed=?2,data=json_set(data,'$.state','expired','$.expired_at',?1,'$.updated_at',?1) WHERE state='open' AND (?3='' OR account=?3) AND json_extract(data,'$.catchup')!='pending' AND json_extract(data,'$.user_touched')=0 AND json_extract(data,'$.origin')!='user' AND json_extract(data,'$.scheduled_for')='' AND json_extract(data,'$.kind') NOT IN ('bill','payment_failed','promise') AND json_extract(data,'$.relevant_until')!='' AND json_extract(data,'$.relevant_until')<?1"
+    db.exec(sql,[format_date(now,0),"$now",account.clone()])
+}
+
+priv fn ensure_todos(mut e:Engine,account:str) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    ensure_asks(mut e,account)?
+    let now=Platform.seconds()
+    if e.cfg.todos {
+        let accounts=e.cfg.accounts.clone()
+        for a in accounts {
+            if !account.is_empty() && account!=a.id { continue }
+            if e.db.scalar("SELECT EXISTS(SELECT 1 FROM todo_pending WHERE account=?)",[a.id.clone()])?==0 { continue }
+            let first=e.db.scalar("SELECT count(*) FROM todo_runs WHERE account=? AND version=?",[a.id.clone(),ASK_POLICY])?==0
+            e.db.exec("BEGIN IMMEDIATE",[])?
+            let result=todo_scan(mut e,a.id,first,now)
+            e.db.finish(result)?
+        }
+    }
+    expire_todos(e.db,account,now)
+}

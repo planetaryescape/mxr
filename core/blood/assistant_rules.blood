@@ -1,0 +1,24 @@
+namespace mxr
+
+priv fn assistant_rule(name:str) -> str {
+    match name {
+        "category_assignment_apply" | "category_undo" | "update_draft" => "Always"
+        "copy_draft_to_provider" | "delete_draft" | "draft_attachment_begin" | "draft_attachment_chunk"
+        | "draft_attachment_finalize" | "got_it" | "mode_row_seen" | "move" | "reading_highlight" | "reading_item"
+        | "reading_marginalia" | "recovery_activate" | "recovery_prepare_draft" | "resolve_draft_conflict"
+        | "retry_draft_sync" | "sync_draft_to_provider" | "todo_correct" | "todo_microsoft" | "todo_resolve"
+        | "todo_set_state" | "todo_undo_correction" => "Confirm"
+        "archive_submit" | "mutate" | "send_draft" => "ConfirmPreviewedBy"
+        "category_create" | "category_rename" | "reading_later" | "recover_send_outcome" => "DryRun"
+        "category_delete" | "category_rule" | "sorting_rule" => "PreviewToken"
+        "archive_outcome" | "archive_preview" | "arrivals" | "arrivals_list" | "attachment_chunk" | "attachment_metadata"
+        | "categories" | "category_assignment_preview" | "category_why" | "classify_report" | "corrections"
+        | "draft_assist" | "draft_preview" | "get_draft" | "get_draft_sync_status" | "list_drafts" | "list_messages"
+        | "list_place" | "list_scheduled_sends" | "messages" | "mutation_preview" | "person" | "prepare_reply"
+        | "read_message" | "read_thread" | "reading_edition" | "reading_highlights" | "records" | "records_ask"
+        | "records_export_preview" | "records_subscriptions" | "recovery_status" | "rule_form" | "rules" | "save_draft"
+        | "search" | "send_outcome" | "status" | "sweep_preview" | "sync" | "thread_context" | "thread_gists"
+        | "thread_previews" | "todo_get" | "todo_list" | "updates_digest" | "updates_let_go_preview" | "why" | "workspace" => "Read"
+        _ => "Unknown"
+    }
+}

@@ -1,0 +1,74 @@
+namespace mxr
+
+priv fn mode_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS hints(id TEXT PRIMARY KEY,seen TEXT NOT NULL)",[])?
+    screener_schema(db)?
+    desk_schema(db)?
+    ask_schema(db)?
+    todo_schema(db)?
+    arrival_schema(db)?
+    reading_schema(db)?
+    db.exec("CREATE TABLE IF NOT EXISTS mode_views(account TEXT NOT NULL,mode TEXT NOT NULL,viewed TEXT NOT NULL,PRIMARY KEY(account,mode))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mode_seen(account TEXT NOT NULL,mode TEXT NOT NULL,id TEXT NOT NULL,revision TEXT NOT NULL,seen INTEGER NOT NULL,PRIMARY KEY(account,mode,id))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mode_done(account TEXT NOT NULL,thread TEXT NOT NULL,mode TEXT NOT NULL,through INTEGER NOT NULL,ids TEXT NOT NULL,changed INTEGER NOT NULL,PRIMARY KEY(account,thread,mode))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mode_priors(mutation TEXT NOT NULL REFERENCES undo(id) ON DELETE CASCADE,account TEXT NOT NULL,thread TEXT NOT NULL,mode TEXT NOT NULL,prior TEXT,expected TEXT NOT NULL,PRIMARY KEY(mutation,account,thread,mode))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS todo_priors(mutation TEXT NOT NULL REFERENCES undo(id) ON DELETE CASCADE,id TEXT NOT NULL,prior TEXT NOT NULL,changed INTEGER NOT NULL,expected TEXT NOT NULL,PRIMARY KEY(mutation,id))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS source_dismissals(account TEXT NOT NULL,source TEXT NOT NULL,last INTEGER NOT NULL,PRIMARY KEY(account,source))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS message_pins(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,pinned INTEGER NOT NULL)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS filed_mail(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,at INTEGER NOT NULL,released INTEGER)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS source_settings(account TEXT NOT NULL,source TEXT NOT NULL,setting TEXT NOT NULL DEFAULT 'every_digest',streak INTEGER NOT NULL DEFAULT 0,suggested INTEGER,PRIMARY KEY(account,source))",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS update_facts(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,account TEXT NOT NULL,ts INTEGER NOT NULL,source TEXT NOT NULL,template TEXT NOT NULL,fact TEXT NOT NULL)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS source_history ON update_facts(account,source,ts DESC,message DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS template_history ON update_facts(account,source,template,ts DESC,message DESC)",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS sender_history ON mail_catalog(lower(sender),ts DESC,id DESC)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS changed_update AFTER UPDATE OF digest ON messages WHEN old.digest!=new.digest BEGIN DELETE FROM update_facts WHERE message=new.id; END",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS importance_checks(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,retry INTEGER NOT NULL)",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS reset_importance AFTER UPDATE OF mail ON messages WHEN old.mail!=new.mail BEGIN DELETE FROM importance_checks WHERE message=new.id; END",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS mail_importance(message TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,breakthrough INTEGER NOT NULL,detail TEXT NOT NULL,dismissed INTEGER)",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS visible_mail AS SELECT m.*,r.rowid AS seq,EXISTS(SELECT 1 FROM message_labels ml WHERE ml.message=m.id AND label='INBOX') AS inbox,EXISTS(SELECT 1 FROM message_pins WHERE message=m.id) AS pinned,EXISTS(SELECT 1 FROM timers WHERE kind='snooze' AND target=m.id) AS snoozed,EXISTS(SELECT 1 FROM delivery_messages dm JOIN deliveries d ON d.id=dm.delivery WHERE dm.message=m.id AND d.dismissed=0) AS parcel,coalesce(ar.received,m.ts) AS received,f.at AS filed,f.released AS released,coalesce(imp.breakthrough AND imp.dismissed IS NULL,0) AS breakthrough FROM mode_mail m JOIN messages r ON r.id=m.id LEFT JOIN arrivals ar USING(id) LEFT JOIN filed_mail f ON f.message=m.id LEFT JOIN mail_importance imp ON imp.message=m.id WHERE (m.flags & 48)=0 AND NOT EXISTS (SELECT 1 FROM message_labels t WHERE t.message=m.id AND t.label IN ('TRASH','SPAM'))",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS released_messages(id TEXT PRIMARY KEY)",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS mode_candidates AS SELECT m.*,m.home AS mode,m.reason AS why FROM visible_mail m WHERE m.outbound=0 AND m.draft=0 AND (m.inbox OR m.filed IS NOT NULL) AND m.snoozed=0 AND m.released IS NULL AND m.id NOT IN released_messages UNION ALL SELECT m.*,m.also AS mode,json_extract(m.entry,'$.also.reason') AS why FROM visible_mail m WHERE m.also IS NOT NULL AND m.outbound=0 AND m.draft=0 AND (m.inbox OR m.filed IS NOT NULL) AND m.snoozed=0 AND m.released IS NULL AND m.id NOT IN released_messages",[])?
+    db.exec("CREATE TEMP VIEW IF NOT EXISTS open_modes AS WITH live AS (SELECT DISTINCT m.account,m.thread,m.mode FROM mode_candidates m LEFT JOIN mode_done d USING(account,thread,mode) WHERE d.through IS NULL OR m.ts>d.through OR (m.ts=d.through AND m.id NOT IN (SELECT value FROM json_each(d.ids)))) SELECT m.* FROM mode_candidates m JOIN live USING(account,thread,mode)",[])
+}
+
+priv fn mark_seen_row(db:Store,req:std.json.Cursor,account:str) -> Result<str,str> needs { Platform } {
+    let mode=arg(req,"mode")
+    let id=arg(req,"row_id")
+    let revision=arg(req,"revision")
+    if mode!="updates" && mode!="todo" { return .Err("Only Todos and Notices have row seen state") }
+    if id.is_empty() || id.len()>512 || revision.len()!=64 || !matching("^[0-9A-Fa-f]+$",revision)? { return .Err("Use the row id and seen_revision returned by the daemon") }
+    if account.is_empty() { return .Err("No enabled account for this row") }
+    if !opt(req,"dry_run") {
+        db.exec("INSERT OR REPLACE INTO mode_seen(account,mode,id,revision,seen) VALUES(?,?,?,?,?)",[account.clone(),move mode,move id,move revision,"${Platform.seconds()}"])?
+    }
+    .Ok(data("Ack",""))
+}
+
+priv fn row_unread(db:Store,account:str,mode:str,id:str,revision:str) -> Result<bool,str> needs { Platform } {
+    .Ok(db.scalar("SELECT count(*) FROM mode_seen WHERE account=? AND mode=? AND id=? AND revision=?",[account.clone(),mode.clone(),id.clone(),revision.clone()])?==0)
+}
+
+priv fn count_words(n:u64,one:str,many:str) -> str {
+    if n==1 { "1 $one" } else { "$n $many" }
+}
+
+priv fn refresh_released(e:Engine,account:str) -> Result<(),str> needs { Platform } {
+    let now=Platform.seconds()
+    let cut=digest_cut(e.cfg.cuts,now,now)?
+    let released:Vec<str> = []
+    for raw in e.db.query("SELECT data FROM deliveries WHERE (?1='' OR account=?1)",[account.clone()])? {
+        let row=decode_shipment(raw)?
+        if row.dismissed!=0 || parcel_line(e,row,now,cut.previous)? is .None { released.push(row.id.clone()) }
+    }
+    let past:Vec<str> = []
+    for id in e.db.query("SELECT message FROM invites WHERE (?1='' OR account=?1) AND starts<?2",[account.clone(),"$now"])? {
+        let mail=e.db.mail(id)?
+        if mail.calendar is .Some(invite) {
+            let end=invite.end_utc ?? invite.start_utc ?? continue
+            if invite.all_day && invite.zone.is_empty() { end=local_candidate("",date_days(end)*86400)?.at }
+            if end<now { past.push(id.clone()) }
+        }
+    }
+    e.db.exec("DELETE FROM released_messages",[])?
+    e.db.exec("INSERT OR IGNORE INTO released_messages SELECT message FROM delivery_messages WHERE delivery IN (SELECT value FROM json_each(?)) UNION SELECT value FROM json_each(?)",[std.json.encode(released),std.json.encode(past)])
+}

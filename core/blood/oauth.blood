@@ -1,0 +1,194 @@
+namespace mxr
+
+pub struct OAuthClient {
+    provider:str=""
+    id:str=""
+    secret:str=""
+    scope:str=""
+    token_url:str=""
+    device_url:str=""
+    auth_url:str=""
+    api_url:str=""
+    token_dir:str=""
+    file:str=""
+}
+
+@derive(std.Json)
+priv struct Grant {
+    access_token:str
+    refresh_token:str
+    expires:i64
+}
+
+priv fn url_component(s:str) -> str {
+    let result=""
+    std.url.encode_component(mut result,s)
+    move result
+}
+
+priv fn form(fields:Vec<(str,str)>) -> str {
+    let parts:Vec<str> = []
+    for (k,v) in fields {
+        let result=""
+        std.url.encode_form(mut result,v)
+        parts.push("${url_component(k)}=$result")
+    }
+    std.text.join(parts,"&")
+}
+
+priv fn nonce() -> Result<str,str> needs { std.sys.Random } {
+    let random=std.sys.Random.bytes(32) ?? return .Err("No secure random source")
+    .Ok(std.enc.hex_str(random.view_of()))
+}
+
+priv fn pkce(verifier:str) -> Result<str,str> needs { Platform } {
+    let output=std.bytes.Bytes.zeroed(32)
+    if Platform.digest(256,verifier,mut output.slice_mut(0,32))!=0 { return .Err("Could not create a code challenge") }
+    .Ok(std.enc.base64_str(output.view_of(),.UrlNoPad))
+}
+
+priv fn oauth_settings(cfg: Config,a:Account,entries:Vec<toml.Value>) -> Result<OAuthClient,str> needs { std.sys.Env,Platform } {
+    let provider=a.sync.kind.clone()
+    if provider!="gmail" && provider!="outlook_personal" && provider!="outlook_work" { return .Ok(OAuthClient {}) }
+    let client=OAuthClient { provider:provider.clone(),id:a.sync.client_id.clone() }
+    let origin=std.sys.Env.var_non_empty("MXR_OAUTH_TEST_ORIGIN") ?? ""
+    if !origin.is_empty() {
+        let url=http_target(origin)?
+        if !localhost(url.host) || !url.path.is_empty() && url.path!="/" || url.query is .Some { return .Err("Test authorization requires a loopback origin") }
+        if client.id.is_empty() { return .Err("Use a test client ID with the loopback service") }
+    }
+    if provider=="gmail" {
+        if client.id.is_empty() && a.sync.client_source=="bundled" {
+            client.id=std.sys.Env.var_non_empty("GMAIL_CLIENT_ID") ?? ""
+            client.secret=std.sys.Env.var_non_empty("GMAIL_CLIENT_SECRET") ?? ""
+        } else {
+            let service=credential_service(cfg.instance,"mxr/gmail/client_secret")
+            for row in entries {
+                if row.get_str("service")==.Some(service.clone()) && row.get_str("account")==.Some(client.id.clone()) {
+                    client.secret=row.get_str("secret") ?? ""
+                    break
+                }
+            }
+        }
+        client.scope="https://www.googleapis.com/auth/gmail.modify"
+        client.auth_url="https://accounts.google.com/o/oauth2/v2/auth"
+        client.token_url="https://oauth2.googleapis.com/token"
+        client.device_url="https://oauth2.googleapis.com/device/code"
+        client.api_url="https://gmail.googleapis.com/gmail/v1/users/me"
+    } else {
+        if client.id.is_empty() { client.id=std.sys.Env.var_non_empty("OUTLOOK_CLIENT_ID") ?? "" }
+        let tenant=if provider=="outlook_personal" { "consumers" } else { "organizations" }
+        let base="https://login.microsoftonline.com/$tenant/oauth2/v2.0"
+        client.scope="https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access"
+        client.device_url="$base/devicecode"
+        client.token_url="$base/token"
+    }
+    if !origin.is_empty() {
+        client.token_url="$origin/token"
+        client.device_url="$origin/devicecode"
+        client.auth_url="$origin/authorize"
+        client.api_url="$origin/gmail/v1/users/me"
+    }
+    let data=std.sys.Env.var_non_empty("MXR_DATA_DIR") ?? cfg.directory.clone()
+    client.token_dir=std.sys.Env.var_non_empty("MXR_TOKEN_DIR") ?? std.path.join(data,"tokens")
+    let id=sha256("${cfg.instance}\n$provider\n${client.id}\n${a.id}\n${a.sync.token_ref}\n$origin")?
+    client.file=std.path.join(client.token_dir,"blood-$id.json")
+    .Ok(move client)
+}
+
+priv fn require_client(c:OAuthClient) -> Result<(),str> {
+    if c.provider.is_empty() { return .Err("This account does not use OAuth") }
+    if c.id.is_empty() || !header_safe(c.id) { return .Err("Provide the provider's application client ID") }
+    if c.provider=="gmail" && c.secret.is_empty() { return .Err("Provide the Gmail application client secret") }
+    .Ok(())
+}
+
+priv fn oauth_form(url:str,fields:Vec<(str,str)>) -> Result<str,str> needs { Platform } {
+    let http=Http {url:url.clone(),method:"POST",media_type:"application/x-www-form-urlencoded",limit:1048576,timeout_ms:30000}
+    let response=http.exchange(form(fields))?
+    let raw=std.text.from_utf8_slice(response.bytes.view_of()) ?? return .Err("Invalid authorization response")
+    let c=std.json.Cursor.new(raw)
+    if (c.kind() ?? return .Err("Invalid authorization response"))!=.Object { return .Err("Malformed authorization response") }
+    if response.status!=200 && arg(c,"error").is_empty() { return .Err("Authorization request failed (${response.status})") }
+    .Ok(move raw)
+}
+
+priv fn read_grant(c:OAuthClient) -> Result<Grant,str> needs { std.sys.Fs } {
+    let raw=profile_file(c.file)?
+    if raw.is_empty() { return .Ok(Grant {access_token:"",refresh_token:"",expires:0}) }
+    let token=std.json.decode<Grant>(raw) ?? return .Err("Unreadable authorization data. Reauthorize this account.")
+    .Ok(move token)
+}
+
+priv fn exchange_grant(c:OAuthClient,fields:Vec<(str,str)>,previous:Grant) -> Result<Grant,str> needs { Platform,std.sys.Fs } {
+    let params=fields.clone()
+    params.push(("client_id",c.id.clone()))
+    if !c.secret.is_empty() { params.push(("client_secret",c.secret.clone())) }
+    let raw=oauth_form(c.token_url,params)?
+    let response=std.json.Cursor.new(raw)
+    match arg(response,"error") {
+        "" => ()
+        "authorization_pending" => return .Err("authorization_pending")
+        "slow_down" => return .Err("slow_down")
+        "access_denied" | "authorization_declined" => return .Err("Account authorization was declined")
+        "expired_token" | "code_expired" => return .Err("Authorization expired. Sign in again.")
+        "invalid_grant" => return .Err("This authorization has expired or was revoked. Sign in again.")
+        _ => return .Err("Provider rejected the authorization request")
+    }
+    let access=arg(response,"access_token")
+    let refresh=arg(response,"refresh_token")
+    if refresh.is_empty() { refresh=previous.refresh_token.clone() }
+    let ttl=numeric(response,"expires_in",3600)
+    if !header_safe(access) || access.is_empty() || !header_safe(refresh) || ttl==0 || ttl>315360000 { return .Err("Invalid access token response") }
+    let token=Grant {access_token:move access,refresh_token:move refresh,expires:Platform.seconds()+ttl.to_i64()}
+    std.sys.Fs.make_dir_all(c.token_dir) ?? return .Err("Cannot create the token directory")
+    let before=profile_file(c.file)?
+    write_profile(c.file,before,std.json.encode(token))?
+    .Ok(move token)
+}
+
+priv fn oauth_access(c:OAuthClient) -> Result<str,str> needs { Platform,std.sys.Fs } {
+    require_client(c)?
+    let grant=read_grant(c)?
+    if !grant.access_token.is_empty() && grant.expires>Platform.seconds()+300 { return .Ok(grant.access_token.clone()) }
+    if grant.refresh_token.is_empty() {
+        if !grant.access_token.is_empty() && grant.expires>Platform.seconds() { return .Ok(grant.access_token.clone()) }
+        return .Err("Sign in to this account before syncing mail")
+    }
+    let fields:Vec<(str,str)> = [("grant_type","refresh_token"),("refresh_token",grant.refresh_token.clone())]
+    if c.provider!="gmail" { fields.push(("scope",c.scope.clone())) }
+    .Ok(exchange_grant(c,fields,grant)?.access_token)
+}
+
+priv fn live_account(a: Account) -> Result<Account,str> needs { Platform,std.sys.Fs } {
+    if a.oauth.provider.is_empty() { return .Ok(a.clone()) }
+    let access=oauth_access(a.oauth)?
+    let live=a.clone()
+    if a.oauth.provider=="gmail" {
+        live.sync.bearer=access.clone()
+        live.sync.url=a.oauth.api_url.clone()
+        if a.send.kind=="gmail" { live.send=live.sync.clone() }
+    } else {
+        live.sync=Endpoint {kind:"imap",host:"outlook.office365.com",port:993,tls:"implicit",username:a.email.clone(),auth:true,bearer:access.clone()}
+        if a.send.kind==a.oauth.provider {
+            let host=if a.oauth.provider=="outlook_personal" { "smtp-mail.outlook.com" } else { "smtp.office365.com" }
+            live.send=Endpoint {kind:"smtp",host:move host,port:587,tls:"starttls",username:a.email.clone(),auth:true,bearer:move access}
+        }
+    }
+    .Ok(move live)
+}
+
+priv fn xoauth2(ep:Endpoint) -> Result<str,str> {
+    if ep.tls=="none" || !mailbox_address(ep.username) || !header_safe(ep.bearer) || ep.bearer.is_empty() || ep.bearer.contains("\u{1}") { return .Err("Missing OAuth credentials or TLS") }
+    .Ok(std.enc.base64_str("user=${ep.username}\u{1}auth=Bearer ${ep.bearer}\u{1}\u{1}",.Standard))
+}
+
+test "OAuth challenges are URL safe and XOAUTH2 requires TLS" {
+    provide {Platform} {
+        assert pkce("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") is .Ok(s) && s=="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    }
+    let ep=Endpoint {kind:"imap",username:"reader@example.test",bearer:"example",tls:"none"}
+    assert xoauth2(ep) is .Err
+    ep.tls="implicit"
+    assert xoauth2(ep) is .Ok
+}

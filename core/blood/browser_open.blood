@@ -1,0 +1,92 @@
+namespace mxr
+
+priv fn readable_description(body:std.json.Cursor) -> Result<str,str> {
+    let sections:Vec<str> = []
+    let meta=child_json(body,"metadata")
+    if field_json(meta,"calendar")!="null" {
+        sections.push("Calendar invite")
+        let calendar=child_json(meta,"calendar")
+        for key in ["summary","method"] {
+            let value=arg(calendar,key)
+            if !value.is_empty() { sections.push("${capitalise(key)}: $value") }
+        }
+    }
+    let files:Vec<str> = []
+    let encrypted=false
+    let signed=false
+    for item in optional_items(body,"attachments")? {
+        let part=std.json.Cursor.new(item)
+        let name=first_text([arg(part,"filename"),"(unnamed attachment)"])
+        let kind=arg(part,"mime_type")
+        let file=lower(name)
+        match lower(kind) {
+            "application/pkcs7-mime" | "application/x-pkcs7-mime" | "application/pgp-encrypted" => encrypted=true
+            "application/pkcs7-signature" | "application/x-pkcs7-signature" | "application/pgp-signature" => signed=true
+            _ => ()
+        }
+        if file.ends_with(".p7m") || file.ends_with(".pgp") || file.ends_with(".gpg") { encrypted=true }
+        if file.ends_with(".p7s") || file.ends_with(".asc") { signed=true }
+        files.push("- $name ($kind, ${numeric(part,"size_bytes",0)} bytes)")
+    }
+    if encrypted { sections.push("Encrypted message body. mxr cannot decrypt this message yet.") }
+    else if signed { sections.push("Signed message without a readable text body.") }
+    else if !files.is_empty() { sections.push("Attachment-only message. No text/plain or text/html body was provided.") }
+    else if sections.is_empty() { sections.push("No readable body content was available for this message.") }
+    if !files.is_empty() { sections.push("Attachments:\n${std.text.join(files,"\n")}") }
+    .Ok(std.text.join(sections,"\n\n"))
+}
+
+priv fn mail_document(body:std.json.Cursor) -> Result<str,str> {
+    let html=arg(body,"text_html")
+    let head=r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:; base-uri 'none'; form-action 'none'"><title>mxr message</title>"#
+    if !html.is_empty() {
+        let frame=html_escape(html)
+        return .Ok("$head<style>body{margin:0}iframe{border:0;width:100%;height:100vh}</style></head><body><iframe title=\"Message\" sandbox=\"\" referrerpolicy=\"no-referrer\" srcdoc=\"$frame\"></iframe></body></html>")
+    }
+    let text=arg(body,"text_plain")
+    if text.is_empty() { text=readable_description(body)? }
+    .Ok("$head<style>body{margin:2rem;font:16px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#fafafa;color:#111}pre{white-space:pre-wrap;word-break:break-word}</style></head><body><pre>${html_escape(text)}</pre></body></html>")
+}
+
+priv fn clean_documents(directory:str,keep:Vec<str>) needs { Platform,std.sys.Fs } {
+    let cutoff=Platform.seconds()-604800
+    let items=std.sys.Fs.list(directory) ?? return
+    for entry in items {
+        if !entry.name.ends_with(".html") { continue }
+        let id=entry.name[0..entry.name.len()-5].clone()
+        let _=std.Uuid.parse(id) ?? continue
+        if keep.contains(id) { continue }
+        let path=std.path.join(directory,entry.name)
+        let stat=std.sys.Fs.stat(path) ?? continue
+        if stat.kind is .File && stat.modified.ns/1000000000<cutoff { let _=try std.sys.Fs.remove(path) }
+    }
+}
+
+priv fn open_mail_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Process } {
+    if o.flags.contains("--first") && o.values.contains("--limit") { return .Err("Choose --first or --limit") }
+    if !o.values.contains("--search") && (o.flags.contains("--first") || o.values.contains("--limit")) { return .Err("Use --first and --limit with --search") }
+    let selected=select_cli(mut s,o,1,true)?
+    if o.flags.contains("--dry-run") { return show_cli_selection(selected,"open",true,"{}",cli_output_format(o)) }
+    if selected.ids.len()>1 && !o.flags.contains("--yes") { return .Err("${selected.ids.len()} messages matched. Pass --yes to open them in your browser.") }
+    let root=std.path.join(profile_paths(false)?.data,"browser")
+    std.sys.Fs.make_dir_all(root) ?? return .Err("Could not create the browser cache directory")
+    let program=if std.os.target() is .MacOs { "open" } else { "xdg-open" }
+    for id in selected.ids {
+        let content=invoke(mut s,"GetBody",[field("message_id",id)])?
+        let document=mail_document(child_json(std.json.Cursor.new(content),"body"))?
+        let path=std.path.join(root,"$id.html")
+        std.sys.Fs.write_atomic(path,document) ?? return .Err("Could not write the message for the browser")
+        let command=std.sys.argv_command([program.clone(),path.clone()])
+        let result=std.sys.Process.run_status(command) ?? return .Err("Cannot open the message in the browser")
+        if !(result.status is .Code {code:0u8}) { return .Err("The browser could not open the message") }
+        output("Opened in browser: ${terminal_text(path)}")?
+    }
+    clean_documents(root,selected.ids)
+    .Ok(())
+}
+
+test "a browser document keeps untrusted HTML inside its sandbox" {
+    let raw=object([field("text_html","</iframe><script>parent.alert(1)</script><img src=\"https://example.org\">")])
+    let doc=mail_document(std.json.Cursor.new(raw))
+    assert doc is .Ok(html) && html.contains("sandbox=\"\"") && !html.contains("<script>") && !html.contains("<img ") && html.contains("default-src 'none'")
+}

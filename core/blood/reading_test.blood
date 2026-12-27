@@ -1,0 +1,70 @@
+namespace mxr
+
+priv fn newsletter_fixture(name:str,subject:str,source:str) -> Result<Story,str> needs { std.sys.Fs,Platform } {
+    let html=read_text("core/reading/tests/fixtures/$name.html")?
+    build_story(read_html_walk(html)?,reading_headline(subject,source)?,subject)
+}
+
+test "essay hides the newsletter footer and keeps the full article" {
+    provide { std.sys.Host,Platform } {
+        let result=newsletter_fixture("substack_essay","Why sync engines need tombstones","Platform Notes")
+        assert result is .Ok
+        if result is .Ok(story) {
+            assert story.shape=="single"
+            assert story.words>=250 && story.words<=330
+            assert story.title=="Why sync engines need tombstones"
+            assert story.standfirst.starts_with("Every sync engine I have built")
+            assert story.links.is_empty() && story.teaser is .None
+            for p in story.paragraphs { assert !contains_any(p.text,["fix is older than you think","Restack","Unsubscribe","548 Market Street"]) }
+        }
+    }
+}
+
+test "roundup preserves six headlines and the first link description" {
+    provide { std.sys.Host,Platform } {
+        let result=newsletter_fixture("substack_links_digest","Links I liked, week 41","Weekly Links")
+        assert result is .Ok
+        if result is .Ok(story) {
+            assert story.shape=="digest"
+            assert story.links.len()==6
+            let titles=["Local-first mail is having a moment","SQLite 3.51 release notes","Terminal workflows that stuck","Why sync engines need tombstones","The quiet death of the three-pane layout","A sourdough schedule for people with jobs"]
+            for i in 0..6u64 { assert story.links[i].title==titles[i] }
+            assert story.links[0].tracked && story.links[0].domain=="substack.com"
+            assert story.links[0].blurb=="Why three new mail clients all keep your mailbox on your own disk, and what that buys you offline."
+            assert story.standfirst.starts_with("A short one this week")
+        }
+    }
+}
+
+test "teaser inherits the headline and exposes its target" {
+    provide { std.sys.Host,Platform } {
+        let result=newsletter_fixture("teaser","New post: Shipping a sync engine in 2026","Platform Weekly")
+        assert result is .Ok
+        if result is .Ok(story) {
+            assert story.shape=="teaser"
+            assert story.teaser is .Some
+            if story.teaser is .Some(link) {
+                assert link.title==story.title
+                assert link.url=="https://blog.platformweekly.example.com/2026/10/shipping-a-sync-engine"
+                assert link.domain=="blog.platformweekly.example.com"
+            }
+            assert story.standfirst.starts_with("We rebuilt replication")
+        }
+    }
+}
+
+test "a short announcement remains a notice" {
+    provide { std.sys.Host,Platform } {
+        let result=newsletter_fixture("notice","Starting in one hour","Example Events")
+        assert result is .Ok
+        if result is .Ok(story) { assert story.shape=="notice" && story.words<20 && story.links.is_empty() }
+    }
+}
+
+test "reader preserves UTF-8 after a short opening tag" {
+    provide { Platform } {
+        let result=reading_fragment("<p>© 2026</p><p>郵件</p><p>𐐀</p>","",1)
+        assert result is .Ok
+        if result is .Ok(html) { assert html.contains("<p>© 2026</p><p>郵件</p>") }
+    }
+}

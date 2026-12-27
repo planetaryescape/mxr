@@ -1,0 +1,146 @@
+namespace mxr
+
+priv fn archive_output(op:ArchiveOperation,fmt:str,capped:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    let id=op.identity.operation_id
+    if fmt=="json" || fmt=="jsonl" {
+        let raw=std.json.encode(op)
+        return output(if capped { set_json(raw,"capped","true")? } else { raw.clone() })
+    }
+    if capped { std.sys.Stdio.eprintln("Only the newest 1,000 messages are selected. Pass --all to act on every match, or narrow the search.") }
+    if fmt=="ids" { return output(id) }
+    let state=if op.running { "running" } else if op.accepted { "accepted" } else { "reviewed, awaiting submission" }
+    output("Archive operation $id ($state)")?
+    for item in op.items {
+        let label=""
+        for part in item.state.split("_") { label.push(capitalise(part)) }
+        output("${item.message_id} $label ${terminal_text(item.reason.clone() ?? "")}")?
+    }
+    output("Recover: mxr archive-operation $id")?
+    if op.undo_available { output("Undo with: mxr undo ${op.mutation_id}")? }
+    if !op.accepted { output("Submit reviewed selection: mxr archive-operation $id --submit")? }
+    .Ok(())
+}
+
+priv fn archive_recovery_failure(op:ArchiveOperation,error:str) -> str {
+    object(["\"identity\":${std.json.encode(op.identity)}",field("state","response_unavailable"),field("error",error),
+        field("retry_guidance","Query the retained identity. Never create a new identity for an uncertain effect.")])
+}
+
+priv fn archive_cli_submit(mut s:Stream,retained:ArchiveOperation,fmt:str,wait:bool,capped:bool) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Clock } {
+    let id=retained.identity.operation_id
+    let result=archive_submit(mut s,retained,wait)
+    if result is .Err(reason) {
+        if fmt=="json" || fmt=="jsonl" { output(archive_recovery_failure(retained,reason))? }
+        return .Err("Archive response lost or refused: $reason. Recover with mxr archive-operation $id. Do not create another operation.")
+    }
+    let op=result?
+    archive_output(op,fmt,capped)?
+    if wait {
+        for item in op.items { if item.state=="completed" { return .Ok(()) } }
+        return .Err("Archive has no confirmed completion. Recover the same identity with mxr archive-operation $id.")
+    }
+    .Ok(())
+}
+
+priv fn recover_archive_cli(mut s:Stream,o:Options,root:str,fmt:str) -> Result<(),str> needs { Platform,std.sys.Fs,std.sys.Stdio,std.sys.Clock } {
+    let id=o.word(1)
+    if o.words.len()>2 { return .Err("Specify one archive operation id") }
+    if o.flags.contains("--submit") {
+        if id.is_empty() || o.flags.contains("--dry-run") { return .Err("Archive submission requires one explicit retained operation ID") }
+        return archive_cli_submit(mut s,archive_record(root,id)?,fmt,true,false)
+    }
+    let retained:Vec<ArchiveOperation> = []
+    if !id.is_empty() { retained.push(archive_record(root,id)?) }
+    else { retained=archive_records(root)? }
+    let results:Vec<str> = []
+    let errors=0u64
+    for op in retained {
+        let response=archive_rpc(mut s,"GetArchiveOperation",op.identity,[],"")
+        if response is .Err(message) {
+            errors+=1
+            if fmt=="json" { results.push(archive_recovery_failure(op,message)) }
+            if fmt=="jsonl" { output(archive_recovery_failure(op,message))? }
+        } else {
+            let current=response?
+            if fmt=="json" { results.push(std.json.encode(current)) }
+            else { archive_output(current,fmt,false)? }
+        }
+    }
+    if fmt=="json" { output(if id.is_empty() { array(results) } else { results[0].clone() })? }
+    if errors!=0 { return .Err("Failed to query $errors retained archive operation(s). Retry each original identity.") }
+    .Ok(())
+}
+
+priv fn archive_selection(mut s:Stream,o:Options) -> Result<(Vec<str>,bool,bool),str> needs { Platform } {
+    let ids=more_words(o,1)
+    let query=o.get("--search")
+    if !ids.is_empty() && o.values.contains("--search") { return .Err("Choose a search or explicit message IDs") }
+    let one=ids.len()==1 && ids[0].contains("@")
+    if one { query="from:\"${ids[0].replace("\"","\\\"")}\""; ids=[] }
+    let account=cli_account_id(mut s,o.get("--account"))?
+    let capped=false
+    if !query.trim().is_empty() {
+        let limit=if one { 1u64 } else { 1000u64 }
+        let fields:Vec<str> = [field("query",query),"\"limit\":$limit","\"offset\":0",field("mode","lexical"),field("sort","DateDesc"),"\"explain\":false","\"limit_from_config\":false"]
+        add_text(mut fields,"account_id",account)
+        let raw=invoke(mut s,"Search",fields)?
+        let c=std.json.Cursor.new(raw)
+        for row in optional_items(c,"results")? { ids.push(arg(std.json.Cursor.new(row),"message_id")) }
+        capped=!one && opt(c,"has_more")
+    } else if !account.is_empty() && !ids.is_empty() {
+        let raw=invoke(mut s,"ListEnvelopesByIds",["\"message_ids\":${std.json.encode(ids)}"])?
+        for row in optional_items(std.json.Cursor.new(raw),"envelopes")? {
+            if arg(std.json.Cursor.new(row),"account_id")!=account { return .Err("Message is outside the selected account") }
+        }
+    }
+    if ids.is_empty() { return .Err("No messages to archive") }
+    .Ok((move ids,capped,!query.is_empty()))
+}
+
+priv fn archive_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Fs,std.sys.Env,std.sys.Random,std.sys.Clock } {
+    let fmt=o.get("--format")
+    if o.flags.contains("--all") && o.word(0)=="archive" { return bulk_archive_cli(mut s,o) }
+    if fmt=="csv" { return .Err("Archive receipts support table, json, jsonl and ids") }
+    let root=archive_directory()?
+    if o.word(0)=="archive-operation" { return recover_archive_cli(mut s,o,root,fmt) }
+    let (ids,capped,search)=archive_selection(mut s,o)?
+    let actual=invoke(mut s,"GetArchiveWorkspace",[])?
+    let workspace=std.json.decode<Owner>(field_json(std.json.Cursor.new(actual),"workspace")) ?? return .Err("Missing archive workspace")
+    let identity=ArchiveId {operation_id:new_id()?,caller_id:archive_caller(root)?,workspace}
+    let preview=archive_rpc(mut s,"PreviewArchive",identity,ids,"")?
+    archive_retain(root,preview)?
+    if o.flags.contains("--dry-run") { return archive_output(preview,fmt,capped) }
+    if !o.flags.contains("--yes") && (search || preview.items.len()>1) {
+        if capped { std.sys.Stdio.eprintln("Only the newest 1,000 matches are selected.") }
+        if !confirm_cli("Archive ${preview.items.len()} messages? [y/N] ")? { return .Err("Cancelled") }
+    }
+    archive_cli_submit(mut s,archive_record(root,identity.operation_id)?,fmt,!o.flags.contains("--async"),capped)
+}
+
+priv fn bulk_archive_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Stdio } {
+    let q=o.get("--search")
+    if q.trim().is_empty() || o.words.len()!=1 { return .Err("--all requires a search and no message IDs") }
+    let selection:Vec<str> = [field("kind","search"),field("query",q)]
+    add_text(mut selection,"account_id",cli_account_id(mut s,o.get("--account"))?)
+    let kind=if o.word(0)=="archive" { "Archive" } else { "ReadAndArchive" }
+    let args:Vec<str> = ["\"selection\":${object(selection)}","\"mutation\":{\"mutation\":\"$kind\",\"message_ids\":[]}"]
+    let raw=invoke(mut s,"PreviewSelection",args)?
+    let preview=field_json(std.json.Cursor.new(raw),"preview")
+    let c=std.json.Cursor.new(preview)
+    let count=numeric(c,"count",0)
+    if o.flags.contains("--dry-run") || count==0 {
+        if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output(preview) }
+        return output("Would archive $count messages across ${numeric(c,"threads",0)} threads")
+    }
+    if !o.flags.contains("--yes") && !confirm_cli("Archive all $count matches? [y/N] ")? { return .Err("Cancelled") }
+    let id=new_id()?
+    args.push(field("job_id",id))
+    args.push(field("preview_token",arg(c,"preview_token")))
+    let outcome=invoke(mut s,"StartSelectionJob",args)
+    if outcome is .Err(reason) { return .Err("$reason. Check mxr jobs get $id before retrying.") }
+    let job=field_json(std.json.Cursor.new(outcome?),"job")
+    if !o.flags.contains("--async") { job=cli_job(mut s,job)? }
+    output(job)?
+    if arg(std.json.Cursor.new(job),"status")=="failed" { return .Err("Archive job $id failed") }
+    .Ok(())
+}

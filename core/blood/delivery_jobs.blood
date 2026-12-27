@@ -1,0 +1,108 @@
+namespace mxr
+
+priv struct DeliveryJob {
+    mail:Envelope
+    signal:DeliverySignal
+    block:str
+    received:i64
+}
+
+priv fn detect_parcel(e:Engine,id:str) -> Result<Option<DeliveryJob>,str> needs { Platform,std.sys.Fs,std.sys.Process,std.sys.Random } {
+    let m=e.db.message(id)?
+    if m.flags&56!=0 { return .Ok(.None) }
+    let index=match e.cfg.index(m.account_id) { .Ok(i)=>i, .Err(_)=>return .Ok(.None) }
+    if owned_address(e.cfg.accounts[index],m.author.email) { return .Ok(.None) }
+    let input=shipment_input(m,e.db.mail(id)?,e.data_dir)?
+    input.received=Platform.date(m.date)
+    let signal=detect_delivery(e.parcels,input)?
+    if signal.decision=="reject" || suppressed_shipment(e.db,m,input,signal)? { return .Ok(.None) }
+    .Ok(.Some(DeliveryJob { mail:move m,signal:move signal,block:shipment_block(input),received:input.received }))
+}
+
+priv fn schedule_parcel(mut e:Engine,id:str,plan:ModelPlan,explicit:bool,mut totals:DeliverySummary) -> Result<bool,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Env,std.sys.Fs,std.sys.Process } {
+    totals.scanned+=1
+    let job=detect_parcel(e,id)? ?? return .Ok(false)
+    if needs_enrichment(job.signal) {
+        if totals.dry_run {
+            if e.cfg.language.base.enabled { totals.model_calls+=1 }
+            if job.signal.decision=="shortlist" { totals.shortlisted+=1 }
+        } else if plan.primary.enabled && plan.blocked.is_empty() {
+            if explicit {
+                match complete(mut e,plan,shipment_prompt(job.block)) {
+                    .Ok(answer)=>{
+                        totals.model_calls+=1
+                        enriched_delivery(mut job.signal,answer.text,job.block,job.received,e.cfg.hours)?
+                    }
+                    .Err(reason)=>{ if !reason.starts_with("background LLM calls paused") { totals.model_calls+=1 } }
+                }
+            } else if e.db.one("SELECT id FROM live_arrivals WHERE id=?",[id.clone()])? is .Some {
+                e.delivery_after=0
+                return .Ok(true)
+            } else if job.signal.decision=="shortlist" { backfill_hold(mut e,"delivery_extraction",id) }
+        }
+    }
+    if job.signal.decision=="create" { save_shipment(e.db,job.mail,job.signal,mut totals)? }
+    .Ok(false)
+}
+
+priv fn scan_messages(mut e:Engine,ids:Vec<str>,mut totals:DeliverySummary,explicit:bool) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process,std.sys.Env } {
+    let plan=model_plan(e.cfg,"delivery_extraction")
+    for id in ids {
+        let queue=schedule_parcel(mut e,id,plan,explicit,mut totals)?
+        if !totals.dry_run {
+            let pending=if queue { 2u64 } else { 0u64 }
+            e.db.exec("UPDATE delivery_scan SET pending=$pending WHERE message=?",[id.clone()])?
+        }
+    }
+    .Ok(())
+}
+
+priv fn write_parcel(db:Store,id:str,job:DeliveryJob) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    if job.signal.decision=="create" {
+        let counts=DeliverySummary {}
+        save_shipment(db,job.mail,job.signal,mut counts)?
+    }
+    db.exec("UPDATE delivery_scan SET pending=0 WHERE message=? AND pending=2",[id.clone()])
+}
+
+priv fn finish_parcel(mut e:Engine,id:str,job:DeliveryJob) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(write_parcel(e.db,id,job))?
+    if job.signal.decision=="create" { publish(mut e.journal,"ModesChanged",field("account_id",job.mail.account_id)) }
+    .Ok(())
+}
+
+priv fn dispatch_parcel(mut e:Engine,work:std.sync.Channel<ModelTask>) -> Result<(),str> needs { Platform,std.sys.Env,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process } {
+    if !e.delivery_active.is_empty() || !e.cfg.deliveries || e.delivery_after>Platform.seconds() { return .Ok(()) }
+    e.delivery_after=Platform.seconds()+5
+    let id=e.db.one("SELECT message FROM delivery_scan WHERE pending=2 ORDER BY stamp,rowid LIMIT 1",[])? ?? return .Ok(())
+    if e.parcels.stages.names.is_empty() { e.parcels=parcel_books() }
+    let .Some(job)=detect_parcel(e,id)? else {
+        e.db.exec("UPDATE delivery_scan SET pending=0 WHERE message=?",[id.clone()])?
+        e.delivery_after=0
+        return .Ok(())
+    }
+    let plan=model_plan(e.cfg,"delivery_extraction")
+    if !plan.primary.enabled || !plan.blocked.is_empty() || !needs_enrichment(job.signal) {
+        finish_parcel(mut e,id,job)?
+        e.delivery_after=0
+        return .Ok(())
+    }
+    let task=model_task(e,"delivery",id,sha256(job.block)?,plan,shipment_prompt(job.block))?
+    if std.sync.Channel.try_send(work,move task) is .Ok { e.delivery_active=id.clone() }
+    .Ok(())
+}
+
+priv fn accept_parcel(mut e:Engine,reply:ModelReply) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Fs,std.sys.Process } {
+    e.delivery_active=""
+    e.delivery_after=0
+    let id=reply.id.clone()
+    let plan=model_plan(e.cfg,"delivery_extraction")
+    if !plan.primary.enabled || !plan.blocked.is_empty() { return .Ok(()) }
+    observe_worker(mut e,reply)
+    if e.db.one("SELECT message FROM delivery_scan WHERE message=? AND pending=2",[id.clone()])? is .None { return .Ok(()) }
+    let job=detect_parcel(e,id)? ?? return e.db.exec("UPDATE delivery_scan SET pending=0 WHERE message=?",[id.clone()])
+    if sha256(job.block)?!=reply.hash { return .Ok(()) }
+    if reply.answer is .Ok(answer) { enriched_delivery(mut job.signal,answer.text,job.block,job.received,e.cfg.hours)? }
+    finish_parcel(mut e,id,job)
+}

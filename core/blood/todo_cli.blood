@@ -1,0 +1,250 @@
+namespace mxr
+
+priv fn more_words(o:Options,from:u64) -> Vec<str> {
+    let rest:Vec<str> = []
+    if from<o.words.len() { for i in from..o.words.len() { rest.push(o.words[i].clone()) } }
+    move rest
+}
+
+priv fn cli_task_edits(o:Options,start:u64) -> Result<str,str> {
+    let edits:Vec<str> = []
+    for raw in more_words(o,start) {
+        if !raw.contains("=") { return .Err("Write edits as field=value, like due=\"fri 9 oct\" or amount=£142.00.") }
+        let (key,value)=pair(raw,"=")
+        edits.push(object([field("field",key.trim()),field("value",value.trim())]))
+    }
+    .Ok(array(edits))
+}
+
+priv fn cli_catchup(o:Options,mut fields:Vec<str>) -> Result<str,str> {
+    let choice=""
+    let ids:Vec<str> = []
+    for key in ["--keep","--let-go","--undecide","--let-go-all"] {
+        if !o.flags.contains(key) && !o.values.contains(key) { continue }
+        if !choice.is_empty() { return .Err("Choose one catch-up decision") }
+        choice=key[2..key.len()].clone().replace("-","_")
+        if o.values.contains(key) {
+            for part in o.get(key).split(",") { ids.push(part.clone()) }
+        }
+    }
+    if choice.is_empty() { return .Ok("GetTodoCatchup") }
+    let decision:Vec<str> = [field("decision",choice)]
+    if choice!="let_go_all" { decision.push("\"todo_ids\":${std.json.encode(ids)}") }
+    fields.push("\"decision\":${object(decision)}")
+    .Ok("SetTodoCatchup")
+}
+
+priv fn cli_task_action(o:Options,mut fields:Vec<str>) -> Result<str,str> {
+    let op=o.word(1)
+    let id=o.word(2)
+    if o.values.contains("--account") { fields.push(field("account_id",o.get("--account"))) }
+    fields.push("\"dry_run\":${o.flags.contains("--dry-run")}")
+    if op=="" || op=="list" {
+        if o.flags.contains("--expired") && o.values.contains("--state") { return .Err("Choose --expired or --state") }
+        let state=if o.flags.contains("--expired") { "expired" } else { o.get("--state") }
+        if state.is_empty() { fields.push("\"mark_seen\":true"); return .Ok("GetTodoRunway") }
+        fields.push(field("state",state))
+        fields.push("\"limit\":${option_number(o,"--limit",200,4294967295)?}")
+        return .Ok("ListTodos")
+    }
+    if op=="microsoft" || op=="ms-todo" { return microsoft_cli_action(o,mut fields) }
+    if op=="catchup" { return cli_catchup(o,mut fields) }
+    if op=="add" {
+        if o.get("--from").is_empty() || o.get("--title").is_empty() { return .Err("Use todo add --from MESSAGE_ID --title TITLE") }
+        fields.push(field("message_id",o.get("--from")))
+        fields.push(field("title",o.get("--title")))
+        if o.values.contains("--kind") { fields.push(field("kind",o.get("--kind"))) }
+        if o.values.contains("--due") { fields.push(field("due",o.get("--due"))) }
+        return .Ok("CreateTodo")
+    }
+    if id.is_empty() { return .Err("Give a to-do id.") }
+    if op=="done" || op=="undo" || op=="dismiss" {
+        fields.push(field("action",op))
+        fields.push("\"todo_ids\":${std.json.encode(more_words(o,2))}")
+        return .Ok("SetTodoState")
+    }
+    fields.push(field("todo_id",id))
+    match op {
+        "why"=>.Ok("GetTodo")
+        "payment-details"=>.Ok("GetTodoPaymentDetails")
+        "snooze"=>{
+            let when=std.text.join(more_words(o,3)," ")
+            if when.is_empty()!=o.flags.contains("--clear") { return .Err("Choose a time or --clear") }
+            if !when.is_empty() { fields.push(field("when",when)) }
+            .Ok("ScheduleTodo")
+        }
+        "edit"=>{ fields.push("\"edits\":${cli_task_edits(o,3)?}"); .Ok("UpdateTodo") }
+        "correct"=>{
+            fields.push(field("reason",o.word(3).replace("-","_")))
+            fields.push("\"edits\":${cli_task_edits(o,4)?}")
+            .Ok("CorrectTodo")
+        }
+        "undo-correction"=>{ fields.push(field("correction_id",o.word(3))); .Ok("UndoTodoCorrection") }
+        "resolve"=>{
+            fields.push(field("suggestion_id",o.word(3)))
+            fields.push(field("action",first_text([o.word(4),"preview"])))
+            .Ok("ResolveTodoSuggestion")
+        }
+        _=>.Err("Unknown to-do command: $op")
+    }
+}
+
+priv fn task_row(row:std.json.Cursor,indent:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let id=arg(row,"id")
+    if id.starts_with("todo_") { id=id[5..id.len()].clone() }
+    let columns:Vec<str> = [first_chars(id,8),arg(row,"title")]
+    let who=first_text([arg(row,"person_label"),arg(row,"counterparty")])
+    if !who.is_empty() { columns.push(move who) }
+    let amount=arg(std.json.Cursor.new(field_json(row,"amount")),"display")
+    if !amount.is_empty() { columns.push(move amount) }
+    let label=arg(row,"when_label")
+    for raw in json_items(field_json(row,"fields"))? {
+        if !opt(std.json.Cursor.new(raw),"checked") { label.push(" (date unchecked)"); break }
+    }
+    columns.push(move label)
+    output("$indent  ${clean(std.text.join(columns,"  "))}")?
+    let action=std.json.Cursor.new(field_json(row,"action"))
+    let verb=arg(action,"label")
+    if !verb.is_empty() {
+        let domain=arg(action,"domain")
+        let hint=if domain.is_empty() { "" } else { " (link goes to ${clean(domain)})" }
+        output("$indent            [${clean(verb)}]$hint")?
+    }
+    let done=arg(std.json.Cursor.new(field_json(row,"looks_done")),"reason")
+    if !done.is_empty() { output("$indent            Looks done: ${clean(done)}.")? }
+    .Ok(())
+}
+
+priv fn task_group(rows:str,label:str,ids:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    let items=json_items(rows)?
+    if items.is_empty() { return .Ok(()) }
+    if !ids && !label.is_empty() { output(clean(label))? }
+    for raw in items {
+        let item=std.json.Cursor.new(raw)
+        if ids { output(arg(item,"id"))? } else { task_row(item,"")? }
+    }
+    .Ok(())
+}
+
+priv fn task_runway_text(row:std.json.Cursor,ids:bool) -> Result<(),str> needs { std.sys.Stdio } {
+    if !ids {
+        output("Todos: ${clean(arg(row,"header"))}")?
+        let scan=std.json.Cursor.new(field_json(row,"first_run"))
+        if !opt(scan,"complete") { output("Sorting your mail, newest first: ${numeric(scan,"scanned",0)} messages so far.")? }
+        output("")?
+        output(clean(first_text([arg(row,"empty_state"),arg(row,"headline")])))?
+    }
+    task_group(field_json(row,"now"),"NOW",ids)?
+    let weeks=json_items(field_json(row,"coming_up"))?
+    if !ids && !weeks.is_empty() { output("\nCOMING UP")? }
+    for raw in weeks {
+        let week=std.json.Cursor.new(raw)
+        task_group(field_json(week,"todos"),arg(week,"label"),ids)?
+    }
+    if ids { return .Ok(()) }
+    task_group(field_json(row,"later"),"LATER",false)?
+    task_group(field_json(row,"whenever"),"WHENEVER",false)?
+    task_group(field_json(row,"done_this_week"),"DONE THIS WEEK",false)?
+    let pending=numeric(row,"catchup_count",0)
+    if pending>0 { output("${count_words(pending,"thing","things")} to review with mxr todo catchup.")? }
+    .Ok(())
+}
+
+priv fn task_change_text(row:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    output(clean(arg(row,"summary")))?
+    let changed=field_json(row,"changed")
+    task_group(changed,"",false)?
+    let skipped:Vec<str> = []
+    for id in strings(row,"unchanged") { skipped.push(first_chars(id.replace("todo_",""),8)) }
+    if !skipped.is_empty() { output("Left as they were (not in a state this applies to): ${std.text.join(skipped,", ")}")? }
+    if opt(row,"dry_run") && changed!="[]" { output("Run it again without --dry-run to do it.")? }
+    .Ok(())
+}
+
+priv fn task_why(row:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    task_row(row,"")?
+    output(clean(arg(row,"why")))?
+    for item in json_items(field_json(row,"fields"))? {
+        let f=std.json.Cursor.new(item)
+        let name=arg(f,"field")
+        if name.starts_with("asks_") { continue }
+        output(clean("  $name  ${arg(f,"evidence")} (${arg(f,"source_label")})"))?
+    }
+    if !arg(row,"next").is_empty() { output(clean(arg(row,"next")))? }
+    .Ok(())
+}
+
+
+priv fn todo_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let fields:Vec<str> = []
+    let cmd=cli_task_action(o,mut fields)?
+    let raw=invoke(mut s,cmd,fields)?
+    let result=std.json.Cursor.new(raw)
+    if cmd.contains("Microsoft") { return microsoft_display(cmd,result,o.get("--format")) }
+    let key=match cmd {
+        "GetTodoRunway"=>"runway"
+        "ListTodos"=>"todos"
+        "GetTodo"=>"todo"
+        "GetTodoCatchup"=>"catchup"
+        "GetTodoPaymentDetails"=>"details"
+        _=>"change"
+    }
+    let data=field_json(result,key)
+    let format=o.get("--format")
+    let ids=format=="ids"
+    let json=format=="json" || format=="jsonl"
+    if key=="todos" {
+        if json { return print_rows(data,format) }
+        if !ids && data=="[]" { return output("No to-dos in that state.") }
+        return task_group(data,"",ids)
+    }
+    if json { return output(data) }
+    let row=std.json.Cursor.new(data)
+    match key {
+        "runway"=>task_runway_text(row,ids)
+        "change"=>task_change_text(row)
+        "todo"=>task_why(row)
+        "catchup"=>{
+            output(clean(arg(row,"title")))?
+            output(clean(arg(row,"why")))?
+            task_group(field_json(row,"todos"),"",false)?
+            if !arg(row,"already_over_line").is_empty() { output(clean(arg(row,"already_over_line")))? }
+            .Ok(())
+        }
+        "details"=>task_payment_text(row)
+        _=>.Err("Unknown to-do response")
+    }
+}
+
+
+priv fn task_payment_text(row:std.json.Cursor) -> Result<(),str> needs { std.sys.Stdio } {
+    let id=arg(row,"todo_id")
+    if id.starts_with("todo_") { id=id[5..id.len()].clone() }
+    output("Payment details  (todo ${first_chars(id,8)})")?
+    let sender=arg(row,"sender")
+    if !sender.is_empty() { output("From: ${terminal_text(sender)}")? }
+    output("\nNOTICE: ${terminal_text(arg(row,"confirmation_notice"))}\n")?
+    let warnings=strings(row,"warnings")
+    for warning in warnings { output("WARNING: ${terminal_text(warning)}")? }
+    if !warnings.is_empty() { output("")? }
+    let fields=json_items(field_json(row,"fields"))?
+    if fields.is_empty() { output("No payment details extracted.")? }
+    for item in fields {
+        let f=std.json.Cursor.new(item)
+        let label=terminal_text(arg(f,"label"))
+        while label.char_count()<18 { label.push(" ") }
+        let check=if opt(f,"verified") { "" } else { "  [confirm]" }
+        output("  $label ${terminal_text(arg(f,"value"))}$check")?
+        output("    Source: ${terminal_text(arg(f,"source_label"))}")?
+        output("    Quote:  \"${terminal_text(arg(f,"quote"))}\"")?
+    }
+    let sources=field_json(row,"sources_checked")
+    if sources!="null" && sources!="[]" {
+        output("\nSources checked:")?
+        for item in json_items(sources)? {
+            let source=std.json.Cursor.new(item)
+            output("  - ${terminal_text(arg(source,"label"))} (${terminal_text(arg(source,"status"))})")?
+        }
+    }
+    .Ok(())
+}

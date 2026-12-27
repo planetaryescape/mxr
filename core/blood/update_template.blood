@@ -1,0 +1,126 @@
+namespace mxr
+
+priv fn substitute(pattern:str,text:str,replacement:str) -> Result<str,str> needs { Platform } {
+    let at=0u64
+    let out=""
+    for (start,end) in match_ranges(pattern,text,text.len())? {
+        out.push(text[at..start])
+        out.push(replacement)
+        at=end
+    }
+    out.push(text[at..text.len()])
+    .Ok(move out)
+}
+
+priv fn stripped_subject(subject:str) -> Result<str,str> needs { Platform } {
+    let at=0u64
+    while at<subject.len() {
+        let rest=subject[at..subject.len()].clone()
+        let (_,end)=find_range(r"(?i)^\s*(?:(?:re|fwd?|aw|sv|notification|alert|reminder)\s*:\s*|\[[^\]]{1,60}\]\s*)+",rest,0)? ?? break
+        at+=end
+    }
+    .Ok(subject[at..subject.len()].clone())
+}
+
+priv fn fact_subject(text:str,name:str) -> str {
+    let words=name.split_whitespace()
+    let brand=if words.is_empty() { "" } else { std.text.lower(words[0]) }
+    let s=text.clone()
+    if !brand.is_empty() {
+        let folded=std.text.lower(s)
+        if folded.len()==s.len() {
+            for sep in [":"," -"] {
+                let prefix="$brand$sep"
+                if folded.starts_with(prefix) && s.is_char_boundary(prefix.len()) {
+                    s=s[prefix.len()..s.len()].clone()
+                    break
+                }
+            }
+            for sep in [" - "," | "," · "," — "] {
+                let suffix="$sep$brand"
+                if s.len()>suffix.len() && folded.ends_with(suffix) && s.is_char_boundary(s.len()-suffix.len()) {
+                    s=s[0..s.len()-suffix.len()].clone()
+                    break
+                }
+            }
+        }
+    }
+    std.text.join(s.split_whitespace()," ")
+}
+
+priv fn update_template(stripped:str) -> Result<str,str> needs { Platform } {
+    let text=std.text.lower(stripped)
+    let month=MASK_MONTH
+    let dates=std.text.join([r"\b(?:[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?",month.clone(),"|",month.clone(),r"\.?\s+[0-9]{1,2}(?:st|nd|rd|th)?)(?:,?\s+[0-9]{4})?\b"],"")
+    let months=std.text.join([r"\b",month,r"\b(?:\s+[0-9]{4})?"],"")
+    let masks:Vec<(str,str)> = [
+        (r"https?://\S+","<url>"),(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+","<email>"),
+        (r#""[^"]{1,80}"|“[^”]{1,80}”|‘[^’]{1,80}’"#,"<q>"),
+        (r"\b[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[t ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?z?)?\b","<date>"),
+        (r"\b[0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{2,4})?\b|\b[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{2,4}\b","<date>"),
+        (move dates,"<date>"),(move months,"<date>"),
+        (r"\b(?:mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b","<day>"),
+        (r"\b[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\s*(?:[ap]\.?m\.?)?\b","<time>"),
+        (r"\b[0-9]{1,2}\s*[ap]\.?m\.?\b","<time>"),
+        (r"#\s?[\w-]*[0-9][\w-]*","<id>"),
+        (r"\b(?:[a-z]+[0-9]|[0-9]+[a-z])[a-z0-9-]*\b","<id>"),
+        (r"\b[0-9]{5,}\b","<id>"),
+        (r"[-+]?[£$€¥₹]\s?[0-9][0-9,]*(?:\.[0-9]+)?","<n>"),
+        (r"[-+]?\b[0-9][0-9,]*(?:\.[0-9]+)?\b","<n>")
+    ]
+    for (pattern,mask) in masks { text=substitute(pattern,text,mask)? }
+    .Ok(std.text.join(text.split_whitespace()," "))
+}
+
+priv fn fact_clip(value:str,max:u64) -> str {
+    let text=std.text.join(value.split_whitespace()," ")
+    if text.char_count()<=max { return move text }
+    if max==0 { return "" }
+    let clipped=first_chars(text,max-1).trim_end()
+    "$clipped…"
+}
+
+
+priv fn informative_line(body:str) -> Result<str,str> needs { Platform } {
+    let count=0u64
+    for raw in body.split("\n") {
+        let text=raw.trim()
+        let start=0u64
+        while start<text.len() {
+            let c=text.byte(start)
+            if c!='>' && c!='*' && c!='-' && c!='#' && c!='|' { break }
+            start+=1
+        }
+        let line=text[start..text.len()].trim()
+        if line.is_empty() { continue }
+        count+=1
+        if count>40 { break }
+        if line.split_whitespace().len()<3 || !matching(r"[\p{L}\p{N}]",line)? { continue }
+        if matching(r"(?i)^(?:the\s+[a-z0-9 .&-]{1,30}\s+team[.!]?|(?:hi|hello|hey|dear|greetings)\b[^.!?]{0,40}[,!:]?|(?:thanks|thank\s+you|cheers|regards|best|sincerely)\b[^.]{0,30}[,.!]?)$",line)? { continue }
+        if !matching(FACT_BOILERPLATE_PHRASE,line)? { return .Ok(fact_clip(line,140)) }
+    }
+    .Ok("")
+}
+
+priv fn fact_link(body:str) -> Result<str,str> needs { Platform } {
+    let previous=false
+    let fallback=""
+    let lines=body.split("\n")
+    for i in 0..std.num.min(lines.len(),200u64) {
+        let line=lines[i]
+        for (start,end) in match_ranges(FACT_URL,line,line.len())? {
+            let stop=end
+            while stop>start {
+                let c=line.byte(stop-1)
+                if c!='.' && c!=',' && c!=';' && c!=':' { break }
+                stop-=1
+            }
+            let url=line[start..stop].clone()
+            if matching(FACT_LINK_NOISE,url)? { continue }
+            if previous || matching(FACT_LINK_CUE,line[0..start].clone())? { return .Ok(move url) }
+            if fallback.is_empty() { fallback=move url }
+        }
+        if !line.trim().is_empty() { previous=matching(FACT_LINK_CUE,line)? }
+    }
+    .Ok(move fallback)
+}

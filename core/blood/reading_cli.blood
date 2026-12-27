@@ -1,0 +1,157 @@
+namespace mxr
+
+priv fn reading_edit_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let action=o.word(1)
+    let key=o.word(2)
+    let json=o.get("--format")=="json" || o.get("--format")=="jsonl"
+    if action=="highlight" {
+        let view=if o.flags.contains("--article") { "article" } else { "issue" }
+        let args:Vec<str> = [field("item_key",key),field("quote",o.word(3)),field("view",view)]
+        add_text(mut args,"note",o.get("--note"))
+        if o.values.contains("--paragraph") { args.push("\"paragraph\":${option_number(o,"--paragraph",0,4294967295)?}") }
+        let raw=invoke(mut s,"SaveHighlight",args)?
+        let h=child_json(std.json.Cursor.new(raw),"highlight")
+        if json { return output(field_json(std.json.Cursor.new(raw),"highlight")) }
+        return output("Saved a highlight from ${arg(h,"title")} (${arg(h,"id")}).")
+    }
+    let dry=o.flags.contains("--dry-run")
+    let remove=action=="unhighlight"
+    let args:Vec<str> = [field("highlight_id",key),"\"dry_run\":$dry"]
+    if !remove {
+        if o.words.len()<4 { return .Err("Give the note text, or an empty string to clear it") }
+        args.push(field("note",o.word(3)))
+    }
+    let raw=invoke(mut s,if remove { "RemoveHighlight" } else { "UpdateHighlight" },args)?
+    if json { return output(field_json(std.json.Cursor.new(raw),"change")) }
+    let c=child_json(std.json.Cursor.new(raw),"change")
+    let h=child_json(c,"highlight")
+    let what="${short_highlight(h)} from ${arg(h,"title")} (${arg(h,"id")})"
+    if remove { output(if dry { "Would remove $what." } else { "Removed $what." })? }
+    else {
+        let note=if arg(h,"note").is_empty() { "no note" } else { "\"${arg(h,"note")}\"" }
+        let verb=if dry { "Would set" } else { "Set" }
+        output("$verb the note on $what to $note.")?
+    }
+    if !arg(c,"mutation_id").is_empty() { output("Undo with: mxr undo ${arg(c,"mutation_id")}")? }
+    if opt(c,"undo_unavailable") { output("It can't be undone: the undo couldn't be saved.")? }
+    .Ok(())
+}
+
+priv fn open_reader_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let key=field("item_key",o.word(2))
+    let article=o.flags.contains("--article")
+    let refresh=o.flags.contains("--refresh")
+    if refresh && !article { return .Err("--refresh needs --article") }
+    let raw=invoke(mut s,"GetReadingItem",[key.clone()])?
+    let detail=field_json(std.json.Cursor.new(raw),"item")
+    let fetch="null"
+    if article {
+        let c=std.json.Cursor.new(detail)
+        if refresh || field_json(c,"article")=="null" {
+            std.sys.Stdio.eprintln("Fetching from ${arg(child_json(c,"item"),"domain")}…")
+        }
+        let response=invoke(mut s,"FetchArticle",[key.clone(),"\"refresh\":$refresh"])?
+        fetch=field_json(std.json.Cursor.new(response),"fetch")
+        if field_json(std.json.Cursor.new(fetch),"article")!="null" {
+            let reopened=invoke(mut s,"GetReadingItem",[key.clone()])?
+            detail=field_json(std.json.Cursor.new(reopened),"item")
+        }
+    }
+    if o.get("--format")=="json" || o.get("--format")=="jsonl" { return output("{\"item\":$detail,\"fetch\":$fetch}") }
+    display_reader(detail,fetch,article)
+}
+
+priv fn later_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let dry=o.flags.contains("--dry-run")
+    let fmt=o.get("--format")
+    let later=o.values.contains("--add")
+    if later && o.values.contains("--remove") { return .Err("Choose --add or --remove") }
+    let keys=o.get(if later { "--add" } else { "--remove" }).split(",")
+    let raw=invoke(mut s,"SetReadingLater",["\"item_keys\":${std.json.encode(keys)}","\"later\":$later","\"dry_run\":$dry"])?
+    let c=std.json.Cursor.new(raw)
+    let items=field_json(c,"items")
+    if fmt=="json" { return output(object(["\"items\":$items","\"dry_run\":$dry","\"later_count\":${numeric(c,"later_count",0)}",field("copy",arg(c,"copy"))])) }
+    if fmt=="jsonl" { return print_rows(items,fmt) }
+    for row in json_items(items)? {
+        let item=std.json.Cursor.new(row)
+        let title=first_text([arg(item,"title"),arg(item,"item_key")])
+        let action=if !arg(item,"error").is_empty() { arg(item,"error") } else if !opt(item,"changed") { "already as asked" }
+            else if dry { if later { "would go on Later" } else { "would come off Later" } }
+            else if later { "on Later" } else { "off Later" }
+        output("$title: $action")?
+    }
+    if dry { return .Ok(()) }
+    output(arg(c,"copy"))
+}
+
+priv fn release_newsletters(mut s:Stream,o:Options,e:std.json.Cursor) -> Result<(),str> needs { Platform,std.sys.Stdio } {
+    let all=o.flags.contains("--all")
+    let dry=o.flags.contains("--dry-run")
+    let fmt=o.get("--format")
+    let items=more_words(o,2)
+    if all && !items.is_empty() { return .Err("Choose individual items or --all") }
+    if !all && items.is_empty() { return .Err("name the items to let go of, or --all for the whole edition") }
+    let ids:Vec<str> = []
+    let titles:Map<str,str> = Map.new()
+    for band in optional_items(e,"bands")? {
+        for raw in optional_items(std.json.Cursor.new(band),"items")? {
+            let item=std.json.Cursor.new(raw)
+            let id=arg(item,"thread_id")
+            if titles.contains(id) { continue }
+            titles.insert(id.clone(),arg(item,"title"))
+            if all { ids.push(move id) }
+        }
+    }
+    for key in items {
+        let raw=invoke(mut s,"GetReadingItem",[field("item_key",key)])?
+        let id=arg(child_json(child_json(std.json.Cursor.new(raw),"item"),"item"),"thread_id")
+        if !ids.contains(id) { ids.push(move id) }
+    }
+    if ids.is_empty() { return output("Nothing in the edition to let go of.") }
+    let raw=invoke(mut s,"SetModeDone",[field("mode","reading"),"\"thread_ids\":${std.json.encode(ids)}","\"dry_run\":$dry","\"todo_ids\":[]"])?
+    let c=std.json.Cursor.new(raw)
+    let results=field_json(c,"items")
+    if fmt=="json" { return output(object(["\"items\":$results","\"mutation_id\":${field_json(c,"mutation_id")}","\"dry_run\":$dry"])) }
+    if fmt=="jsonl" { return print_rows(results,fmt) }
+    for row in json_items(results)? {
+        let r=std.json.Cursor.new(row)
+        let id=arg(r,"thread_id")
+        let title=titles.lookup(id) ?? id.clone()
+        let how=if !arg(r,"error").is_empty() { "not let go: ${arg(r,"error")}" } else if dry { "would be: ${arg(r,"copy")}" } else { arg(r,"copy") }
+        output("$title: $how")?
+    }
+    if !arg(c,"mutation_id").is_empty() { output("Undo with: mxr undo ${arg(c,"mutation_id")}")? }
+    .Ok(())
+}
+
+priv fn newsletters_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Stdio,std.sys.Process } {
+    let sub=o.word(1)
+    let fmt=o.get("--format")
+    let args:Vec<str> = []
+    add_text(mut args,"account_id",o.get("--account"))
+    match sub {
+        "marginalia"=>return marginalia_cli(mut s,o)
+        "senders"=>return place_cli(mut s,o,"reading")
+        "open"=>return open_reader_cli(mut s,o)
+        "highlight" | "note" | "unhighlight"=>return reading_edit_cli(mut s,o)
+        "export"=>{
+            let raw=invoke(mut s,"ExportReadingHighlights",args)?
+            let c=std.json.Cursor.new(raw)
+            if !o.flags.contains("--markdown") && (fmt=="json" || fmt=="jsonl") { return print_rows(field_json(c,"highlights"),fmt) }
+            std.sys.Stdio.write_out(arg(c,"markdown")) ?? return .Err("Cannot write highlights")
+            return .Ok(())
+        }
+        "later"=>{ if o.values.contains("--add") || o.values.contains("--remove") { return later_cli(mut s,o) } }
+        "" | "edition" | "sources" | "let-go"=>{}
+        _=>return .Err("Unknown newsletter command $sub")
+    }
+    let mark=(sub=="" || sub=="edition") && !o.flags.contains("--peek")
+    args.push("\"mark_visit\":$mark")
+    let raw=invoke(mut s,"GetReadingEdition",args)?
+    let e=child_json(std.json.Cursor.new(raw),"edition")
+    match sub {
+        "let-go"=>release_newsletters(mut s,o,e)
+        "sources" | "later"=>shelf_display(field_json(e,sub),fmt,sub=="sources")
+        _=>edition_display(field_json(std.json.Cursor.new(raw),"edition"),fmt)
+    }
+}

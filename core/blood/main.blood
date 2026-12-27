@@ -1,0 +1,48 @@
+namespace mxr
+
+priv const MXR_VERSION:str="0.6.402"
+
+priv fn run() -> Result<(), str> needs { Platform, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Stdio,std.tasks.Tasks } {
+    Platform.init()
+    let args = std.os.args()
+    if args.get_cloned(0)==.Some("__complete") { return cli_help(args,true) }
+    if args.get_cloned(0)==.Some("--version") || args.get_cloned(0)==.Some("-V") || args.get_cloned(0) == .Some("version") {
+        std.sys.Stdio.write_out("mxr $MXR_VERSION (Blood)\n") ?? return .Err("Cannot write version")
+        return .Ok(())
+    }
+    if args.is_empty() || args[0]=="help" || args.contains("--help") || args.contains("-h") { return cli_help(args,false) }
+    if args[0]=="completions" { return shell_completion(args.get_cloned(1) ?? "") }
+    if args[0]=="chime-player" { return play_chime(args) }
+    let paths=profile_paths(false)?
+    match args[0] {
+        "demo" => demo_cli(parse_args(args)?)
+        "mcp" => serve_mcp(paths.socket,args)
+        "setup" => setup_account(paths,parse_args(args)?)
+        "keys" => {
+            let o=parse_args(args)?
+            if o.word(1)=="check" { check_keys_cli(paths.config,o) } else { cli(paths.socket,args) }
+        }
+        "config" => config_cli(paths.config,paths.data,parse_args(args)?)
+        "daemon" => daemon_command(paths,args)
+        "restart" => { stop_daemon(paths)?; start_daemon(paths,[]) }
+        _ => cli(paths.socket,args)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, Platform } {
+        let argv=std.os.args()
+        if argv.len()==1 && argv[0]=="install-email-todos" { return install_companion() }
+        if run() is .Err(reason) {
+            std.sys.Stdio.eprintln("mxr: $reason")
+            return 1
+        }
+        0
+    }
+}
+
+test "workspace selection includes recovery generation" {
+    let ws = "{\"workspace_id\":\"a\",\"recovery_generation\":\"1\"}"
+    assert matches_workspace(ws,std.json.Cursor.new(ws))
+    assert !matches_workspace(ws,std.json.Cursor.new("{\"workspace_id\":\"a\",\"recovery_generation\":\"0\"}"))
+}

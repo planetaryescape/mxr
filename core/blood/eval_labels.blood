@@ -1,0 +1,160 @@
+namespace mxr
+
+@derive(std.Json)
+priv struct EvalItem {
+    kind:str
+    direction:str
+    party:str=""
+    money:bool=false
+    minor:i64=0
+    currency:str=""
+    has_due:bool=false
+    hours:i64=0
+    due:str=""
+    reference:str=""
+    quote:str=""
+    actor:str=""
+    state:str=""
+}
+
+@derive(std.Json)
+priv struct EvalLabel {
+    id:str
+    email:str
+    scenario:str
+    who:str
+    home:str
+    record:bool=false
+    reply:bool=false
+    outbound:bool=false
+    sender:str
+    locale:str="en-GB"
+    family:str
+    twin:str=""
+    differs:str=""
+    questions:Vec<str> = []
+    why:str=""
+    held:bool=false
+    items:Vec<EvalItem> = []
+}
+
+@derive(std.Json)
+priv struct EvalTurn {
+    scenario:str
+    who:str
+    home:str
+    record:bool=false
+    reply:bool=false
+    kinds:Vec<str>
+    amount:bool=false
+    questions:Vec<str> = []
+    why:str=""
+}
+
+@derive(std.Json)
+priv struct EvalFamily {
+    family:str
+    trained:u64
+    turns:Vec<EvalTurn>
+}
+
+priv struct EvalSet {
+    personal:str
+    work:str
+    demo:Demo
+    families:Vec<EvalFamily>
+    labels:Map<str,EvalLabel>
+    total:u64
+    full:bool
+}
+
+priv fn evaluation_set(full:bool) -> Result<EvalSet,str> needs { Platform } {
+    let quick=std.json.decode<Vec<EvalLabel>>(EVAL_LABELS) ?? return .Err("Invalid labelled scenarios")
+    let groups=std.json.decode<Vec<EvalFamily>>(EVAL_FAMILIES) ?? return .Err("Invalid evaluation families")
+    let labels:Map<str,EvalLabel> = Map.new()
+    for row in quick { labels.insert(row.id.clone(),row.clone()) }
+    let personal="alex@demo.mxr.local"
+    let work="alex@work.demo.mxr.local"
+    .Ok(EvalSet {personal:stable_id("fake",personal)?,work:stable_id("fake",work)?,demo:demo_profile(personal,1000,0)?,families:move groups,labels:move labels,total:quick.len(),full:full})
+}
+
+priv fn eval_position(n:u64) -> (u64,u64) {
+    let period=0u64
+    for i in 0..52u64 { period+=thread_length(i) }
+    let t=n/period*52
+    let j=n%period
+    while j>=thread_length(t) { j-=thread_length(t); t+=1 }
+    (t,j)
+}
+
+priv fn eval_sender(who:str,email:str) -> str {
+    if who=="person" || who=="list" { return who.clone() }
+    let domain=lower(pair(email,"@").1)
+    for site in ["docusign.net","github.com","vercel.com","linear.app","stripe.com","google.com","plausible.io","linearstatus.example","alerts.demo.mxr.local","orbit.demo.mxr.local","keystone-id.demo.mxr.local","workspace.demo.mxr.local","events.platformhq.example","acme-login.example"] {
+        if domain==site || domain.ends_with(".$site") { return "platform" }
+    }
+    "organisation"
+}
+
+priv fn bulk_eval(s:EvalSet,m:Envelope) -> Result<Option<EvalLabel>,str> needs { Platform } {
+    let head=if m.account_id==s.personal { s.demo.seed.len() } else { 0u64 }
+    let n=std.num.parse_u64(pair(m.provider_id,"demo-msg-").1) ?? return .Ok(.None)
+    if n<=head || n>200000 { return .Ok(.None) }
+    let (t,j)=eval_position(n-head-1)
+    if stable_id("${m.account_id}:fake","demo-thread-$t")?!=m.thread_id { return .Ok(.None) }
+    let slot=family_index(t)
+    let f=s.demo.families[slot]
+    if j>=f.sent.len() || f.sent[j] { return .Ok(.None) }
+    let catalog=s.families[slot]
+    let turn=catalog.turns[j]
+    let mixed=(t+1).wrapping_mul(0x9e3779b97f4a7c15u64)
+    let v=(mixed >> 33)%turn.kinds.len()
+    let peer=match f.mode {
+        "copied"=>s.demo.people[(t+(if j%2==0 { 5u64 } else { 0u64 }))%s.demo.people.len()].clone()
+        "people"=>s.demo.people[t%s.demo.people.len()].clone()
+        "variant"=>f.pool[v%f.pool.len()].clone()
+        _=>f.pool[t%f.pool.len()].clone()
+    }
+    if lower(peer.email)!=lower(m.author.email) { return .Ok(.None) }
+    let label=EvalLabel {id:m.provider_id.clone(),email:peer.email.clone(),scenario:turn.scenario.clone(),who:turn.who.clone(),home:turn.home.clone(),
+        record:turn.record,reply:turn.reply,sender:eval_sender(turn.who,peer.email),family:catalog.family.clone(),questions:turn.questions.clone(),why:turn.why.clone(),held:v>=catalog.trained}
+    if !turn.kinds[v].is_empty() && (!f.asks || (t/13)%30==29) {
+        let inbound=0u64
+        for q in 0..j { if !f.sent[q] { inbound+=1 } }
+        let due=f.variants[v].bodies[inbound].contains("{due}")
+        let item=EvalItem {kind:turn.kinds[v].clone(),direction:"asks_you",party:peer.name.clone() ?? "",money:turn.amount,has_due:due,hours:(f.due+(t%5).to_i64())*24}
+        if turn.amount {
+            item.currency="GBP"
+            item.minor=((12+t*31%480)*100+t*17%100).to_i64()
+        }
+        label.items.push(move item)
+    }
+    .Ok(.Some(move label))
+}
+
+priv fn eval_label(s:EvalSet,m:Envelope) -> Result<Option<EvalLabel>,str> needs { Platform } {
+    if !m.provider_id.starts_with("demo-msg-") || (m.account_id!=s.personal && m.account_id!=s.work) { return .Ok(.None) }
+    if s.full && bulk_eval(s,m)? is .Some(label) { return .Ok(.Some(label.clone())) }
+    if m.account_id!=s.personal { return .Ok(.None) }
+    let label=s.labels.lookup(m.provider_id) ?? return .Ok(.None)
+    if lower(label.email)!=lower(m.author.email) { return .Ok(.None) }
+    .Ok(.Some(move label))
+}
+
+test "evaluation labels and template positions come from the same demo set" {
+    provide { Platform } {
+        let result=evaluation_set(true)
+        assert result is .Ok
+        if result is .Ok(s) {
+            assert s.total==185
+            assert s.personal=="190b5fb4-5733-5322-8aa6-5f775e603573"
+            assert s.families.len()==s.demo.families.len()
+            let n=0u64
+            for t in 0..720u64 {
+                let pos=eval_position(n)
+                assert pos.0==t && pos.1==0
+                n+=thread_length(t)
+            }
+        }
+    }
+}

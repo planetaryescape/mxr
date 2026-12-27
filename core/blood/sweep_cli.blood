@@ -1,0 +1,107 @@
+namespace mxr
+
+priv fn cli_job(mut s:Stream,initial:str) -> Result<str,str> needs { Platform,std.sys.Clock } {
+    let raw=initial.clone()
+    loop {
+        let job=std.json.Cursor.new(raw)
+        let status=arg(job,"status")
+        if status!="queued" && status!="running" { return .Ok(raw.clone()) }
+        if Platform.stopped()!=0 { return .Err("Stopped waiting for job ${arg(job,"job_id")}") }
+        std.sys.Clock.sleep(std.time.millis(100))
+        let result=invoke(mut s,"GetJob",[field("job_id",arg(job,"job_id"))])?
+        raw=field_json(std.json.Cursor.new(result),"job")
+        if raw=="null" { return .Err("Missing job") }
+    }
+}
+
+priv fn sweep_display(preview:str,job:str,dry:bool,fmt:str) -> Result<(),str> needs { std.sys.Stdio } {
+    let c=std.json.Cursor.new(preview)
+    let j=std.json.Cursor.new(job)
+    let progress=std.json.Cursor.new(field_json(j,"progress"))
+    let archived=numeric(progress,"succeeded",0)
+    let undo=strings(j,"undo_ids")
+    if fmt=="json" || fmt=="jsonl" { return output(object(["\"dry_run\":$dry","\"preview\":$preview","\"archived\":$archived","\"job\":$job"])) }
+    if fmt=="ids" { for id in undo { output(id)? }; return .Ok(()) }
+    let senders=json_items(field_json(c,"senders"))?
+    if fmt=="csv" {
+        output("sender_email,count")?
+        for item in senders {
+            let row=std.json.Cursor.new(item)
+            output("${csv_cell(arg(row,"sender_email"))},${numeric(row,"count",0)}")?
+        }
+        return .Ok(())
+    }
+    let place=mode_name(place_mode(arg(c,"place"))?)
+    let count=numeric(c,"count",0)
+    if count==0 { return output("Nothing to sweep in $place.") }
+    let verb=if dry { "Would archive" } else { "Archived" }
+    let total=count_words(if dry { count } else { archived },"message","messages")
+    let line="$verb $total from $place"
+    let pinned=numeric(c,"pinned_excluded",0)
+    let other=numeric(c,"elsewhere_excluded",0)
+    if pinned>0 { line.push("; ${count_words(pinned,"pinned message","pinned messages")} stays") }
+    if other>0 { line.push("; ${count_words(other,"message stays","messages stay")} until you are done in the other mode too") }
+    output("$line.")?
+    for i in 0..std.num.min(5u64,senders.len()) {
+        let row=std.json.Cursor.new(senders[i])
+        let who=first_text([arg(row,"sender_name"),arg(row,"sender_email")])
+        let n=field_json(row,"count")
+        while n.len()<4 { n=" $n" }
+        output("  ${pad_column(brief_cell(who,30),30)}  $n")?
+    }
+    if senders.len()>5 { output("  and ${senders.len()-5} more senders")? }
+    for subject in strings(c,"sample_subjects") { output("    ${brief_cell(subject,70)}")? }
+    if !undo.is_empty() {
+        output("Undo with:")?
+        for id in undo { output("  mxr undo $id")? }
+    }
+    .Ok(())
+}
+
+priv fn confirm_cli(prompt:str) -> Result<bool,str> needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(prompt) ?? return .Err("Could not write prompt")
+    let line=std.bytes.Bytes.new()
+    loop {
+        let part=std.bytes.Bytes.new()
+        let n=std.sys.Stdio.read_in_max(mut part,64) ?? return .Err("Could not read confirmation")
+        if n==0 { return .Ok(false) }
+        line.push_bytes(part.view_of())
+        if line.len()>64 { return .Ok(false) }
+        let text=std.text.from_utf8_lossy(line.view_of())
+        if text.contains("\n") {
+            let key=lower(text.trim())
+            return .Ok(key=="y" || key=="yes")
+        }
+    }
+}
+
+priv fn sweep_cli(mut s:Stream,o:Options) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Stdio } {
+    let place=match guide_mode(o.word(1)) {
+        "updates"=>"paper_trail"
+        "reading"=>"reading"
+        _=>return .Err("Choose notices or newsletters")
+    }
+    let fmt=o.get("--format")
+    let fields:Vec<str> = [field("place",place)]
+    add_text(mut fields,"account_id",o.get("--account"))
+    add_text(mut fields,"sender_email",o.get("--sender"))
+    let args=fields.clone()
+    args.push("\"dry_run\":true")
+    let raw=invoke(mut s,"SweepPlace",args)?
+    let preview=field_json(std.json.Cursor.new(raw),"preview")
+    let c=std.json.Cursor.new(preview)
+    if o.flags.contains("--dry-run") || numeric(c,"count",0)==0 { return sweep_display(preview,"null",true,fmt) }
+    if !o.flags.contains("--yes") {
+        if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) { return .Err("Confirmation required to sweep. Re-run with --yes or inspect with --dry-run.") }
+        sweep_display(preview,"null",true,"table")?
+        if !confirm_cli("\nArchive them? [y/N] ")? { return output("Nothing archived.") }
+    }
+    fields.push("\"dry_run\":false")
+    fields.push(field("preview_token",arg(c,"preview_token")))
+    let result=std.json.Cursor.new(invoke(mut s,"SweepPlace",fields)?)
+    let job=cli_job(mut s,field_json(result,"job"))?
+    sweep_display(field_json(result,"preview"),job,false,fmt)?
+    let error=arg(std.json.Cursor.new(job),"error")
+    if !error.is_empty() { return .Err("sweep stopped: $error") }
+    .Ok(())
+}

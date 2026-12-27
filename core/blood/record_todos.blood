@@ -1,0 +1,100 @@
+namespace mxr
+
+priv fn record_task_schema(db:Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TABLE IF NOT EXISTS record_task_fields(task TEXT NOT NULL,record TEXT NOT NULL REFERENCES records(id) ON DELETE CASCADE,field TEXT NOT NULL,value TEXT NOT NULL,checked INTEGER NOT NULL,evidence TEXT NOT NULL,message TEXT NOT NULL,changed INTEGER NOT NULL,PRIMARY KEY(task,field))",[])?
+    db.exec("CREATE INDEX IF NOT EXISTS record_task_sources ON record_task_fields(record)",[])?
+    db.exec("CREATE TABLE IF NOT EXISTS record_tasks_pending(task TEXT PRIMARY KEY,account TEXT NOT NULL)",[])?
+    for trigger in ["records_done_insert","records_done_change","records_done_remove"] {
+        if db.one("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=? AND sql LIKE '%INSERT OR IGNORE%'",[trigger.clone()])? is .Some {
+            db.exec("DROP TRIGGER IF EXISTS $trigger",[])?
+        }
+    }
+    db.exec("CREATE TRIGGER IF NOT EXISTS records_done_insert AFTER INSERT ON todos WHEN new.state='done' BEGIN INSERT INTO record_tasks_pending SELECT new.id,new.account WHERE NOT EXISTS(SELECT 1 FROM record_tasks_pending WHERE task=new.id); END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS records_done_change AFTER UPDATE OF state,data ON todos WHEN (old.state='done' OR new.state='done') AND old.data!=new.data BEGIN INSERT INTO record_tasks_pending SELECT new.id,new.account WHERE NOT EXISTS(SELECT 1 FROM record_tasks_pending WHERE task=new.id); END",[])?
+    db.exec("CREATE TRIGGER IF NOT EXISTS records_done_remove AFTER DELETE ON todos WHEN old.state='done' BEGIN INSERT INTO record_tasks_pending SELECT old.id,old.account WHERE NOT EXISTS(SELECT 1 FROM record_tasks_pending WHERE task=old.id); END",[])
+}
+
+priv fn task_record_kind(kind:str) -> str {
+    match kind {
+        "bill" | "payment_failed"=>"invoice"
+        "renewal" | "sign" | "lease"=>"contract"
+        "document"=>"account"
+        _=>""
+    }
+}
+
+priv fn task_record_title(title:str) -> str {
+    let (word,rest)=pair(title," ")
+    if !rest.is_empty() && has_term([lower(word)],["pay","fix","renew","sign","give","send","return","do","verify"]) {
+        return capitalise(rest)
+    }
+    title.clone()
+}
+
+priv fn task_field_save(db:Store,t:Todo,id:str,key:str,value:str,checked:bool,evidence:str,stamp:i64) -> Result<(),str> needs { Platform } {
+    db.exec("INSERT INTO record_task_fields VALUES(?,?,?,?,?,?,?,?)",[t.id.clone(),id.clone(),key.clone(),value.clone(),if checked { "1" } else { "0" },evidence.clone(),t.source_message_id.clone(),"$stamp"])
+}
+
+priv fn task_owned_record(db:Store,t:Todo,kind:str,stamp:i64,now:i64) -> Result<str,str> needs { Platform,std.sys.Random } {
+    let key="todo|${t.id}"
+    let id=db.one("SELECT id FROM records WHERE account=? AND dedup=?",[t.account_id.clone(),key.clone()])? ?? new_record_id()?
+    db.exec("INSERT OR IGNORE INTO records(id,account,dedup,kind,issuer,title,stamp,origin,created) VALUES(?,?,?,?,?,'',?,'todo',?)",[id.clone(),t.account_id.clone(),key.clone(),kind.clone(),t.counterparty.clone(),"$stamp","$now"])?
+    db.exec("INSERT OR IGNORE INTO record_index(id,base,reason) VALUES(?,?,'you ticked off the to-do it came from')",[id.clone(),kind.clone()])?
+    if !t.source_message_id.is_empty() {
+        db.exec("INSERT OR IGNORE INTO record_messages SELECT ?,id,'receipt','todo' FROM messages WHERE id=?",[id.clone(),t.source_message_id.clone()])?
+    }
+    let title=task_record_title(t.title)
+    task_field_save(db,t,id,"title",title,false,title,stamp)?
+    if !t.counterparty.is_empty() { task_field_save(db,t,id,"issuer",t.counterparty,false,t.counterparty,stamp)? }
+    .Ok(move id)
+}
+
+priv fn file_task_record(e:Engine,t:Todo,kind:str,now:i64) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    let at=if t.done_at.is_empty() { now } else { datetime_seconds(t.done_at)? }
+    let db=e.db
+    let id=""
+    if !t.source_message_id.is_empty() && db.scalar("SELECT count(*) FROM messages WHERE id=?",[t.source_message_id.clone()])?>0 {
+        let m=db.message(t.source_message_id)?
+        let docs=document_entries(e,m,false,"")?
+        if !docs.is_empty() { id=save_record(db,m,docs[0],"todo","",now)?.id }
+    }
+    if id.is_empty() { id=task_owned_record(db,t,kind,at,now)? }
+    task_field_save(db,t,id,"issued_at",record_day(date_days(local_time(at)?)),true,"the day you ticked it off",at)?
+    if !t.currency.is_empty() && t.amount_minor is .Some(minor) {
+        let source=todo_field_source(t,"amount")
+        let money=Money {minor,currency:t.currency.clone(),text:""}
+        task_field_save(db,t,id,"amount",std.json.encode(money),source=="schema" || source=="user","the to-do's amount",at)?
+    }
+    let _=refresh_card(db,id)?
+    .Ok(move id)
+}
+
+priv fn sync_task_records(e:Engine,now:i64) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    let db=e.db
+    let changed:Set<str> = Set.new()
+    for task in db.query("SELECT task FROM record_tasks_pending",[])? {
+        let old=db.one("SELECT record FROM record_task_fields WHERE task=? LIMIT 1",[task.clone()])? ?? ""
+        let account=db.one("SELECT account FROM record_tasks_pending WHERE task=?",[task.clone()])? ?? continue
+        db.exec("DELETE FROM record_task_fields WHERE task=?",[task.clone()])?
+        let filed=""
+        if db.one("SELECT data FROM todos WHERE id=? AND state='done' AND dedup NOT LIKE 'record-renewal|%'",[task.clone()])? is .Some(raw) {
+            let t=decode_todo(raw)?
+            let kind=task_record_kind(t.kind)
+            if !kind.is_empty() { filed=file_task_record(e,t,kind,now)? }
+        }
+        if !old.is_empty() && filed!=old {
+            db.exec("DELETE FROM records WHERE id=? AND dedup=?",[old.clone(),"todo|$task"])?
+            if db.one("SELECT id FROM records WHERE id=?",[old.clone()])? is .Some { let _=refresh_card(db,old)? }
+        }
+        if !old.is_empty() || !filed.is_empty() { changed.insert(account.clone()) }
+        db.exec("DELETE FROM record_tasks_pending WHERE task=?",[task.clone()])?
+    }
+    for account in changed.items_view() { regroup_records(db,account)? }
+    .Ok(())
+}
+
+priv fn flush_task_records(e:Engine) -> Result<(),str> needs { Platform,std.sys.Clock,std.sys.Random,std.sys.Process,std.sys.Fs } {
+    if !e.cfg.records || e.db.one("SELECT task FROM record_tasks_pending LIMIT 1",[])? is .None { return .Ok(()) }
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(sync_task_records(e,Platform.seconds()))
+}

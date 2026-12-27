@@ -1,0 +1,78 @@
+namespace mxr
+
+@derive(std.Json,Eq)
+priv struct Selection {
+    kind: str
+    query: str
+    account_id: Option<str> = .None
+}
+
+priv fn selection_details(e: Engine, req: std.json.Cursor) -> Result<(Selection,Change),str> {
+    let s = std.json.decode<Selection>(field_json(req,"selection")) ?? return .Err("Invalid selection")
+    if s.kind != "search" || s.query.trim().is_empty() || s.query.len() > 2048 { return .Err("A selection needs a search of 1 to 2048 bytes") }
+    if s.account_id is .Some(id) { let _ = e.cfg.index(id)? }
+    let m = req.field("mutation") ?? return .Err("Missing action")
+    if !array_strings(m,"message_ids")?.is_empty() { return .Err("Select by search or message ID") }
+    let action = mutation_change(m)?
+    if action.action != "archive" && action.action != "read-archive" && action.action != "labels" { return .Err("Selections support archive, read-archive and label edits") }
+    if action.add.len()+action.remove.len() > 8 { return .Err("At most eight labels per selection") }
+    .Ok((move s,move action))
+}
+
+priv fn selection_key(s: Selection, c: Change) -> Result<str,str> needs { Platform } {
+    sha256("${std.json.encode(s)}:${std.json.encode(c)}")
+}
+
+priv fn selection_schema(db: Store) -> Result<(),str> needs { Platform } {
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS previews(token TEXT PRIMARY KEY,action TEXT NOT NULL,expires INTEGER NOT NULL,queued INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL)",[])?
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS selections(token TEXT NOT NULL REFERENCES previews(token) ON DELETE CASCADE,position INTEGER NOT NULL,message TEXT NOT NULL,PRIMARY KEY(token,position))",[])?
+    .Ok(())
+}
+
+priv fn store_preview(db: Store, token: str, key: str, expires: i64, filter: Filter) -> Result<(),str> needs { Platform } {
+    db.exec("DELETE FROM previews WHERE expires<=? AND queued=0",["${Platform.seconds()}"])?
+    db.exec("INSERT INTO previews(token,action,expires,total) VALUES(?,?,?,0)",[token.clone(),key.clone(),"$expires"])?
+    let args: Vec<str> = [token.clone()]
+    args.append_cloned(filter.args)
+    db.exec("INSERT INTO selections(token,position,message) SELECT ?,row_number() OVER (ORDER BY date DESC,id),id FROM messages WHERE ${filter.expression} LIMIT 2000001",args)?
+    db.exec("UPDATE previews SET total=(SELECT count(*) FROM selections WHERE token=?) WHERE token=?",[token.clone(),token.clone()])?
+    let count = number(db.one("SELECT total FROM previews WHERE token=?",[token.clone()])? ?? "0")
+    if count > 2000000 { return .Err("Selection exceeds two million messages") }
+    db.exec("DELETE FROM previews WHERE token IN (SELECT token FROM (SELECT token,row_number() OVER(ORDER BY rowid DESC) AS pos,sum(total) OVER(ORDER BY rowid DESC) AS held FROM previews WHERE queued=0) WHERE pos>16 OR held>2000000)",[])?;
+    .Ok(())
+}
+
+priv fn preview_selection(e: Engine, req: std.json.Cursor) -> Result<str,str> needs { Platform,std.sys.Clock,std.sys.Random } {
+    let (s,c) = selection_details(e,req)?
+    let filter = parse_filter(s.query,resolve_account(e,s.account_id.clone() ?? "")?)?
+    let limit = std.num.min(numeric(req,"sample_size",20),100u64)
+    let token = new_id()?
+    let expires = Platform.seconds()+600
+    let key = selection_key(s,c)?
+    e.db.exec("BEGIN IMMEDIATE",[])?
+    e.db.finish(store_preview(e.db,token,key,expires,filter))?
+    let join = "FROM selections s JOIN messages m ON m.id=s.message WHERE s.token=?"
+    let n = number(e.db.one("SELECT count(*) $join",[token.clone()])? ?? "0")
+    let threads = number(e.db.one("SELECT count(DISTINCT m.thread) $join",[token.clone()])? ?? "0")
+    let accounts: Vec<str> = []
+    for a in e.cfg.accounts {
+        let count = number(e.db.one("SELECT count(*) $join AND m.account=?",[token.clone(),a.id.clone()])? ?? "0")
+        if count == 0 { continue }
+        let rows = e.db.envelopes("SELECT m.envelope $join AND m.account=? LIMIT 1",[token.clone(),a.id.clone()])?
+        if !rows.is_empty() { let _ = changed(e,rows[0],c,e.db.folders(a.id)?)? }
+        accounts.push(object([field("account_id",a.id),field("account_name",a.name),"\"count\":$count"]))
+    }
+    let sample: Vec<str> = []
+    for m in e.db.envelopes("SELECT m.envelope $join ORDER BY s.position LIMIT $limit",[token.clone()])? {
+        sample.push(object([field("message_id",m.id),field("account_id",m.account_id),field("thread_id",m.thread_id),
+            field("from",m.author.email),field("subject",first_chars(m.subject,256)),field("date",m.date)]))
+    }
+    if n == 0 {
+        e.db.exec("DELETE FROM previews WHERE token=?",[token.clone()])?
+        token=""
+        expires=0
+    }
+    let preview = object(["\"count\":$n","\"threads\":$threads","\"accounts\":${array(accounts)}","\"sample\":${array(sample)}",
+        "\"sample_size\":$limit","\"capped\":false",field("preview_token",token),"\"expires_at\":${expires*1000}"])
+    .Ok(payload("SelectionPreview","preview",preview))
+}

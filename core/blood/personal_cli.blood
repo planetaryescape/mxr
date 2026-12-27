@@ -1,0 +1,99 @@
+namespace mxr
+
+priv fn personal_request(o: Options,mut fields: Vec<str>) -> Result<str,str> {
+    let command=o.word(0)
+    let op=o.word(1)
+    let name=o.word(2)
+    fields.push("\"dry_run\":${o.flags.contains("--dry-run")}")
+    if command == "accounts" {
+        if op.is_empty() || op=="list" { return .Ok("ListAccounts") }
+        if op!="addresses" { return .Err("Unknown account action") }
+        fields.push(field("email",o.word(3)))
+        fields.push("\"primary\":${o.flags.contains("--primary")}")
+        return match name {
+            "" | "list" => .Ok("ListAccountAddresses")
+            "add" => .Ok("AddAccountAddress")
+            "remove" => .Ok("RemoveAccountAddress")
+            "set-primary" => .Ok("SetPrimaryAccountAddress")
+            _ => .Err("Unknown addresses action")
+        }
+    }
+    fields.push(field("name",name))
+    if command == "saved" {
+        let mode = o.values.lookup("--mode") ?? "lexical"
+        fields.push(field("search_mode",mode))
+        fields.push(field("query",o.word(3)))
+        fields.push("\"limit\":${options_limit(o)?},\"offset\":${std.num.parse_u64(o.get("--offset")) ?? 0}")
+        return match op {
+            "" | "list" => .Ok("ListSavedSearches")
+            "add" => .Ok("CreateSavedSearch")
+            "delete" => .Ok("DeleteSavedSearch")
+            "run" => .Ok("RunSavedSearch")
+            _ => .Err("Unknown saved search action")
+        }
+    }
+    if op=="set" && o.words.len() < 4 { return .Err("Set requires a name and text") }
+    fields.push(field("body",o.word(3)))
+    if command=="snippets" {
+        let vars: Vec<str> = []
+        for key in o.get("--vars").split(",") { if !key.trim().is_empty() { vars.push(key.trim()) } }
+        fields.push("\"vars\":${std.json.encode(vars)}")
+        return match op {
+            "" | "list" => .Ok("ListSnippets")
+            "set" => .Ok("SetSnippet")
+            "remove" => .Ok("DeleteSnippet")
+            _ => .Err("Unknown snippet action")
+        }
+    }
+    fields.push(field("kind",o.values.lookup("--kind") ?? "all"))
+    fields.push(field("from_email",o.get("--from")))
+    match op {
+        "" | "list" => .Ok("ListSignatures")
+        "set" => .Ok("SetSignature")
+        "remove" => .Ok("DeleteSignature")
+        "defaults" => .Ok("ListSignatureDefaults")
+        "default" => .Ok("SetSignatureDefault")
+        "clear-default" => .Ok("ClearSignatureDefault")
+        _ => .Err("Unknown signature action")
+    }
+}
+
+priv fn timer_request(o: Options,mut fields: Vec<str>) -> Result<str,str> {
+    let name=o.word(0)
+    let target=o.word(1)
+    let preview=o.flags.contains("--dry-run")
+    if name=="snoozed" { return .Ok("ListSnoozed") }
+    if name=="snooze" || name=="unsnooze" {
+        let all=o.flags.contains("--all")
+        let ids=o.words.slice(1,o.words.len())
+        let query=o.get("--search")
+        if all && (name=="snooze" || !ids.is_empty() || !query.is_empty()) { return .Err("Use --all only with unsnooze and no other selector") }
+        if !all && ids.is_empty()==query.is_empty() { return .Err("Specify message IDs or a search") }
+        if name=="snooze" && o.get("--until").is_empty() { return .Err("Specify --until") }
+        let dry=preview || (name=="snooze" && !query.is_empty() && !o.flags.contains("--yes"))
+        fields.push("\"message_ids\":${std.json.encode(ids)},\"all\":$all,\"dry_run\":$dry")
+        fields.push(field("search",query))
+        fields.push(field("phrase",o.get("--until")))
+        return .Ok(if name=="snooze" { "Snooze" } else { "Unsnooze" })
+    }
+    fields.push("\"dry_run\":$preview")
+    if name=="remind" {
+        if o.flags.contains("--cancel")==o.values.contains("--when") { return .Err("Specify either --when or --cancel") }
+        fields.push(field("sent_message_id",target))
+        fields.push(field("phrase",o.get("--when")))
+        return .Ok(if o.flags.contains("--cancel") { "CancelAutoReminder" } else { "SetAutoReminder" })
+    }
+    if name=="replies" {
+        if target=="" || target=="list" { return .Ok("ListReplyQueue") }
+        if target!="add" && target!="remove" { return .Err("Choose replies list, add or remove") }
+        fields.push(field("message_id",o.word(2)))
+        fields.push("\"flag\":${target=="add"}")
+        return .Ok("SetReplyLater")
+    }
+    fields.push(field("draft_id",target))
+    if name=="unsend" { return .Ok("CancelScheduledSend") }
+    let revision=std.num.parse_u64(o.get("--expected-revision")) ?? 0
+    fields.push("\"expected_revision\":$revision,\"managed_attachments_reviewed\":${o.flags.contains("--yes")}")
+    fields.push(field("phrase",o.get("--at")))
+    .Ok("ScheduleSend")
+}

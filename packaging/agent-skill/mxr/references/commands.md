@@ -684,6 +684,7 @@ mxr invite reply MESSAGE_ID accept --dry-run --format json
 mxr invites events --limit 20 --format json
 mxr invites ics MESSAGE_ID --out event.ics
 mxr invites caldav status --format json
+mxr invites caldav events --limit 50 --format json
 mxr invites caldav connect --url URL --username USER
 mxr invites caldav push MESSAGE_ID --dry-run --format json
 mxr invites caldav delete MESSAGE_ID --dry-run --format json

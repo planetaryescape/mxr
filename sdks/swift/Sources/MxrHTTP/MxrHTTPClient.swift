@@ -264,6 +264,22 @@ public actor MxrHTTPClient {
         return env.status
     }
 
+    public func listCalDavEvents(
+        startUTC: Int64? = nil,
+        endUTC: Int64? = nil,
+        limit: Int = 200,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavEventsResponse {
+        var query: [URLQueryItem] = [URLQueryItem(name: "limit", value: String(limit))]
+        if let startUTC {
+            query.append(URLQueryItem(name: "start_utc", value: String(startUTC)))
+        }
+        if let endUTC {
+            query.append(URLQueryItem(name: "end_utc", value: String(endUTC)))
+        }
+        return try await get("/api/v1/mail/caldav/events", query: query, timeout: timeout)
+    }
+
     public func setCalDavConnection(
         _ connection: MxrCalDavConnection?,
         timeout: TimeInterval? = nil

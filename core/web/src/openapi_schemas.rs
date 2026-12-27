@@ -6,7 +6,8 @@ use mxr_core::{
 };
 use mxr_protocol::{
     AccountDiscoveryData, AccountOperationResult, AccountSummaryData, AccountSyncStatus,
-    AttachmentFile, AuthSessionData, CalDavConnectionData, CalDavStatusData, CalDavWriteData,
+    AttachmentFile, AuthSessionData, CalDavConnectionData, CalDavEventData, CalDavStatusData,
+    CalDavWriteData,
     CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
     CalendarInviteResponseResult, CompanionAppData, DeliveryData, DeliveryScanSummary,
     DoctorReport, FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot,
@@ -304,6 +305,15 @@ pub(crate) struct CalDavWriteBody {
 #[allow(dead_code)]
 pub(crate) struct CalDavStatusResponse {
     pub status: CalDavStatusData,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CalDavEventsResponse {
+    pub events: Vec<CalDavEventData>,
+    pub connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

@@ -318,6 +318,9 @@ pub struct SenderKindMenu {
 pub struct CalendarInvitesPageState {
     pub entries: Vec<mxr_sdk::types::CalendarInviteData>,
     pub events: Vec<mxr_sdk::types::CalendarEventData>,
+    pub caldav_events: Vec<mxr_sdk::types::CalDavEventData>,
+    pub caldav_connected: bool,
+    pub caldav_host: Option<String>,
 }
 
 impl CalendarInvitesPageState {
@@ -329,8 +332,38 @@ impl CalendarInvitesPageState {
             .collect()
     }
 
+    pub fn extra_caldav_events(&self) -> Vec<&mxr_sdk::types::CalDavEventData> {
+        let invite_uids: HashSet<&str> = self
+            .entries
+            .iter()
+            .filter_map(|i| i.metadata.uid.as_deref())
+            .filter(|u| !u.is_empty())
+            .collect();
+        let event_hrefs: HashSet<&str> = self
+            .events
+            .iter()
+            .filter_map(|e| e.caldav_href.as_deref())
+            .filter(|h| !h.is_empty())
+            .collect();
+        let event_uids: HashSet<&str> = self
+            .events
+            .iter()
+            .map(|e| e.uid.as_str())
+            .filter(|u| !u.is_empty())
+            .collect();
+        self.caldav_events
+            .iter()
+            .filter(|ev| {
+                !event_hrefs.contains(ev.href.as_str())
+                    && (ev.uid.is_empty()
+                        || (!invite_uids.contains(ev.uid.as_str())
+                            && !event_uids.contains(ev.uid.as_str())))
+            })
+            .collect()
+    }
+
     pub fn total_count(&self) -> usize {
-        self.entries.len() + self.extra_events().len()
+        self.entries.len() + self.extra_events().len() + self.extra_caldav_events().len()
     }
 
     pub fn selected_message_id(&self, index: usize) -> Option<&MessageId> {

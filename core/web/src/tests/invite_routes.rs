@@ -227,6 +227,33 @@ async fn caldav_routes_round_trip_and_map_conflict_to_409() {
                     },
                 },
             }),
+            Request::ListCalDavEvents { limit, .. } => Some(Response::Ok {
+                data: ResponseData::CalDavEvents {
+                    events: vec![mxr_protocol::CalDavEventData {
+                        uid: "zoho-uid-1".into(),
+                        href: "/caldav/cal/zoho-uid-1.ics".into(),
+                        etag: Some("\"etag-z1\"".into()),
+                        title: "Weekly review".into(),
+                        starts_at_utc: Some(1_798_500_000),
+                        ends_at_utc: Some(1_798_503_600),
+                        starts_at_text: Some("20261229T010640Z".into()),
+                        ends_at_text: Some("20261229T020640Z".into()),
+                        tzid: None,
+                        all_day: false,
+                        location: Some("Zoom".into()),
+                        description: None,
+                        organizer: Some("Alex".into()),
+                        status: Some("CONFIRMED".into()),
+                        recurrence_id: None,
+                        rrule: None,
+                    }]
+                    .into_iter()
+                    .take(limit as usize)
+                    .collect(),
+                    connected: true,
+                    host: Some("calendar.zoho.eu".into()),
+                },
+            }),
             Request::SetCalDavConnection { connection } => Some(Response::Ok {
                 data: ResponseData::CalDavStatus {
                     status: mxr_protocol::CalDavStatusData {
@@ -322,6 +349,20 @@ async fn caldav_routes_round_trip_and_map_conflict_to_409() {
         .unwrap();
     assert_eq!(status_json["status"]["connected"], true);
     assert_eq!(status_json["status"]["synced_events"], 2);
+
+    let events_json: serde_json::Value = test_http_client()
+        .get(format!("http://{addr}/api/v1/mail/caldav/events?limit=50"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(events_json["connected"], true);
+    assert_eq!(events_json["host"], "calendar.zoho.eu");
+    assert_eq!(events_json["events"][0]["uid"], "zoho-uid-1");
+    assert_eq!(events_json["events"][0]["title"], "Weekly review");
 
     let disconnect_json: serde_json::Value = test_http_client()
         .post(format!("http://{addr}/api/v1/mail/caldav"))

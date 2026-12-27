@@ -2,6 +2,33 @@ import MxrCore
 import SwiftUI
 
 public struct InvitesView: View {
+    private enum CalendarTab: String, CaseIterable, Identifiable {
+        case calendar = "Calendar"
+        case invites = "Invites"
+        var id: String { rawValue }
+    }
+
+    private enum CalendarItemSource: String {
+        case caldav = "CalDAV"
+        case invite = "Invite"
+        case detected = "From mail"
+    }
+
+    private struct UnifiedCalendarItem: Identifiable {
+        let id: String
+        let source: CalendarItemSource
+        let title: String
+        let whenText: String?
+        let detailText: String
+        let statusLabel: String?
+        let isCancelled: Bool
+        let dayKey: String?
+        let sortTimestamp: Int64
+        let threadID: String?
+        let exportMessageID: String?
+        let invite: MxrInvite?
+    }
+
     private struct PendingReply: Identifiable {
         let invite: MxrInvite
         let action: MxrInviteAction
@@ -14,10 +41,15 @@ public struct InvitesView: View {
 
     private let onNavigate: (AppRoute) -> Void
 
+    @State private var selectedTab: CalendarTab = .calendar
+    @State private var displayMonth: Date = Calendar.current.startOfDay(for: Date())
+    @State private var selectedDayKey: String? = InvitesView.localDayKey(for: Date())
     @State private var invites: [MxrInvite]?
     @State private var events: [MxrCalendarEvent]?
+    @State private var caldav: MxrCalDavEventsResponse?
     @State private var loadError: String?
     @State private var eventsError: String?
+    @State private var caldavError: String?
     @State private var isLoading = false
     @State private var previewingID: String?
     @State private var exportingMessageID: String?
@@ -36,26 +68,145 @@ public struct InvitesView: View {
         return (events ?? []).filter { !inviteMessageIDs.contains($0.message_id) }
     }
 
+    private var unifiedItems: [UnifiedCalendarItem] {
+        var items: [UnifiedCalendarItem] = []
+        let caldavList = caldav?.events ?? []
+        let caldavHrefs = Set(caldavList.map(\.href).filter { !$0.isEmpty })
+        let caldavUids = Set(caldavList.map(\.uid).filter { !$0.isEmpty })
+
+        for ev in caldavList {
+            let cancelled = ev.status?.uppercased() == "CANCELLED"
+            let when = Self.caldavWhenText(ev)
+            let details = [when, ev.location, ev.organizer]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            items.append(UnifiedCalendarItem(
+                id: "caldav-\(ev.id)",
+                source: .caldav,
+                title: ev.title.isEmpty ? "(no title)" : ev.title,
+                whenText: when,
+                detailText: details,
+                statusLabel: cancelled ? "Cancelled" : "CalDAV",
+                isCancelled: cancelled,
+                dayKey: Self.dayKeyForSeconds(ev.starts_at_utc, allDay: ev.all_day),
+                sortTimestamp: ev.starts_at_utc ?? Int64.max,
+                threadID: nil,
+                exportMessageID: nil,
+                invite: nil
+            ))
+        }
+
+        for invite in invites ?? [] {
+            if let uid = invite.metadata.uid, !uid.isEmpty, caldavUids.contains(uid) {
+                continue
+            }
+            let meta = invite.metadata
+            let parsedDate = (meta.starts_at_utc ?? meta.starts_at).flatMap { MxrJSON.parseDate($0) }
+            let dayKey = parsedDate.map { meta.all_day ? Self.utcDayKey(for: $0) : Self.localDayKey(for: $0) }
+            items.append(UnifiedCalendarItem(
+                id: "invite-\(invite.id)",
+                source: .invite,
+                title: meta.title,
+                whenText: meta.whenText,
+                detailText: meta.detailLine,
+                statusLabel: meta.trailLabel,
+                isCancelled: meta.isCancelled,
+                dayKey: dayKey,
+                sortTimestamp: parsedDate.map { Int64($0.timeIntervalSince1970) } ?? Int64.max,
+                threadID: invite.thread_id,
+                exportMessageID: invite.message_id,
+                invite: invite
+            ))
+        }
+
+        for event in extraEvents {
+            if let href = event.caldav_href, !href.isEmpty, caldavHrefs.contains(href) {
+                continue
+            }
+            if !event.uid.isEmpty, caldavUids.contains(event.uid) {
+                continue
+            }
+            let isCancelled = event.stage == "cancelled"
+            let when = Self.eventWhenText(event)
+            let details = [
+                Self.eventKindLabel(event.event_kind),
+                when,
+                event.location_or_url,
+                event.organizer,
+                event.confirmation_ref.map { "Ref \($0)" }
+            ]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            items.append(UnifiedCalendarItem(
+                id: "event-\(event.id)",
+                source: .detected,
+                title: event.title.isEmpty ? "(no title)" : event.title,
+                whenText: when,
+                detailText: details,
+                statusLabel: Self.eventStageLabel(event.stage),
+                isCancelled: isCancelled,
+                dayKey: Self.dayKeyForSeconds(event.starts_at_utc, allDay: event.all_day),
+                sortTimestamp: event.starts_at_utc ?? Int64.max,
+                threadID: event.thread_id,
+                exportMessageID: event.starts_at_utc != nil ? event.message_id : nil,
+                invite: nil
+            ))
+        }
+
+        return items.sorted { lhs, rhs in
+            if lhs.sortTimestamp != rhs.sortTimestamp {
+                return lhs.sortTimestamp < rhs.sortTimestamp
+            }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    private var itemsByDayKey: [String: [UnifiedCalendarItem]] {
+        var grouped: [String: [UnifiedCalendarItem]] = [:]
+        for item in unifiedItems {
+            if let key = item.dayKey {
+                grouped[key, default: []].append(item)
+            }
+        }
+        return grouped
+    }
+
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                SystemIntro("Calendar invites and dated events found in your mail. Replies show you what goes out before they send.")
+                SystemIntro("Connected calendar events, mail invites, and dated events found in your mail.")
                 if store.isSampleMode {
                     SystemSampleNotice()
                 } else {
+                    Picker("View", selection: $selectedTab) {
+                        ForEach(CalendarTab.allCases) { tab in
+                            Text(tab.rawValue).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.bottom, MXSpace.m)
+                    .accessibilityIdentifier("calendar.viewPicker")
+
                     MXSkeletonList(
-                        isLoading: invites == nil && events == nil && loadError == nil && eventsError == nil,
+                        isLoading: invites == nil && events == nil && caldav == nil && loadError == nil && eventsError == nil && caldavError == nil,
                         rowCount: 6,
                         hasLead: true
                     ) {
-                        content
+                        if selectedTab == .calendar {
+                            calendarContent
+                        } else {
+                            content
+                        }
                     }
                 }
             }
             .padding(.bottom, MXSpace.xxl)
         }
         .background(theme.inkDesk.ignoresSafeArea())
-        .mxInlineTitle("Invites")
+        .mxInlineTitle("Calendar")
         .mxOfflineBanner(store.offlineBannerMessage)
         .refreshable { await load() }
         .task(id: store.selectedAccountID) { await load() }
@@ -73,6 +224,209 @@ public struct InvitesView: View {
             MailShareSheet(items: [item.url])
         }
         .permissionSheet($permission)
+    }
+
+    @ViewBuilder
+    private var calendarContent: some View {
+        if let caldavError {
+            Text("Could not load connected calendar. \(caldavError)")
+                .mxFont(.meta)
+                .foregroundStyle(theme.danger)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.bottom, MXSpace.s)
+        }
+        if let host = caldav?.host, caldav?.connected == true {
+            Text("Connected to \(host)")
+                .mxFont(.meta)
+                .foregroundStyle(theme.text3)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.bottom, MXSpace.s)
+        }
+
+        monthGridSection
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.bottom, MXSpace.l)
+
+        MXHairline()
+
+        let dayItems = selectedDayKey.flatMap { itemsByDayKey[$0] } ?? []
+        let shownItems = selectedDayKey != nil ? dayItems : unifiedItems
+        HStack {
+            Text(selectedDayKey.map { "Events on \($0)" } ?? "All events (\(unifiedItems.count))")
+                .mxFont(.meta, weight: 600)
+                .foregroundStyle(theme.text3)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if selectedDayKey != nil {
+                Button("Show all") {
+                    selectedDayKey = nil
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+            }
+        }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.top, MXSpace.m)
+        .padding(.bottom, MXSpace.xs)
+
+        if shownItems.isEmpty {
+            MXEmptyState(
+                title: selectedDayKey != nil ? "Nothing on this day" : "No calendar events",
+                next: selectedDayKey != nil
+                    ? "Tap another day on the grid or show all events."
+                    : "Connected calendar events, invites, and dated bookings appear here."
+            )
+        } else {
+            MXHairline()
+            ForEach(shownItems) { item in
+                unifiedRow(item)
+                MXHairline()
+            }
+        }
+    }
+
+    private var monthGridSection: some View {
+        let cal = Self.mondayCalendar
+        let days = Self.monthGridDates(for: displayMonth, calendar: cal)
+        let displayedMonth = cal.component(.month, from: displayMonth)
+        let todayKey = Self.localDayKey(for: Date())
+        let columns = Array(repeating: GridItem(.flexible(), spacing: MXSpace.xs), count: 7)
+        let weekdayHeaders = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+        return VStack(alignment: .leading, spacing: MXSpace.s) {
+            HStack {
+                Text(Self.monthTitleFormatter.string(from: displayMonth))
+                    .mxFont(.bodyStrong)
+                    .foregroundStyle(theme.text1)
+                Spacer()
+                Button("Prev") {
+                    if let prev = cal.date(byAdding: .month, value: -1, to: displayMonth) {
+                        displayMonth = prev
+                    }
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                Button("Today") {
+                    let today = Date()
+                    displayMonth = cal.startOfDay(for: today)
+                    selectedDayKey = Self.localDayKey(for: today)
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                Button("Next") {
+                    if let next = cal.date(byAdding: .month, value: 1, to: displayMonth) {
+                        displayMonth = next
+                    }
+                }
+                .buttonStyle(MXQuietButtonStyle(tone: .signal))
+            }
+
+            LazyVGrid(columns: columns, spacing: MXSpace.xs) {
+                ForEach(weekdayHeaders, id: \.self) { label in
+                    Text(label)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(days, id: \.self) { day in
+                    let key = Self.localDayKey(for: day)
+                    let inMonth = cal.component(.month, from: day) == displayedMonth
+                    let isSelected = selectedDayKey == key
+                    let isToday = key == todayKey
+                    let count = itemsByDayKey[key]?.count ?? 0
+                    Button {
+                        selectedDayKey = key
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text("\(cal.component(.day, from: day))")
+                                .mxFont(.meta, weight: isToday || isSelected ? 600 : 400)
+                                .foregroundStyle(
+                                    isSelected
+                                        ? theme.onSignal
+                                        : (inMonth ? theme.text1 : theme.text3)
+                                )
+                            Circle()
+                                .fill(
+                                    count > 0
+                                        ? (isSelected ? theme.onSignal : theme.signal)
+                                        : Color.clear
+                                )
+                                .frame(width: 5, height: 5)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(isSelected ? theme.signal : (isToday ? theme.signalSoft : Color.clear))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(key), \(count) events")
+                }
+            }
+        }
+    }
+
+    private func unifiedRow(_ item: UnifiedCalendarItem) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            HStack(alignment: .top, spacing: MXSpace.leadGap) {
+                MXIcon(item.source == .invite ? .invite : .calendar, size: .row)
+                    .foregroundStyle(item.isCancelled ? theme.text3 : theme.signal)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                    Text(item.title)
+                        .mxFont(.bodyStrong)
+                        .foregroundStyle(item.isCancelled ? theme.text2 : theme.text1)
+                        .strikethrough(item.isCancelled)
+                        .lineLimit(2)
+                    if !item.detailText.isEmpty {
+                        Text(item.detailText)
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: MXSpace.s)
+                Text(item.statusLabel ?? item.source.rawValue)
+                    .mxFont(.meta, weight: 600)
+                    .foregroundStyle(item.isCancelled ? theme.danger : theme.text2)
+            }
+            .accessibilityElement(children: .combine)
+            if item.threadID != nil || item.exportMessageID != nil {
+                HStack(spacing: MXSpace.m) {
+                    if let threadID = item.threadID {
+                        Button {
+                            onNavigate(.thread(threadID: threadID))
+                        } label: {
+                            HStack(spacing: MXSpace.xs) {
+                                MXIcon(.read, size: .meta)
+                                    .accessibilityHidden(true)
+                                Text("Open email")
+                            }
+                        }
+                        .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                    }
+                    if let messageID = item.exportMessageID {
+                        Button {
+                            Task { await exportIcs(messageID: messageID) }
+                        } label: {
+                            HStack(spacing: MXSpace.xs) {
+                                if exportingMessageID == messageID {
+                                    ProgressView().tint(theme.text2)
+                                } else {
+                                    MXIcon(.share, size: .meta)
+                                        .accessibilityHidden(true)
+                                }
+                                Text("Export .ics")
+                            }
+                        }
+                        .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                        .disabled(exportingMessageID != nil)
+                    }
+                }
+                .padding(.leading, 28 + MXSpace.leadGap - MXSpace.s)
+            }
+        }
+        .padding(.horizontal, MXSpace.pageX)
+        .padding(.vertical, MXSpace.m)
+        .accessibilityIdentifier("calendar.row.\(item.id)")
     }
 
     @ViewBuilder
@@ -379,6 +733,81 @@ public struct InvitesView: View {
         }
     }
 
+    private static var mondayCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 2
+        return cal
+    }
+
+    private static let monthTitleFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "LLLL yyyy"
+        return formatter
+    }()
+
+    private static func localDayKey(for date: Date) -> String {
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 1, comps.day ?? 1)
+    }
+
+    private static func utcDayKey(for date: Date) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let comps = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 1, comps.day ?? 1)
+    }
+
+    private static func dayKeyForSeconds(_ seconds: Int64?, allDay: Bool) -> String? {
+        guard let seconds else { return nil }
+        let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+        return allDay ? utcDayKey(for: date) : localDayKey(for: date)
+    }
+
+    private static func monthGridDates(for monthDate: Date, calendar: Calendar) -> [Date] {
+        let comps = calendar.dateComponents([.year, .month], from: monthDate)
+        guard let firstOfMonth = calendar.date(from: comps) else { return [] }
+        let weekday = calendar.component(.weekday, from: firstOfMonth)
+        let offset = (weekday - calendar.firstWeekday + 7) % 7
+        guard let gridStart = calendar.date(byAdding: .day, value: -offset, to: firstOfMonth) else { return [] }
+        return (0..<42).compactMap { calendar.date(byAdding: .day, value: $0, to: gridStart) }
+    }
+
+    private static func caldavWhenText(_ event: MxrCalDavEvent) -> String? {
+        if let startSeconds = event.starts_at_utc {
+            let startDate = Date(timeIntervalSince1970: TimeInterval(startSeconds))
+            let endDate = event.ends_at_utc.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            if event.all_day {
+                let utc = TimeZone(secondsFromGMT: 0) ?? .gmt
+                let formatter = DateFormatter()
+                formatter.dateStyle = .medium
+                formatter.timeStyle = .none
+                formatter.timeZone = utc
+                let startLabel = formatter.string(from: startDate)
+                guard let endDate else { return startLabel }
+                let inclusiveEnd = endDate > startDate ? endDate.addingTimeInterval(-86_400) : endDate
+                let endLabel = formatter.string(from: inclusiveEnd)
+                return endLabel == startLabel ? startLabel : "\(startLabel) to \(endLabel)"
+            }
+            let dateFormatter = DateFormatter()
+            dateFormatter.dateStyle = .medium
+            dateFormatter.timeStyle = .short
+            let startLabel = dateFormatter.string(from: startDate)
+            guard let endDate else { return startLabel }
+            let sameDay = Calendar.current.isDate(startDate, inSameDayAs: endDate)
+            if sameDay {
+                let timeFormatter = DateFormatter()
+                timeFormatter.dateStyle = .none
+                timeFormatter.timeStyle = .short
+                return "\(startLabel) to \(timeFormatter.string(from: endDate))"
+            }
+            return "\(startLabel) to \(dateFormatter.string(from: endDate))"
+        }
+        if let start = event.starts_at_text, let end = event.ends_at_text {
+            return "\(start) to \(end)"
+        }
+        return event.starts_at_text
+    }
+
     private static func eventWhenText(_ event: MxrCalendarEvent) -> String? {
         if let startSeconds = event.starts_at_utc {
             let startDate = Date(timeIntervalSince1970: TimeInterval(startSeconds))
@@ -471,7 +900,14 @@ public struct InvitesView: View {
                 return .failure(error)
             }
         }()
-        let (invitesResult, eventsResult) = await (invitesTask, eventsTask)
+        async let caldavTask: Result<MxrCalDavEventsResponse, Error> = {
+            do {
+                return .success(try await api.fetchCalDavEvents(limit: 200))
+            } catch {
+                return .failure(error)
+            }
+        }()
+        let (invitesResult, eventsResult, caldavResult) = await (invitesTask, eventsTask, caldavTask)
         switch invitesResult {
         case .success(let loaded):
             invites = loaded
@@ -489,6 +925,15 @@ public struct InvitesView: View {
             return
         case .failure(let error):
             eventsError = SystemText.errorMessage(error)
+        }
+        switch caldavResult {
+        case .success(let loaded):
+            caldav = loaded
+            caldavError = nil
+        case .failure(let error) where error is CancellationError:
+            return
+        case .failure(let error):
+            caldavError = SystemText.errorMessage(error)
         }
     }
 }

@@ -510,6 +510,24 @@ public actor MxrIPCClient {
         return status
     }
 
+    public func listCalDavEvents(
+        startUTC: Int64? = nil,
+        endUTC: Int64? = nil,
+        limit: UInt32 = 200,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavEventsResponse {
+        let data = try await call(
+            .listCalDavEvents(startUTC: startUTC, endUTC: endUTC, limit: limit),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calDavEvents(let payload) = data else {
+            throw MxrError.decoding(message: "Unexpected response to ListCalDavEvents.")
+        }
+        return payload
+    }
+
     public func setCalDavConnection(
         _ connection: MxrCalDavConnection?,
         expectedWorkspace: MxrWorkspaceIdentity? = nil,

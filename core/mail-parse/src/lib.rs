@@ -411,7 +411,42 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
         .filter(|component| component.name.as_str().eq_ignore_ascii_case("VEVENT"))
         .collect();
     let event = select_primary_vevent(&events)?;
+    calendar_metadata_from_vevent(
+        event,
+        method,
+        events.len(),
+        &vtimezones,
+        Some(calendar_text.to_string()),
+    )
+}
 
+pub fn parse_ics_vevents(calendar_text: &str) -> Vec<CalendarMetadata> {
+    let unfolded = unfold(calendar_text);
+    let Ok(calendar) = read_calendar(&unfolded) else {
+        return Vec::new();
+    };
+    let method = property_value(&calendar.properties, "METHOD").map(str::to_string);
+    let vtimezones = collect_vtimezone_offsets(&calendar.components);
+    let events: Vec<&ParsedCalendarComponent<'_>> = calendar
+        .components
+        .iter()
+        .filter(|component| component.name.as_str().eq_ignore_ascii_case("VEVENT"))
+        .collect();
+    events
+        .iter()
+        .filter_map(|event| {
+            calendar_metadata_from_vevent(event, method.clone(), events.len(), &vtimezones, None)
+        })
+        .collect()
+}
+
+fn calendar_metadata_from_vevent(
+    event: &ParsedCalendarComponent<'_>,
+    method: Option<String>,
+    total_events: usize,
+    vtimezones: &std::collections::HashMap<String, chrono::FixedOffset>,
+    raw_ics: Option<String>,
+) -> Option<CalendarMetadata> {
     let summary = component_property_value(event, "SUMMARY").map(str::to_string);
     let uid = component_property_value(event, "UID").map(str::to_string);
     let sequence = component_property_value(event, "SEQUENCE").and_then(|value| value.parse().ok());
@@ -425,10 +460,10 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
     let rsvp_requested = attendees.iter().any(|attendee| attendee.rsvp == Some(true));
     let mut warnings = Vec::new();
 
-    if events.len() > 1 {
+    if total_events > 1 {
         warnings.push(format!(
             "calendar payload contains {} VEVENT components",
-            events.len()
+            total_events
         ));
     }
     if uid.is_none() {
@@ -499,6 +534,7 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
         || uid.is_some()
         || organizer.is_some()
         || !attendees.is_empty()
+        || starts_at.is_some()
     {
         Some(CalendarMetadata {
             method,
@@ -521,7 +557,7 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
             organizer,
             attendees,
             rsvp_requested,
-            raw_ics: Some(calendar_text.to_string()),
+            raw_ics,
             warnings,
             viewer_partstat: None,
             viewer_attendee_email: None,

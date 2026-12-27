@@ -52,7 +52,7 @@ const PAGE_TITLES: Record<string, string> = {
   activity: "Activity",
   jobs: "Jobs",
   deliveries: "Deliveries",
-  invites: "Calendar invites",
+  invites: "Calendar",
   sender: "Sender",
   compose: "Compose",
 };

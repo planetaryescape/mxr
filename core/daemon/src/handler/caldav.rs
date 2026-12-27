@@ -2,9 +2,11 @@ use crate::caldav::{normalize_collection_url, CalDavClient, CalDavError};
 use crate::handler::calendar_events::export_message_ics;
 use crate::handler::{HandlerError, HandlerResult};
 use crate::state::AppState;
-use chrono::Utc;
+use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::MessageId;
-use mxr_protocol::{CalDavConnectionData, CalDavStatusData, CalDavWriteData, ResponseData};
+use mxr_protocol::{
+    CalDavConnectionData, CalDavEventData, CalDavStatusData, CalDavWriteData, ResponseData,
+};
 use mxr_store::CalendarEventRecord;
 
 const SECRET_SERVICE: &str = "mxr/caldav";
@@ -139,6 +141,98 @@ pub(in crate::handler) async fn set_connection(
         }
     }
     status(state).await
+}
+
+pub(in crate::handler) async fn list_events(
+    state: &AppState,
+    start_utc: Option<i64>,
+    end_utc: Option<i64>,
+    limit: u32,
+) -> HandlerResult {
+    let Some(client) = connected_client(state) else {
+        return Ok(ResponseData::CalDavEvents {
+            events: Vec::new(),
+            connected: false,
+            host: None,
+        });
+    };
+
+    let now = Utc::now();
+    let start = start_utc
+        .and_then(|ts| DateTime::from_timestamp(ts, 0))
+        .unwrap_or_else(|| now - Duration::days(60));
+    let end = end_utc
+        .and_then(|ts| DateTime::from_timestamp(ts, 0))
+        .unwrap_or_else(|| now + Duration::days(180));
+    let (start, end) = if end <= start {
+        (start, start + Duration::days(180))
+    } else {
+        (start, end)
+    };
+    let cap = if limit == 0 {
+        200usize
+    } else {
+        (limit as usize).clamp(1, 500)
+    };
+
+    let raw_resources = client.list_events(start, end, cap).await.map_err(map_error)?;
+    let mut events = Vec::new();
+    for resource in raw_resources {
+        let parsed = mxr_mail_parse::parse_ics_vevents(&resource.calendar_data);
+        for meta in parsed {
+            let uid = meta
+                .uid
+                .filter(|u| !u.trim().is_empty())
+                .unwrap_or_else(|| resource.href.clone());
+            let title = meta
+                .summary
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "(Untitled event)".to_string());
+            let organizer = meta.organizer.map(|org| {
+                org.name
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or(org.email)
+            });
+            let description = meta.description.map(|desc| {
+                let trimmed = desc.trim();
+                if trimmed.chars().count() > 2000 {
+                    let mut short: String = trimmed.chars().take(2000).collect();
+                    short.push('…');
+                    short
+                } else {
+                    trimmed.to_string()
+                }
+            });
+            events.push(CalDavEventData {
+                uid,
+                href: resource.href.clone(),
+                etag: resource.etag.clone(),
+                title,
+                starts_at_utc: meta.starts_at_utc.map(|dt| dt.timestamp()),
+                ends_at_utc: meta.ends_at_utc.map(|dt| dt.timestamp()),
+                starts_at_text: meta.starts_at,
+                ends_at_text: meta.ends_at,
+                tzid: meta.tzid,
+                all_day: meta.all_day,
+                location: meta.location.filter(|s| !s.trim().is_empty()),
+                description: description.filter(|s| !s.is_empty()),
+                organizer: organizer.filter(|s| !s.trim().is_empty()),
+                status: meta.status.filter(|s| !s.trim().is_empty()),
+                recurrence_id: meta.recurrence_id.filter(|s| !s.trim().is_empty()),
+                rrule: meta.rrule.filter(|s| !s.trim().is_empty()),
+            });
+        }
+    }
+
+    events.sort_by_key(|ev| (ev.starts_at_utc.is_none(), ev.starts_at_utc.unwrap_or(i64::MAX)));
+    events.truncate(cap);
+
+    Ok(ResponseData::CalDavEvents {
+        events,
+        connected: true,
+        host: Some(client.host()),
+    })
 }
 
 async fn load_or_build_calendar_event(

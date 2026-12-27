@@ -433,6 +433,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::ListCalendarEvents { .. }
             | crate::Request::ExportCalendarIcs { .. }
             | crate::Request::GetCalDavStatus
+            | crate::Request::ListCalDavEvents { .. }
             | crate::Request::PushCalendarEventCalDav { dry_run: true, .. }
             | crate::Request::DeleteCalendarEventCalDav { dry_run: true, .. }
             | crate::Request::ListCategories { .. }

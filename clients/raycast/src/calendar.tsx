@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { useState } from "react";
 import { getCalendarFeed, getCalendarIcs } from "./bridge/modes";
-import type { CalendarEvent, CalendarInvite } from "./bridge/types";
+import type { CalDavEvent, CalendarEvent, CalendarInvite } from "./bridge/types";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { useAccountBadge } from "./components/accountBadge";
 import { useLiveRefresh } from "./components/live";
@@ -114,6 +114,21 @@ function eventWhenText(event: CalendarEvent): string {
   return event.starts_at_text ?? "";
 }
 
+function caldavWhenText(event: CalDavEvent): string {
+  if (typeof event.starts_at_utc === "number") {
+    const startDate = new Date(event.starts_at_utc * 1000);
+    const endDate =
+      typeof event.ends_at_utc === "number" ? new Date(event.ends_at_utc * 1000) : null;
+    return event.all_day
+      ? formatAllDayRange(startDate, endDate)
+      : formatTimedRange(startDate, endDate);
+  }
+  if (event.starts_at_text && event.ends_at_text) {
+    return `${event.starts_at_text} to ${event.ends_at_text}`;
+  }
+  return event.starts_at_text ?? "";
+}
+
 function isCancelledInvite(invite: CalendarInvite): boolean {
   return (
     (invite.metadata.method ?? "").toUpperCase() === "CANCEL" ||
@@ -177,6 +192,13 @@ function CalendarCommand() {
     if (search.searching) search.revalidate();
   });
 
+  const caldavEvents = (data?.caldavEvents ?? []).filter((event) =>
+    search.keep(event.title, event.location, event.organizer, event.description),
+  );
+  const caldavHrefs = new Set((data?.caldavEvents ?? []).map((event) => event.href));
+  const caldavUids = new Set(
+    (data?.caldavEvents ?? []).map((event) => event.uid).filter((uid): uid is string => Boolean(uid)),
+  );
   const invites = (data?.invites ?? []).filter((invite) =>
     search.keep(
       invite.metadata.summary,
@@ -188,6 +210,8 @@ function CalendarCommand() {
   const inviteMessageIds = new Set((data?.invites ?? []).map((invite) => invite.message_id));
   const extraEvents = (data?.events ?? [])
     .filter((event) => !inviteMessageIds.has(event.message_id))
+    .filter((event) => !event.caldav_href || !caldavHrefs.has(event.caldav_href))
+    .filter((event) => !event.uid || !caldavUids.has(event.uid))
     .filter((event) =>
       search.keep(
         event.title,
@@ -201,15 +225,18 @@ function CalendarCommand() {
   const empty =
     !isLoading &&
     !error &&
+    caldavEvents.length === 0 &&
     invites.length === 0 &&
     extraEvents.length === 0 &&
+    !data?.caldavError &&
     !data?.invitesError &&
     !data?.eventsError;
+  const caldavTitle = data?.caldavHost ? `Calendar (${data.caldavHost})` : "Connected Calendar";
 
   return (
     <List
       isLoading={isLoading || search.isLoading || sync.syncing}
-      searchBarPlaceholder="Filter invites and events or search all mail"
+      searchBarPlaceholder="Filter calendar events, invites, or search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
         <ActionPanel>
@@ -222,14 +249,77 @@ function CalendarCommand() {
       {empty && !search.searching && (
         <List.EmptyView
           icon={Icon.Calendar}
-          title="No calendar invites or events"
-          description="Invites and dated bookings in synced mail show up here."
+          title="No calendar events or invites"
+          description="Connected CalDAV events, invites, and dated bookings in synced mail show up here."
           actions={
             <ActionPanel>
               <SyncAction sync={sync} />
             </ActionPanel>
           }
         />
+      )}
+      {data?.caldavError && (
+        <List.Section title={caldavTitle}>
+          <List.Item
+            icon={{ source: Icon.ExclamationMark, tintColor: Color.Red }}
+            title="Connected calendar unavailable"
+            subtitle={data.caldavError}
+            actions={
+              <ActionPanel>
+                <Action title="Retry" icon={Icon.ArrowClockwise} onAction={revalidate} />
+              </ActionPanel>
+            }
+          />
+        </List.Section>
+      )}
+      {caldavEvents.length > 0 && (
+        <List.Section title={caldavTitle} subtitle={`${caldavEvents.length}`}>
+          {caldavEvents.map((event) => {
+            const cancelled = (event.status ?? "").toUpperCase() === "CANCELLED";
+            const when = caldavWhenText(event);
+            const subtitle = [when, event.location, event.organizer].filter(Boolean).join(" · ");
+            return (
+              <List.Item
+                key={`${event.href}:${event.uid}:${event.recurrence_id ?? ""}`}
+                icon={
+                  cancelled
+                    ? { source: Icon.XMarkCircle, tintColor: Color.Red }
+                    : { source: Icon.Calendar, tintColor: Color.Purple }
+                }
+                title={event.title || "(no title)"}
+                subtitle={subtitle || undefined}
+                accessories={[
+                  cancelled
+                    ? { tag: { value: "Cancelled", color: Color.Red } }
+                    : { tag: { value: "CalDAV", color: Color.Purple } },
+                ]}
+                actions={
+                  <ActionPanel>
+                    {isHttpUrl(event.location) && (
+                      <Action.OpenInBrowser title="Open Event Link" url={event.location} />
+                    )}
+                    {webBase && (
+                      <Action.OpenInBrowser
+                        title="Open Calendar in mxr"
+                        url={`${webBase}${web.invites()}`}
+                      />
+                    )}
+                    <Action.CopyToClipboard
+                      title="Copy Event Details"
+                      icon={Icon.Clipboard}
+                      content={[event.title, when, event.location, event.organizer]
+                        .filter(Boolean)
+                        .join("\n")}
+                    />
+                    <ActionPanel.Section>
+                      <SyncAction sync={sync} />
+                    </ActionPanel.Section>
+                  </ActionPanel>
+                }
+              />
+            );
+          })}
+        </List.Section>
       )}
       {invites.length > 0 && (
         <List.Section title="Calendar Invites" subtitle={`${invites.length}`}>
@@ -275,7 +365,7 @@ function CalendarCommand() {
                     />
                     {webBase && (
                       <Action.OpenInBrowser
-                        title="Open Invites in mxr"
+                        title="Open Calendar in mxr"
                         url={`${webBase}${web.invites()}`}
                       />
                     )}
@@ -378,7 +468,7 @@ function CalendarCommand() {
                     )}
                     {webBase && (
                       <Action.OpenInBrowser
-                        title="Open Invites in mxr"
+                        title="Open Calendar in mxr"
                         url={`${webBase}${web.invites()}`}
                       />
                     )}

@@ -1,9 +1,13 @@
+use chrono::{DateTime, Utc};
+use quick_xml::events::Event;
 use reqwest::{Method, StatusCode};
 use std::time::Duration;
 use url::Url;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_ICS_BYTES: usize = 1_000_000;
+const MAX_REPORT_BYTES: usize = 10_000_000;
+const MULTIGET_BATCH_SIZE: usize = 50;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum CalDavError {
@@ -85,6 +89,20 @@ pub struct CalDavPutResult {
     pub href: String,
     pub etag: Option<String>,
     pub created: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalDavRawResource {
+    pub href: String,
+    pub etag: Option<String>,
+    pub calendar_data: String,
+}
+
+#[derive(Debug, Default)]
+struct MultiStatusEntry {
+    href: String,
+    etag: Option<String>,
+    calendar_data: Option<String>,
 }
 
 pub struct CalDavClient {
@@ -353,11 +371,332 @@ impl CalDavClient {
         })
     }
 
+    pub async fn list_events(
+        &self,
+        start_utc: DateTime<Utc>,
+        end_utc: DateTime<Utc>,
+        limit: usize,
+    ) -> Result<Vec<CalDavRawResource>, CalDavError> {
+        let cap = limit.clamp(1, 500);
+        let start_str = start_utc.format("%Y%m%dT%H%M%SZ");
+        let end_str = end_utc.format("%Y%m%dT%H%M%SZ");
+        let query_body = format!(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:prop>
+    <d:getetag/>
+    <c:calendar-data/>
+  </d:prop>
+  <c:filter>
+    <c:comp-filter name="VCALENDAR">
+      <c:comp-filter name="VEVENT">
+        <c:time-range start="{start_str}" end="{end_str}"/>
+      </c:comp-filter>
+    </c:comp-filter>
+  </c:filter>
+</c:calendar-query>"#
+        );
+
+        let report_xml = self.send_report(&query_body).await?;
+        let entries = parse_multistatus(&report_xml);
+        let collection_path = self.collection_url.path().trim_end_matches('/');
+
+        let mut resources = Vec::new();
+        let mut missing_hrefs = Vec::new();
+
+        for entry in entries {
+            let href = entry.href.trim().to_string();
+            if href.is_empty()
+                || href.ends_with('/')
+                || href.trim_end_matches('/') == collection_path
+            {
+                continue;
+            }
+            if let Some(ics) = entry
+                .calendar_data
+                .filter(|data| !data.trim().is_empty())
+            {
+                resources.push(CalDavRawResource {
+                    href,
+                    etag: entry.etag,
+                    calendar_data: ics,
+                });
+            } else {
+                missing_hrefs.push((href, entry.etag));
+            }
+            if resources.len() + missing_hrefs.len() >= cap {
+                break;
+            }
+        }
+
+        if !missing_hrefs.is_empty() {
+            let remaining = cap.saturating_sub(resources.len());
+            for chunk in missing_hrefs.into_iter().take(remaining).collect::<Vec<_>>().chunks(MULTIGET_BATCH_SIZE) {
+                let mut href_nodes = String::new();
+                for (href, _) in chunk {
+                    href_nodes.push_str("<d:href>");
+                    href_nodes.push_str(&escape_xml(href));
+                    href_nodes.push_str("</d:href>");
+                }
+                let multiget_body = format!(
+                    r#"<?xml version="1.0" encoding="utf-8"?>
+<c:calendar-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:prop>
+    <d:getetag/>
+    <c:calendar-data/>
+  </d:prop>
+  {href_nodes}
+</c:calendar-multiget>"#
+                );
+                match self.send_report(&multiget_body).await {
+                    Ok(mg_xml) => {
+                        for item in parse_multistatus(&mg_xml) {
+                            let href = item.href.trim().to_string();
+                            if href.is_empty() {
+                                continue;
+                            }
+                            if let Some(ics) = item
+                                .calendar_data
+                                .filter(|data| !data.trim().is_empty())
+                            {
+                                resources.push(CalDavRawResource {
+                                    href,
+                                    etag: item.etag,
+                                    calendar_data: ics,
+                                });
+                            }
+                        }
+                    }
+                    Err(CalDavError::Server {
+                        status: 405 | 501, ..
+                    }) => {
+                        for (href, etag) in chunk {
+                            if let Ok(Some(res)) = self.get_event_raw(href, etag.clone()).await {
+                                resources.push(res);
+                            }
+                        }
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+        }
+
+        resources.truncate(cap);
+        Ok(resources)
+    }
+
+    async fn send_report(&self, xml_body: &str) -> Result<String, CalDavError> {
+        let report = Method::from_bytes(b"REPORT").unwrap_or(Method::POST);
+        let resp = self
+            .http
+            .request(report, self.collection_url.clone())
+            .basic_auth(&self.username, Some(&self.password))
+            .header("Depth", "1")
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/xml; charset=utf-8",
+            )
+            .body(xml_body.to_string())
+            .send()
+            .await
+            .map_err(|e| self.http_error(e))?;
+
+        let status = resp.status();
+        if status.is_redirection() {
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("unknown");
+            return Err(CalDavError::Redirected(loc.to_string()));
+        }
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(CalDavError::Unauthorized);
+        }
+        if status == StatusCode::NOT_FOUND {
+            return Err(CalDavError::NotFound(self.collection_url.to_string()));
+        }
+        if !(status.is_success() || status.as_u16() == 207) {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(CalDavError::Server {
+                status: status.as_u16(),
+                message: body.chars().take(200).collect(),
+            });
+        }
+        let bytes = resp.bytes().await.map_err(|e| self.http_error(e))?;
+        if bytes.len() > MAX_REPORT_BYTES {
+            return Err(CalDavError::TooLarge);
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    async fn get_event_raw(
+        &self,
+        href: &str,
+        fallback_etag: Option<String>,
+    ) -> Result<Option<CalDavRawResource>, CalDavError> {
+        let url = self.target_url("", Some(href))?;
+        let resp = self
+            .http
+            .get(url)
+            .basic_auth(&self.username, Some(&self.password))
+            .send()
+            .await
+            .map_err(|e| self.http_error(e))?;
+        if !resp.status().is_success() {
+            return Ok(None);
+        }
+        let etag = resp
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or(fallback_etag);
+        let bytes = resp.bytes().await.map_err(|e| self.http_error(e))?;
+        if bytes.len() > MAX_ICS_BYTES {
+            return Ok(None);
+        }
+        let calendar_data = String::from_utf8_lossy(&bytes).into_owned();
+        if calendar_data.trim().is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(CalDavRawResource {
+            href: href.to_string(),
+            etag,
+            calendar_data,
+        }))
+    }
+
     fn http_error(&self, error: reqwest::Error) -> CalDavError {
         CalDavError::Http {
             host: self.host(),
             message: error.to_string(),
         }
+    }
+}
+
+fn escape_xml(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn decode_xml_entity(entity: &str) -> Option<String> {
+    match entity {
+        "amp" => Some("&".to_string()),
+        "lt" => Some("<".to_string()),
+        "gt" => Some(">".to_string()),
+        "quot" => Some("\"".to_string()),
+        "apos" => Some("'".to_string()),
+        _ => {
+            let stripped = entity.strip_prefix('#')?;
+            let code = if let Some(hex) = stripped
+                .strip_prefix('x')
+                .or_else(|| stripped.strip_prefix('X'))
+            {
+                u32::from_str_radix(hex, 16).ok()?
+            } else {
+                stripped.parse::<u32>().ok()?
+            };
+            char::from_u32(code).map(|c| c.to_string())
+        }
+    }
+}
+
+fn parse_multistatus(xml: &str) -> Vec<MultiStatusEntry> {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut entries = Vec::new();
+    let mut current: Option<MultiStatusEntry> = None;
+    let mut active_field: Option<&'static str> = None;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(tag)) => {
+                let local = tag.local_name();
+                let name = local.as_ref();
+                if name.eq_ignore_ascii_case("response") {
+                    current = Some(MultiStatusEntry::default());
+                    active_field = None;
+                } else if current.is_some() {
+                    if name.eq_ignore_ascii_case("href") {
+                        active_field = Some("href");
+                    } else if name.eq_ignore_ascii_case("getetag") {
+                        active_field = Some("getetag");
+                    } else if name.eq_ignore_ascii_case("calendar-data") {
+                        active_field = Some("calendar-data");
+                    }
+                }
+            }
+            Ok(Event::Text(text)) => {
+                if let (Some(entry), Some(field)) = (current.as_mut(), active_field) {
+                    let chunk = text.as_ref();
+                    append_multistatus_chunk(entry, field, chunk);
+                }
+            }
+            Ok(Event::CData(cdata)) => {
+                if let (Some(entry), Some(field)) = (current.as_mut(), active_field) {
+                    let chunk = cdata.as_ref();
+                    append_multistatus_chunk(entry, field, chunk);
+                }
+            }
+            Ok(Event::GeneralRef(entity)) => {
+                if let (Some(entry), Some(field)) = (current.as_mut(), active_field) {
+                    if let Some(decoded) = decode_xml_entity(entity.as_ref()) {
+                        append_multistatus_chunk(entry, field, &decoded);
+                    }
+                }
+            }
+            Ok(Event::End(tag)) => {
+                let local = tag.local_name();
+                let name = local.as_ref();
+                if name.eq_ignore_ascii_case("response") {
+                    if let Some(mut entry) = current.take() {
+                        entry.href = entry.href.trim().to_string();
+                        if let Some(etag) = entry.etag.as_mut() {
+                            let trimmed = etag.trim().to_string();
+                            if trimmed.is_empty() {
+                                entry.etag = None;
+                            } else {
+                                *etag = trimmed;
+                            }
+                        }
+                        entries.push(entry);
+                    }
+                    active_field = None;
+                } else if name.eq_ignore_ascii_case("href")
+                    || name.eq_ignore_ascii_case("getetag")
+                    || name.eq_ignore_ascii_case("calendar-data")
+                {
+                    active_field = None;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    entries
+}
+
+fn append_multistatus_chunk(entry: &mut MultiStatusEntry, field: &str, chunk: &str) {
+    match field {
+        "href" => entry.href.push_str(chunk),
+        "getetag" => entry.etag.get_or_insert_with(String::new).push_str(chunk),
+        "calendar-data" => entry
+            .calendar_data
+            .get_or_insert_with(String::new)
+            .push_str(chunk),
+        _ => {}
     }
 }
 
@@ -472,5 +811,100 @@ mod tests {
             .delete_event(&created.href, created.etag.as_deref(), false)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn lists_events_via_inline_report_and_multiget_fallback() {
+        use wiremock::matchers::body_string_contains;
+
+        let server = MockServer::start().await;
+        let query_xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/calendars/me/</d:href>
+    <d:propstat><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/calendars/me/inline.ics</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:getetag>"e1"</d:getetag>
+        <c:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:inline-1
+SUMMARY:Standup &amp; Sync
+DTSTART:20261228T090000Z
+DTEND:20261228T093000Z
+END:VEVENT
+END:VCALENDAR</c:calendar-data>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/calendars/me/zoho-only-href.ics</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:getetag>"e2"</d:getetag>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>"#;
+
+        let multiget_xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:response>
+    <d:href>/calendars/me/zoho-only-href.ics</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:getetag>"e2"</d:getetag>
+        <c:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:zoho-2
+SUMMARY:Board Review
+DTSTART:20261229T140000Z
+DTEND:20261229T150000Z
+END:VEVENT
+END:VCALENDAR</c:calendar-data>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>"#;
+
+        Mock::given(method("REPORT"))
+            .and(path("/calendars/me/"))
+            .and(body_string_contains("calendar-query"))
+            .respond_with(ResponseTemplate::new(207).set_body_string(query_xml))
+            .mount(&server)
+            .await;
+
+        Mock::given(method("REPORT"))
+            .and(path("/calendars/me/"))
+            .and(body_string_contains("calendar-multiget"))
+            .and(body_string_contains("/calendars/me/zoho-only-href.ics"))
+            .respond_with(ResponseTemplate::new(207).set_body_string(multiget_xml))
+            .mount(&server)
+            .await;
+
+        let client = CalDavClient::new(
+            &format!("{}/calendars/me/", server.uri()),
+            "me@example.com",
+            "secret",
+        )
+        .unwrap();
+        let start = DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let end = DateTime::parse_from_rfc3339("2027-01-31T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let resources = client.list_events(start, end, 50).await.unwrap();
+        assert_eq!(resources.len(), 2);
+        assert_eq!(resources[0].href, "/calendars/me/inline.ics");
+        assert!(resources[0].calendar_data.contains("SUMMARY:Standup & Sync"));
+        assert_eq!(resources[1].href, "/calendars/me/zoho-only-href.ics");
+        assert!(resources[1].calendar_data.contains("SUMMARY:Board Review"));
     }
 }

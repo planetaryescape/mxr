@@ -1,0 +1,14 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+List events from the connected CalDAV calendar
+
+Usage: mxr invites caldav events [OPTIONS]
+
+Options:
+      --start-utc <START_UTC>  Window start as Unix epoch seconds (defaults to 60 days ago)
+      --end-utc <END_UTC>      Window end as Unix epoch seconds (defaults to 180 days ahead)
+      --limit <LIMIT>          Maximum number of events to return [default: 200]
+      --format <FORMAT>        [possible values: table, json, jsonl, csv, ids]
+  -h, --help                   Print help

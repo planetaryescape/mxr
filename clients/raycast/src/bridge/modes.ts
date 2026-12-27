@@ -1,6 +1,7 @@
-import { exportCalendarIcs, listCalendarEvents } from "mxr-sdk";
+import { exportCalendarIcs, listCalDavEvents, listCalendarEvents } from "mxr-sdk";
 import { bridge } from "./client";
 import type {
+  CalDavEvent,
   CalendarEvent,
   CalendarInvite,
   MessagesData,
@@ -79,23 +80,35 @@ export async function getRecords(account?: string): Promise<RecordLedger> {
 export interface CalendarFeed {
   invites: CalendarInvite[];
   events: CalendarEvent[];
+  caldavEvents: CalDavEvent[];
+  caldavConnected: boolean;
+  caldavHost?: string | null;
   invitesError?: string;
   eventsError?: string;
+  caldavError?: string;
 }
 
 export async function getCalendarFeed(account?: string): Promise<CalendarFeed> {
-  const [invitesResult, eventsResult] = await Promise.allSettled([
+  const [invitesResult, eventsResult, caldavResult] = await Promise.allSettled([
     bridge((mxr) =>
       mxr.get("/api/v1/mail/invites", { params: { query: { limit: 200, account } } }),
     ),
     bridge((mxr) => listCalendarEvents(mxr, { limit: 200, account })),
+    bridge((mxr) => listCalDavEvents(mxr, { limit: 200 })),
   ]);
-  if (invitesResult.status === "rejected" && eventsResult.status === "rejected") {
+  if (
+    invitesResult.status === "rejected" &&
+    eventsResult.status === "rejected" &&
+    caldavResult.status === "rejected"
+  ) {
     throw invitesResult.reason;
   }
   return {
     invites: invitesResult.status === "fulfilled" ? invitesResult.value.invites : [],
     events: eventsResult.status === "fulfilled" ? eventsResult.value : [],
+    caldavEvents: caldavResult.status === "fulfilled" ? caldavResult.value.events : [],
+    caldavConnected: caldavResult.status === "fulfilled" ? caldavResult.value.connected : false,
+    caldavHost: caldavResult.status === "fulfilled" ? caldavResult.value.host : null,
     invitesError:
       invitesResult.status === "rejected"
         ? invitesResult.reason instanceof Error
@@ -107,6 +120,12 @@ export async function getCalendarFeed(account?: string): Promise<CalendarFeed> {
         ? eventsResult.reason instanceof Error
           ? eventsResult.reason.message
           : String(eventsResult.reason)
+        : undefined,
+    caldavError:
+      caldavResult.status === "rejected"
+        ? caldavResult.reason instanceof Error
+          ? caldavResult.reason.message
+          : String(caldavResult.reason)
         : undefined,
   };
 }

@@ -2100,6 +2100,19 @@ pub async fn run() -> anyhow::Result<()> {
                 .await;
                 AsyncResult::CalendarEvents(result)
             });
+            let bg_caldav = bg.clone();
+            let _ = submit_task(&queued, async move {
+                let result = ipc_call(
+                    &bg_caldav,
+                    ops::ListCalDavEvents {
+                        start_utc: None,
+                        end_utc: None,
+                        limit: 200,
+                    },
+                )
+                .await;
+                AsyncResult::CalDavEvents(result)
+            });
         }
 
         if let Some(message_id) = app.mailbox.pending_calendar_ics_export.take() {
@@ -4227,6 +4240,20 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         AsyncResult::CalendarEvents(Err(e)) => {
                             app.status_message = Some(format!("Calendar events error: {e}"));
+                        }
+                        AsyncResult::CalDavEvents(Ok(caldav)) => {
+                            app.mailbox.calendar_invites_page.caldav_events = caldav.events;
+                            app.mailbox.calendar_invites_page.caldav_connected = caldav.connected;
+                            app.mailbox.calendar_invites_page.caldav_host = caldav.host;
+                            app.mailbox.selected_index = app.mailbox.selected_index.min(
+                                app.mailbox
+                                    .calendar_invites_page
+                                    .total_count()
+                                    .saturating_sub(1),
+                            );
+                        }
+                        AsyncResult::CalDavEvents(Err(e)) => {
+                            app.status_message = Some(format!("CalDAV calendar error: {e}"));
                         }
                         AsyncResult::CalendarIcsExported(Ok(path)) => {
                             app.status_message = Some(format!("Exported .ics to {path}"));

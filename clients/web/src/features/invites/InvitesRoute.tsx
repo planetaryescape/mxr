@@ -1,5 +1,7 @@
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
   Calendar,
   CalendarPlus,
   Check,
@@ -14,6 +16,7 @@ import { toast } from "sonner";
 import {
   deleteCalendarEventCalDav,
   downloadCalendarIcs,
+  fetchCalDavEvents,
   fetchCalDavStatus,
   fetchCalendarEvents,
   fetchInvites,
@@ -21,9 +24,26 @@ import {
   type CalendarEventData,
   type CalendarInviteData,
 } from "./api";
+import {
+  AgendaCalendarView,
+  MonthCalendarView,
+  WeekCalendarView,
+  type CalendarEventActions,
+} from "./CalendarViews";
+import {
+  buildCalendarItems,
+  caldavWindowForAnchor,
+  localDayKey,
+  parseDayKey,
+  shiftDayKey,
+  shiftMonth,
+  type CalendarItem,
+  type CalendarSource,
+} from "./calendarModel";
 import { Page } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Row, RowVerb } from "@/components/Row";
+import { Segmented } from "@/components/Segmented";
 import { useLitRow, type LitRowProps } from "@/components/useLitRow";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +60,7 @@ import {
   useInviteResponse,
   type InviteAction,
 } from "@/features/invites/useInviteResponse";
+import { respondToInvite } from "@/features/invites/inviteResponse";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
@@ -436,9 +457,44 @@ function EventRow({
   );
 }
 
+type CalendarMode = "month" | "week" | "agenda" | "invites";
+type SourceFilter = "all" | CalendarSource;
+
+const VIEW_OPTIONS: readonly (readonly [CalendarMode, string])[] = [
+  ["month", "Month"],
+  ["week", "Week"],
+  ["agenda", "Agenda"],
+  ["invites", "Invites"],
+];
+
+const SOURCE_OPTIONS: readonly (readonly [SourceFilter, string])[] = [
+  ["all", "All"],
+  ["caldav", "CalDAV"],
+  ["invite", "Invites"],
+  ["detected", "From mail"],
+];
+
 export function InvitesRoute() {
   const queryClient = useQueryClient();
   const account = useUiPrefs((s) => s.accountScope) ?? undefined;
+  const todayKey = useMemo(() => localDayKey(new Date()), []);
+  const todayParts = useMemo(
+    () => parseDayKey(todayKey) ?? { year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() },
+    [todayKey],
+  );
+
+  const [mode, setMode] = useState<CalendarMode>("month");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [viewYear, setViewYear] = useState(todayParts.year);
+  const [viewMonth, setViewMonth] = useState(todayParts.month);
+  const [selectedDayKey, setSelectedDayKey] = useState(todayKey);
+  const [includePast, setIncludePast] = useState(false);
+
+  const caldavWindow = useMemo(
+    () => caldavWindowForAnchor(viewYear, viewMonth),
+    [viewYear, viewMonth],
+  );
+
   const invites = useQuery({
     queryKey: ["invites", account ?? "all"],
     queryFn: () => fetchInvites(account),
@@ -451,13 +507,37 @@ export function InvitesRoute() {
     queryKey: ["caldav-status"],
     queryFn: fetchCalDavStatus,
   });
-  const caldavConnected = Boolean(caldav.data?.connected);
+  const caldavEvents = useQuery({
+    queryKey: ["caldav-events", caldavWindow.startUtc, caldavWindow.endUtc],
+    queryFn: () =>
+      fetchCalDavEvents({
+        startUtc: caldavWindow.startUtc,
+        endUtc: caldavWindow.endUtc,
+        limit: 500,
+      }),
+    enabled: caldav.data?.connected !== false,
+  });
+
+  const caldavConnected = Boolean(caldav.data?.connected || caldavEvents.data?.connected);
+  const caldavHost = caldav.data?.host ?? caldavEvents.data?.host ?? null;
+
   const onCalDavChanged = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["calendar-events"] }),
       queryClient.invalidateQueries({ queryKey: ["caldav-status"] }),
+      queryClient.invalidateQueries({ queryKey: ["caldav-events"] }),
     ]);
   };
+
+  const refreshAll = () => {
+    void Promise.all([
+      invites.refetch(),
+      events.refetch(),
+      caldav.refetch(),
+      caldavEvents.refetch(),
+    ]);
+  };
+
   const invitesHeld = useHeldPending(invites.isPending);
   const inviteRows = invites.data?.invites ?? [];
   const eventsByMessageId = new Map((events.data ?? []).map((ev) => [ev.message_id, ev]));
@@ -468,12 +548,192 @@ export function InvitesRoute() {
     ...extraEvents.map((ev) => ev.id),
   ]);
 
+  const allItems = useMemo(
+    () =>
+      buildCalendarItems({
+        invites: invites.data?.invites ?? [],
+        detectedEvents: events.data ?? [],
+        caldavEvents: caldavEvents.data?.events ?? [],
+        caldavHost,
+      }),
+    [invites.data?.invites, events.data, caldavEvents.data?.events, caldavHost],
+  );
+
+  const visibleItems = useMemo(() => {
+    if (sourceFilter === "all") return allItems;
+    if (sourceFilter === "caldav") {
+      return allItems.filter((item) => item.source === "caldav" || item.syncedToCalDav);
+    }
+    return allItems.filter((item) => item.source === sourceFilter);
+  }, [allItems, sourceFilter]);
+
+  const calendarActions: CalendarEventActions = {
+    caldavConnected,
+    onRespondInvite: (item: CalendarItem, action: InviteAction) => {
+      if (item.messageId) {
+        respondToInvite(item.messageId, action);
+      }
+    },
+    onCommentInvite: (item: CalendarItem, action: InviteAction) => {
+      if (item.messageId) {
+        openInviteComment(item.messageId, action);
+      }
+    },
+    onPushCalDav: (messageId: string) => {
+      void runCalDavPush(messageId, onCalDavChanged);
+    },
+    onDeleteCalDav: (messageId: string) => {
+      void runCalDavDelete(messageId, onCalDavChanged);
+    },
+    onDownloadIcs: handleDownloadIcs,
+  };
+
+  const handleSelectDay = (dayKey: string) => {
+    setSelectedDayKey(dayKey);
+    const parts = parseDayKey(dayKey);
+    if (parts) {
+      setViewYear(parts.year);
+      setViewMonth(parts.month);
+    }
+  };
+
+  const handlePrevMonth = () => {
+    const next = shiftMonth(viewYear, viewMonth, -1);
+    setViewYear(next.year);
+    setViewMonth(next.month);
+  };
+
+  const handleNextMonth = () => {
+    const next = shiftMonth(viewYear, viewMonth, 1);
+    setViewYear(next.year);
+    setViewMonth(next.month);
+  };
+
+  const handlePrevWeek = () => {
+    handleSelectDay(shiftDayKey(selectedDayKey, -7));
+  };
+
+  const handleNextWeek = () => {
+    handleSelectDay(shiftDayKey(selectedDayKey, 7));
+  };
+
+  const handleToday = () => {
+    setSelectedDayKey(todayKey);
+    setViewYear(todayParts.year);
+    setViewMonth(todayParts.month);
+  };
+
+  const isInitialLoading =
+    (invites.isPending || invitesHeld) &&
+    events.isPending &&
+    (caldavEvents.isPending || !caldavConnected);
+
+  const isRefreshing =
+    invites.isFetching || events.isFetching || caldavEvents.isFetching;
+
+  const description = caldavConnected && caldavHost
+    ? `Calendar events from ${caldavHost}, mail invites, and dated bookings across accounts.`
+    : "Calendar invites and dated bookings found in your mail, across accounts.";
+
   return (
     <Page
-      title="Invites"
-      description="Calendar invites and dated events found in your mail, across accounts. RSVPs send after a short undo window."
+      title="Calendar"
+      description={description}
+      tabs={
+        <Segmented
+          label="Calendar view"
+          value={mode}
+          options={VIEW_OPTIONS}
+          onChange={(next) => setMode(next as CalendarMode)}
+        />
+      }
+      toolbar={
+        mode !== "invites" ? (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <Segmented
+              label="Event source"
+              value={sourceFilter}
+              options={SOURCE_OPTIONS}
+              onChange={(next) => setSourceFilter(next as SourceFilter)}
+            />
+            {caldavConnected && caldavHost ? (
+              <span className="type-caption text-success">
+                Connected: {caldavHost}
+              </span>
+            ) : (
+              <span className="type-caption text-text-3">
+                CalDAV disconnected
+              </span>
+            )}
+          </div>
+        ) : undefined
+      }
     >
-      {invites.isPending || invitesHeld ? (
+      {caldavEvents.isError ? (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-3 border border-rule bg-card px-3 py-2 text-xs text-text-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle aria-hidden className="size-4 shrink-0 text-warning" />
+            <span>
+              Could not load CalDAV events
+              {caldavHost ? ` from ${caldavHost}` : ""}:{" "}
+              {caldavEvents.error instanceof Error
+                ? caldavEvents.error.message
+                : String(caldavEvents.error)}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            onClick={() => void caldavEvents.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {isInitialLoading ? (
+        <PageSkeleton rows={5} label="Loading calendar" />
+      ) : mode === "month" ? (
+        <MonthCalendarView
+          year={viewYear}
+          month={viewMonth}
+          todayKey={todayKey}
+          selectedDayKey={selectedDayKey}
+          items={visibleItems}
+          actions={calendarActions}
+          onSelectDay={handleSelectDay}
+          onPrevMonth={handlePrevMonth}
+          onNextMonth={handleNextMonth}
+          onToday={handleToday}
+          onRefresh={refreshAll}
+          isRefreshing={isRefreshing}
+        />
+      ) : mode === "week" ? (
+        <WeekCalendarView
+          anchorDayKey={selectedDayKey}
+          todayKey={todayKey}
+          items={visibleItems}
+          actions={calendarActions}
+          onPrevWeek={handlePrevWeek}
+          onNextWeek={handleNextWeek}
+          onToday={handleToday}
+          onRefresh={refreshAll}
+          isRefreshing={isRefreshing}
+        />
+      ) : mode === "agenda" ? (
+        <AgendaCalendarView
+          todayKey={todayKey}
+          items={visibleItems}
+          includePast={includePast}
+          onTogglePast={() => setIncludePast((prev) => !prev)}
+          actions={calendarActions}
+        />
+      ) : invites.isPending || invitesHeld ? (
         <PageSkeleton rows={4} label="Loading invites" />
       ) : invites.isError ? (
         <PageError
@@ -512,7 +772,7 @@ export function InvitesRoute() {
           ) : null}
           {extraEvents.length > 0 || events.isError || events.isPending ? (
             <section aria-label="Detected events" className="space-y-2">
-              <h2 className="text-xs font-medium uppercase tracking-wide text-text-3 px-2">
+              <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-text-3">
                 Detected events
               </h2>
               {events.isError ? (

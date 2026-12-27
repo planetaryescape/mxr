@@ -394,6 +394,12 @@ impl App {
                                 &ui::calendar_invites_lens::CalendarInvitesView {
                                     entries: &self.mailbox.calendar_invites_page.entries,
                                     events: &self.mailbox.calendar_invites_page.events,
+                                    caldav_events: &self.mailbox.calendar_invites_page.caldav_events,
+                                    caldav_host: self
+                                        .mailbox
+                                        .calendar_invites_page
+                                        .caldav_host
+                                        .as_deref(),
                                     selected_index: self.mailbox.selected_index,
                                     scroll_offset: self.mailbox.scroll_offset,
                                     active_pane: &self.mailbox.active_pane,
@@ -570,6 +576,12 @@ impl App {
                                 &ui::calendar_invites_lens::CalendarInvitesView {
                                     entries: &self.mailbox.calendar_invites_page.entries,
                                     events: &self.mailbox.calendar_invites_page.events,
+                                    caldav_events: &self.mailbox.calendar_invites_page.caldav_events,
+                                    caldav_host: self
+                                        .mailbox
+                                        .calendar_invites_page
+                                        .caldav_host
+                                        .as_deref(),
                                     selected_index: self.mailbox.selected_index,
                                     scroll_offset: self.mailbox.scroll_offset,
                                     active_pane: &self.mailbox.active_pane,

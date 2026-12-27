@@ -131,7 +131,7 @@ export const viewEntries = (): NavEntry[] => [
   {
     key: "invites",
     to: "/invites",
-    label: "Invites",
+    label: "Calendar",
     Icon: CalendarDays,
     shortcut: shownShortcut("nav.invites"),
   },

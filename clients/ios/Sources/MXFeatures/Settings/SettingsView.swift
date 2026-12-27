@@ -170,7 +170,7 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     systemRow(.jobs, title: "Jobs", detail: "Long mail operations and their progress", route: .jobs, id: "jobs")
                     systemRow(.diagnostics, title: "Diagnostics", detail: "Server health, sync, logs and events", route: .diagnostics, id: "diagnostics")
-                    systemRow(.invite, title: "Invites", detail: "Calendar invites found in your mail", route: .invites, id: "invites")
+                    systemRow(.invite, title: "Calendar", detail: "Connected calendar events, mail invites and detected dates", route: .invites, id: "invites")
                     systemRow(.recovery, title: "Recovery", detail: "Restore a profile from a backup", route: .recovery, id: "recovery")
                 }
             }

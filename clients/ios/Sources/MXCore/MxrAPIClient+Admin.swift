@@ -64,6 +64,22 @@ extension MxrAPIClient {
         }
     }
 
+    public func fetchCalDavEvents(
+        startUTC: Int64? = nil,
+        endUTC: Int64? = nil,
+        limit: Int = 200
+    ) async throws -> MxrCalDavEventsResponse {
+        do {
+            return try await sdkClient.listCalDavEvents(
+                startUTC: startUTC,
+                endUTC: endUTC,
+                limit: limit
+            )
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
+        }
+    }
+
     public func exportCalendarIcs(messageID: String) async throws -> MxrCalendarIcsResponse {
         do {
             return try await sdkClient.exportCalendarIcs(messageID: messageID)

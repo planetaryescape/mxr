@@ -1,4 +1,4 @@
-# Small faults that the review rounds 23 to 30 found
+# Small faults that the review rounds 23 to 31 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -46,3 +46,6 @@ These lose no mail. They wait for a small pull request after #1498.
 - With two sends, if you undo both and the first is too late, the words that you type while the second letter comes back are lost.
 - If another letter is open when a late Undo ends, the message says only "Send cancelled". It does not say that the letter is in Drafts.
 - If the code of the ⌘K box comes late, the words that you type before the box opens are lost. They change no mail.
+- At 200% zoom (720 by 450 px), the send countdown toast covers the text field of the next letter (`components/ui/sonner.tsx:157`).
+- In Sent and All Mail, a new sent letter row shows your own sender name instead of the recipient (`To: <name>`).
+- After a reload, Undo of a snooze says "Nothing to undo" because a snooze has no mutation id for `rememberUndo` (`features/mail-actions/mailUndo.ts:298`, `undoMemory.ts:8`). Reloading within 0.6 s of an Archive or Trash can also miss Undo.

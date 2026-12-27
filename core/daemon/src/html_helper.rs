@@ -55,6 +55,7 @@ mod tests {
             "reading.issue_reader_html",
             "safety.html_views",
             "outbound.validate_html",
+            "outbound.sanitize_forwarded_html",
             "outbound.text_alternative",
             "tui.rich_lines",
             "daemon.cid_references",

@@ -2850,3 +2850,23 @@ These keep full speed:
 **Why**: The engine holds the letter during the countdown, so that a closed page still sends it. If the engine froze or stopped, and the page went away after Undo, the engine sent the letter later. 0.6.398 does the same.
 
 **Trade-offs accepted**: If the engine is stopped, the person closes the page in spite of the question, and opens no mxr page before the engine sends, the letter leaves. The engine sends it 20 seconds after the end of the countdown, or when it starts again after that time.
+
+## D310: Forwarding removes forbidden HTML from the received message
+
+**Chosen**: When mxr prepares a forward, it checks the received HTML with the outbound rules. Valid HTML stays unchanged, byte for byte. If the received HTML contains forbidden elements, active styles, unsafe URLs, inline event handlers, or unsafe comments, mxr removes them inside the HTML helper process and validates the result again. Form and button tags are unwrapped so visible text and safe links inside them stay; scripts (such as `application/ld+json`), frames, inputs, and unsafe styles or comments are dropped. Permanent forward refusals (such as missing content, over-budget HTML, missing inline `cid:` parts, or attachments over 25 MiB) return an invalid-request error so the web app does not offer "Try again".
+
+**Considered**: Refusing any forward whose received HTML fails the outbound rules, as 0.6.398 did. Weakening the outbound validator for user-authored HTML.
+
+**Why**: Order, travel, and event emails commonly carry `<script type="application/ld+json">` blocks or form markup. Rejecting them blocked forwarding ordinary emails and showed a misleading "Try again" button. Outbound HTML written by the user still keeps its strict never-rewrite validation.
+
+**Trade-offs accepted**: Cleaning re-serializes only the received emails that fail validation; valid received emails stay byte-for-byte intact. Over-budget HTML is still refused rather than parsed unsafely.
+
+## D311: Scheduled sends wait 45 seconds after a daemon pause
+
+**Chosen**: The scheduled-sends loop checks a two-second heartbeat against both monotonic and wall-clock time. If one heartbeat takes at least five seconds longer than planned (for example after `SIGSTOP` or system sleep), the loop resets its wait to the 45-second startup grace period before sending due drafts.
+
+**Considered**: Keeping a single 60-second `tokio::time::interval_at`. Shortening the web retry timer without changing the daemon.
+
+**Why**: After a pause past the send time, an overdue interval ticked at once on resume and sent a held draft before the open page's Undo retry could reach the daemon, contradicting the promise on screen.
+
+**Trade-offs accepted**: A scheduled send whose due time passes during a daemon pause or machine sleep leaves up to 45 seconds after resume.

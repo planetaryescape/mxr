@@ -27,7 +27,7 @@ use std::fmt;
 
 use base64::Engine as _;
 use mxr_html_worker::{AnyJob, FallbackReason, Job};
-use scraper::{Html, Node};
+use scraper::{ElementRef, Html, Node};
 use serde::{Deserialize, Serialize};
 
 /// Schemes a URL-bearing attribute may use.
@@ -395,32 +395,7 @@ fn validate_html_in_process(html: &str) -> Result<(), HtmlValidationError> {
                 issues.extend(attribute_issues(element, html));
             }
             Node::Comment(comment) => {
-                // Conditional comments are markup to Outlook. Scan them with
-                let body = comment.comment.as_ref();
-
-                let mut found = Vec::new();
-
-                for tag in forbidden_tags_in(body) {
-                    found.push(HtmlIssue {
-                        line: locate_line(html, &format!("<{tag}")),
-                        detail: truncate(body, 80),
-                        kind: HtmlIssueKind::ForbiddenElementInComment { tag },
-                        origin: IssueOrigin::Document,
-                    });
-                }
-
-                // Outlook runs the handlers, URLs and `<style>` bodies in
-                // there too, so they get the same treatment as real markup.
-                let inner = Html::parse_fragment(body);
-                for node in inner.tree.nodes() {
-                    if let Node::Element(element) = node.value() {
-                        found.extend(attribute_issues(element, html));
-                    }
-                }
-                found.extend(unsafe_style_blocks(&inner, html));
-                let orphans = orphan_table_element_issues(body, html, &found);
-                found.extend(orphans);
-
+                let mut found = comment_issues(comment.comment.as_ref(), html);
                 for issue in &mut found {
                     issue.origin = IssueOrigin::Comment(comments_seen);
                 }
@@ -441,6 +416,151 @@ fn validate_html_in_process(html: &str) -> Result<(), HtmlValidationError> {
     } else {
         Err(HtmlValidationError { issues })
     }
+}
+
+fn comment_issues(body: &str, html: &str) -> Vec<HtmlIssue> {
+    let mut found = Vec::new();
+    for tag in forbidden_tags_in(body) {
+        found.push(HtmlIssue {
+            line: locate_line(html, &format!("<{tag}")),
+            detail: truncate(body, 80),
+            kind: HtmlIssueKind::ForbiddenElementInComment { tag },
+            origin: IssueOrigin::Document,
+        });
+    }
+    let inner = Html::parse_fragment(body);
+    for node in inner.tree.nodes() {
+        if let Node::Element(element) = node.value() {
+            found.extend(attribute_issues(element, html));
+        }
+    }
+    found.extend(unsafe_style_blocks(&inner, html));
+    let orphans = orphan_table_element_issues(body, html, &found);
+    found.extend(orphans);
+    found
+}
+
+pub fn sanitize_forwarded_html(html: &str) -> Result<String, HtmlValidationError> {
+    SANITIZE_FORWARDED
+        .try_call(html, &())
+        .unwrap_or_else(|reason| Err(unchecked(unchecked_kind(reason))))
+}
+
+static SANITIZE_FORWARDED: Job<(), Result<String, HtmlValidationError>> =
+    Job::new("outbound.sanitize_forwarded_html", |html, ()| {
+        sanitize_forwarded_html_in_process(html)
+    });
+
+fn sanitize_forwarded_html_in_process(html: &str) -> Result<String, HtmlValidationError> {
+    match validate_html_in_process(html) {
+        Ok(()) => return Ok(html.to_string()),
+        Err(error)
+            if error.issues.iter().any(|issue| {
+                matches!(
+                    issue.kind,
+                    HtmlIssueKind::TooComplexToCheck | HtmlIssueKind::CheckerUnavailable
+                )
+            }) =>
+        {
+            return Err(error);
+        }
+        Err(_) => {}
+    }
+
+    let mut document = Html::parse_document(html);
+    let mut drop_ids = Vec::new();
+    let mut unwrap_ids = Vec::new();
+    let mut clean_attr_ids = Vec::new();
+
+    for node in document.tree.nodes() {
+        match node.value() {
+            Node::Element(element) => {
+                let tag = element.name().to_ascii_lowercase();
+                if tag == "form" || tag == "button" {
+                    unwrap_ids.push(node.id());
+                } else if FORBIDDEN_ELEMENTS.contains(&tag.as_str())
+                    || (tag == "meta" && is_meta_refresh(element))
+                {
+                    drop_ids.push(node.id());
+                } else if tag == "style"
+                    && ElementRef::wrap(node).is_some_and(|el| {
+                        !css_issues(
+                            &el.text().collect::<String>(),
+                            html,
+                            HtmlIssueKind::UnsafeStyle,
+                        )
+                        .is_empty()
+                    })
+                {
+                    drop_ids.push(node.id());
+                } else {
+                    clean_attr_ids.push(node.id());
+                }
+            }
+            Node::Comment(comment) => {
+                if !comment_issues(comment.comment.as_ref(), html).is_empty() {
+                    drop_ids.push(node.id());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for id in clean_attr_ids {
+        if let Some(mut node) = document.tree.get_mut(id) {
+            if let Node::Element(element) = node.value() {
+                element.attrs.retain(|(name, value)| {
+                    let attr = name.local.as_ref().to_ascii_lowercase();
+                    if attr.starts_with("on") && attr.len() > 2 {
+                        return false;
+                    }
+                    if attr == "style" {
+                        return css_issues(value, html, HtmlIssueKind::UnsafeStyleAttribute)
+                            .is_empty();
+                    }
+                    if attr == "srcset" || attr == "imagesrcset" {
+                        return srcset_candidates(value).all(|url| unsafe_url(url).is_none());
+                    }
+                    if URL_ATTRIBUTES.contains(&attr.as_str()) {
+                        return unsafe_url(value).is_none();
+                    }
+                    true
+                });
+            }
+        }
+    }
+
+    for id in drop_ids {
+        if let Some(mut node) = document.tree.get_mut(id) {
+            node.detach();
+        }
+    }
+
+    for id in unwrap_ids {
+        if document.tree.get(id).and_then(|n| n.parent()).is_none() {
+            continue;
+        }
+        let child_ids: Vec<_> = document
+            .tree
+            .get(id)
+            .map(|n| n.children().map(|child| child.id()).collect())
+            .unwrap_or_default();
+        for child_id in child_ids {
+            if let Some(mut child) = document.tree.get_mut(child_id) {
+                child.detach();
+            }
+            if let Some(mut target) = document.tree.get_mut(id) {
+                target.insert_id_before(child_id);
+            }
+        }
+        if let Some(mut target) = document.tree.get_mut(id) {
+            target.detach();
+        }
+    }
+
+    let cleaned = document.html();
+    validate_html_in_process(&cleaned)?;
+    Ok(cleaned)
 }
 
 /// Deterministic `text/plain` alternative generated from an HTML body.
@@ -474,7 +594,7 @@ static TEXT_ALTERNATIVE: Job<(), Option<String>> =
 
 /// Every parse this crate runs in the HTML helper process.
 pub fn html_jobs() -> Vec<&'static dyn AnyJob> {
-    vec![&VALIDATE, &TEXT_ALTERNATIVE]
+    vec![&VALIDATE, &SANITIZE_FORWARDED, &TEXT_ALTERNATIVE]
 }
 
 /// Tag-stripping fallback for `generate_text_alternative` when html2text
@@ -1386,5 +1506,56 @@ mod lost_helper_tests {
         let message = error.to_string();
         assert!(message.contains("try again"), "{message}");
         assert!(!message.contains("simplify"), "{message}");
+    }
+}
+
+#[cfg(test)]
+mod sanitize_forwarded_tests {
+    use super::*;
+
+    #[test]
+    fn valid_forwarded_html_is_returned_byte_for_byte() {
+        let html = "<!DOCTYPE html><html><head><style>.a{color:red}</style></head><body><!--[if mso]><table><tr><td>Hi</td></tr></table><![endif]--><p>Hello</p></body></html>";
+        assert_eq!(sanitize_forwarded_html(html).unwrap(), html);
+    }
+
+    #[test]
+    fn strips_ld_json_script_and_keeps_order_body() {
+        let html = r#"<!doctype html><html><head><script type="application/ld+json">{"@type":"Order","merchant":{"name":"Dell"}}</script></head><body><p>Order confirmed</p></body></html>"#;
+        let cleaned = sanitize_forwarded_html(html).unwrap();
+        assert!(!cleaned.contains("<script"), "{cleaned}");
+        assert!(!cleaned.contains("application/ld+json"), "{cleaned}");
+        assert!(cleaned.contains("Order confirmed"), "{cleaned}");
+        validate_html(&cleaned).unwrap();
+    }
+
+    #[test]
+    fn strips_forbidden_elements_attributes_styles_and_unsafe_comments() {
+        let html = r#"<!doctype html><html><head><style>.ok{color:blue}</style><style>.bad{background:url(javascript:alert(1))}</style><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body><!--[if mso]><script>evil()</script><![endif]--><!--[if mso]><table><tr><td>Safe</td></tr></table><![endif]--><form action="https://x.example" onsubmit="bad()"><p onclick="bad()" style="background:expression(1)">Keep me</p><input type="text"><button onclick="bad()"><a href="https://good.example">Track</a></button><a href="javascript:alert(1)">Bad link</a><iframe src="https://evil.example"></iframe></form></body></html>"#;
+        let cleaned = sanitize_forwarded_html(html).unwrap();
+        assert!(cleaned.contains("Keep me"), "{cleaned}");
+        assert!(cleaned.contains("https://good.example"), "{cleaned}");
+        assert!(cleaned.contains(".ok{color:blue}"), "{cleaned}");
+        assert!(cleaned.contains("Safe"), "{cleaned}");
+        assert!(!cleaned.contains("<form"), "{cleaned}");
+        assert!(!cleaned.contains("<input"), "{cleaned}");
+        assert!(!cleaned.contains("<button"), "{cleaned}");
+        assert!(!cleaned.contains("<iframe"), "{cleaned}");
+        assert!(!cleaned.contains("onclick"), "{cleaned}");
+        assert!(!cleaned.contains("javascript:"), "{cleaned}");
+        assert!(!cleaned.contains("expression("), "{cleaned}");
+        assert!(!cleaned.contains("evil()"), "{cleaned}");
+        assert!(!cleaned.contains("refresh"), "{cleaned}");
+        validate_html(&cleaned).unwrap();
+    }
+
+    #[test]
+    fn over_budget_forwarded_html_is_still_refused() {
+        let over = format!("{}<script>x()</script>", "<br>".repeat(200_000));
+        let error = sanitize_forwarded_html(&over).expect_err("over-budget HTML must be refused");
+        assert!(error
+            .issues
+            .iter()
+            .any(|issue| issue.kind == HtmlIssueKind::TooComplexToCheck));
     }
 }

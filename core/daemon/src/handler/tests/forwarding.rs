@@ -416,3 +416,73 @@ async fn forwarding_attachment_fetch_failure_is_not_silently_omitted() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn forwarding_strips_ld_json_and_form_controls_from_received_html() {
+    let sender = Arc::new(MimeTransport::default());
+    let (state, _, id) = fixture(sender.clone()).await;
+    let html = r#"<!doctype html><html><head><script type="application/ld+json">{"@type":"Order","merchant":{"name":"Dell"}}</script></head><body><form action="https://dell.example"><p onclick="bad()">Your Dell order is confirmed.</p><input type="text"><button onclick="bad()"><a href="https://dell.example/track">Track order</a></button></form></body></html>"#;
+    state
+        .store
+        .insert_body(&mxr_core::MessageBody {
+            message_id: id.clone(),
+            text_plain: None,
+            text_html: Some(html.into()),
+            attachments: vec![],
+            fetched_at: chrono::Utc::now(),
+            metadata: Default::default(),
+        })
+        .await
+        .unwrap();
+
+    let source = source(&state, &id).await;
+    let outgoing = draft(source, "Sharing the order confirmation.");
+    let ResponseData::Draft { draft: saved } =
+        mutations::save_draft(&state, &outgoing).await.unwrap()
+    else {
+        panic!("saved");
+    };
+    let ResponseData::SendReceipt { .. } = mutations::send_draft(&state, &saved, None)
+        .await
+        .unwrap()
+    else {
+        panic!("sent");
+    };
+
+    let messages = sender.0.lock().unwrap();
+    assert_eq!(messages.len(), 1);
+    let parsed = mail_parser::MessageParser::default()
+        .parse(&messages[0])
+        .unwrap();
+    let sent_html = parsed.body_html(0).unwrap();
+    assert!(sent_html.contains("Sharing the order confirmation."), "{sent_html}");
+    assert!(sent_html.contains("Your Dell order is confirmed."), "{sent_html}");
+    assert!(sent_html.contains("https://dell.example/track"), "{sent_html}");
+    assert!(!sent_html.contains("<script"), "{sent_html}");
+    assert!(!sent_html.contains("<form"), "{sent_html}");
+    assert!(!sent_html.contains("<input"), "{sent_html}");
+    assert!(!sent_html.contains("<button"), "{sent_html}");
+    assert!(!sent_html.contains("onclick"), "{sent_html}");
+}
+
+#[tokio::test]
+async fn permanent_forward_refusal_is_an_invalid_request() {
+    let (state, _, id) = fixture(Arc::new(MimeTransport::default())).await;
+    state
+        .store
+        .insert_body(&mxr_core::MessageBody {
+            message_id: id.clone(),
+            text_plain: None,
+            text_html: None,
+            attachments: vec![],
+            fetched_at: chrono::Utc::now(),
+            metadata: Default::default(),
+        })
+        .await
+        .unwrap();
+    let error = mutations::prepare_forward(&state, &id).await.unwrap_err();
+    assert!(
+        matches!(error, HandlerError::InvalidRequest(_)),
+        "got {error:?}"
+    );
+}

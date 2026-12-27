@@ -12,7 +12,9 @@ pub(super) async fn prepare_source(
     body: &MessageBody,
 ) -> Result<ForwardSource, HandlerError> {
     if body.text_plain.is_none() && body.text_html.is_none() && body.attachments.is_empty() {
-        return Err("Cannot forward: original message content is missing".into());
+        return Err(HandlerError::InvalidRequest(
+            "Cannot forward: original message content is missing".into(),
+        ));
     }
     let headers = format!(
         "{}\nFrom: {}\nDate: {}\nSubject: {}\nTo: {}{}\n\n",
@@ -30,37 +32,41 @@ pub(super) async fn prepare_source(
             )
         },
     );
-    let original_text = body
-        .text_plain
-        .as_ref()
-        .filter(|plain| {
-            !plain.trim().is_empty()
-                || body
-                    .text_html
-                    .as_ref()
-                    .is_none_or(|html| html.trim().is_empty())
-        })
-        .cloned()
-        .unwrap_or_else(|| {
-            mxr_outbound::html::generate_text_alternative(
-                body.text_html.as_deref().unwrap_or_default(),
-            )
-        });
-    let original_html = body
-        .text_html
-        .as_ref()
-        .filter(|html| !html.trim().is_empty())
-        .cloned()
-        .unwrap_or_else(|| format!("<pre>{}</pre>", htmlescape::encode_minimal(&original_text)));
     let has_html_part = body
         .text_html
         .as_deref()
         .is_some_and(|html| !html.trim().is_empty());
-    if has_html_part {
-        mxr_outbound::html::validate_html(&original_html)
-            .map_err(|error| format!("Cannot forward original HTML: {error}"))?;
-        validate_html_cid_references(body, &original_html)?;
-    }
+    let cleaned_html = if has_html_part {
+        let raw = body.text_html.as_deref().unwrap_or_default();
+        let sanitized = mxr_outbound::html::sanitize_forwarded_html(raw).map_err(|error| {
+            let message = format!("Cannot forward original HTML: {error}");
+            if error
+                .issues
+                .iter()
+                .any(|issue| issue.kind == mxr_outbound::html::HtmlIssueKind::CheckerUnavailable)
+            {
+                HandlerError::Message(message)
+            } else {
+                HandlerError::InvalidRequest(message)
+            }
+        })?;
+        validate_html_cid_references(body, &sanitized)?;
+        Some(sanitized)
+    } else {
+        None
+    };
+    let original_text = body
+        .text_plain
+        .as_ref()
+        .filter(|plain| !plain.trim().is_empty() || cleaned_html.is_none())
+        .cloned()
+        .unwrap_or_else(|| {
+            mxr_outbound::html::generate_text_alternative(
+                cleaned_html.as_deref().unwrap_or_default(),
+            )
+        });
+    let original_html = cleaned_html
+        .unwrap_or_else(|| format!("<pre>{}</pre>", htmlescape::encode_minimal(&original_text)));
     static CSS_URL: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| crate::bounded_regex(r#"(?i)url\(\s*['"]?(cid:[^'"\s)]+)"#));
     for capture in CSS_URL.captures_iter(&original_html) {
@@ -75,11 +81,10 @@ pub(super) async fn prepare_source(
     let mut attachments = Vec::new();
     for attachment in &body.attachments {
         if attachment.size_bytes > mxr_protocol::MAX_DRAFT_ATTACHMENT_BYTES {
-            return Err(format!(
+            return Err(HandlerError::InvalidRequest(format!(
                 "Cannot forward attachment '{}': exceeds the daemon's 25 MiB resource limit",
                 attachment.filename
-            )
-            .into());
+            )));
         }
         let prepared = async {
             let cached = match &attachment.local_path {
@@ -162,7 +167,14 @@ fn validate_html_cid_references(body: &MessageBody, html: &str) -> Result<(), Ha
     let values = CID_REFERENCES
         .try_call(html, &())
         .and_then(|values| values.ok_or(FallbackReason::Oversize))
-        .map_err(|reason| HandlerError::Message(unchecked_forward_message(reason).to_string()))?;
+        .map_err(|reason| {
+            let message = unchecked_forward_message(reason).to_string();
+            if reason == FallbackReason::Unavailable {
+                HandlerError::Message(message)
+            } else {
+                HandlerError::InvalidRequest(message)
+            }
+        })?;
     for value in &values {
         validate_cid_reference(body, value)?;
     }
@@ -211,16 +223,17 @@ fn validate_cid_reference(body: &MessageBody, value: &str) -> Result<(), Handler
     };
     let cid = percent_encoding::percent_decode_str(cid)
         .decode_utf8()
-        .map_err(|_| "Cannot forward: invalid inline attachment cid URL")?;
+        .map_err(|_| {
+            HandlerError::InvalidRequest("Cannot forward: invalid inline attachment cid URL".into())
+        })?;
     if !body.attachments.iter().any(|part| {
         part.content_id.as_deref().is_some_and(|id| {
             id.trim().trim_start_matches('<').trim_end_matches('>') == cid.as_ref()
         })
     }) {
-        return Err(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "Cannot forward: original HTML references missing inline attachment cid:{cid}"
-        )
-        .into());
+        )));
     }
     Ok(())
 }

@@ -85,3 +85,40 @@ test("the last two failures stay, and an older one makes room", async () => {
   act(() => void ["One", "Two", "Three"].map((name) => toast.error(name)));
   await waitFor(() => expect(shown()).toEqual(["Three", "Two"]));
 });
+
+test("a toast that had the focus does not take it back from the field that got it later", async () => {
+  render(
+    <>
+      <button>List</button>
+      <textarea aria-label="Letter" />
+      <Toaster />
+    </>,
+  );
+  act(() => screen.getByRole("button", { name: "List" }).focus());
+  act(() => void toast("Stopping the send"));
+  const item = (await screen.findByText("Stopping the send")).closest<HTMLElement>("li")!;
+  act(() => item.focus());
+  const takesBack = vi.spyOn(screen.getByRole("button", { name: "List" }), "focus");
+
+  act(() => screen.getByLabelText("Letter").focus());
+
+  expect(screen.getByLabelText("Letter")).toHaveFocus();
+  expect(takesBack).not.toHaveBeenCalled();
+});
+
+test("the focus goes back to where it was when a toast loses it to nothing", async () => {
+  render(
+    <>
+      <button>List</button>
+      <Toaster />
+    </>,
+  );
+  act(() => screen.getByRole("button", { name: "List" }).focus());
+  act(() => void toast("Archived"));
+  const item = (await screen.findByText("Archived")).closest<HTMLElement>("li")!;
+  act(() => item.focus());
+
+  act(() => item.blur());
+
+  expect(screen.getByRole("button", { name: "List" })).toHaveFocus();
+});

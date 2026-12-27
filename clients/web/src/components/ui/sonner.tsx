@@ -215,18 +215,30 @@ function stack(target: EventTarget | null): HTMLElement | null {
     : null;
 }
 
+function holds(list: HTMLElement, place: EventTarget | null): boolean {
+  return place instanceof Node && list.contains(place);
+}
+
 function keepFocus(event: MouseEvent): void {
   if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
 }
 
 function tendToasts(root: HTMLElement): () => void {
+  let before: HTMLElement | null = null;
   const onFocusIn = (event: FocusEvent) => {
-    stack(event.target)?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+    const list = stack(event.target);
+    if (list && !holds(list, event.relatedTarget)) {
+      before = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+      Object.defineProperty(event, "relatedTarget", { value: null });
+    }
+    list?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
   };
   const onFocusOut = (event: FocusEvent) => {
     const list = stack(event.target);
-    if (!list || list.contains(event.relatedTarget as Node | null)) return;
+    if (!list || holds(list, event.relatedTarget)) return;
     list.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+    if (!event.relatedTarget) before?.focus({ preventScroll: true });
+    before = null;
   };
   root.addEventListener("mousedown", keepFocus);
   root.addEventListener("focusin", onFocusIn);

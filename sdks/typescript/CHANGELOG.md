@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.15...mxr-sdk-v0.1.16) (2026-12-27)
+
+
+### Features
+
+* slow background indexing on battery and pause it at 20% ([#1519](https://github.com/planetaryescape/mxr/issues/1519)) ([e131c49](https://github.com/planetaryescape/mxr/commit/e131c498203de58e55b1814597c75beacd918473))
+
 ## [0.1.15](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.14...mxr-sdk-v0.1.15) (2026-12-26)
 
 

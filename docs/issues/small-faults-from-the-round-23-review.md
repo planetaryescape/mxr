@@ -10,3 +10,4 @@ These lose no mail. They wait for a small pull request after #1498.
 - In Plain text, a change to the original of a forward gives an error that starts with "Invalid frontmatter". Use plain words and say how to get the original back (`core/compose/src/forward.rs`).
 - In a new letter window, ⌘K does not open, and Escape closes the letter.
 - After a discard that fails, "Not sent" goes away.
+- In Plain text, the cursor goes to the start of the letter after you add a snippet or a signature.

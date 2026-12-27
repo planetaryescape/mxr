@@ -510,7 +510,7 @@ fn sanitize_forwarded_html_in_process(html: &str) -> Result<String, HtmlValidati
         if let Some(mut node) = document.tree.get_mut(id) {
             if let Node::Element(element) = node.value() {
                 element.attrs.retain(|(name, value)| {
-                    let attr = name.local.as_ref().to_ascii_lowercase();
+                    let attr = name.local.to_ascii_lowercase();
                     if attr.starts_with("on") && attr.len() > 2 {
                         return false;
                     }

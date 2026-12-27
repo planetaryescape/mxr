@@ -1,4 +1,4 @@
-# Small faults that the review rounds 23 to 28 found
+# Small faults that the review rounds 23 to 29 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -29,9 +29,14 @@ These lose no mail. They wait for a small pull request after #1498.
 - In Rich text, bold or italics that touch `<` or `>` are lost in the formatted email. All the words arrive.
 - Once in five tries, a tab that closed at the moment the send countdown appeared left the letter unsent in Drafts, with no message. The other four tries were right, and the letter was not lost.
 - In Plain text, if the cursor was at the very start of the letter, the words typed after Undo of a send go to the end. Rich text puts them at the start.
-- With two sends that wait, Undo of one leaves its letter in Drafts, by design. The words that you type next go nowhere, and no message says so.
+- With two sends that wait, Undo of one leaves its letter in Drafts, by design. If the engine answers within a second, the words that you type next go nowhere, and no message says so.
 - After a reload during the countdown, Undo says "The message is in Drafts" and opens no letter. The next keys then act on the page (`features/compose/session/resumeSend.ts`).
 - A double click on Undo of a send opens the email that lies under the message box, and marks it as read.
 - After a click on the age of your mail in the bottom line, with a reply open, the first letters go to the box that opens.
 - A letter that opens from Drafts after a reload has its cursor at the start in Rich text, and at the end in Plain text.
 - In Rich text, a link to `localhost:3000` becomes `https://localhost:3000`.
+- If you open Snooze, the More menu or the account menu before a letter is back after Undo of a send, that box stays over the letter. The first Escape then closes the letter (`closeBoxes` in `state/modalStore.ts`).
+- If you type after Undo of a send and then click Compose before the letter is back, the words go into To of the new letter.
+- A search that you type while a letter comes back is split: the first letters are in the search, the rest in the letter.
+- The side list gets narrower when you drag the edge of the window past the narrow limit and back. 0.6.398 does this too (`hooks/useResizableSidebar.ts` saves the width while the window still grows).
+- If you drag the edge of a closed side list, it stays closed, but its saved width changes. 0.6.398 does this too.

@@ -1,4 +1,4 @@
-# Small faults that the review rounds 23 to 27 found
+# Small faults that the review rounds 23 to 28 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -28,3 +28,10 @@ These lose no mail. They wait for a small pull request after #1498.
 - In Rich text, a web address that touches other signs with no space, such as `_5https://a.b/c.x_]`, can show signs as numbers in the formatted email.
 - In Rich text, bold or italics that touch `<` or `>` are lost in the formatted email. All the words arrive.
 - Once in five tries, a tab that closed at the moment the send countdown appeared left the letter unsent in Drafts, with no message. The other four tries were right, and the letter was not lost.
+- In Plain text, if the cursor was at the very start of the letter, the words typed after Undo of a send go to the end. Rich text puts them at the start.
+- With two sends that wait, Undo of one leaves its letter in Drafts, by design. The words that you type next go nowhere, and no message says so.
+- After a reload during the countdown, Undo says "The message is in Drafts" and opens no letter. The next keys then act on the page (`features/compose/session/resumeSend.ts`).
+- A double click on Undo of a send opens the email that lies under the message box, and marks it as read.
+- After a click on the age of your mail in the bottom line, with a reply open, the first letters go to the box that opens.
+- A letter that opens from Drafts after a reload has its cursor at the start in Rich text, and at the end in Plain text.
+- In Rich text, a link to `localhost:3000` becomes `https://localhost:3000`.

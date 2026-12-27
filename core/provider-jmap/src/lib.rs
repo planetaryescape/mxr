@@ -24,11 +24,11 @@ pub use parse::{map_jmap_role, normalize_angle_bracket_id, parse_email, parse_ma
 use async_trait::async_trait;
 use chrono::Utc;
 use mxr_core::{
-    AccountId, Address, Draft, DraftContent, Label, LabelId, LabelKind, MailSendProvider,
-    MailSyncProvider, MutateCaps, Mutation, MxrError, PushCaps, Role, SearchCaps, SendFailure,
-    SendReceipt, SendSubmissionPhase, SyncBatch, SyncCapabilities, SyncCaps, SyncCursor,
-    SyncedMessage,
+    AccountId, Address, Draft, Label, LabelId, LabelKind, MailSendProvider, MailSyncProvider,
+    MutateCaps, Mutation, MxrError, PushCaps, Role, SearchCaps, SendFailure, SendReceipt,
+    SendSubmissionPhase, SyncBatch, SyncCapabilities, SyncCaps, SyncCursor, SyncedMessage,
 };
+use mxr_outbound::render::{render_draft, RenderedMessage};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use tokio::sync::RwLock;
@@ -1525,7 +1525,7 @@ fn build_jmap_email_create(
         }
     }
 
-    let (plain, html) = render_draft_bodies(&draft.content);
+    let RenderedMessage { plain, html } = render_draft(draft);
     let mut body_values = Map::new();
     body_values.insert("t1".to_string(), json!({ "value": plain }));
     obj.insert(
@@ -1583,21 +1583,6 @@ fn build_on_success_update_email(drafts_id: Option<&str>, sent_id: Option<&str>)
         return None;
     }
     Some(json!({ "#sub1": Value::Object(patch) }))
-}
-
-fn render_draft_bodies(content: &DraftContent) -> (String, String) {
-    match content {
-        DraftContent::Markdown { source } => {
-            let rendered = mxr_outbound::render::render_markdown(source);
-            (rendered.plain, rendered.html)
-        }
-        DraftContent::Html { html, text } => {
-            let plain = text
-                .clone()
-                .unwrap_or_else(|| mxr_outbound::html::generate_text_alternative(html));
-            (plain, html.clone())
-        }
-    }
 }
 
 fn jmap_address(addr: &Address) -> Value {
@@ -1734,6 +1719,7 @@ fn format_set_error(op: &str, id: &str, err: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mxr_core::DraftContent;
     use mxr_core::{DraftId, DraftIntent, MessageFlags, ReplyHeaders};
     use std::sync::{Arc, Mutex};
     use wiremock::matchers::{method, path};

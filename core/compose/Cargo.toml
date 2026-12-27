@@ -20,7 +20,6 @@ mxr-core = { workspace = true }
 mxr-mail-parse = { workspace = true }
 mxr-outbound = { workspace = true }
 chrono = { workspace = true }
-comrak = { workspace = true }
 serde = { workspace = true }
 shell-words = { workspace = true }
 serde_yaml = { workspace = true }

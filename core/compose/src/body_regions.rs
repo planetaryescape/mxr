@@ -1,7 +1,6 @@
 //! Split the user's writable text from a signature or forwarded message.
 
-/// The line that opens the forwarded part of a body (`mxr-compose` writes it).
-pub const FORWARD_HEADER: &str = "---------- Forwarded message ----------";
+pub use mxr_outbound::render::FORWARD_HEADER;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BodyRegions<'a> {

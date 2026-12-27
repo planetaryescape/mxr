@@ -788,15 +788,30 @@ pub(super) async fn authorize_account_config(
             );
         }
         let auth = crate::provider_credentials::outlook_auth(cid, token_ref, tenant);
-        if !reauthorize && auth.get_valid_access_token().await.is_ok() {
-            return account_operation_result(
-                true,
-                "Outlook authorization ready.".into(),
-                None,
-                Some(account_step(true, "Existing OAuth token valid.".into())),
-                None,
-                None,
-            );
+        if !reauthorize {
+            match auth.get_valid_access_token().await {
+                Ok(_) => {
+                    return account_operation_result(
+                        true,
+                        "Outlook authorization ready.".into(),
+                        None,
+                        Some(account_step(true, "Existing OAuth token valid.".into())),
+                        None,
+                        None,
+                    );
+                }
+                Err(error @ mxr_provider_outlook::OutlookError::SignInLocked(_)) => {
+                    return account_operation_result(
+                        false,
+                        "Outlook authorization failed.".into(),
+                        None,
+                        Some(account_step(false, error.to_string())),
+                        None,
+                        None,
+                    );
+                }
+                Err(_) => {}
+            }
         }
         let device_resp = match auth.start_device_flow().await {
             Ok(r) => r,
@@ -827,7 +842,7 @@ pub(super) async fn authorize_account_config(
             .await
         {
             Ok(tokens) => {
-                if let Err(e) = auth.save_tokens(&tokens) {
+                if let Err(e) = auth.save_tokens(&tokens).await {
                     account_operation_result(
                         false,
                         "Outlook authorization failed.".into(),

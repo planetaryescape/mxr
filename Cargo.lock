@@ -5314,9 +5314,14 @@ dependencies = [
 name = "mxr-keychain"
 version = "0.6.398"
 dependencies = [
+ "base64 0.23.1",
  "keyring",
+ "ring",
  "security-framework 3.7.0",
  "security-framework-sys",
+ "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -5475,11 +5480,11 @@ dependencies = [
  "keyring",
  "mail-parser 1.0.4",
  "mxr-core",
+ "mxr-keychain",
  "mxr-mail-parse",
  "mxr-outbound",
  "mxr-provider-fake",
  "reqwest 0.13.5",
- "ring",
  "security-framework 3.7.0",
  "security-framework-sys",
  "serde",
@@ -5551,6 +5556,7 @@ dependencies = [
  "futures",
  "lettre",
  "mxr-core",
+ "mxr-keychain",
  "mxr-outbound",
  "reqwest 0.13.5",
  "serde",
@@ -5559,6 +5565,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]

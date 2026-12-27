@@ -901,6 +901,7 @@ mod tests {
             ("imap connect", "Provider error: Connection error: tcp connect error: Connection refused (os error 61)", Kind::Offline, DoctorFindingCategory::Network, false),
             ("imap timeout", "Provider error: Timeout: LOGIN timed out after 30s", Kind::Offline, DoctorFindingCategory::Network, false),
             ("imap xoauth2 transport", &format!("Provider error: Authentication failed: token fetch failed: {TOKEN_UNAVAILABLE}: token endpoint connection failed"), Kind::Offline, DoctorFindingCategory::Network, false),
+            ("outlook key store locked", "Provider error: Authentication failed: token fetch failed: Saved sign-in temporarily unavailable: the system secret store is locked or not reachable (synthetic)", Kind::Offline, DoctorFindingCategory::Network, false),
             ("imap xoauth2 invalid_grant", "Provider error: Authentication failed: token fetch failed: Auth error: OAuth2 error: invalid_grant", Kind::Auth, DoctorFindingCategory::OAuth, true),
             ("smtp rejected credentials", "Provider error: SMTP send failed: permanent error (535): 5.7.8 Authentication credentials invalid", Kind::Auth, DoctorFindingCategory::OAuth, true),
             ("smtp connection", "Provider error: SMTP send failed: connection error: connection refused", Kind::Offline, DoctorFindingCategory::Network, false),

@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-pub(crate) const KEY_LEN: usize = 32;
+pub const KEY_LEN: usize = 32;
 const KEY_ACCOUNT: &str = "token-key";
 const STORE_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(crate) type TokenKey = [u8; KEY_LEN];
+pub type TokenKey = [u8; KEY_LEN];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TokenKeyError {
+pub enum TokenKeyError {
     Missing,
     Disabled,
     Unavailable(String),
@@ -28,12 +28,12 @@ impl std::fmt::Display for TokenKeyError {
     }
 }
 
-pub(crate) trait TokenKeyStore: Send + Sync {
+pub trait TokenKeyStore: Send + Sync {
     fn read(&self) -> Result<TokenKey, TokenKeyError>;
     fn create(&self, key: &TokenKey) -> Result<(), TokenKeyError>;
 }
 
-pub(crate) fn read_or_create(store: &dyn TokenKeyStore) -> Result<TokenKey, TokenKeyError> {
+pub fn read_or_create(store: &dyn TokenKeyStore) -> Result<TokenKey, TokenKeyError> {
     match store.read() {
         Err(TokenKeyError::Missing) => {}
         result => return result,
@@ -48,31 +48,37 @@ pub(crate) fn read_or_create(store: &dyn TokenKeyStore) -> Result<TokenKey, Toke
     })
 }
 
-pub(crate) struct SystemTokenKeyStore {
+pub struct SystemTokenKeyStore {
     service: String,
+    label: &'static str,
+}
+
+pub fn keychain_disabled() -> bool {
+    std::env::var("MXR_KEYCHAIN").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
 }
 
 impl SystemTokenKeyStore {
-    pub(crate) fn new(keychain_service: &str) -> Self {
+    pub fn new(keychain_service: &str, label: &'static str) -> Self {
         Self {
             service: format!("{keychain_service}-key"),
+            label,
         }
     }
 }
 
 impl TokenKeyStore for SystemTokenKeyStore {
     fn read(&self) -> Result<TokenKey, TokenKeyError> {
-        if crate::auth_storage::keychain_disabled() {
+        if keychain_disabled() {
             return Err(TokenKeyError::Disabled);
         }
         decode_key(&platform::read(&self.service)?)
     }
 
     fn create(&self, key: &TokenKey) -> Result<(), TokenKeyError> {
-        if crate::auth_storage::keychain_disabled() {
+        if keychain_disabled() {
             return Err(TokenKeyError::Disabled);
         }
-        platform::create(&self.service, &encode_key(key))
+        platform::create(&self.service, self.label, &encode_key(key))
     }
 }
 
@@ -123,15 +129,14 @@ mod platform {
         }
     }
 
-    pub(super) fn create(service: &str, key: &str) -> Result<(), TokenKeyError> {
+    pub(super) fn create(service: &str, label: &str, key: &str) -> Result<(), TokenKeyError> {
         if service.contains(['\'', '\\', '\n', '\r']) {
             return Err(TokenKeyError::Unavailable(
                 "the instance name has characters the keychain tool cannot take".into(),
             ));
         }
-        let input = format!(
-            "add-generic-password -a {KEY_ACCOUNT} -s '{service}' -l 'mxr Gmail token key' -w {key}\n"
-        );
+        let input =
+            format!("add-generic-password -a {KEY_ACCOUNT} -s '{service}' -l '{label}' -w {key}\n");
         match run(Command::new(SECURITY).arg("-i"), &input)?.0 {
             Some(0 | EXIT_DUPLICATE) => Ok(()),
             code => Err(failed(code)),
@@ -188,7 +193,7 @@ mod platform {
         with_entry(service, |entry| entry.get_password())
     }
 
-    pub(super) fn create(service: &str, key: &str) -> Result<(), TokenKeyError> {
+    pub(super) fn create(service: &str, _label: &str, key: &str) -> Result<(), TokenKeyError> {
         let key = key.to_string();
         with_entry(service, move |entry| entry.set_password(&key))
     }
@@ -212,30 +217,33 @@ mod platform {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod test_store {
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_store {
     use super::{TokenKey, TokenKeyError, TokenKeyStore};
-    use std::sync::Mutex;
+    use std::sync::{Mutex, PoisonError};
 
-    pub(crate) struct FakeKeyStore(pub(crate) Mutex<Result<TokenKey, TokenKeyError>>);
+    pub struct FakeKeyStore(Mutex<Result<TokenKey, TokenKeyError>>);
 
     impl FakeKeyStore {
-        pub(crate) fn failing(error: TokenKeyError) -> std::sync::Arc<Self> {
+        pub fn failing(error: TokenKeyError) -> std::sync::Arc<Self> {
             std::sync::Arc::new(Self(Mutex::new(Err(error))))
         }
 
-        pub(crate) fn replace(&self, state: Result<TokenKey, TokenKeyError>) {
-            *self.0.lock().unwrap() = state;
+        pub fn replace(&self, state: Result<TokenKey, TokenKeyError>) {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = state;
         }
     }
 
     impl TokenKeyStore for FakeKeyStore {
         fn read(&self) -> Result<TokenKey, TokenKeyError> {
-            self.0.lock().unwrap().clone()
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
         }
 
         fn create(&self, key: &TokenKey) -> Result<(), TokenKeyError> {
-            let mut state = self.0.lock().unwrap();
+            let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             if *state == Err(TokenKeyError::Missing) {
                 *state = Ok(*key);
             }
@@ -246,6 +254,11 @@ pub(crate) mod test_store {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "tests unwrap fixture setup for direct failures"
+    )]
+
     use super::test_store::FakeKeyStore;
     use super::*;
 
@@ -289,7 +302,10 @@ mod tests {
     #[test]
     #[ignore = "uses the real macOS keychain"]
     fn macos_real_keychain_round_trip() {
-        let store = SystemTokenKeyStore::new(&format!("mxr-test-{}", std::process::id()));
+        let store = SystemTokenKeyStore::new(
+            &format!("mxr-test-{}", std::process::id()),
+            "mxr test token key",
+        );
         assert_eq!(store.read(), Err(TokenKeyError::Missing));
         let key = read_or_create(&store).unwrap();
         store.create(&[7; KEY_LEN]).unwrap();

@@ -1,4 +1,4 @@
-# Small faults that the round 23 review found
+# Small faults that the round 23 and 24 reviews found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -13,3 +13,7 @@ These lose no mail. They wait for a small pull request after #1498.
 - After a discard that fails, "Not sent" goes away.
 - In Plain text, the cursor goes to the start of the letter after you add a snippet or a signature, or accept a draft from the assistant (`features/compose/codemirror/CodeMirrorComposeEditor.tsx`). In a reply that has text, the cursor is at the end.
 - When a new letter opens slowly (3 s), the letters that you type wait for it, but Tab does not. An address, Enter, Tab and a subject then all go into To.
+- After a click on a message such as "Starred" while the `/` search is open, the search text is selected, so the next word replaces it.
+- In Rich text, "Bullet list" does nothing in a forward after Select all. It works when the cursor is in the note.
+- In Rich text, Select all, copy and paste in a forward puts a second copy of the original in the note. The original below stays as it was.
+- After you accept a draft from the assistant in a letter with a signature, the cursor is after the signature.

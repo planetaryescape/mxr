@@ -1231,6 +1231,7 @@ describe("ComposeHost sends a letter that closes before its last save ends", () 
     const body = await screen.findByRole("textbox", { name: "Message body" });
     expect(body).toHaveValue("Yes");
     expect(nextEmail).not.toContainElement(body);
+    expect(body).toHaveFocus();
     nextEmail.remove();
     vi.unstubAllGlobals();
   });
@@ -1354,6 +1355,18 @@ describe("ComposeHost after a send that mxr stopped", () => {
       expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
     );
     expect(useUndo.getState().pendingSends).toEqual([]);
+  });
+
+  test("Escape closes the list of signatures and puts the cursor back", async () => {
+    renderHost();
+    openNewMessage();
+    const signatures = await screen.findByRole("button", { name: "Signature" });
+    fireEvent.click(signatures);
+    expect(signatures).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(signatures, { key: "Escape" });
+    await waitFor(() => expect(signatures).toHaveAttribute("aria-expanded", "false"));
+    expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus();
+    expect(useComposeUi.getState().intent).not.toBeNull();
   });
 
   test("the cursor goes back to the letter after Send later is closed", async () => {

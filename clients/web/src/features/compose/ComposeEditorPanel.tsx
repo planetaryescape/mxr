@@ -507,6 +507,12 @@ export function ComposeEditorPanel({
         <Collapsible
           open={controller.signatureFoldOpen}
           onOpenChange={controller.setSignatureFoldOpen}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !controller.signatureFoldOpen) return;
+            event.preventDefault();
+            controller.setSignatureFoldOpen(false);
+            controller.focusEditor();
+          }}
           className={cn(
             "shrink-0 border-t border-border",
             !inline && "[@media(max-height:600px)]:hidden",

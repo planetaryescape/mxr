@@ -2,8 +2,8 @@
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `2c4cd8ce6`)
 
-None of these lose mail or act on the wrong email. All of them are in 0.6.398 too,
-except the two about web addresses. They wait for a small pull request after #1498.
+None of these lose mail or act on the wrong email. They wait for a small pull
+request after #1498. The faults under "Keys" and "Letters" are in 0.6.398 too.
 
 ## Keys
 
@@ -20,3 +20,12 @@ except the two about web addresses. They wait for a small pull request after #14
 
 - A link can lose its last sign: `https://x.io/a_b_` links to `https://x.io/a_b`. The words that show are right.
 - `Files *.js at https://cdn.x.io/v*/app.js` arrives as `Files _.js at https://cdn.x.io/v_/app.js`. The page and the engine read these italics differently (`features/compose/tiptap/letterMarkdown.ts`).
+
+## Sending
+
+- If you close the tab during the safety check after Send, the browser does not warn, and nothing says that the email did not go. The letter is safe in Drafts (`features/compose/session/useComposeSend.ts`).
+- In Focus & reply, a letter with a failed save does not come back after Skip or Leave. Only the message with Retry stays. The same happens in the Inbox when a second letter is already open. The draft misses the last words until Retry.
+
+## Snooze
+
+- After a snooze that changed 3 of 4 conversations, Undo says "4 conversations". The result is right.

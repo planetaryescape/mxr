@@ -12,7 +12,8 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { runCommand } from "@/lib/keys/controllers";
-import { useComposeUi } from "@/features/compose/composeUiStore";
+import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { emitSendEvent } from "@/features/compose/session/sendEvents";
 import { MessagesRoute, type MessagesSearch } from "./MessagesRoute";
 import type { Conversation, MessagesData, MessagesRow, MessagesTopic, PersonPage } from "./api";
 import { setActiveQueryClient } from "@/lib/queryClient";
@@ -325,6 +326,59 @@ test("a person whose reply is still sending opens without the reply", async () =
   );
   await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(useComposeUi.getState().intent).toBeNull();
+});
+
+test("a send moves on only while the answered conversation is open and no other letter is", async () => {
+  const [first, second, third] = ["a", "b", "c"].map((name) =>
+    row(`person:${name}`, [topic(`${name}-live`)]),
+  ) as [MessagesRow, MessagesRow, MessagesRow];
+  const list = listOf(first, second, third);
+  client.setQueryData(listKey, list);
+  for (const person of [first, second, third]) {
+    const thread = person.topics[0]!.thread_id;
+    cachePage(person, thread, thread);
+    cachePage(person, null, thread);
+  }
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people")) return { messages: list };
+    throw new Error(`Unexpected synthetic request: ${path}`);
+  });
+  const router = await mountMessages("/messages?turn=mine");
+  const open = async (person: MessagesRow) => {
+    const listed = await screen.findAllByTestId("listed-row");
+    fireEvent.click(listed.find((item) => item.textContent === person.id)!);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        person: person.id,
+        topic: person.topics[0]!.thread_id,
+      }),
+    );
+  };
+  const answer = async (person: MessagesRow) => {
+    await open(person);
+    act(() => void runCommand("messages", "reply"));
+    const thread = person.topics[0]!.thread_id;
+    await waitFor(() =>
+      expect(useComposeUi.getState().intent).toMatchObject({ contextThreadId: thread }),
+    );
+    return useComposeUi.getState().intent!.key;
+  };
+  const queued = (intentKey: string) =>
+    act(async () => emitSendEvent({ kind: "queued", intentKey, sendId: intentKey }));
+
+  const toFirst = await answer(first);
+  await open(third);
+  await queued(toFirst);
+  expect(router.state.location.search).toMatchObject({ person: third.id });
+
+  await open(first);
+  act(() => useComposeUi.getState().openCompose(newMessageIntent()));
+  await queued(toFirst);
+  expect(router.state.location.search).toMatchObject({ person: first.id });
+
+  await queued(await answer(first));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ person: second.id }));
 });
 
 test("a reply waits for a slow conversation, and Escape stops it", async () => {

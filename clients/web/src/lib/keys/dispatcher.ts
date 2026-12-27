@@ -178,6 +178,11 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       return;
     }
     if (activatesNativeControl(event.target, token)) return;
+    if (inLetter(event.target) && token !== "Escape" && !isModifierChord(token)) {
+      clear();
+      leaveHeldReply();
+      return;
+    }
     if (token === "Escape" && buffer.length === 0 && inChoiceControls(event.target)) {
       event.preventDefault();
       focusActivePane();
@@ -381,6 +386,10 @@ function closesOnQ(target: EventTarget | null): target is Element {
       '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])',
     ) !== null
   );
+}
+
+function inLetter(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-compose-surface]") !== null;
 }
 
 function inChoiceControls(target: EventTarget | null): boolean {

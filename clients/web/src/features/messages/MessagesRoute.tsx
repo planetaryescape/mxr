@@ -199,6 +199,11 @@ function MessagesHeader({
   );
 }
 
+function writesElsewhere(answeredWith: string): boolean {
+  const { expected, intent } = useComposeUi.getState();
+  return expected !== null || (intent !== null && intent.key !== answeredWith);
+}
+
 function firstThread(row: MessagesRow | undefined): string {
   return row?.topics[0]?.thread_id ?? "";
 }
@@ -479,10 +484,11 @@ function MessagesBody({
       onSendEvent((event) => {
         const thread = repliedTo.current.get(event.intentKey);
         if (!thread) return;
-        if (event.kind === "queued") nextYourTurn();
+        if (event.kind === "queued" && thread === shownTopic && !writesElsewhere(event.intentKey))
+          nextYourTurn();
         if (event.kind === "sent") void refreshAnswered(thread);
       }),
-    [nextYourTurn],
+    [nextYourTurn, shownTopic],
   );
 
   const openReply = useCallback(

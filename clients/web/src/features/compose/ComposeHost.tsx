@@ -118,7 +118,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     void controllerRef.current.requestClose().then(() => {
       if (!current) return;
       setLeftConversation(false);
-      if (useComposeUi.getState().intent?.key === intent.key) setSurface("overlay");
+      if (useComposeUi.getState().intent?.key !== intent.key) return;
+      setSurface("overlay");
+      controllerRef.current.focusEditor();
     });
     return () => {
       current = false;

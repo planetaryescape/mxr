@@ -160,6 +160,24 @@ describe("installKeyDispatcher", () => {
     expect(pending.at(-1)).not.toBe("g");
   });
 
+  test("a plain key on a button of a letter changes no mail; chords and Escape still run", () => {
+    const archive = runAction("mail.archive", "e");
+    const trash = runAction("mail.trash", "Backspace");
+    const chord = runAction("shell.palette", "Mod+k");
+    const back = runAction("mail.back", "Escape");
+    for (const { action } of [archive, trash, chord, back]) registry.define(action);
+    document.body.innerHTML = '<div data-compose-surface><button type="button">Send</button></div>';
+    const send = document.querySelector("button")!;
+    fireEvent.keyDown(send, { key: "e" });
+    fireEvent.keyDown(send, { key: "Backspace" });
+    expect(archive.run).not.toHaveBeenCalled();
+    expect(trash.run).not.toHaveBeenCalled();
+    fireEvent.keyDown(send, { key: "k", ctrlKey: true });
+    fireEvent.keyDown(send, { key: "Escape" });
+    expect(chord.run).toHaveBeenCalledTimes(1);
+    expect(back.run).toHaveBeenCalledTimes(1);
+  });
+
   test("isSuspended vetoes every key, modifier chords included", () => {
     const compose = runAction("compose", "c");
     const palette = runAction("palette", "Mod+k");

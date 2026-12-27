@@ -2800,3 +2800,13 @@ These keep full speed:
 **Why**: The email stayed under "Not sent yet" for the whole countdown. A person could open it there and type, or delete it, and then the send failed with an error about revisions.
 
 **Trade-offs accepted**: The countdown and Drafts show the same email at the same time.
+
+## D305: A send in Messages moves on only from the conversation that it answers
+
+**Chosen**: After Send, Messages opens the next person only while the answered conversation is still open, and no other letter is open or about to open. A letter that comes back after you left its email opens as a window and takes the cursor. While a button of a letter has the focus, a single key does nothing to mail.
+
+**Considered**: Moving on after each send, as before.
+
+**Why**: A send starts when its last save ends. A person who already answered someone else at that moment was moved to a third person, and the words went into a letter to that third person. When a letter came back as a window, the cursor stayed behind it, and the words were lost.
+
+**Trade-offs accepted**: A person who opens another conversation directly after Send stays there and chooses the next person.

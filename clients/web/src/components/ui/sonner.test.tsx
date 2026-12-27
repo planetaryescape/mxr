@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { toast } from "sonner";
 
 import { useLetterControls } from "@/state/letterControlsStore";
@@ -18,6 +18,8 @@ afterEach(async () => {
   });
   vi.unstubAllGlobals();
 });
+const SONNER_REMOVES_MS = 200;
+afterAll(() => new Promise((resolve) => setTimeout(resolve, SONNER_REMOVES_MS + 50)));
 
 const list = () => document.querySelector<HTMLElement>("[data-sonner-toaster]")!;
 

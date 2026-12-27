@@ -2,12 +2,12 @@ use crate::attachments::{
     load_attachment_paths_async, load_attachment_paths_sync, load_inline_assets_async,
     load_inline_assets_sync, AttachmentLoadError, LoadedAttachment, LoadedInlineAsset,
 };
-use crate::render::{render_markdown, RenderedMessage};
+use crate::render::render_draft;
 use lettre::message::{
     header::{self, ContentType},
     Attachment, Mailbox, Message, MultiPart, SinglePart,
 };
-use mxr_core::types::{Address, CalendarReplyMessage, Draft, DraftContent};
+use mxr_core::types::{Address, CalendarReplyMessage, Draft};
 
 #[derive(Clone, Debug)]
 struct ContentLocation(String);
@@ -23,23 +23,6 @@ impl header::Header for ContentLocation {
 
     fn display(&self) -> header::HeaderValue {
         header::HeaderValue::new(Self::name(), self.0.clone())
-    }
-}
-
-/// Resolve a draft's body into the `text/plain` and `text/html` halves.
-///
-/// Markdown drafts render through comrak as before. HTML drafts pass their
-/// document through untouched and take the caller's text alternative, falling
-/// back to a generated one — generation reads the HTML and never rewrites it.
-fn render_body(content: &DraftContent) -> RenderedMessage {
-    match content {
-        DraftContent::Markdown { source } => render_markdown(source),
-        DraftContent::Html { html, text } => RenderedMessage {
-            plain: text
-                .clone()
-                .unwrap_or_else(|| crate::html::generate_text_alternative(html)),
-            html: html.clone(),
-        },
     }
 }
 
@@ -185,7 +168,7 @@ pub fn build_message_with_id_and_parts(
         }
     }
 
-    let rendered = render_body(&draft.content);
+    let rendered = render_draft(draft);
     let alternative = if let Some(inline_reply) = draft.inline_calendar_reply.as_ref() {
         // ICS). RFC 6047 §2.4 — the `method` parameter MUST match the iCal
         // METHOD property. We deliberately omit the text/html half because
@@ -461,7 +444,7 @@ pub fn build_draft_rfc2822_with_parts(
         }
     }
 
-    let rendered = render_body(&draft.content);
+    let rendered = render_draft(draft);
     let bare_message_id = normalize_message_id_bare(message_id);
     let mut builder = MessageBuilder::new()
         .from(to_mb_address(from))
@@ -651,6 +634,7 @@ pub enum EmailBuildError {
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use mxr_core::types::DraftContent;
 
     /// A draft with `inline_calendar_reply` must emit the
     /// `multipart/alternative(text/plain + text/calendar;method=REPLY)`

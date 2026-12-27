@@ -2,6 +2,7 @@
 use crate::body_regions::FORWARD_HEADER;
 use crate::frontmatter::{ComposeError, ComposeFrontmatter};
 use mxr_core::{Draft, DraftContent, DraftIntent, ForwardSource, MessageId};
+use mxr_outbound::render::render_fragment;
 
 /// Separate authored text from the original without interpreting the original
 /// as markdown, snippets, or a compose context marker.
@@ -67,7 +68,7 @@ pub fn apply(draft: &mut Draft, fm: &ComposeFrontmatter) -> Result<(), ComposeEr
 
 pub fn content(source: &ForwardSource, body: &str) -> Result<DraftContent, ComposeError> {
     let intro = introduction(source, body)?;
-    let rendered = render_introduction(intro);
+    let rendered = render_fragment(intro);
     let (original_html, original_text) = match &source.content {
         DraftContent::Html {
             html,
@@ -112,7 +113,7 @@ pub fn stored_source(draft: &Draft) -> Option<ForwardSource> {
             let original_html = if intro.is_empty() {
                 html.clone()
             } else {
-                remove_prefix(html, &render_introduction(intro))?
+                remove_prefix(html, &render_fragment(intro))?
             };
             let source = ForwardSource {
                 draft_id: draft.id.clone(),
@@ -124,10 +125,6 @@ pub fn stored_source(draft: &Draft) -> Option<ForwardSource> {
             (content(&source, text).ok()? == draft.content).then_some(source)
         })
         .last()
-}
-
-fn render_introduction(intro: &str) -> String {
-    comrak::markdown_to_html(intro, &comrak::Options::default())
 }
 
 pub fn resource_references(source: &ForwardSource) -> Vec<String> {
@@ -287,7 +284,7 @@ mod tests {
             for note in [
                 "",
                 "FYI",
-                "Hi **Pat**,\n\n- one\n- two\n\n<body>",
+                "Hi **Pat** <Jones>,\n\n- one\n- two\n\n<body>",
                 "See:\n\n---------- Forwarded message ----------\nmine",
             ] {
                 let (source, draft) = forwarded(html, &text, note);

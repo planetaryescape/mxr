@@ -5189,7 +5189,6 @@ name = "mxr-compose"
 version = "0.6.402"
 dependencies = [
  "chrono",
- "comrak",
  "mxr-core",
  "mxr-mail-parse",
  "mxr-outbound",

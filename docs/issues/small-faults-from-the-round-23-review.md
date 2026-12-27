@@ -4,7 +4,8 @@
 
 These lose no mail. They wait for a small pull request after #1498.
 
-- A forward that you close to Drafts opens there as "This draft has an HTML body" and cannot be edited, in every editor. 0.6.398 does this too. The saved draft has no note of its own next to the original (`core/web/src/lib.rs`, `html_draft_not_editable`; see also `compose-stored-forward-source.md`).
+- In the terminal app and with `mxr drafts edit`, a saved forward still says that it has an HTML body and cannot be edited. The web and Mac apps open it (D308, `core/compose/src/forward.rs`, `stored_source`).
+- If you type at once after Enter on a question card of the assistant, the first letter is lost.
 - Some sample emails give a wrong size for their attachment, so a forward of them says "mxr can't do that here". Real mail is not affected (`core/provider-fake`).
 - In Plain text, a forward opens with no empty line above the original, so a note at the top becomes "FYI---------- Forwarded message". 0.6.398 does this too.
 - In Plain text, a change to the original of a forward gives an error that starts with "Invalid frontmatter". Use plain words and say how to get the original back (`core/compose/src/forward.rs`).

@@ -2813,7 +2813,7 @@ These keep full speed:
 
 ## D306: The cursor belongs to the letter until the person leaves it
 
-**Chosen**: mxr remembers the letter that had the cursor. A control of the letter that turns off or goes away, a question, a menu, ⌘K, the assistant and a change to a window all give the cursor back to its place in the text. If a key comes before the cursor is back, the key goes into the letter. Letters typed on a button of the letter go into the text too. So do letters typed after a click on the words of a message such as "Archived"; selected words of a message can still be copied. Such a click also leaves the cursor in any other text field that had it, such as a search or the assistant. Esc in a question or in ⌘K gives the cursor back to the field that it was opened from. Letters typed on a button of the assistant go into its message box. When a card, a list or a button of the assistant that had the cursor goes away, the cursor goes to the card or list around it, or else to the message box. A new letter without an address gives the cursor to To first. mxr gives the cursor back only when the control that had it went away or was turned off: a save never moves the cursor or a selection. The person leaves the letter by a click on the page, by Tab, or by Esc. Then the page has its keys again. A field outside the letter, such as a search, keeps the cursor while the person types in it.
+**Chosen**: mxr remembers the letter that had the cursor. A control of the letter that turns off or goes away, a question, a menu, ⌘K, the assistant and a change to a window all give the cursor back to its place in the text. If a key comes before the cursor is back, the key goes into the letter. Letters typed on a button of the letter go into the text too. So do letters typed after a click on the words of a message such as "Archived"; selected words of a message can still be copied. Such a click also leaves the cursor in any other text field that had it, such as a search or the assistant. Esc in a question or in ⌘K gives the cursor back to the field that it was opened from. Letters typed on a button of the assistant, or after a click on its words, go into its message box. Selected words of an answer can still be copied. When a card, a list or a button of the assistant that had the cursor goes away, the cursor goes to the card or list around it, or else to the message box. A new letter without an address gives the cursor to To first. mxr gives the cursor back only when the control that had it went away or was turned off: a save never moves the cursor or a selection. The person leaves the letter by a click on the page, by Tab, or by Esc. Then the page has its keys again. A field outside the letter, such as a search, keeps the cursor while the person types in it.
 
 **Considered**: A fix for each control, as rounds 20 and 21 of the review did first. Making all single keys do nothing while a letter is open.
 
@@ -2830,3 +2830,13 @@ These keep full speed:
 **Why**: The engine sends a forward only when its original is unchanged. Rich text wrote the original again in its own form at each save, so a forward with a note could not be saved or sent. The engine cannot know every form that Rich text uses for a sign or an empty line.
 
 **Trade-offs accepted**: Plain text still lets the person type in the original, and then refuses to save. The arrow keys do not move through the original in Rich text.
+
+## D308: A saved forward opens again as a note and an original
+
+**Chosen**: mxr stores a forward as one finished HTML document with a text copy. When a person opens it from Drafts, mxr takes the note and the original apart again. It accepts the result only if the same note and original give exactly the stored document. Then the letter opens with the note ready to change and the original as it was. If they do not, the draft stays a preview that nobody can change.
+
+**Considered**: A new column with the note and the original, which needs a migration and does not help the drafts that people have now. A button that starts the forward again.
+
+**Why**: A forward that was closed, cancelled or failed is in Drafts, but it could not be changed or sent from there. mxr itself told the person to look in Drafts.
+
+**Trade-offs accepted**: The stored draft does not name the email that it forwards, so help with writing treats it as a new message (`docs/issues/compose-stored-forward-source.md`). If an update changes how mxr writes HTML from a note, a forward saved before the update can open as a preview only.

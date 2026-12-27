@@ -5,12 +5,18 @@ import StarterKit from "@tiptap/starter-kit";
 import { marked } from "marked";
 import { expect, test } from "vitest";
 
+import { ForwardedOriginal, Letter } from "./forwardedOriginal";
 import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
 
-const schema = getSchema([StarterKit, AsWritten]);
+const schema = getSchema([
+  StarterKit.configure({ document: false }),
+  Letter,
+  ForwardedOriginal,
+  AsWritten,
+]);
 
-function reopened(source: string) {
-  const doc = schema.nodeFromJSON(letterDoc(source));
+function reopened(source: string, forwards = false) {
+  const doc = schema.nodeFromJSON(letterDoc(source, forwards));
   doc.check();
   return letterSource(doc.toJSON());
 }
@@ -236,4 +242,17 @@ test("an address without signs stays a link beside an address that has them", ()
   const links = [...page.querySelectorAll("a")].map((found) => found.getAttribute("href"));
   expect(links).toEqual(["https://good.example/a"]);
   expect(page.textContent.trim()).toBe("From https://*.x.io/* to https://good.example/a");
+});
+
+const ORIGINAL =
+  "---------- Forwarded message ----------\nFrom: Sam <sam@x.test>\nTo: me@x.test\n\n\n\n* one\n1) two *stars* <https://x.test>\n\n---------- Forwarded message ----------\nFrom: Noor\n    an old one\n";
+
+test.each([
+  [ORIGINAL, ORIGINAL],
+  [`FYI **Pat**\n\n${ORIGINAL}`, `FYI **Pat**\n\n${ORIGINAL}`],
+  [`-- \nAlex\n\n${ORIGINAL}`, `--  \nAlex\n\n${ORIGINAL}`],
+  [`FYI${ORIGINAL}`, `FYI\n\n${ORIGINAL}`],
+])("a forward keeps every character of the original: %j", (source, saved) => {
+  expect(reopened(source, true)).toBe(saved);
+  expect(reopened(saved, true)).toBe(saved);
 });

@@ -2820,3 +2820,13 @@ These keep full speed:
 **Why**: The reply sits below the email, so the keys of the page and the text of the letter share one screen. When a control took the cursor away, the next words archived or starred emails. Each review found another control with the same fault.
 
 **Trade-offs accepted**: After a click on a message such as "Undo", letters go into the open letter and not to the page. A person who wants the keys of the page clicks the page or presses Esc first.
+
+## D307: Rich text keeps the original of a forward as one part
+
+**Chosen**: In a forward, Rich text shows the original message as one part below the note. The person writes the note on its own line above. The original can be selected and copied, but not changed. A click in it, or a letter typed while its words are selected, goes to the note. Select all and Delete clears the note only. mxr saves the original character for character.
+
+**Considered**: The engine accepts the changes that Rich text makes to the original, such as two spaces at a line end. An original that the person can edit, as Plain text shows it.
+
+**Why**: The engine sends a forward only when its original is unchanged. Rich text wrote the original again in its own form at each save, so a forward with a note could not be saved or sent. The engine cannot know every form that Rich text uses for a sign or an empty line.
+
+**Trade-offs accepted**: Plain text still lets the person type in the original, and then refuses to save. The arrow keys do not move through the original in Rich text.

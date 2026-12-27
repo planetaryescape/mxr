@@ -1,6 +1,8 @@
 import { Mark as MarkType, type JSONContent } from "@tiptap/react";
 import { marked, type Token, type Tokens } from "marked";
 
+import { originalOf, splitOriginal } from "./forwardedOriginal";
+
 export const AsWritten = MarkType.create({
   name: "asWritten",
   inclusive: false,
@@ -23,13 +25,18 @@ const FORMATTING_SIGN = /[*_~`]/;
 const INLINE_SIGNS =
   /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)|(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu;
 
-export function letterDoc(source: string): JSONContent {
-  const content = blocks(marked.lexer(source, LETTER_MARKDOWN));
-  return { type: "doc", content: content.length > 0 ? content : [{ type: "paragraph" }] };
+export function letterDoc(source: string, forwards = false): JSONContent {
+  const { note, original } = forwards ? splitOriginal(source) : { note: source, original: [] };
+  const content = blocks(marked.lexer(note, LETTER_MARKDOWN));
+  const own = content.length > 0 ? content : [{ type: "paragraph" }];
+  return { type: "doc", content: [...own, ...original] };
 }
 
 export function letterSource(doc: JSONContent): string {
-  return written(doc.content ?? []).replace(/\n+$/, "");
+  const original = originalOf(doc);
+  const own = original ? doc.content?.slice(0, -1) : doc.content;
+  const note = written(own ?? []).replace(/\n+$/, "");
+  return note && original ? `${note}\n\n${original}` : note || original;
 }
 
 function blocks(tokens: readonly Token[]): JSONContent[] {

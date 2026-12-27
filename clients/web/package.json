@@ -57,6 +57,7 @@
     "@tanstack/react-router": "*",
     "@tanstack/react-virtual": "*",
     "@tiptap/extension-placeholder": "3.31.3",
+    "@tiptap/pm": "3.31.3",
     "@tiptap/react": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
     "class-variance-authority": "^0.7.1",

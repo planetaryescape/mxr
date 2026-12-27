@@ -10,6 +10,7 @@ import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 import { TAKE_CURSOR, typesOutsideLetter } from "@/lib/keys/letterFocus";
 
+import { ForwardedOriginal, KeepsOriginal, Letter, NO_LINE_AFTER } from "./forwardedOriginal";
 import { LetterLink } from "./LetterLink";
 import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
 import { PASTED_RULES, TYPED_RULES, TypedFormatting } from "./typedFormatting";
@@ -18,6 +19,7 @@ let left = { text: "", caret: 0 };
 
 interface TiptapComposeEditorProps {
   value: string;
+  forwards?: boolean;
   onChange: (value: string) => void;
   onSave: () => void;
   onSend: () => void;
@@ -33,6 +35,7 @@ const SEND_IN_VIEW = { top: 5, right: 5, bottom: 170, left: 5 };
 
 export function TiptapComposeEditor({
   value,
+  forwards = false,
   onChange,
   onSave,
   onSend,
@@ -46,16 +49,21 @@ export function TiptapComposeEditor({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
+        document: false,
+        trailingNode: NO_LINE_AFTER,
         underline: false,
         link: { autolink: false, openOnClick: false, defaultProtocol: "https" },
       }),
+      Letter,
+      ForwardedOriginal,
+      KeepsOriginal,
       AsWritten,
       TypedFormatting,
       Placeholder.configure({ placeholder: "Write the message body..." }),
     ],
     enableInputRules: TYPED_RULES,
     enablePasteRules: PASTED_RULES,
-    content: letterDoc(value),
+    content: letterDoc(value, forwards),
     editable: !readOnly,
     editorProps: {
       scrollMargin: inline ? SEND_IN_VIEW : EDGE,
@@ -114,19 +122,19 @@ export function TiptapComposeEditor({
   }, [editor]);
 
   useEffect(() => {
-    if (!editor || echoes.isEcho(value)) return;
+    if (!editor || editor.isDestroyed || echoes.isEcho(value)) return;
     if (letterSource(editor.getJSON()) !== value) {
-      editor.commands.setContent(letterDoc(value), { emitUpdate: false });
+      editor.commands.setContent(letterDoc(value, forwards), { emitUpdate: false });
     }
-  }, [echoes, editor, value]);
+  }, [echoes, editor, forwards, value]);
 
   useEffect(() => {
-    if (!editor || !autoFocus) return;
+    if (!editor || editor.isDestroyed || !autoFocus) return;
     window.setTimeout(() => editor.commands.focus("end"), 0);
   }, [autoFocus, editor]);
 
   useEffect(() => {
-    if (!editor || focusNonce === 0 || typesOutsideLetter()) return;
+    if (!editor || editor.isDestroyed || focusNonce === 0 || typesOutsideLetter()) return;
     const caretIsPlaced = editor.state.selection.from > 1;
     editor.commands.focus(caretIsPlaced ? null : "end");
   }, [editor, focusNonce]);

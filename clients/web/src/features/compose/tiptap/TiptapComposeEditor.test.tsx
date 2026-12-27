@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useLayoutEffect, type ComponentProps } from "react";
+import type { Editor } from "@tiptap/react";
+import { StrictMode, useLayoutEffect, type ComponentProps } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,6 +50,17 @@ test.each([false, true])("the letter opens when the screen is slow (inline: %s)"
   expect(screen.getByRole("textbox", { name: "Message body" })).toHaveTextContent("Hello Noor.");
 });
 
+test("a letter that needs tidying opens again after a slow screen closed its editor", () => {
+  vi.useFakeTimers();
+  render(
+    <StrictMode>
+      {letter({ value: "Best,\nSam" })}
+      <SlowScreen />
+    </StrictMode>,
+  );
+  expect(screen.getByRole("textbox", { name: "Message body" })).toHaveTextContent("Best,Sam");
+});
+
 test("a formatted letter shows its formatting and keeps it after a change", async () => {
   const onChange = vi.fn<(value: string) => void>();
   render(letter({ onChange }));
@@ -85,4 +97,22 @@ test("the send key sends from the rich text letter", async () => {
   const body = await screen.findByRole("textbox", { name: "Message body" });
   fireEvent.keyDown(body, { key: "Enter", metaKey: true });
   expect(onSend).toHaveBeenCalledOnce();
+});
+
+test("a forward takes a note, and its original stays when the whole letter is cleared", async () => {
+  const original =
+    "---------- Forwarded message ----------\nFrom: Sam <sam@x.test>\nTo: me@x.test\n\n* one\n* two";
+  const onChange = vi.fn<(value: string) => void>();
+  render(letter({ value: original, forwards: true, onChange }));
+  const body: HTMLElement & { editor?: Editor } = await screen.findByRole("textbox", {
+    name: "Message body",
+  });
+  act(() => void body.editor?.chain().focus("end").insertContent("FYI").run());
+  expect(onChange).toHaveBeenLastCalledWith(`FYI\n\n${original}`);
+  act(() => void body.editor?.chain().selectAll().deleteSelection().run());
+  expect(onChange).toHaveBeenLastCalledWith(original);
+  act(() => void body.editor?.chain().selectAll().clearNodes().toggleBulletList().run());
+  expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(original));
+  act(() => void body.editor?.commands.undo());
+  expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(original));
 });

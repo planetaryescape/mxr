@@ -443,6 +443,7 @@ export function ComposeEditorPanel({
               <TiptapComposeEditor
                 focusNonce={controller.editorFocusNonce + returns}
                 value={draft.bodyMarkdown}
+                forwards={draft.draftIntent === "forward"}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
                 onSend={controller.requestSend}

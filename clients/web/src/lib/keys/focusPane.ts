@@ -1,4 +1,7 @@
+import { returnToLetter } from "./letterFocus";
+
 export function focusActivePane(): void {
+  if (returnToLetter()) return;
   const pane =
     document.querySelector<HTMLElement>('[data-active-pane="true"]') ??
     document.querySelector<HTMLElement>("[data-mode-pane]") ??

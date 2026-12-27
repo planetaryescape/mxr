@@ -46,6 +46,7 @@ import { SignaturePicker } from "./SignaturePicker";
 import { SnippetPicker } from "./SnippetPicker";
 import { droppedFiles } from "./session/useComposeAttachments";
 import type { ComposeController, ComposeUploadProgress } from "./useComposeSession";
+import { returnWhenLost } from "@/lib/keys/letterFocus";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
 
@@ -114,6 +115,8 @@ export function ComposeEditorPanel({
     lockedRef.current = locked;
     if (unlocked && !focusIsTaken()) focusEditor();
   }, [locked]);
+
+  useEffect(returnWhenLost);
 
   const { draft } = controller;
   if (!draft) return null;

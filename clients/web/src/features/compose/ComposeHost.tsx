@@ -11,6 +11,7 @@ import { overlayMotion, scrimMotion, sheetMotion } from "@/components/ui/motion"
 import { refreshMessages } from "@/features/messages/api";
 import { KEY_HINT_ID } from "@/lib/actions/keyHints";
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { leaveLetter } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
@@ -183,6 +184,12 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     <ComposeEditorPanel controller={controller} inline={inThread} />
   ) : null;
 
+  function changeSurface(next: ComposeSurface) {
+    setSurface(next);
+    const editorStays = (next === "inline" && inlineAvailable) === inThread;
+    if (!editorStays || document.activeElement?.matches("button")) controller.focusEditor();
+  }
+
   function closeInline(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.nativeEvent.isComposing || !(event.target instanceof Node)) return;
     if (!event.currentTarget.contains(event.target)) return;
@@ -190,6 +197,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     if (event.defaultPrevented || escapeStaysInside(event.target, controller)) return;
     event.preventDefault();
     if (intent.staysOnEscape) {
+      leaveLetter();
       if (event.target instanceof HTMLElement) event.target.blur();
       focusPaneIfNothingHasIt();
       return;
@@ -210,7 +218,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       onKeyDown={(event) => {
         if (isComposeActionChord(event, "compose.fullscreen")) {
           event.preventDefault();
-          setSurface(
+          changeSurface(
             surface === "fullscreen" ? (inlineAvailable ? "inline" : "overlay") : "fullscreen",
           );
           return;
@@ -225,20 +233,20 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
             <SurfaceButton
               label="Inline"
               active={visibleSurface === "inline"}
-              onClick={() => setSurface("inline")}
+              onClick={() => changeSurface("inline")}
               icon={<Minimize2 className="size-3.5" />}
             />
           ) : null}
           <SurfaceButton
             label="Sheet"
             active={visibleSurface === "overlay"}
-            onClick={() => setSurface("overlay")}
+            onClick={() => changeSurface("overlay")}
             icon={<PictureInPicture2 className="size-3.5" />}
           />
           <SurfaceButton
             label="Fullscreen (⇧⌘F)"
             active={surface === "fullscreen"}
-            onClick={() => setSurface("fullscreen")}
+            onClick={() => changeSurface("fullscreen")}
             icon={<Maximize2 className="size-3.5" />}
           />
           <Tip label="Close composer (saves draft)">

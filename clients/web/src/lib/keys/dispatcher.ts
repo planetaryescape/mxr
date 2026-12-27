@@ -9,6 +9,13 @@ import { isCharacterKey } from "@/state/keymapStore";
 import { isComposingKey } from "./composition";
 import { keepEarlyKeys, mayRunLate, type EarlyKeys, type ListKey } from "./earlyKeys";
 import { focusActivePane } from "./focusPane";
+import {
+  followLetterFocus,
+  letterIsChanging,
+  strayedFromLetter,
+  takeCursor,
+  wordsOnAButton,
+} from "./letterFocus";
 import { holdReply, type Erase, type OpeningEmail } from "./heldReply";
 
 export const SEQUENCE_TIMEOUT_MS = 4000;
@@ -155,6 +162,21 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (event.defaultPrevented || isComposingKey(event)) return;
     const token = tokenFromEvent(event, mac);
     if (!token) return;
+    const field = LEAVES_TEXT.has(token)
+      ? null
+      : (strayedFromLetter(event.target) ?? wordsOnAButton(event));
+    if (field) {
+      clear();
+      leaveHeldReply();
+      takeCursor(field);
+      if (!field.dispatchEvent(new KeyboardEvent("keydown", event))) event.preventDefault();
+      return;
+    }
+    if (!LEAVES_TEXT.has(token) && !isModifierChord(token) && letterIsChanging(event.target)) {
+      event.preventDefault();
+      clear();
+      return;
+    }
     if (ownsKeyboard(event.target) || options.isSuspended?.()) {
       clear();
       leaveHeldReply();
@@ -277,6 +299,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     }
   };
 
+  const stopFollowing = followLetterFocus(target);
   target.addEventListener("keydown", onKeyDown);
   const onFocusIn = (event: FocusEvent) => {
     if (ownsKeyboard(event.target)) clear();
@@ -291,6 +314,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   target.addEventListener("blur", clear);
   return () => {
     stopHearing?.();
+    stopFollowing();
     keeper?.drop();
     heldReply?.drop();
     target.removeEventListener("keydown", onKeyDown);
@@ -300,6 +324,8 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     clear();
   };
 }
+
+const LEAVES_TEXT: ReadonlySet<string> = new Set(["Escape", "Tab", "Shift+Tab"]);
 
 const BROWSER_RESERVED = new Set([
   "Mod+f",

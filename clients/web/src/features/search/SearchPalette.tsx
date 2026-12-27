@@ -17,6 +17,7 @@ import { useKeymapVersion } from "@/state/keymapStore";
 import { formatChord } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { leaveLetter } from "@/lib/keys/letterFocus";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
 import { cn } from "@/lib/utils";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
@@ -146,6 +147,7 @@ export function SearchPalette() {
           // Radix would hand focus back to the list, and a focused list takes the keys back.
           openedConversation.current = false;
           event.preventDefault();
+          leaveLetter();
           requestAnimationFrame(() => focusActivePane());
         }}
       >

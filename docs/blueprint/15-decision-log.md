@@ -2803,10 +2803,20 @@ These keep full speed:
 
 ## D305: A send in Messages moves on only from the conversation that it answers
 
-**Chosen**: After Send, Messages opens the next person only while the answered conversation is still open, and no other letter is open or about to open. A letter that comes back after you left its email opens as a window and takes the cursor. While a button of a letter has the focus, a single key does nothing to mail.
+**Chosen**: After Send, Messages opens the next person only while the answered conversation is still open, and no other letter is open or about to open. A letter that comes back after you left its email opens as a window and takes the cursor, unless you type in a search or another field at that moment (D306).
 
 **Considered**: Moving on after each send, as before.
 
 **Why**: A send starts when its last save ends. A person who already answered someone else at that moment was moved to a third person, and the words went into a letter to that third person. When a letter came back as a window, the cursor stayed behind it, and the words were lost.
 
 **Trade-offs accepted**: A person who opens another conversation directly after Send stays there and chooses the next person.
+
+## D306: The cursor belongs to the letter until the person leaves it
+
+**Chosen**: mxr remembers the letter that had the cursor. A control of the letter that turns off or goes away, a question, a menu, ⌘K, the assistant and a change to a window all give the cursor back to its place in the text. If a key comes before the cursor is back, the key goes into the letter. Letters typed on a button of the letter go into the text too. The person leaves the letter by a click on the page, by Tab, or by Esc. Then the page has its keys again. A field outside the letter, such as a search, keeps the cursor while the person types in it.
+
+**Considered**: A fix for each control, as rounds 20 and 21 of the review did first. Making all single keys do nothing while a letter is open.
+
+**Why**: The reply sits below the email, so the keys of the page and the text of the letter share one screen. When a control took the cursor away, the next words archived or starred emails. Each review found another control with the same fault.
+
+**Trade-offs accepted**: After a click on a message such as "Undo", letters go into the open letter and not to the page. A person who wants the keys of the page clicks the page or presses Esc first.

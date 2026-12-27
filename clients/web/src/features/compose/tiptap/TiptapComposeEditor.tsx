@@ -8,10 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/Tip";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
+import { TAKE_CURSOR, typesOutsideLetter } from "@/lib/keys/letterFocus";
 
 import { LetterLink } from "./LetterLink";
 import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
 import { PASTED_RULES, TYPED_RULES, TypedFormatting } from "./typedFormatting";
+
+let left = { text: "", caret: 0 };
 
 interface TiptapComposeEditorProps {
   value: string;
@@ -63,7 +66,14 @@ export function TiptapComposeEditor({
         role: "textbox",
         "aria-label": "Message body",
       },
-      handleDOMEvents: { keydown: (_view, event) => event.key === "Escape" && !event.isComposing },
+      handleDOMEvents: {
+        keydown: (_view, event) => event.key === "Escape" && !event.isComposing,
+        [TAKE_CURSOR]: (view, event) => {
+          event.preventDefault();
+          view.focus();
+          return true;
+        },
+      },
       handleKeyDown: (_view, event) => {
         const command = composeCommandOf(event);
         if (!command) return false;
@@ -85,12 +95,23 @@ export function TiptapComposeEditor({
         return true;
       },
     },
+    onCreate: ({ editor: opened }) => {
+      if (left.caret > 1 && letterSource(opened.getJSON()) === left.text)
+        opened.commands.setTextSelection(left.caret);
+    },
     onUpdate: ({ editor: activeEditor }) => {
       const next = letterSource(activeEditor.getJSON());
       echoes.sent(next);
       onChange(next);
     },
   });
+
+  useEffect(() => {
+    if (!editor) return;
+    return () => {
+      left = { text: letterSource(editor.getJSON()), caret: editor.state.selection.from };
+    };
+  }, [editor]);
 
   useEffect(() => {
     if (!editor || echoes.isEcho(value)) return;
@@ -105,7 +126,7 @@ export function TiptapComposeEditor({
   }, [autoFocus, editor]);
 
   useEffect(() => {
-    if (!editor || focusNonce === 0) return;
+    if (!editor || focusNonce === 0 || typesOutsideLetter()) return;
     const caretIsPlaced = editor.state.selection.from > 1;
     editor.commands.focus(caretIsPlaced ? null : "end");
   }, [editor, focusNonce]);

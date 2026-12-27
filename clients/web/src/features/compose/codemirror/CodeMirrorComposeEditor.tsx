@@ -15,6 +15,7 @@ import {
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
+import { typesOutsideLetter } from "@/lib/keys/letterFocus";
 import { caretFor, rememberCaret } from "./lastCaret";
 
 interface CodeMirrorComposeEditorProps {
@@ -290,7 +291,7 @@ export function CodeMirrorComposeEditor({
   }, [editableLayout, readOnly]);
 
   useEffect(() => {
-    if (focusNonce > 0) viewRef.current?.focus();
+    if (focusNonce > 0 && !typesOutsideLetter()) viewRef.current?.focus();
   }, [focusNonce]);
 
   const appliedSpans = useRef<readonly ModelSpan[] | undefined>(undefined);

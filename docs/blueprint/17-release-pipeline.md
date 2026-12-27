@@ -437,9 +437,9 @@ something sccache cannot see. sccache hashes the compiler, its flags, every sour
 file and `env!`/`option_env!` variable that rustc reports, and all `CARGO_*`
 variables. For the CLI:
 
-- 44 of its 46 in-repo crates take the workspace version, so `CARGO_PKG_VERSION`
+- Every in-repo crate except two takes the workspace version, so `CARGO_PKG_VERSION`
   changes in each release and they always compile again. The desktop shell keeps
-  one version, which is why it alone went stale. The other two in-repo crates
+  one version, which is why it alone went stale. The two exceptions
   (`vendor/hnsw_rs` and `vendor/imap-proto`) read no environment and embed no files.
 - `include_str!` and the web app's `include_dir!` expand to file includes that
   rustc reports. The bundled Google and Microsoft client IDs use `option_env!`.

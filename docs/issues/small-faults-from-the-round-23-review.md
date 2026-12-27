@@ -1,4 +1,4 @@
-# Small faults that the round 23 and 24 reviews found
+# Small faults that the review rounds 23 to 25 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -17,3 +17,7 @@ These lose no mail. They wait for a small pull request after #1498.
 - In Rich text, "Bullet list" does nothing in a forward after Select all. It works when the cursor is in the note.
 - In Rich text, Select all, copy and paste in a forward puts a second copy of the original in the note. The original below stays as it was.
 - After you accept a draft from the assistant in a letter with a signature, the cursor is after the signature.
+- If you click Cc or Bcc and type within about 40 ms, the first letter goes to To. mxr then does not send, because the address is wrong.
+- You cannot open or read a scheduled letter in Drafts.
+- After Undo of an archive of 29 messages in 27 conversations, the message says 27.
+- In the Mac app, one Escape sometimes does not close a reply after full screen and Send later. The words stay in the letter. It is not clear if the test tool causes it.

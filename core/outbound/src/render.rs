@@ -76,9 +76,9 @@ fn with_signs(markdown: &str, code: &[Sourcepos]) -> String {
 
 fn named_sign(text: &str) -> Option<(char, usize)> {
     let after = text.strip_prefix("&#")?;
-    let number = &after[..after.bytes().take(4).position(|byte| byte == b';')?];
+    let (number, rest) = after.split_at_checked(4)?;
     let sign = char::from(number.parse::<u8>().ok()?);
-    let is_sign = sign.is_ascii_punctuation() && !number.starts_with(['0', '+']);
+    let is_sign = sign.is_ascii_punctuation() && number.starts_with('0') && rest.starts_with(';');
     is_sign.then_some((sign, number.len() + 3))
 }
 
@@ -89,31 +89,33 @@ mod tests {
     #[test]
     fn plain_text_shows_the_signs_that_rich_text_names() {
         let source = concat!(
-            "Hé &#60;First Last>, 4&#42;5&#42;3 &#38;#42; & C:\\_dir\\*.txt\n\n",
-            "> - &#35; one `a&#42;b`\n>   &#95;two&#95; [x](https://x.test/~a_b) &#8364; &#042;\n\n",
-            "```\nkeep &#42; this\n```\n",
+            "Hé &#0060;First Last>, 4&#0042;5&#0042;3 &#0038;#0042; & C:\\_dir\\*.txt\n\n",
+            "> - &#0035; one `a&#0042;b`\n>   &#0095;two&#0095; [x](https://x.test/~a_b) &#8364; &#42;\n\n",
+            "```\nkeep &#0042; this\n```\nhttps&#0058;//x.test/&#0060;id> &#0123;",
         );
         let rendered = render_markdown(source);
         assert_eq!(
             rendered.plain,
             concat!(
-                "Hé <First Last>, 4*5*3 &#42; & C:\\_dir\\*.txt\n\n",
-                "> - # one `a&#42;b`\n>   _two_ [x](https://x.test/~a_b) &#8364; &#042;\n\n",
-                "```\nkeep &#42; this\n```\n",
+                "Hé <First Last>, 4*5*3 &#0042; & C:\\_dir\\*.txt\n\n",
+                "> - # one `a&#0042;b`\n>   _two_ [x](https://x.test/~a_b) &#8364; &#42;\n\n",
+                "```\nkeep &#0042; this\n```\nhttps://x.test/<id> {",
             )
         );
         assert!(rendered
             .html
-            .contains("Hé &lt;First Last&gt;, 4*5*3 &amp;#42; &amp; C:"));
+            .contains("Hé &lt;First Last&gt;, 4*5*3 &amp;#0042; &amp; C:"));
+        assert!(rendered.html.contains("https://x.test/&lt;id&gt; {"));
     }
 
     #[test]
-    fn plain_text_keeps_every_backslash_that_was_typed() {
+    fn plain_text_keeps_the_signs_that_were_typed() {
         for source in [
             "C:\\_work\\*.txt",
             r"^\d+\.\d+$",
             r"\\server\share",
             r"2 \* 3",
+            "&#42; and &#35;1 at https://x.test/?a=1&#38;b=2",
         ] {
             assert_eq!(render_markdown(source).plain, source);
         }

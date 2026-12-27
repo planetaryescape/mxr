@@ -20,7 +20,7 @@ const BRACKETED_ADDRESS = /^<https?:\/\/[^\s<>]+>$/i;
 const WEB_ADDRESS = /<https?:\/\/[^\s<>]+>|(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<]+/giu;
 const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|[^\\s@]+@[^\\s@]+`, "giu");
 const INLINE_SIGNS =
-  /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)/giu;
+  /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)|(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu;
 
 export function letterDoc(source: string): JSONContent {
   const content = blocks(marked.lexer(source, LETTER_MARKDOWN));
@@ -196,7 +196,11 @@ function readsAs(
 }
 
 function withoutMarks(nodes: readonly JSONContent[]): readonly JSONContent[] {
-  return nodes.map(({ type, text }) => ({ type, text }));
+  return nodes.map(({ type, text, marks }) => ({
+    type,
+    text,
+    marks: marks?.filter((mark) => mark.type === AS_WRITTEN.type),
+  }));
 }
 
 function shown(nodes: readonly JSONContent[]): string {
@@ -248,11 +252,12 @@ function guardMoreSigns(nodes: readonly JSONContent[]): readonly JSONContent[] {
 
 function guardAllBut(address: RegExp, nodes: readonly JSONContent[]): readonly JSONContent[] {
   return guardLineStarts(
-    nodes.map((node) => {
+    nodes.map((node, index) => {
       if (!node.text || isLiteral(node)) return node;
-      const kept = [...node.text.matchAll(address)].map(
-        ({ index, 0: found }) => [index, index + found.length] as const,
-      );
+      const beyond = node.text + (nodes[index + 1]?.text ?? "");
+      const kept = [...node.text.matchAll(address)]
+        .map(({ index: from, 0: found }) => [from, from + found.length] as const)
+        .filter(([, to]) => beyond[to] !== "<");
       const text = node.text.replace(INLINE_SIGNS, (sign, at: number) =>
         kept.some(([from, to]) => at >= from && at < to) ? sign : named(sign),
       );
@@ -262,7 +267,7 @@ function guardAllBut(address: RegExp, nodes: readonly JSONContent[]): readonly J
 }
 
 function named(sign: string): string {
-  return `&#${sign.charCodeAt(0)};`;
+  return `&#${String(sign.charCodeAt(0)).padStart(4, "0")};`;
 }
 
 function isLiteral(node: JSONContent): boolean {

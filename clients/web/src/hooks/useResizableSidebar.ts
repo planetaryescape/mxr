@@ -28,10 +28,12 @@ export function useResizableSidebar(narrow: boolean) {
     narrowRef.current = narrow;
     if (narrow) return;
     restoring.current = true;
-    const frame = requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (panel && !panel.isCollapsed()) panel.resize(`${width.current}px`);
-      restoring.current = false;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (useUiPrefs.getState().sidebarCollapsed) panelRef.current?.collapse();
+        else panelRef.current?.resize(`${width.current}px`);
+        restoring.current = false;
+      });
     });
     return () => {
       cancelAnimationFrame(frame);

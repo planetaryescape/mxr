@@ -1,4 +1,4 @@
-# Small faults that the review rounds 23 to 25 found
+# Small faults that the review rounds 23 to 26 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -21,3 +21,9 @@ These lose no mail. They wait for a small pull request after #1498.
 - You cannot open or read a scheduled letter in Drafts.
 - After Undo of an archive of 29 messages in 27 conversations, the message says 27.
 - In the Mac app, one Escape sometimes does not close a reply after full screen and Send later. The words stay in the letter. It is not clear if the test tool causes it.
+- If a search box or the help is open and you click Undo of an archive, the box closes, and the next words can act on mail. 0.6.398 does the same. Only Undo of a send needs the box closed.
+- If the Move box is open and you click Undo of a send, a letter that you type in the first 0.3 to 0.6 seconds can act on mail. The keys must wait for the letter.
+- In Plain text, a paragraph that starts with words between `<` and `>`, such as `<address>`, loses its Markdown in the formatted email. All the words arrive.
+- In the note of a forward, crossed-out text and tables arrive as signs, and a web address is not a link in the formatted part. A new letter sends them correctly. `render_fragment` uses other options than `render_markdown`. A change must still open the drafts that are saved now (D308).
+- If you change a letter from Rich text to Plain text and then put it inside typed HTML, the formatted email can show a sign as a number, such as `&#0042;`.
+- In Rich text, a web address that touches other signs with no space, such as `_5https://a.b/c.x_]`, can show signs as numbers in the formatted email.

@@ -62,6 +62,7 @@ import {
   rememberPendingSend,
   STOPPED_ELSEWHERE,
 } from "./resumeSend";
+import { forgetNotSent, notSentToast } from "./notSent";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
@@ -132,6 +133,7 @@ export function useComposeSend({
       openRef.current = false;
     };
   }, []);
+  const notSentRef = useRef<string | null>(null);
   const leavingRef = useRef<string | null>(null);
   const [sendLocked, setSendLocked] = useState(false);
   const pendingCancelsRef = useRef(new Set<() => void>());
@@ -226,8 +228,22 @@ export function useComposeSend({
     return true;
   }
 
+  function stayNotSent() {
+    const letter = draftRef.current?.draftId ?? intent.key;
+    notSentRef.current = letter;
+    return { id: notSentToast(letter), duration: Infinity };
+  }
+
+  function takeNotSentAway() {
+    if (notSentRef.current) forgetNotSent(notSentRef.current);
+    notSentRef.current = null;
+    const draftId = draftRef.current?.draftId;
+    if (draftId) forgetNotSent(draftId);
+  }
+
   function acquireSendLock(): boolean {
     if (sendLockRef.current) return false;
+    takeNotSentAway();
     sendLockRef.current = true;
     setSendLocked(true);
     return true;
@@ -297,7 +313,7 @@ export function useComposeSend({
       {
         description: failure,
         action: { label: "Retry", onClick: retry },
-        duration: Infinity,
+        ...stayNotSent(),
       },
     );
     return false;
@@ -318,7 +334,7 @@ export function useComposeSend({
     releaseSendLock();
     toast.warning("Not sent yet", {
       description: "mxr has a question about this message. Open it in Drafts and send it again.",
-      duration: Infinity,
+      ...stayNotSent(),
     });
   }
 
@@ -816,6 +832,7 @@ export function useComposeSend({
     sendPending: sendSession.isPending,
     isSending: () => sendLockRef.current,
     prepared: () => preparingRef.current,
+    takeNotSentAway,
   };
 }
 

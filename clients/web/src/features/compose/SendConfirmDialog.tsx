@@ -30,6 +30,7 @@ interface SendConfirmDialogProps {
   collaborators: SuggestedCollaborator[];
   onAddCc: (email: string) => void;
   onConfirm: (override: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }
 
 export function SendConfirmDialog({
@@ -43,6 +44,7 @@ export function SendConfirmDialog({
   collaborators,
   onAddCc,
   onConfirm,
+  onCloseAutoFocus,
 }: SendConfirmDialogProps) {
   const overrideId = useId();
   const [overridden, setOverridden] = useState(false);
@@ -74,6 +76,7 @@ export function SendConfirmDialog({
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         onKeyDown={(event) => {
           const onCancel =
             event.target instanceof Element && event.target.closest("[data-send-cancel]");

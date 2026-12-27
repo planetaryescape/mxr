@@ -1261,6 +1261,112 @@ describe("ComposeHost sends a letter that closes before its last save ends", () 
   });
 });
 
+describe("ComposeHost after a send that mxr stopped", () => {
+  const NOT_SENT = "Not sent, because it isn't saved";
+  const saves = (fails: () => boolean) => {
+    let revision = 1;
+    api.updateComposeSession.mockImplementation(async (input) => {
+      if (fails()) throw new Error("disk full");
+      const { frontmatter, body } = input as {
+        frontmatter: ComposeSessionResponse["session"]["frontmatter"];
+        body: string;
+      };
+      revision += 1;
+      return session({ frontmatter, bodyMarkdown: body, revision });
+    });
+  };
+  const sendThatFailsToSave = async () => {
+    let failing = true;
+    saves(() => failing);
+    renderHost();
+    openNewMessage();
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "One more" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(NOT_SENT, expect.anything()));
+    failing = false;
+    const options = toasts.error.mock.calls.find(([message]) => message === NOT_SENT)?.[1];
+    return (options as { id: string }).id;
+  };
+
+  test("the next Send takes the old message away", async () => {
+    const id = await sendThatFailsToSave();
+    expect(toasts.dismiss).not.toHaveBeenCalledWith(id);
+    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).toHaveLength(1));
+    expect(toasts.dismiss).toHaveBeenCalledWith(id);
+  });
+
+  test("a discarded letter leaves no Retry", async () => {
+    const id = await sendThatFailsToSave();
+    fireEvent.keyDown(screen.getByRole("button", { name: "More compose actions" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Discard/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Discard/ }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Draft discarded"));
+    expect(toasts.dismiss).toHaveBeenCalledWith(id);
+  });
+
+  test("a letter that closes as a saved draft leaves no Retry", async () => {
+    const id = await sendThatFailsToSave();
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(useComposeUi.getState().intent).toBeNull());
+    expect(toasts.dismiss).toHaveBeenCalledWith(id);
+  });
+
+  test("the message stays while another letter is open, and goes when its own letter opens", async () => {
+    const id = await sendThatFailsToSave();
+    api.startComposeSession.mockResolvedValue(session({ draftId: "draft-2" }));
+    act(() =>
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:new:other", title: "Other", kind: "new" }, "overlay"),
+    );
+    await screen.findByLabelText("Subject");
+    expect(toasts.dismiss).not.toHaveBeenCalledWith(id);
+    api.restoreComposeSession.mockResolvedValue(session());
+    act(() => useComposeUi.getState().openCompose(draftIntent("draft-1"), "overlay"));
+    await waitFor(() => expect(toasts.dismiss).toHaveBeenCalledWith(id));
+  });
+
+  test("the cursor goes back to the letter after a failed save", async () => {
+    await sendThatFailsToSave();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
+    );
+  });
+
+  test("the cursor goes back to the letter after a question that is closed", async () => {
+    api.checkComposeSafety.mockResolvedValue({
+      report: {
+        allowed: true,
+        verdict: "warn",
+        issues: [
+          { code: "missing_attachment", severity: "warning", message: "Mentions an attachment" },
+        ],
+      },
+    });
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.keyDown(await screen.findByRole("alertdialog"), { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
+    );
+    expect(useUndo.getState().pendingSends).toEqual([]);
+  });
+
+  test("the cursor goes back to the letter after Send later is closed", async () => {
+    renderHost();
+    openNewMessage();
+    await openSendLater();
+    fireEvent.keyDown(await screen.findByLabelText("Or type a time"), { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
+    );
+  });
+});
+
 describe("ComposeHost send confirmation", () => {
   const warnReport: DraftSafetyReport = {
     allowed: true,

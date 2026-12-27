@@ -42,6 +42,7 @@ vi.mock("sonner", () => ({
     info: vi.fn<typeof import("sonner").toast.info>(),
     success: vi.fn<typeof import("sonner").toast.success>(),
     error: vi.fn<typeof import("sonner").toast.error>(),
+    dismiss: vi.fn<typeof import("sonner").toast.dismiss>(),
   },
 }));
 

@@ -30,6 +30,7 @@ interface SendLaterDialogProps {
   description?: string;
   confirmLabel?: string;
   presets?: readonly { label: string; input: string }[];
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function SendLaterDialog({
@@ -41,6 +42,7 @@ export function SendLaterDialog({
   description = "mxr sends it at the time you choose, if this computer is on. If not, it goes out when mxr next runs.",
   confirmLabel = "Schedule send",
   presets = PRESETS,
+  onCloseAutoFocus,
 }: SendLaterDialogProps) {
   const time = useNaturalTime({ enabled: open });
   const { reset } = time;
@@ -57,7 +59,7 @@ export function SendLaterDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

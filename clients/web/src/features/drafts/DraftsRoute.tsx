@@ -43,6 +43,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatDayTime, formatWhen } from "@/lib/format";
 import { draftIntent, newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { forgetNotSent } from "@/features/compose/session/notSent";
 import { unfinishedNames } from "@/features/compose/session/unfinishedRecipients";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -53,6 +54,7 @@ export function DraftsRoute() {
   const draftsHeld = useHeldPending(drafts.isPending);
   const remove = useMutation({
     mutationFn: deleteDraft,
+    onMutate: (draft) => forgetNotSent(draft.id),
     onSuccess: () => {
       toast.success("Draft deleted");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });

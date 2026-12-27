@@ -4,6 +4,7 @@ import {
   Suspense,
   useId,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type DragEvent,
@@ -105,9 +106,24 @@ export function ComposeEditorPanel({
     if (editorPreference === "tiptap") setSelection(null);
   }, [editorPreference, setSelection]);
 
+  const locked = controller.changingAudience || controller.sendLocked;
+  const lockedRef = useRef(locked);
+  const focusEditor = useEffectEvent(controller.focusEditor);
+  useEffect(() => {
+    const unlocked = lockedRef.current && !locked;
+    lockedRef.current = locked;
+    if (unlocked && !focusIsTaken()) focusEditor();
+  }, [locked]);
+
   const { draft } = controller;
   if (!draft) return null;
   const draftEditorKey = draft.draftId ?? draft.draftPath ?? controller.intent.key;
+
+  function backToLetter(event: Event) {
+    if (lockedRef.current) return;
+    event.preventDefault();
+    controller.focusEditor();
+  }
 
   function onDragEnter(event: DragEvent<HTMLDivElement>) {
     if (!hasFiles(event.dataTransfer)) return;
@@ -429,7 +445,7 @@ export function ComposeEditorPanel({
                 onSend={controller.requestSend}
                 onDiscard={controller.requestDiscard}
                 inline={inline}
-                readOnly={controller.changingAudience || controller.sendLocked}
+                readOnly={locked}
               />
             ) : (
               <CodeMirrorComposeEditor
@@ -446,7 +462,7 @@ export function ComposeEditorPanel({
                 modelSpans={draft.modelSpans}
                 quiet={quiet}
                 inline={inline}
-                readOnly={controller.changingAudience || controller.sendLocked}
+                readOnly={locked}
               />
             )}
           </Suspense>
@@ -593,7 +609,7 @@ export function ComposeEditorPanel({
           if (!open && !controller.changingAudience) controller.cancelReplyAudience();
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={backToLetter}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               Change to{" "}
@@ -642,24 +658,28 @@ export function ComposeEditorPanel({
         collaborators={controller.collaboratorSuggestions}
         onAddCc={controller.addCc}
         onConfirm={(override) => void controller.confirmSend(override)}
+        onCloseAutoFocus={backToLetter}
       />
       <SnippetPicker
         open={controller.snippetPickerOpen}
         onOpenChange={controller.setSnippetPickerOpen}
         snippets={controller.snippetList}
         onInsert={controller.insertSnippet}
+        onCloseAutoFocus={backToLetter}
       />
       <SignaturePicker
         open={controller.signaturePickerOpen}
         onOpenChange={controller.setSignaturePickerOpen}
         signatures={controller.signatureList}
         onInsert={controller.insertSignature}
+        onCloseAutoFocus={backToLetter}
       />
       <SendLaterDialog
         open={controller.sendLaterOpen}
         onOpenChange={controller.setSendLaterOpen}
         scheduling={controller.scheduling}
         onConfirm={(at, label) => controller.scheduleSend(at, label)}
+        onCloseAutoFocus={backToLetter}
       />
       <SendLaterDialog
         open={controller.remindDialogOpen}
@@ -670,6 +690,7 @@ export function ComposeEditorPanel({
         description="Send now. If nobody replies by this time, mxr reminds you."
         confirmLabel="Send and set reminder"
         presets={REMIND_DIALOG_PRESETS}
+        onCloseAutoFocus={backToLetter}
       />
       <DiscardConfirmDialog
         saved={controller.draft?.revision != null}
@@ -682,6 +703,12 @@ export function ComposeEditorPanel({
       />
     </div>
   );
+}
+
+function focusIsTaken(): boolean {
+  const active = document.activeElement;
+  if (!active || active.querySelector("[data-compose-surface]")) return false;
+  return !active.closest("[data-compose-surface]") || active.matches("input, textarea, select");
 }
 
 function AttachmentList({

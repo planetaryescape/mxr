@@ -14,11 +14,18 @@ interface SnippetPickerProps {
   onOpenChange: (open: boolean) => void;
   snippets: Snippet[];
   onInsert: (body: string) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }
 
-export function SnippetPicker({ open, onOpenChange, snippets, onInsert }: SnippetPickerProps) {
+export function SnippetPicker({
+  open,
+  onOpenChange,
+  snippets,
+  onInsert,
+  onCloseAutoFocus,
+}: SnippetPickerProps) {
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange}>
+    <CommandDialog open={open} onOpenChange={onOpenChange} onCloseAutoFocus={onCloseAutoFocus}>
       <CommandInput placeholder="Insert snippet…" />
       <CommandList>
         <CommandEmpty>

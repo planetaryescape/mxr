@@ -291,6 +291,7 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
 
   function closeHelp() {
     setHelpOpen(false);
+    focusEditor();
   }
 
   function again(note?: string) {

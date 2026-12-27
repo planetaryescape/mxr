@@ -37,6 +37,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./session/composeDraft";
+import { forgetNotSent } from "./session/notSent";
 import { forgetUnfinished, withUnfinished } from "./session/unfinishedRecipients";
 import type { ComposeController } from "./session/composeController";
 import { handleComposeShortcut } from "./session/composeShortcuts";
@@ -234,6 +235,7 @@ export function useComposeSession(
       sayLeaving(session.draftId, leaving);
       return;
     }
+    if (session.draftId) forgetNotSent(session.draftId);
     const baseDraft = withUnfinished(draftFromSession(session));
     const { draft: loaded, changed } = applyPrefill(baseDraft, intent);
     const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };
@@ -614,6 +616,7 @@ export function useComposeSession(
     const current = draftRef.current;
     if (!current) return;
     audienceOperationLockedRef.current = true;
+    send.takeNotSentAway();
     try {
       await discardSession.mutateAsync(current);
     } catch (error) {
@@ -636,6 +639,7 @@ export function useComposeSession(
   async function closeDeletedDraft() {
     const current = draftRef.current;
     autosave.markSessionFinished();
+    send.takeNotSentAway();
     if (current) {
       forgetActiveDraft(intent.key, current.binding);
     }
@@ -649,6 +653,11 @@ export function useComposeSession(
     }
   }
 
+  function closeLetter() {
+    send.takeNotSentAway();
+    options.onClose?.();
+  }
+
   async function requestClose() {
     const preparing = send.prepared();
     if (preparing) {
@@ -658,7 +667,7 @@ export function useComposeSession(
     const current = draftRef.current;
     if (current && nothingToKeep()) {
       autosave.markSessionFinished();
-      options.onClose?.();
+      closeLetter();
       dropUntouched(current);
       return;
     }
@@ -669,7 +678,7 @@ export function useComposeSession(
       const saved = await saveCurrentDraft();
       const latest = draftRef.current;
       if (latest && !saved && !alreadyApart && !latest.recoverySourcePath) {
-        options.onClose?.();
+        closeLetter();
         await tellHowItWasLeft(latest);
         return;
       }
@@ -693,7 +702,7 @@ export function useComposeSession(
         return;
       }
     }
-    options.onClose?.();
+    closeLetter();
   }
 
   async function tellHowItWasLeft(unchanged: ComposeDraftState) {

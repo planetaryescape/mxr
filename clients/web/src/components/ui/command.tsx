@@ -23,12 +23,19 @@ Command.displayName = CommandPrimitive.displayName;
 interface CommandDialogProps extends React.ComponentProps<typeof Dialog> {
   children: React.ReactNode;
   shouldFilter?: boolean;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
-const CommandDialog = ({ children, shouldFilter, ...props }: CommandDialogProps) => (
+const CommandDialog = ({
+  children,
+  shouldFilter,
+  onCloseAutoFocus,
+  ...props
+}: CommandDialogProps) => (
   <Dialog {...props}>
     <DialogContent
       aria-describedby={undefined}
+      onCloseAutoFocus={onCloseAutoFocus}
       className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-2xl border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[680px]"
     >
       <DialogTitle className="sr-only">Command palette</DialogTitle>

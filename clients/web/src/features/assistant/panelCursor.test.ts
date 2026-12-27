@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: touch }));
   document.body.innerHTML = `
     <main tabindex="-1">Mail</main>
-    <aside>
+    <aside tabindex="-1">
       <section tabindex="-1" data-keys-owner><button>Apply</button></section>
       <button>Stop</button>
       <textarea aria-label="Message the assistant"></textarea>
@@ -62,6 +62,17 @@ test("a button that takes no focus from a click still keeps the cursor in the pa
   find("aside > button").click();
   await settled();
   expect(find("aside > button")).toHaveFocus();
+  find("aside > button").remove();
+  await settled();
+  expect(find("textarea")).toHaveFocus();
+});
+
+test("a card that goes away after a click on the words around it gives the cursor to the message box", async () => {
+  find("section").focus();
+  find("section").remove();
+  find("aside").focus();
+  find("aside > button").click();
+  await settled();
   find("aside > button").remove();
   await settled();
   expect(find("textarea")).toHaveFocus();

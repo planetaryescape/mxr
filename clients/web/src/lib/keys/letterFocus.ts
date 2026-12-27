@@ -95,10 +95,10 @@ export function cursorIsInText(): boolean {
 }
 
 function assistantAround(target: Element): Element | null {
-  if (target.closest("[data-keys-owner]")) return null;
+  if (target.closest("[data-keys-owner]") || target.matches(FIELD)) return null;
   const menu = target.closest(CLOSING_BOX)?.getAttribute("aria-labelledby");
-  const button = menu ? document.getElementById(menu) : target.closest("button, a");
-  return button?.closest(ASSISTANT) ?? null;
+  const place = menu ? document.getElementById(menu) : target;
+  return place?.closest(ASSISTANT) ?? null;
 }
 
 export function onAButtonOfAWriter(target: EventTarget | null): boolean {

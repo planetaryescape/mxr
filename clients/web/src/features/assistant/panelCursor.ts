@@ -11,7 +11,8 @@ export function keepPanelCursor(panel: HTMLElement | null): (() => void) | undef
 
   const cursorIsNowhere = () => {
     const active = document.activeElement;
-    return !active || active === document.body || (active === held && isGone(active));
+    if (!active || active === document.body || active === panel) return true;
+    return active === held && isGone(active);
   };
   const giveBack = () => {
     if (!held || !isGone(held) || !cursorIsNowhere()) return;

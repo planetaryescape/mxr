@@ -38,7 +38,8 @@ beforeEach(() => {
   } as Action);
   document.body.innerHTML = `
     <aside class="app-shell-rightrail"><textarea id="ask"></textarea></aside>
-    <aside aria-label="Assistant">
+    <aside aria-label="Assistant" tabindex="-1">
+      <section id="card" tabindex="-1" data-keys-owner></section>
       <button id="model">Model</button>
       <textarea id="message" aria-label="Message the assistant"></textarea>
     </aside>
@@ -249,6 +250,19 @@ test("words typed on a button of the assistant go into its message box", () => {
   fireEvent.keyDown(byId("model"), { key: "e" });
   expect(byId("message")).toHaveFocus();
   expect(archive).not.toHaveBeenCalled();
+});
+
+test("words typed after a click on the words of an answer go into the message box", () => {
+  const panel = byId("message").parentElement!;
+  panel.focus();
+  fireEvent.keyDown(panel, { key: "c", metaKey: true });
+  expect(panel).toHaveFocus();
+  byId("card").focus();
+  fireEvent.keyDown(byId("card"), { key: "y" });
+  expect(byId("card")).toHaveFocus();
+  panel.focus();
+  fireEvent.keyDown(panel, { key: "m" });
+  expect(byId("message")).toHaveFocus();
 });
 
 test("words typed while a menu of the assistant closes go into its message box", () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.400](https://github.com/planetaryescape/mxr/compare/v0.6.399...v0.6.400) (2026-12-27)
+
+
+### Bug Fixes
+
+* a new account keeps your default sender ([#1517](https://github.com/planetaryescape/mxr/issues/1517)) ([7020377](https://github.com/planetaryescape/mxr/commit/70203778b9c30a4279e660b3ef6d351af494e9be))
+
 ## [0.6.399](https://github.com/planetaryescape/mxr/compare/v0.6.398...v0.6.399) (2026-12-27)
 
 

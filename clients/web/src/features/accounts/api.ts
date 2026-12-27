@@ -122,7 +122,7 @@ export function gmailAccountConfig(email: string, custom?: GmailCustomCredential
     name: safe,
     email: safe,
     enabled: true,
-    is_default: true,
+    is_default: false,
     sync: {
       type: "gmail",
       credential_source: useCustom ? "custom" : "bundled",
@@ -142,7 +142,7 @@ export function outlookAccountConfig(email: string): AccountConfig {
     name: safe,
     email: safe,
     enabled: true,
-    is_default: true,
+    is_default: false,
     sync: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
     send: { type: "outlook_personal", client_id: null, token_ref: `outlook-${safeRef}` },
   };
@@ -156,7 +156,7 @@ export function outlookWorkAccountConfig(email: string): AccountConfig {
     name: safe,
     email: safe,
     enabled: true,
-    is_default: true,
+    is_default: false,
     sync: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
     send: { type: "outlook_work", client_id: null, token_ref: `outlook-work-${safeRef}` },
   };
@@ -193,7 +193,7 @@ export function imapAccountConfig(input: ImapAccountInput): AccountConfig {
     name: input.name || input.email,
     email: input.email,
     enabled: true,
-    is_default: true,
+    is_default: false,
     sync: {
       type: "imap",
       host: input.imapHost,

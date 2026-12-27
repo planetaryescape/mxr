@@ -3,7 +3,14 @@ import { prepareReviewedSend, retainSendReference } from "@/features/drafts/send
 
 import { useMutation, type QueryClient } from "@tanstack/react-query";
 import type { useNavigate } from "@tanstack/react-router";
-import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
 import { toast } from "sonner";
 
 import { UNDO_TOAST_DURATION_MS } from "@/components/ui/sonner";
@@ -84,6 +91,8 @@ interface ComposeSendInput {
 
 const KEPT_WHILE_DOWN = "Your message stays here. Send it when mxr is running again.";
 
+const SAVE_TRIES = 3;
+
 const waitingSends = new Set<() => void>();
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -115,6 +124,14 @@ export function useComposeSend({
   const remindAfterSendRef = useRef<{ at: Date; label: string } | null>(null);
   const [remindDialogOpen, setRemindDialogOpen] = useState(false);
   const sendLockRef = useRef(false);
+  const preparingRef = useRef<Promise<void> | null>(null);
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
   const leavingRef = useRef<string | null>(null);
   const [sendLocked, setSendLocked] = useState(false);
   const pendingCancelsRef = useRef(new Set<() => void>());
@@ -223,6 +240,14 @@ export function useComposeSend({
     setSendLocked(false);
   }
 
+  function prepare(work: () => Promise<void>): Promise<void> {
+    const preparing = work().finally(() => {
+      if (preparingRef.current === preparing) preparingRef.current = null;
+    });
+    preparingRef.current = preparing;
+    return preparing;
+  }
+
   function requestSendAndRemind(at: Date, label: string) {
     setRemindDialogOpen(false);
     startSendPipeline(false, { at, label });
@@ -245,13 +270,13 @@ export function useComposeSend({
     if (!acquireSendLock()) return;
     archiveAfterSendRef.current = archiveAfterSend;
     remindAfterSendRef.current = remind;
-    void runSendPipeline();
+    void prepare(runSendPipeline);
   }
 
   async function savedBefore(step: "send" | "schedule", retry: () => void): Promise<boolean> {
-    let failure = "The text changed while it was saving.";
+    let failure = "The last save did not finish.";
     try {
-      await saveCurrentDraft();
+      await saveUntilSaved();
     } catch (error) {
       if (error instanceof SentElsewhereError) {
         toast.error("Already sent", { description: "Another window sent this message." });
@@ -272,9 +297,29 @@ export function useComposeSend({
       {
         description: failure,
         action: { label: "Retry", onClick: retry },
+        duration: Infinity,
       },
     );
     return false;
+  }
+
+  async function saveUntilSaved(triesLeft = SAVE_TRIES): Promise<void> {
+    await saveCurrentDraft();
+    const current = draftRef.current;
+    if (!current || current.recoverySourcePath || isCurrentDraftSaved(current)) return;
+    if (triesLeft > 1) await saveUntilSaved(triesLeft - 1);
+  }
+
+  function askBeforeSend() {
+    if (openRef.current) {
+      setSendConfirmOpen(true);
+      return;
+    }
+    releaseSendLock();
+    toast.warning("Not sent yet", {
+      description: "mxr has a question about this message. Open it in Drafts and send it again.",
+      duration: Infinity,
+    });
   }
 
   async function runSendPipeline() {
@@ -300,18 +345,18 @@ export function useComposeSend({
         return;
       }
       setSafetyReport(report);
-      setSendConfirmOpen(true);
+      askBeforeSend();
     } catch (error) {
       setSafetyReport(null);
       if (await carryOnIfGone?.(error)) {
         const next = draftRef.current;
         if (next && next.draftId !== current.draftId && isCurrentDraftSaved(next))
-          void runSendPipeline();
+          await runSendPipeline();
         else releaseSendLock();
         return;
       }
       setSafetyCheckError(errorMessage(error));
-      setSendConfirmOpen(true);
+      askBeforeSend();
     } finally {
       setCheckingSafety(false);
     }
@@ -337,7 +382,7 @@ export function useComposeSend({
     if (!draftRef.current || hasBlockingIssues(draftRef.current)) return;
     if (!acquireSendLock()) return;
     try {
-      await runScheduleSend(at, label);
+      await prepare(() => runScheduleSend(at, label));
     } finally {
       releaseSendLock();
     }
@@ -407,7 +452,7 @@ export function useComposeSend({
     setSafetyCheckError(null);
     const current = draftRef.current;
     if (current && draftFingerprint(current) !== checkedFingerprintRef.current) {
-      void runSendPipeline();
+      void prepare(runSendPipeline);
       return;
     }
     dispatchSend(overrideToken);
@@ -769,6 +814,8 @@ export function useComposeSend({
     scheduling: scheduleSession.isPending || sendLocked,
     confirmSend,
     sendPending: sendSession.isPending,
+    isSending: () => sendLockRef.current,
+    prepared: () => preparingRef.current,
   };
 }
 

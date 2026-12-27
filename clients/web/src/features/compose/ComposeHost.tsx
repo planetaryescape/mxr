@@ -37,6 +37,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const setSurface = useComposeUi((s) => s.setSurface);
   const closeCompose = useComposeUi((s) => s.closeCompose);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [leftConversation, setLeftConversation] = useState(false);
 
   const closeThisSession = () => {
     if (useComposeUi.getState().intent?.key === intent.key) closeCompose();
@@ -64,7 +65,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     onDiscarded: closeThisSession,
     onClose: closeThisSession,
   });
-  const inlineAvailable = intent.kind !== "new" && slot !== null;
+  const inlineAvailable = intent.kind !== "new" && slot !== null && !leftConversation;
   const inThread = surface === "inline" && inlineAvailable;
   const visibleSurface = inThread ? "inline" : surface === "fullscreen" ? "fullscreen" : "overlay";
 
@@ -87,7 +88,6 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     };
   }, [intent.key, sessionReady]);
 
-  const [leftConversation, setLeftConversation] = useState(false);
   useEffect(() => {
     if (surface !== "inline") {
       setSlot(null);
@@ -100,7 +100,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
         : "inline-composer-slot";
       const next = document.getElementById(slotId);
       if (next !== current) {
-        if (current && !next) setLeftConversation(true);
+        if (current && (!next || next.dataset.threadId !== current.dataset.threadId))
+          setLeftConversation(true);
         current = next;
         setSlot(next);
       }

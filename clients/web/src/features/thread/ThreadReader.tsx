@@ -697,7 +697,11 @@ export function ThreadReader({
             }
           />
           {/* ComposeHost portals the inline reply composer here. */}
-          <div id="inline-composer-slot" className="px-5 pt-4 empty:hidden max-sm:pb-4" />
+          <div
+            id="inline-composer-slot"
+            data-thread-id={threadId}
+            className="px-5 pt-4 empty:hidden max-sm:pb-4"
+          />
         </ModeFrame>
       </div>
       {headersFor ? (

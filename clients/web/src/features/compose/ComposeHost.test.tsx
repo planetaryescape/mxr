@@ -1087,6 +1087,180 @@ describe("ComposeHost never loses typing on the way out", () => {
   });
 });
 
+function placeForReplies(threadId: string) {
+  const slot = document.createElement("div");
+  slot.id = "inline-composer-slot";
+  slot.dataset.threadId = threadId;
+  slot.scrollIntoView = () => undefined;
+  document.body.append(slot);
+  return slot;
+}
+
+describe("ComposeHost sends a letter that closes before its last save ends", () => {
+  const slowSaves = () => {
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    let revision = 1;
+    api.updateComposeSession.mockImplementation(async (input) => {
+      const { frontmatter, body } = input as {
+        frontmatter: ComposeSessionResponse["session"]["frontmatter"];
+        body: string;
+      };
+      await finished;
+      revision += 1;
+      return session({ frontmatter, bodyMarkdown: body, revision });
+    });
+    return () => act(async () => finish());
+  };
+  const sendWithAnUnsavedWord = async () => {
+    renderHost();
+    openNewMessage();
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "One more" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(api.updateComposeSession).toHaveBeenCalledOnce());
+  };
+  const openAnotherLetter = () => {
+    api.startComposeSession.mockResolvedValue(
+      session({ draftId: "draft-2", draftPath: "/tmp/mxr-compose-2.md" }),
+    );
+    act(() =>
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:new:other", title: "Other", kind: "new" }, "overlay"),
+    );
+  };
+
+  test("Escape waits for the send, saves once, and does not call the letter a draft", async () => {
+    const finishSaves = slowSaves();
+    await sendWithAnUnsavedWord();
+    fireEvent.keyDown(screen.getByLabelText("Subject"), { key: "Escape" });
+    await finishSaves();
+    await waitFor(() => expect(useUndo.getState().pendingSends).toHaveLength(1));
+    expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument();
+    expect(savedSubjects()).toEqual(["One more"]);
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  test("another letter that opens does not stop the send", async () => {
+    const finishSaves = slowSaves();
+    await sendWithAnUnsavedWord();
+    openAnotherLetter();
+    await finishSaves();
+    await waitFor(() => expect(useUndo.getState().pendingSends).toHaveLength(1));
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(useComposeUi.getState().intent?.key).toBe("compose:new:other");
+  });
+
+  test("a question about a letter that is gone from the page says that it was not sent", async () => {
+    api.checkComposeSafety.mockResolvedValue({
+      report: {
+        allowed: false,
+        verdict: "warn",
+        issues: [{ code: "missing_attachment", severity: "warning", message: "No file" }],
+      } as unknown as DraftSafetyReport,
+    });
+    const finishSaves = slowSaves();
+    await sendWithAnUnsavedWord();
+    openAnotherLetter();
+    await finishSaves();
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith(
+        "Not sent yet",
+        expect.objectContaining({ description: expect.stringContaining("Open it in Drafts") }),
+      ),
+    );
+    expect(useUndo.getState().pendingSends).toEqual([]);
+  });
+
+  test("a save that fails after Escape keeps the letter open and gives the reason", async () => {
+    let fail!: () => void;
+    api.updateComposeSession.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("disk full"));
+      }),
+    );
+    await sendWithAnUnsavedWord();
+    fireEvent.keyDown(screen.getByLabelText("Subject"), { key: "Escape" });
+    await act(async () => fail());
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledExactlyOnceWith(
+        "Not sent, because it isn't saved",
+        expect.objectContaining({ description: "disk full", duration: Infinity }),
+      ),
+    );
+    expect(screen.getByLabelText("Subject")).toHaveValue("One more");
+  });
+
+  test("a reply never shows under the next email, and comes back when its save fails", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    let fail!: () => void;
+    api.updateComposeSession.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = () => reject(new Error("disk full"));
+      }),
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply" }));
+    const firstEmail = placeForReplies("t1");
+    renderHost();
+    act(() =>
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "inline"),
+    );
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message body" }), {
+      target: { value: "Yes" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(api.updateComposeSession).toHaveBeenCalledOnce());
+    firstEmail.remove();
+    const nextEmail = placeForReplies("t2");
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Message body" })).not.toBeInTheDocument(),
+    );
+    expect(nextEmail).toBeEmptyDOMElement();
+    await act(async () => fail());
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    expect(body).toHaveValue("Yes");
+    expect(nextEmail).not.toContainElement(body);
+    nextEmail.remove();
+    vi.unstubAllGlobals();
+  });
+
+  test("an empty reply that is being sent is not thrown away", async () => {
+    let checked!: () => void;
+    api.checkComposeSafety.mockReturnValue(
+      new Promise((resolve) => {
+        checked = () => resolve({ report: cleanReport });
+      }),
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    renderHost();
+    act(() =>
+      useComposeUi
+        .getState()
+        .openCompose(
+          { key: "compose:reply:1", title: "Reply", kind: "reply", messageId: "1" },
+          "overlay",
+        ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(api.checkComposeSafety).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await act(async () => checked());
+    await waitFor(() => expect(useUndo.getState().pendingSends).toHaveLength(1));
+    expect(api.discardComposeSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("ComposeHost send confirmation", () => {
   const warnReport: DraftSafetyReport = {
     allowed: true,

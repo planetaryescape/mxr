@@ -576,7 +576,8 @@ export function useComposeSession(
 
   function nothingToKeep(): boolean {
     const current = draftRef.current;
-    if (!current || dirty || lastSavedAt || current.recoverySourcePath) return false;
+    if (!current || dirty || lastSavedAt || current.recoverySourcePath || send.isSending())
+      return false;
     return current.revision == null || isUntouchedReply(intent, current);
   }
 
@@ -649,6 +650,11 @@ export function useComposeSession(
   }
 
   async function requestClose() {
+    const preparing = send.prepared();
+    if (preparing) {
+      await preparing;
+      return;
+    }
     const current = draftRef.current;
     if (current && nothingToKeep()) {
       autosave.markSessionFinished();

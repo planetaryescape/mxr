@@ -2593,11 +2593,11 @@ These keep full speed:
 
 ## D284: Send works while a draft saves
 
-**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft. No new save starts during a discard. When a save failed, Send says that the email is not saved, gives the reason, and offers Retry.
+**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft. No new save starts during a discard. A key or a click that closes the letter after Send waits until the send has started, and starts no save of its own. Another save at that moment does not stop the send. When a save failed, Send says that the email is not saved, gives the reason, and offers Retry. The letter then stays open, and the message stays until the person answers it.
 
 **Considered**: Buttons that are off during each save, as before.
 
-**Why**: The automatic save starts one second after the last key press. A click on Send at that moment did nothing and gave no message.
+**Why**: The automatic save starts one second after the last key press. A click on Send at that moment did nothing and gave no message. Later, Escape or `e` directly after Send started a second save. The send took this for a change of the text and did not send the email.
 
 **Trade-offs accepted**: On a slow connection, Send takes longer by the time that the save needs.
 

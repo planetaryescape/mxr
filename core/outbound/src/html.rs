@@ -480,27 +480,25 @@ fn sanitize_forwarded_html_in_process(html: &str) -> Result<String, HtmlValidati
                     unwrap_ids.push(node.id());
                 } else if FORBIDDEN_ELEMENTS.contains(&tag.as_str())
                     || (tag == "meta" && is_meta_refresh(element))
-                {
-                    drop_ids.push(node.id());
-                } else if tag == "style"
-                    && ElementRef::wrap(node).is_some_and(|el| {
-                        !css_issues(
-                            &el.text().collect::<String>(),
-                            html,
-                            HtmlIssueKind::UnsafeStyle,
-                        )
-                        .is_empty()
-                    })
+                    || (tag == "style"
+                        && ElementRef::wrap(node).is_some_and(|el| {
+                            !css_issues(
+                                &el.text().collect::<String>(),
+                                html,
+                                HtmlIssueKind::UnsafeStyle,
+                            )
+                            .is_empty()
+                        }))
                 {
                     drop_ids.push(node.id());
                 } else {
                     clean_attr_ids.push(node.id());
                 }
             }
-            Node::Comment(comment) => {
-                if !comment_issues(comment.comment.as_ref(), html).is_empty() {
-                    drop_ids.push(node.id());
-                }
+            Node::Comment(comment)
+                if !comment_issues(comment.comment.as_ref(), html).is_empty() =>
+            {
+                drop_ids.push(node.id());
             }
             _ => {}
         }

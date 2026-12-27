@@ -13,6 +13,7 @@ import { KEY_HINT_ID } from "@/lib/actions/keyHints";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { leaveLetter } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
+import { useModals } from "@/state/modalStore";
 import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
@@ -61,7 +62,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     onQueued: closeThisSession,
     onCancelled: () => {
       const ui = useComposeUi.getState();
-      if (!ui.intent) ui.reopenCompose(intent, surface);
+      if (ui.intent) return;
+      useModals.getState().closeBoxes();
+      ui.reopenCompose(intent, surface);
     },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,

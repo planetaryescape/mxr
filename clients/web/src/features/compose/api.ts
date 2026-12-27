@@ -284,10 +284,13 @@ export async function isSendHeld(draftId: string, binding?: WorkspaceBinding): P
   return (response.sends ?? []).some((send) => send.draft_id === draftId);
 }
 
+const RELEASE_ANSWER_MS = 20_000;
+
 export function releaseHeldSend(draftId: string, binding?: WorkspaceBinding): Promise<unknown> {
   return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
     params: { path: { draft_id: draftId }, query: { undo_window: true } },
     workspace: binding && ownerOf(binding),
+    timeoutMs: RELEASE_ANSWER_MS,
   });
 }
 

@@ -101,7 +101,7 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
   if (waitingSends.size > 0) event.preventDefault();
 }
 
-const expectsSentLetter = () => undefined;
+const SLOW_UNDO_MS = 1000;
 
 export function useComposeSend({
   intent,
@@ -676,7 +676,7 @@ export function useComposeSend({
     };
     const expectNoLetter = () => {
       const { expected, loseExpected } = useComposeUi.getState();
-      if (expected === expectsSentLetter) loseExpected();
+      if (expected === "returning") loseExpected();
     };
     const settleUndo = (released: Released) => {
       if (released === "here" || released === "stopped") {
@@ -699,14 +699,25 @@ export function useComposeSend({
         });
     };
     const undo = async () => {
+      const stopping = `stopping-${sendReference.draftId}`;
+      const slow = window.setTimeout(() => {
+        const returns = useComposeUi.getState().expected === "returning";
+        toast.info("Stopping the send", {
+          id: stopping,
+          description: returns ? "What you type goes into the letter." : undefined,
+          duration: Infinity,
+        });
+      }, SLOW_UNDO_MS);
       const released = (await held?.release()) ?? "here";
+      window.clearTimeout(slow);
+      toast.dismiss(stopping);
       if (!held || (released !== "unreachable" && released !== "unsure")) {
         settleUndo(released);
         return;
       }
       expectNoLetter();
       toast.info("Stopping the send", {
-        description: "mxr isn't running. The send stops when it is back.",
+        description: "mxr isn't answering. The send stops when it does.",
       });
       settleUndo(await held.releaseWhenBack());
     };
@@ -716,7 +727,7 @@ export function useComposeSend({
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
-      if (!useComposeUi.getState().intent) useComposeUi.setState({ expected: expectsSentLetter });
+      if (!useComposeUi.getState().intent) useComposeUi.setState({ expected: "returning" });
       void undo();
     };
     const summary = sendSummary(current);

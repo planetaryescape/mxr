@@ -16,7 +16,7 @@ export interface ComposeCommands {
 
 export interface ComposeUiState {
   intent: ComposeIntent | null;
-  expected: (() => void) | null;
+  expected: (() => void) | "returning" | null;
   lostLetter: LostLetter | null;
   surface: ComposeSurface;
   commands: ComposeCommands | null;
@@ -56,7 +56,9 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
   },
   stopExpecting: () => set({ expected: null }),
   cancelExpected: () => {
-    get().expected?.();
+    const { expected } = get();
+    if (expected === "returning") return;
+    expected?.();
     set({ expected: null });
   },
   loseExpected: (lost = {}) => set({ expected: null, lostLetter: { ...lost } }),

@@ -21,7 +21,8 @@ type Phase = "opening" | "opened" | "delivering" | "over";
 interface TypedWhileOpening {
   phase: Phase;
   typed: string;
-  start: () => void;
+  returning: boolean;
+  start: (returning?: boolean) => void;
   opened: () => void;
   deliver: () => void;
   over: () => void;
@@ -31,10 +32,11 @@ interface TypedWhileOpening {
 export const useTypedWhileOpening = create<TypedWhileOpening>((set) => ({
   phase: "over",
   typed: "",
-  start: () => set({ phase: "opening", typed: "" }),
+  returning: false,
+  start: (returning = false) => set({ phase: "opening", typed: "", returning }),
   opened: () => set((state) => (state.phase === "opening" ? { phase: "opened" } : state)),
   deliver: () => set({ phase: "delivering" }),
-  over: () => set({ phase: "over" }),
+  over: () => set({ phase: "over", returning: false }),
   keep: (typed) => set({ typed }),
 }));
 
@@ -104,15 +106,23 @@ function keepKey(event: KeyboardEvent): void {
   if (inserting || state.phase === "over" || isComposingKey(event)) return;
   if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
   const typed = typesCharacter(event, undefined, event.getModifierState("AltGraph"));
-  if (!typed && (event.metaKey || event.ctrlKey || event.altKey)) return;
+  if (!typed && (event.metaKey || event.ctrlKey || event.altKey)) {
+    if (state.returning) event.stopPropagation();
+    return;
+  }
   if (event.key === "Tab") return;
   if (event.key === "Escape") {
-    if (state.phase !== "opening") return;
+    if (state.phase !== "opening" && !(state.returning && state.phase === "opened")) return;
     event.preventDefault();
     event.stopPropagation();
-    const { expected, cancelExpected, closeCompose } = useComposeUi.getState();
-    if (expected) cancelExpected();
-    else closeCompose();
+    const { returning } = state;
+    const { expected, cancelExpected, closeCompose, loseExpected } = useComposeUi.getState();
+    if (expected) {
+      cancelExpected();
+      return;
+    }
+    closeCompose();
+    if (returning) loseExpected();
     return;
   }
   event.stopPropagation();
@@ -144,9 +154,10 @@ function deliver(event: FocusEvent): void {
 
 function leave(event: PointerEvent): void {
   const target = event.target instanceof Element ? event.target : null;
+  const { phase, returning, over } = useTypedWhileOpening.getState();
   useComposeUi.getState().cancelExpected();
-  if (useTypedWhileOpening.getState().phase !== "delivering" && !target?.closest(SURFACE))
-    useTypedWhileOpening.getState().over();
+  if (returning || phase === "delivering") return;
+  if (!target?.closest(SURFACE)) over();
 }
 
 export function useKeepTypedWhileOpening(): void {
@@ -155,14 +166,15 @@ export function useKeepTypedWhileOpening(): void {
   useLayoutEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
       if (state.expected) {
-        if (state.expected !== previous.expected) useTypedWhileOpening.getState().start();
+        if (state.expected !== previous.expected)
+          useTypedWhileOpening.getState().start(state.expected === "returning");
         return;
       }
       const came = previous.expected !== null;
       if (state.intent?.key === previous.intent?.key && !came) return;
       if (state.intent && !state.intent.opensItself) {
         if (!came) useTypedWhileOpening.getState().start();
-      } else useTypedWhileOpening.setState({ phase: "over", typed: "" });
+      } else useTypedWhileOpening.setState({ phase: "over", typed: "", returning: false });
     });
     window.addEventListener("keydown", keepKey, true);
     window.addEventListener("pointerdown", leave, true);

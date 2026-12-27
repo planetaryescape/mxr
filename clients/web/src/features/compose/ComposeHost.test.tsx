@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
@@ -592,6 +593,28 @@ describe("ComposeHost send safety", () => {
     expect(toasts.success).not.toHaveBeenCalled();
   });
 
+  test("an Undo that gets no answer says so, and the message goes when the answer comes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer!: () => void;
+    api.releaseHeldSend.mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    act(() => useUndo.getState().pendingSends.at(-1)!.cancel());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+    expect(toasts.info).toHaveBeenCalledWith(
+      "Stopping the send",
+      expect.objectContaining({ description: "What you type goes into the letter." }),
+    );
+    const { id } = toasts.info.mock.calls.at(-1)![1] as { id: string };
+    await act(async () => answer());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    expect(toasts.dismiss).toHaveBeenCalledWith(id);
+  });
+
   test("a second press on Undo does not claim the send is under way", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.releaseHeldSend
@@ -653,7 +676,7 @@ describe("ComposeHost keeps what is typed while it opens", () => {
 test.each([
   ["wait for the letter that comes back", true, { opens: true, typed: "Z e", lost: null }],
   ["go nowhere when it is too late", false, { opens: false, typed: "", lost: {} }],
-])("words typed directly after Undo of a send %s", async (_, inTime, outcome) => {
+])("words typed after Undo of a send, a second click and Escape %s", async (_, inTime, outcome) => {
   useComposeUi.setState({ lostLetter: null });
   let answer!: () => void;
   const answered = new Promise<void>((resolve) => {
@@ -677,6 +700,9 @@ test.each([
   await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
 
   act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+  fireEvent.pointerDown(document.body);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  fireEvent.keyDown(document.body, { key: "k", metaKey: true });
   for (const key of ["Z", " ", "e"]) fireEvent.keyDown(document.body, { key });
   expect(shortcut).not.toHaveBeenCalled();
   expect(useTypedWhileOpening.getState().typed).toBe("Z e");
@@ -688,6 +714,43 @@ test.each([
   const { typed } = useTypedWhileOpening.getState();
   expect({ opens: intent !== null, typed, lost: lostLetter }).toEqual(outcome);
   window.removeEventListener("keydown", shortcut);
+});
+
+test("a letter that comes back after Undo of a send closes the box that was opened", async () => {
+  let answer!: () => void;
+  api.releaseHeldSend.mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));
+  renderHost();
+  openNewMessage();
+  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+  act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+  act(() => useModals.getState().openCommandPaletteAt("lens"));
+  await act(async () => answer());
+
+  await waitFor(() => expect(useComposeUi.getState().intent).not.toBeNull());
+  expect(useModals.getState()).toMatchObject({
+    commandPaletteOpen: false,
+    commandPaletteMode: "all",
+  });
+});
+
+test("Escape that closes a letter just back from Undo of a send protects mail from the next words", async () => {
+  useComposeUi.setState({ lostLetter: null });
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  openNewMessage();
+  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+  await waitFor(() => expect(useComposeUi.getState().intent).not.toBeNull());
+
+  fireEvent.keyDown(document.body, { key: "Escape" });
+
+  expect(useComposeUi.getState()).toMatchObject({ intent: null, lostLetter: {} });
 });
 
 test("a character typed with Option on a Mac is kept, and a shortcut with Command is not", async () => {

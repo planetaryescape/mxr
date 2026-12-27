@@ -1,14 +1,13 @@
 import { BridgeRequestError, UnauthorizedError } from "@/api/client";
-import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { WorkspaceConflictError, type WorkspaceBinding } from "@/lib/workspaceOwner";
 
 import { holdSend, isSendHeld, releaseHeldSend } from "../api";
 
 const DAEMON_GRACE_MS = 20_000;
 const RETRY_MS = 2_000;
-const RETRIES = 150;
 
 type Held = "held" | "refused" | "unknown";
-export type Released = "here" | "daemon" | "stopped" | "unsure" | "unreachable";
+export type Released = "here" | "daemon" | "stopped" | "refused" | "unsure" | "unreachable";
 
 export interface HeldSend {
   ready: Promise<Held>;
@@ -51,6 +50,7 @@ export async function askToStop(
     const status = refusedBy(error);
     if (status === 404) return held === "held" ? "stopped" : "here";
     if (status === 422) return "daemon";
+    if (status !== null || error instanceof WorkspaceConflictError) return "refused";
     return held === "held" ? "unreachable" : "unsure";
   }
 }
@@ -59,10 +59,10 @@ function noAnswer(released: Released): boolean {
   return released === "unreachable" || released === "unsure";
 }
 
-async function askWhenBack(ask: () => Promise<Released>, left = RETRIES): Promise<Released> {
+async function askWhenBack(ask: () => Promise<Released>): Promise<Released> {
   await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
   const released = await ask();
-  return noAnswer(released) && left > 1 ? askWhenBack(ask, left - 1) : released;
+  return noAnswer(released) ? askWhenBack(ask) : released;
 }
 
 export async function askUntilAnswered(ask: () => Promise<Released>): Promise<Released> {
@@ -85,10 +85,13 @@ export function holdInDaemon(input: {
     const held = await ready;
     return held === "refused" ? "here" : askToStop(input.draftId, input.binding, held);
   };
-  const claim = async (): Promise<Released | "held"> =>
-    (await ready) === "held" && (await stillHeld(input.draftId, input.binding))
-      ? "held"
-      : release();
+  const claim = async (): Promise<Released | "held"> => {
+    const held = await ready;
+    if (held === "held" && (await stillHeld(input.draftId, input.binding))) return "held";
+    const released = await release();
+    if (released !== "refused") return released;
+    return held === "held" ? "unreachable" : "unsure";
+  };
   return {
     ready,
     claim,

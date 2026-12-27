@@ -105,3 +105,23 @@ test("a stop that gets no answer is asked for again until there is one", async (
   await vi.advanceTimersByTimeAsync(4_000);
   expect(await stopped).toBe("daemon");
 });
+
+test("a stop is asked for as long as mxr is away, and ends when it refuses", async () => {
+  vi.useFakeTimers();
+  vi.mocked(releaseHeldSend).mockRejectedValue(new DaemonUnavailableError());
+  const done = vi.fn<(released: string) => void>();
+  void hold().stop().then(done);
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(done).not.toHaveBeenCalled();
+  vi.mocked(releaseHeldSend).mockRejectedValue(
+    new BridgeRequestError(409, "another mailbox", "workspace_conflict"),
+  );
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(done).toHaveBeenCalledExactlyOnceWith("refused");
+});
+
+test("a refused release leaves a letter that mxr holds with mxr", async () => {
+  vi.mocked(isSendHeld).mockResolvedValue(false);
+  vi.mocked(releaseHeldSend).mockRejectedValue(new BridgeRequestError(409, "another mailbox"));
+  expect(await hold().claim()).toBe("unreachable");
+});

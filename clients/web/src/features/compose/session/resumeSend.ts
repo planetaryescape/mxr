@@ -129,7 +129,7 @@ export function tellNotStopped(released: Released): void {
     toast.error("Too late to stop it", { description: "mxr had already started to send it." });
   else
     toast.error("Couldn't stop the send", {
-      description: "mxr isn't running. It sends this when it is back.",
+      description: "mxr refused the stop. Look for the message in Drafts.",
     });
 }
 

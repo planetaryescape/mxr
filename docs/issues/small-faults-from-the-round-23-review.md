@@ -1,4 +1,4 @@
-# Small faults that the review rounds 23 to 29 found
+# Small faults that the review rounds 23 to 30 found
 
 **Status:** open · **Severity:** polish · **Found:** 2026-12-27 (review of the web app at `5414e7efe`)
 
@@ -40,3 +40,9 @@ These lose no mail. They wait for a small pull request after #1498.
 - A search that you type while a letter comes back is split: the first letters are in the search, the rest in the letter.
 - The side list gets narrower when you drag the edge of the window past the narrow limit and back. 0.6.398 does this too (`hooks/useResizableSidebar.ts` saves the width while the window still grows).
 - If you drag the edge of a closed side list, it stays closed, but its saved width changes. 0.6.398 does this too.
+- If you type across the 20 second limit after Undo of a send, the letter gets the words from before the limit. The end of that sentence is lost, and no message says so. The same happens to words that you type just after a late answer.
+- If a letter comes back more than 20 seconds after Undo of a send, it takes the cursor from an open search or from ⌘K.
+- If mxr says "Too late to stop it" within a second, the words that you type next go nowhere, and no message says so.
+- With two sends, if you undo both and the first is too late, the words that you type while the second letter comes back are lost.
+- If another letter is open when a late Undo ends, the message says only "Send cancelled". It does not say that the letter is in Drafts.
+- If the code of the ⌘K box comes late, the words that you type before the box opens are lost. They change no mail.

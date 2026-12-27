@@ -1,7 +1,8 @@
 use super::*;
 use crate::handler::assessments;
 use crate::test_fixtures::{test_account, write_migrated_database, TestEnvelopeBuilder};
-use mxr_core::{Envelope, MessageBody, MessageDirection};
+use mxr_core::{types::IndexingPowerSaving, Envelope, MessageBody, MessageDirection};
+use mxr_semantic::{IndexingPace, PowerState};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{watch, Semaphore};
 
@@ -13,6 +14,18 @@ struct Reconciler {
 
 impl Reconciler {
     fn start(state: Arc<AppState>, token: Option<Arc<Mutex<String>>>) -> Self {
+        Self::start_paced(
+            state,
+            token,
+            IndexingPace::new(Arc::new(PowerState::default)),
+        )
+    }
+
+    fn start_paced(
+        state: Arc<AppState>,
+        token: Option<Arc<Mutex<String>>>,
+        pace: IndexingPace,
+    ) -> Self {
         let (stop, shutdown) = watch::channel(false);
         let completed = Arc::new(Semaphore::new(0));
         let observed = completed.clone();
@@ -24,10 +37,10 @@ impl Reconciler {
                         let resolve: Arc<dyn Fn() -> Option<String> + Send + Sync> =
                             Arc::new(move || Some(token.lock().unwrap().clone()));
                         assessments::RECONCILER_CONTEXT_TOKEN
-                            .scope(resolve, assessments::reconciler_loop(state, shutdown))
+                            .scope(resolve, assessments::reconciler_loop(state, pace, shutdown))
                             .await;
                     } else {
-                        assessments::reconciler_loop(state, shutdown).await;
+                        assessments::reconciler_loop(state, pace, shutdown).await;
                     }
                 })
                 .await;
@@ -343,6 +356,98 @@ async fn reconciler_rescans_dirty_threads_only_after_the_input_revision_moves() 
         .unwrap();
     reconciler.tick().await;
     assert_current(&state, std::slice::from_ref(&mail)).await;
+    reconciler.stop().await;
+}
+
+async fn unsorted(state: &AppState) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM assessment_thread_inputs WHERE dirty = 1")
+        .fetch_one(state.store.reader())
+        .await
+        .unwrap()
+}
+
+async fn receive(state: &AppState, account: &mxr_core::Account, subject: &str) -> Envelope {
+    let mail = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .provider_id(subject)
+        .recipient_address(None, &account.email)
+        .subject(subject)
+        .build();
+    state
+        .store
+        .upsert_envelope_with_direction(&mail, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    mail
+}
+
+#[tokio::test]
+async fn a_low_battery_holds_the_sorting_backlog_but_not_new_inbox_mail() {
+    let state = Arc::new(
+        AppState::in_memory_with_fake_config(mxr_config::MxrConfig::default())
+            .await
+            .unwrap()
+            .0,
+    );
+    let account = test_account();
+    state.store.insert_account(&account).await.unwrap();
+    let inbox = crate::test_fixtures::test_label(&account.id, "INBOX", "INBOX");
+    state.store.upsert_label(&inbox).await.unwrap();
+    let mut older = Vec::new();
+    for number in 0..250 {
+        older.push(
+            receive(&state, &account, &format!("Older {number}"))
+                .await
+                .id,
+        );
+    }
+    state.store.delete_arrivals(&older).await.unwrap();
+    for id in &older[..120] {
+        state
+            .store
+            .set_message_labels(
+                id,
+                std::slice::from_ref(&inbox.id),
+                mxr_core::EventSource::Sync,
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(unsorted(&state).await, 250);
+
+    let power = Arc::new(Mutex::new(PowerState::Battery { percent: Some(10) }));
+    let reconciler = Reconciler::start_paced(
+        state.clone(),
+        None,
+        IndexingPace::new({
+            let power = power.clone();
+            Arc::new(move || *power.lock().unwrap())
+        })
+        .checking_every(std::time::Duration::from_millis(1)),
+    );
+    let saving = || *state.sorting_power_saving.lock();
+    reconciler.tick().await;
+    assert_eq!(unsorted(&state).await, 150);
+    assert_eq!(saving(), Some(IndexingPowerSaving::Paused));
+
+    let new_mail = receive(&state, &account, "New in the inbox").await;
+    state
+        .store
+        .set_message_labels(
+            &new_mail.id,
+            std::slice::from_ref(&inbox.id),
+            mxr_core::EventSource::Sync,
+        )
+        .await
+        .unwrap();
+    assert_eq!(unsorted(&state).await, 151);
+    reconciler.tick().await;
+    assert_eq!(unsorted(&state).await, 150);
+
+    *power.lock().unwrap() = PowerState::Mains;
+    reconciler.tick().await;
+    assert_eq!(unsorted(&state).await, 0);
+    assert_eq!(saving(), None);
     reconciler.stop().await;
 }
 

@@ -154,6 +154,7 @@ impl App {
             total_messages,
             sync_statuses,
             degraded,
+            semantic_runtime,
             ..
         }) = mxr.call(ops::GetStatus).await
         {
@@ -165,6 +166,7 @@ impl App {
                 total_messages,
                 sync_statuses,
                 degraded,
+                indexing_power_saving: semantic_runtime.and_then(|runtime| runtime.power_saving),
                 freshness,
             });
         }
@@ -217,6 +219,7 @@ impl App {
         self.diagnostics.page.uptime_secs = Some(snapshot.uptime_secs);
         self.diagnostics.page.daemon_pid = snapshot.daemon_pid;
         self.diagnostics.page.status_degraded = snapshot.degraded;
+        self.diagnostics.page.indexing_power_saving = snapshot.indexing_power_saving;
         if snapshot.degraded {
             return;
         }

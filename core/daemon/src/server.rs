@@ -315,6 +315,7 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
         let assessment_shutdown = state.shutdown_receiver();
         let assessment_handle = tokio::spawn(crate::handler::assessments::reconciler_loop(
             assessment_state,
+            mxr_semantic::IndexingPace::new(Arc::new(crate::power::read)),
             assessment_shutdown,
         ));
         state.register_background_task("assessments_reconciler", assessment_handle);

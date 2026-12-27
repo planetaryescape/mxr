@@ -186,6 +186,9 @@ struct DiagnosticsSemanticSection: View {
             SystemFactRow("Indexed", "\(active.progress_completed.formatted()) of \(active.progress_total.formatted())", tone: active.status == "error" ? .danger : .primary)
         }
         SystemFactRow("Queue", snapshot.in_flight > 0 ? "\(snapshot.queue_depth) waiting, \(snapshot.in_flight) running" : "\(snapshot.queue_depth) waiting")
+        if let powerSavingLine = snapshot.powerSavingLine {
+            SystemFactRow("Indexing", powerSavingLine)
+        }
         HStack(spacing: MXSpace.s) {
             jobButton(.backfill, title: "Index missing", identifier: "diagnostics.semantic.backfill")
             jobButton(.reindex, title: "Index again", identifier: "diagnostics.semantic.reindex")

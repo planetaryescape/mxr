@@ -800,6 +800,7 @@ pub struct AppState {
     pub activity: crate::activity::Recorder,
     pub search: SearchServiceHandle,
     pub semantic: SemanticServiceHandle,
+    pub(crate) sorting_power_saving: ParkingMutex<Option<mxr_core::types::IndexingPowerSaving>>,
     pub relationship: RelationshipServiceHandle,
     pub contacts_refresh: ContactsRefreshHandle,
     /// LLM provider for thread summarisation and draft assist. Always
@@ -1179,6 +1180,7 @@ impl AppState {
         let (semantic, semantic_worker) = SemanticServiceHandle::start(
             SemanticEngine::new(store.clone(), &data_dir, config.search.semantic.clone()),
             background_db.clone(),
+            Arc::new(crate::power::read),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -1234,6 +1236,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -2982,6 +2985,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3020,6 +3024,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -3111,6 +3116,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3137,6 +3143,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -3251,6 +3258,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3302,6 +3310,7 @@ impl AppState {
                 activity,
                 search,
                 semantic,
+                sorting_power_saving: ParkingMutex::new(None),
                 relationship,
                 contacts_refresh,
                 llm,

@@ -5,6 +5,11 @@ import { FactList, PageSkeleton } from "@/components/PageParts";
 import { semanticProfiles, type SemanticProfile, type SemanticStatusSnapshot } from "./api";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
+const INDEXING_SPEED = {
+  slower: "Slower while the computer runs on its battery.",
+  paused: "Paused until the computer is plugged in, because its battery is low.",
+};
+
 export function SemanticPanel({
   status,
   loading,
@@ -34,6 +39,8 @@ export function SemanticPanel({
 }) {
   const profiles = new Map((status?.profiles ?? []).map((record) => [record.profile, record]));
   const loadingHeld = useHeldPending(loading);
+  const saving = status?.runtime?.power_saving;
+  const savingFacts: Array<[string, string]> = saving ? [["Indexing", INDEXING_SPEED[saving]]] : [];
   const busy = enablePending || backfillPending || reindexPending || installPending || usePending;
   return (
     <PageSection
@@ -77,6 +84,7 @@ export function SemanticPanel({
               ["Active profile", status.active_profile],
               ["Queue", String(status.runtime?.queue_depth ?? 0)],
               ["In flight", String(status.runtime?.in_flight ?? 0)],
+              ...savingFacts,
             ]}
           />
           <div>

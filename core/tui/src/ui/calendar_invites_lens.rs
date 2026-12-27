@@ -1,6 +1,6 @@
 use mxr_core::id::MessageId;
 use mxr_core::types::CalendarPartstat;
-use mxr_sdk::types::{CalendarEventData, CalendarInviteData};
+use mxr_sdk::types::{CalDavEventData, CalendarEventData, CalendarInviteData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 use std::collections::HashSet;
@@ -10,6 +10,8 @@ use crate::app::ActivePane;
 pub struct CalendarInvitesView<'a> {
     pub entries: &'a [CalendarInviteData],
     pub events: &'a [CalendarEventData],
+    pub caldav_events: &'a [CalDavEventData],
+    pub caldav_host: Option<&'a str>,
     pub selected_index: usize,
     pub scroll_offset: usize,
     pub active_pane: &'a ActivePane,
@@ -19,6 +21,7 @@ pub struct CalendarInvitesView<'a> {
 enum CalendarRow<'a> {
     Invite(&'a CalendarInviteData),
     Event(&'a CalendarEventData),
+    CalDav(&'a CalDavEventData),
 }
 
 pub fn draw(
@@ -28,16 +31,47 @@ pub fn draw(
     theme: &crate::theme::Theme,
 ) {
     let invite_ids: HashSet<&MessageId> = view.entries.iter().map(|i| &i.message_id).collect();
+    let invite_uids: HashSet<&str> = view
+        .entries
+        .iter()
+        .filter_map(|i| i.metadata.uid.as_deref())
+        .filter(|u| !u.is_empty())
+        .collect();
+    let event_hrefs: HashSet<&str> = view
+        .events
+        .iter()
+        .filter_map(|e| e.caldav_href.as_deref())
+        .filter(|h| !h.is_empty())
+        .collect();
+    let event_uids: HashSet<&str> = view
+        .events
+        .iter()
+        .map(|e| e.uid.as_str())
+        .filter(|u| !u.is_empty())
+        .collect();
     let mut rows: Vec<CalendarRow<'_>> = view.entries.iter().map(CalendarRow::Invite).collect();
     for event in view.events {
         if !invite_ids.contains(&event.message_id) {
             rows.push(CalendarRow::Event(event));
         }
     }
+    for caldav in view.caldav_events {
+        let dup_href = event_hrefs.contains(caldav.href.as_str());
+        let dup_uid = !caldav.uid.is_empty()
+            && (invite_uids.contains(caldav.uid.as_str())
+                || event_uids.contains(caldav.uid.as_str()));
+        if !dup_href && !dup_uid {
+            rows.push(CalendarRow::CalDav(caldav));
+        }
+    }
 
     let is_focused = *view.active_pane == ActivePane::MailList;
+    let title = match view.caldav_host {
+        Some(host) if !host.is_empty() => format!(" Calendar ({host}) · {} ", rows.len()),
+        _ => format!(" Calendar & Events ({}) ", rows.len()),
+    };
     let block = Block::bordered()
-        .title(format!(" Calendar & Events ({}) ", rows.len()))
+        .title(title)
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(is_focused));
     let inner = block.inner(area);
@@ -47,12 +81,12 @@ pub fn draw(
         let msg = Paragraph::new(vec![
             Line::from(""),
             Line::from(Span::styled(
-                "  No calendar invites or detected events yet.",
+                "  No calendar events or invites yet.",
                 Style::default().fg(theme.text_muted),
             )),
             Line::from(""),
             Line::from(Span::styled(
-                "  Invites and dated bookings in synced mail will appear here.",
+                "  Connected CalDAV events, invites, and dated bookings in synced mail appear here.",
                 Style::default().fg(theme.text_muted),
             )),
         ]);
@@ -113,7 +147,7 @@ pub fn draw(
                 );
                 let (status, status_color) = rsvp_label(invite, theme);
                 (
-                    &invite.account_id,
+                    Some(&invite.account_id),
                     when,
                     summary,
                     organizer,
@@ -138,7 +172,40 @@ pub fn draw(
                     .to_string();
                 let (status, status_color) = event_status_label(event, theme);
                 (
-                    &event.account_id,
+                    Some(&event.account_id),
+                    when,
+                    summary,
+                    organizer,
+                    status,
+                    status_color,
+                    cancelled,
+                )
+            }
+            CalendarRow::CalDav(caldav) => {
+                let cancelled = caldav
+                    .status
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("CANCELLED"));
+                let when = format_caldav_when(caldav);
+                let summary = if caldav.title.trim().is_empty() {
+                    "(no title)".to_string()
+                } else {
+                    caldav.title.clone()
+                };
+                let organizer = caldav
+                    .organizer
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| caldav.location.as_deref().filter(|s| !s.trim().is_empty()))
+                    .unwrap_or("—")
+                    .to_string();
+                let (status, status_color) = if cancelled {
+                    ("Cancelled".to_string(), theme.error)
+                } else {
+                    ("CalDAV".to_string(), theme.accent)
+                };
+                (
+                    None,
                     when,
                     summary,
                     organizer,
@@ -157,11 +224,15 @@ pub fn draw(
             Style::default().fg(theme.text_primary)
         };
         let mut spans = vec![Span::raw(marker)];
-        spans.extend(
-            view.account_marks
-                .row_cell(account_id, theme)
-                .unwrap_or_default(),
-        );
+        if let Some(account_id) = account_id {
+            spans.extend(
+                view.account_marks
+                    .row_cell(account_id, theme)
+                    .unwrap_or_default(),
+            );
+        } else if view.account_marks.column_width() > 0 {
+            spans.push(Span::raw(" ".repeat(view.account_marks.column_width())));
+        }
         spans.extend([
             Span::styled(
                 format!("{:<16} ", truncate(&when, 16)),
@@ -260,6 +331,21 @@ fn format_event_when(event: &CalendarEventData) -> String {
     format_when(event.starts_at_text.as_deref())
 }
 
+fn format_caldav_when(event: &CalDavEventData) -> String {
+    if let Some(ts) = event.starts_at_utc {
+        if let Some(at) = chrono::DateTime::from_timestamp(ts, 0) {
+            if event.all_day {
+                return at.format("%a %b %-d").to_string();
+            }
+            return at
+                .with_timezone(&chrono::Local)
+                .format("%a %b %-d %H:%M")
+                .to_string();
+        }
+    }
+    format_when(event.starts_at_text.as_deref())
+}
+
 fn event_status_label(event: &CalendarEventData, theme: &crate::theme::Theme) -> (String, Color) {
     let kind = match event.event_kind.as_str() {
         "meeting" => "Meeting",
@@ -341,6 +427,8 @@ mod tests {
                 &CalendarInvitesView {
                     entries: &entries,
                     events: &[],
+                    caldav_events: &[],
+                    caldav_host: None,
                     selected_index: 0,
                     scroll_offset: 0,
                     active_pane: &ActivePane::MailList,
@@ -422,6 +510,25 @@ mod tests {
                 &CalendarInvitesView {
                     entries: &[inv],
                     events: &[duplicate_event, extra_event],
+                    caldav_events: &[CalDavEventData {
+                        uid: "zoho-ev-1".into(),
+                        href: "/caldav/bhekani/events/zoho-ev-1.ics".into(),
+                        etag: Some("\"e1\"".into()),
+                        title: "Dentist checkup".into(),
+                        starts_at_utc: Some(1_781_308_800),
+                        ends_at_utc: Some(1_781_312_400),
+                        starts_at_text: None,
+                        ends_at_text: None,
+                        tzid: None,
+                        all_day: false,
+                        location: Some("Clinic".into()),
+                        description: None,
+                        organizer: Some("Dr. Smith".into()),
+                        status: Some("CONFIRMED".into()),
+                        recurrence_id: None,
+                        rrule: None,
+                    }],
+                    caldav_host: Some("calendar.zoho.eu"),
                     selected_index: 1,
                     scroll_offset: 0,
                     active_pane: &ActivePane::MailList,
@@ -432,6 +539,9 @@ mod tests {
         });
         assert!(rendered.contains("Sprint planning"));
         assert!(rendered.contains("Flight BA287 LHR to LIS"));
+        assert!(rendered.contains("Dentist checkup"));
+        assert!(rendered.contains("CalDAV"));
+        assert!(rendered.contains("calendar.zoho.eu"));
         assert!(rendered.contains("Reservation · Confirmed"));
         assert!(rendered.contains("x export .ics"));
         assert!(!rendered.contains("Duplicate should hide"));

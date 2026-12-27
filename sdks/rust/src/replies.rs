@@ -52,6 +52,13 @@ pub struct CalendarIcs {
 }
 
 #[derive(Debug, Clone)]
+pub struct CalDavEvents {
+    pub events: Vec<types::CalDavEventData>,
+    pub connected: bool,
+    pub host: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct HtmlImageAssets {
     pub message_id: types::MessageId,
     pub assets: Vec<types::HtmlImageAsset>,

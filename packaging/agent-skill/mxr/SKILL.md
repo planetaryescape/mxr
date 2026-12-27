@@ -100,6 +100,7 @@ mxr newsletters let-go --all --dry-run
 mxr newsletters export --markdown
 mxr newsletters marginalia send <item_key> --dry-run
 mxr invites events --limit 20 --format json      # invites, bookings, appointments and tickets
+mxr invites caldav events --limit 50 --format json # events from a connected CalDAV calendar
 mxr invites ics <message_id> --out event.ics     # export one event as an .ics file
 mxr invites caldav push <message_id> --dry-run   # preview opt-in CalDAV calendar write-back
 ```

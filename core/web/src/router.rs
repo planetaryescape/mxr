@@ -143,6 +143,7 @@ fn mail_router() -> Router<AppState> {
         .route("/events", get(list_calendar_events))
         .route("/events/{message_id}/ics", get(export_calendar_ics))
         .route("/caldav", get(caldav_status).post(caldav_connection))
+        .route("/caldav/events", get(caldav_events))
         .route("/events/{message_id}/caldav/push", post(caldav_push_event))
         .route(
             "/events/{message_id}/caldav/delete",

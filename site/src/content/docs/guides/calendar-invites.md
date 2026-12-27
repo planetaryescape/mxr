@@ -89,11 +89,12 @@ output is JSON, so `> event.ics` would save JSON.
 but not when it starts. Add that one to your calendar by hand. By default mxr
 never writes to your calendar itself.
 
-## Optional CalDAV write-back
+## Connected CalDAV calendar and write-back
 
-If you want to push or remove detected events directly in a CalDAV calendar
-(Fastmail, iCloud, Radicale, Nextcloud, Baikal), opt in by connecting one
-calendar collection URL:
+If you want to view events from a CalDAV calendar (Zoho Calendar, Fastmail,
+iCloud, Radicale, Nextcloud, Baikal) alongside your mail invites and detected
+events, or push and remove detected events directly in that calendar, opt in
+by connecting one calendar collection URL:
 
 ```bash
 mxr invites caldav connect --url https://caldav.example.com/dav/calendars/user/default/ --username you@example.com
@@ -103,6 +104,14 @@ mxr prompts for your password or app password (or reads it from stdin when
 piped), verifies the endpoint with `OPTIONS`/`PROPFIND`, stores the URL and
 username in `[calendar]` in `config.toml`, and stores the password only in
 your local secrets store.
+
+List events from the connected CalDAV calendar (optionally bounded by Unix
+second timestamps):
+
+```bash
+mxr invites caldav events --limit 50
+mxr invites caldav events --start-utc "$(date +%s)" --limit 50 --format json
+```
 
 Always preview with `--dry-run` before pushing or removing an event. mxr
 never mutates your CalDAV calendar in the background.
@@ -120,15 +129,18 @@ Pushes use `If-None-Match: *` on create and `If-Match: <etag>` on update or
 delete so concurrent edits on your calendar server are not silently
 overwritten. Pass `--force` only when you intend to overwrite a remote edit.
 
-You can also export `.ics` files from the other clients:
+You can also view your unified calendar (connected CalDAV events, mail invites,
+and detected bookings) and export `.ics` files from the other clients:
 
-- TUI: open Calendar & Events (`g v`) and press `x` on a row to save the
-  `.ics` file to your Downloads folder.
-- Web and Desktop apps: open **Invites** and click **Download .ics**.
-- iOS app: open **Invites** and tap **Export .ics** to open the system
-  share sheet.
-- Raycast: run **Calendar** and choose **Save .ics to Downloads** or
-  **Copy .ics**.
+- TUI: open Calendar (`g v`) to browse connected CalDAV events, invites, and
+  detected bookings, or press `x` on a mail row to save its `.ics` file to
+  your Downloads folder.
+- Web and Desktop apps: open **Calendar** (`g v`) to switch between Month,
+  Week, Agenda, and Invites views, filter by source, and click **Download .ics**.
+- iOS app: open **Calendar** to browse the month grid or switch to Invites,
+  and tap **Export .ics** to open the system share sheet.
+- Raycast: run **Calendar** to view connected CalDAV events, invites, and
+  detected events, or choose **Save .ics to Downloads** or **Copy .ics**.
 
 ## Inspect one invite
 

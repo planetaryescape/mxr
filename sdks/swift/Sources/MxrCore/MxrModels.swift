@@ -386,6 +386,32 @@ public struct MxrCalDavStatusResponse: Codable, Sendable, Equatable {
     public let status: MxrCalDavStatus
 }
 
+public struct MxrCalDavEvent: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(uid)::\(recurrence_id ?? href)" }
+    public let uid: String
+    public let href: String
+    public let etag: String?
+    public let title: String
+    public let starts_at_utc: Int64?
+    public let ends_at_utc: Int64?
+    public let starts_at_text: String?
+    public let ends_at_text: String?
+    public let tzid: String?
+    public let all_day: Bool
+    public let location: String?
+    public let description: String?
+    public let organizer: String?
+    public let status: String?
+    public let recurrence_id: String?
+    public let rrule: String?
+}
+
+public struct MxrCalDavEventsResponse: Codable, Sendable, Equatable {
+    public let events: [MxrCalDavEvent]
+    public let connected: Bool
+    public let host: String?
+}
+
 public struct MxrCalDavWriteResult: Codable, Sendable, Equatable {
     public let message_id: String
     public let action: String

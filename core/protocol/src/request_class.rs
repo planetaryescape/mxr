@@ -72,6 +72,7 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
         | Request::GetCalDavStatus
+        | Request::ListCalDavEvents { .. }
         | Request::PushCalendarEventCalDav { dry_run: true, .. }
         | Request::DeleteCalendarEventCalDav { dry_run: true, .. }
         | Request::PrepareInviteResponse { .. }

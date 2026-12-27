@@ -10,6 +10,7 @@ import {
   isAbortError,
   isMxrError,
   isProtocolMismatchError,
+  listCalDavEvents,
   previewArchive,
   submitArchive,
   uploadAttachment,
@@ -329,5 +330,42 @@ test("checkBridgeProtocol accepts compatible bridges and rejects protocol mismat
       err instanceof ProtocolMismatchError &&
       err.remoteVersion === 1,
   );
+  bridge.close();
+});
+
+test("listCalDavEvents forwards time window and limit query parameters", async () => {
+  const bridge = createFakeMxrBridge();
+  let seenQuery = null;
+  bridge.on("GET", "/api/v1/mail/caldav/events", (req) => {
+    seenQuery = req.query;
+    return {
+      kind: "CalDavEvents",
+      connected: true,
+      host: "calendar.zoho.eu",
+      events: [
+        {
+          uid: "ev-1",
+          href: "/caldav/user/events/ev-1.ics",
+          title: "Team standup",
+          starts_at_utc: 1_780_000_000,
+          ends_at_utc: 1_780_003_600,
+          all_day: false,
+        },
+      ],
+    };
+  });
+
+  const data = await listCalDavEvents(bridge.client, {
+    startUtc: 1_779_900_000,
+    endUtc: 1_780_500_000,
+    limit: 50,
+  });
+  assert.equal(data.connected, true);
+  assert.equal(data.host, "calendar.zoho.eu");
+  assert.equal(data.events.length, 1);
+  assert.equal(data.events[0].title, "Team standup");
+  assert.equal(seenQuery?.get("start_utc"), "1779900000");
+  assert.equal(seenQuery?.get("end_utc"), "1780500000");
+  assert.equal(seenQuery?.get("limit"), "50");
   bridge.close();
 });

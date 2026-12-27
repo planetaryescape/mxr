@@ -3766,6 +3766,102 @@
       ],
       "type": "object"
     },
+    "CalDavEventData": {
+      "properties": {
+        "all_day": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ends_at_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ends_at_utc": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "etag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "href": {
+          "type": "string"
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "organizer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recurrence_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rrule": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starts_at_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starts_at_utc": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tzid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "uid",
+        "href",
+        "title"
+      ],
+      "type": "object"
+    },
     "CalDavStatusData": {
       "properties": {
         "connected": {
@@ -18831,6 +18927,39 @@
           "properties": {
             "cmd": {
               "enum": [
+                "ListCalDavEvents"
+              ],
+              "type": "string"
+            },
+            "end_utc": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "limit": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "start_utc": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
                 "SetCalDavConnection"
               ],
               "type": "string"
@@ -28390,6 +28519,37 @@
           },
           "required": [
             "status",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "events": {
+              "items": {
+                "$ref": "#/$defs/CalDavEventData"
+              },
+              "type": "array"
+            },
+            "host": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "enum": [
+                "CalDavEvents"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "events",
+            "connected",
             "kind"
           ],
           "type": "object"

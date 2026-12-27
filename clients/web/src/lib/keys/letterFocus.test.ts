@@ -217,6 +217,31 @@ test("selected words of a toast can be copied, and the next word goes into the l
   expect(archive).not.toHaveBeenCalled();
 });
 
+test.each(["search", "message"])(
+  "a click on the words of a toast leaves the cursor in the field that had it: %s",
+  async (id) => {
+    byId(id).focus();
+    fireEvent.pointerDown(byId("words"));
+    byId("toast").focus();
+    fireEvent.click(byId("words"));
+    expect(byId(id)).toHaveFocus();
+    fireEvent.pointerDown(byId("words"));
+    byId("toast").focus();
+    document.getSelection()?.selectAllChildren(byId("words"));
+    fireEvent.click(byId("words"));
+    expect(byId("toast")).toHaveFocus();
+    fireEvent.keyDown(byId("toast"), { key: "e" });
+    expect(byId(id)).toHaveFocus();
+    expect(archive).not.toHaveBeenCalled();
+    byId("list").focus();
+    fireEvent.pointerDown(byId("words"));
+    byId("toast").focus();
+    fireEvent.click(byId("words"));
+    fireEvent.keyDown(byId("toast"), { key: "e" });
+    expect(archive).toHaveBeenCalledOnce();
+  },
+);
+
 test("words typed on a button of the assistant go into its message box", () => {
   byId("model").focus();
   fireEvent.keyDown(byId("model"), { key: "Backspace" });

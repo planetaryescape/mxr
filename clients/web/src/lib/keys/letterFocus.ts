@@ -20,8 +20,10 @@ let field: HTMLElement | null = null;
 let control: Element | null = null;
 let pressed: Element | null = null;
 let buttonTookCursor = false;
+let beforeToast: HTMLElement | null = null;
 
 export function leaveLetter(): void {
+  beforeToast = null;
   letter = null;
   field = null;
   control = null;
@@ -53,18 +55,25 @@ function onWordsOfAToast(target: Element): boolean {
   return target.closest(TOASTS) !== null && !target.closest("button, a");
 }
 
+function selectsText(): boolean {
+  return document.getSelection()?.isCollapsed === false;
+}
+
 function selectsTextOutside(surface: Element): boolean {
-  const selection = document.getSelection();
-  return Boolean(
-    selection &&
-    !selection.isCollapsed &&
-    !surface.querySelector(LETTER_TEXT)?.contains(selection.anchorNode),
-  );
+  const start = document.getSelection()?.anchorNode ?? null;
+  return selectsText() && !surface.querySelector(LETTER_TEXT)?.contains(start);
+}
+
+function fieldBeforeToast(target: Element): HTMLElement | null {
+  if (!beforeToast?.isConnected) return null;
+  return target === document.body || onWordsOfAToast(target) ? beforeToast : null;
 }
 
 export function strayedFromLetter(event: KeyboardEvent): HTMLElement | null {
   const { target } = event;
   if (!(target instanceof Element)) return null;
+  const outside = fieldBeforeToast(target);
+  if (outside) return (event.metaKey || event.ctrlKey) && selectsText() ? null : outside;
   const surface = letterInUse();
   if (!surface) return null;
   if ((event.metaKey || event.ctrlKey) && selectsTextOutside(surface)) return null;
@@ -157,6 +166,7 @@ export function typesOutsideLetter(): boolean {
 export function followLetterFocus(target: Window): () => void {
   const onFocusIn = (event: FocusEvent) => {
     if (!(event.target instanceof HTMLElement)) return;
+    if (!event.target.closest(TOASTS)) beforeToast = null;
     const surface = event.target.closest(LETTER);
     if (surface) {
       enterLetter(surface);
@@ -173,6 +183,9 @@ export function followLetterFocus(target: Window): () => void {
   };
   const onPointerDown = (event: PointerEvent) => {
     if (!(event.target instanceof Element)) return;
+    const active = document.activeElement;
+    if (!onWordsOfAToast(event.target)) beforeToast = null;
+    else if (active instanceof HTMLElement && typesOutsideLetter()) beforeToast = active;
     const surface = event.target.closest(LETTER);
     pressed = surface && event.target;
     if (surface) enterLetter(surface);
@@ -183,6 +196,10 @@ export function followLetterFocus(target: Window): () => void {
   };
   const onClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element) || !onWordsOfAToast(event.target)) return;
+    if (beforeToast?.isConnected) {
+      if (!selectsText()) takeCursor(beforeToast);
+      return;
+    }
     const surface = letterInUse();
     if (surface && !selectsTextOutside(surface)) returnToLetter();
   };

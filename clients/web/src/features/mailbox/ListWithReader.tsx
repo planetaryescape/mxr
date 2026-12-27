@@ -21,11 +21,14 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSplitPane } from "@/hooks/useSplitPane";
+import { letterIsOpen, useStayInGroups } from "@/hooks/useStayOpen";
 import { formatChord } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+
+import { useKeysFollowThread } from "./useKeysFollowThread";
 
 export interface ListStatus {
   isLoading: boolean;
@@ -52,6 +55,7 @@ interface ListWithReaderProps extends Pick<
   | "swipeActions"
   | "rowGists"
   | "modeChips"
+  | "selectAllLabel"
 > {
   basePath: string;
   title: string;
@@ -65,6 +69,7 @@ interface ListWithReaderProps extends Pick<
   groups: MessageGroupView[];
   scopeKey: string;
   status: ListStatus;
+  keepOpened?: boolean;
   preserveSearch?: boolean;
   onFilterKey?: () => void;
 }
@@ -79,10 +84,11 @@ export function ListWithReader({
   overflow,
   toolbar,
   footer,
-  groups,
+  groups: listedGroups,
   scopeKey,
   status,
   empty,
+  keepOpened = false,
   preserveSearch = false,
   onFilterKey,
   ...listProps
@@ -90,6 +96,11 @@ export function ListWithReader({
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { threadId?: string };
   const threadId = params.threadId;
+  const groups = useStayInGroups(listedGroups, {
+    openId: threadId ?? null,
+    scope: scopeKey,
+    keepOpened,
+  });
   const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
   const readerLayout = useUiPrefs((s) => s.readerLayout);
   const setActivePane = useMailboxPane((s) => s.setActivePane);
@@ -121,19 +132,17 @@ export function ListWithReader({
   const panes = useMemo(() => ({ split, inset: READER_TOOLBAR_HEIGHT }), [split]);
   const pane = useSplitPane("mail-list", LIST_PANE_SIZE, { active: split });
 
-  useEffect(() => {
-    if (!threadOpen && useMailboxPane.getState().activePane === "reader") setActivePane("mailbox");
-  }, [setActivePane, threadOpen]);
+  const takeKeys = useKeysFollowThread(threadId);
 
   const open = useCallback(
     (id: string, options?: { focusReader?: boolean }) => {
-      setActivePane(options?.focusReader === false ? "mailbox" : "reader");
+      takeKeys(id, options);
       void navigate({
         to: `${basePath}/${encodeURIComponent(id)}`,
         search: preserveSearch ? (previous: Record<string, unknown>) => previous : undefined,
       });
     },
-    [basePath, navigate, preserveSearch, setActivePane],
+    [basePath, navigate, preserveSearch, takeKeys],
   );
   const close = useCallback(() => {
     setActivePane("mailbox");
@@ -158,6 +167,7 @@ export function ListWithReader({
     ids: loadedIds,
     ready: !status.isLoading,
     selectedId: threadId ?? null,
+    busy: letterIsOpen,
     onAdvance: (next, from) => {
       if (from !== null && !stillShows(from)) return;
       open(next, { focusReader: useMailboxPane.getState().activePane === "reader" });
@@ -169,7 +179,7 @@ export function ListWithReader({
   const listLoad = useRef(listProps);
   listLoad.current = listProps;
   const loadMore = useCallback(() => {
-    if (!listLoad.current.loadingMore) listLoad.current.onLoadMore?.();
+    if (!listLoad.current.loadingMore) void listLoad.current.onLoadMore?.();
   }, []);
   const nav = useMemo<ReaderNav>(
     () => ({
@@ -291,6 +301,7 @@ export function ListWithReader({
               ) : (
                 <MailboxList
                   {...listProps}
+                  filtering={Boolean(filter.trim())}
                   groups={visibleGroups}
                   scopeKey={scopeKey}
                   onFilter={onFilterKey ?? openFilter}
@@ -353,7 +364,10 @@ export function ListWithReader({
   );
 }
 
-function filterGroups(groups: MessageGroupView[], filter: string): MessageGroupView[] {
+function filterGroups(
+  groups: readonly MessageGroupView[],
+  filter: string,
+): readonly MessageGroupView[] {
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return groups;
   return groups

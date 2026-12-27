@@ -18,6 +18,7 @@ pub(crate) mod bridge;
 pub mod bug_report;
 pub(crate) mod caldav;
 pub(crate) mod chimes;
+pub(crate) mod companion_apps;
 pub(crate) mod event_changes;
 #[doc(hidden)]
 pub mod handler;
@@ -31,6 +32,7 @@ pub(crate) mod llm_tracing;
 pub(crate) use mxr_config::logging;
 pub mod loops;
 pub(crate) mod message_deletion;
+pub(crate) mod power;
 pub(crate) mod provider_credentials;
 pub mod reindex;
 pub(crate) mod remote_lifecycle;

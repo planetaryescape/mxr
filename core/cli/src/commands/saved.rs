@@ -113,6 +113,7 @@ pub async fn run(
                 .request(Request::RunSavedSearch {
                     name,
                     limit: 50,
+                    offset: 0,
                     account_id: account_id.clone(),
                 })
                 .await?;

@@ -11,6 +11,7 @@ import {
   type AccountDiscovery,
   type ImapAccountInput,
 } from "@/features/accounts/api";
+import { SetupApps } from "@/features/apps/AppList";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
@@ -239,6 +240,7 @@ function FirstSync({
           Manage accounts
         </Button>
       </div>
+      <SetupApps />
     </section>
   );
 }

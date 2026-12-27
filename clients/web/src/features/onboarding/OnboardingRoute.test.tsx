@@ -22,6 +22,11 @@ const api = vi.hoisted(() => ({
   upsertAccount: vi.fn<(account: unknown) => Promise<unknown>>(),
 }));
 
+const apps = vi.hoisted(() => ({
+  fetchCompanionApps: vi.fn<() => Promise<unknown>>(),
+  installCompanionApp: vi.fn<(app: string) => Promise<unknown>>(),
+}));
+
 const open = vi.fn<(...args: unknown[]) => unknown>();
 
 vi.mock("@tanstack/react-router", () => ({
@@ -32,6 +37,8 @@ vi.mock("@/features/accounts/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/accounts/api")>()),
   ...api,
 }));
+
+vi.mock("@/features/apps/api", () => apps);
 
 vi.mock("sonner", () => ({
   toast: {
@@ -96,7 +103,7 @@ describe("finding the provider", () => {
 
     expect(await screen.findByRole("button", { name: /^sign in with google$/i })).toBeVisible();
     expect(api.discoverAccountSettings.mock.calls[0]?.[0]).toBe("jane@gmail.com");
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
     expect(api.startAuthSession).not.toHaveBeenCalled();
   });
 
@@ -171,16 +178,31 @@ describe("browser sign-in", () => {
     expect(api.cancelAuthSession.mock.calls[0]?.[0]).toBe("sess-1");
   });
 
+  test("mxr's Google app and the user's own are offered side by side", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+
+    const own = await screen.findByRole("radio", { name: /use your own google app/i });
+    expect(own).toBeVisible();
+    expect(screen.getByRole("radio", { name: /use mxr.s google app/i })).toBeChecked();
+    expect(screen.queryByLabelText(/google client id/i)).not.toBeInTheDocument();
+
+    fireEvent.click(own);
+    expect(own).toBeChecked();
+    expect(screen.getByLabelText(/google client id/i)).toBeVisible();
+    expect(screen.getByLabelText(/google client secret/i)).toBeVisible();
+  });
+
   test("own Google keys are sent and survive a rejected sign-in", async () => {
     serveSession(session({ state: "failed", error: "invalid_client: Unauthorized" }));
     enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
-    fireEvent.change(await screen.findByLabelText(/google client id/i), {
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), {
       target: { value: "id.apps.googleusercontent.com" },
     });
     fireEvent.change(screen.getByLabelText(/google client secret/i), {
       target: { value: "secret" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /sign in with these keys/i }));
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/did not accept the app keys/i);
     expect(api.startAuthSession).toHaveBeenCalledWith(
@@ -194,6 +216,30 @@ describe("browser sign-in", () => {
       true,
     );
     expect(screen.getByLabelText(/google client id/i)).toHaveValue("id.apps.googleusercontent.com");
+  });
+
+  test("a failed sign-in with mxr's app does not switch to keys typed before", async () => {
+    serveSession(session({ state: "failed", error: "access_denied" }));
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), { target: { value: "id" } });
+    fireEvent.click(screen.getByRole("radio", { name: /use mxr.s google app/i }));
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("radio", { name: /use mxr.s google app/i })).toBeChecked();
+  });
+
+  test("a secret of only spaces does not start a sign-in", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), { target: { value: " id " } });
+    fireEvent.change(screen.getByLabelText(/google client secret/i), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
+
+    expect(screen.getByLabelText(/google client id/i)).toHaveValue("id");
+    expect(screen.getByLabelText(/google client secret/i)).toBeInvalid();
+    expect(api.startAuthSession).not.toHaveBeenCalled();
   });
 
   test("Microsoft shows a code, and one button copies it and opens the page", async () => {
@@ -239,6 +285,31 @@ describe("password sign-in", () => {
         send: expect.objectContaining({ host: "mail.gmx.net", port: 587, tls_mode: "starttls" }),
       }),
     );
+  });
+
+  test("other mxr apps are offered only after the account works", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    apps.fetchCompanionApps.mockResolvedValue({
+      computer: "studio",
+      apps: [
+        {
+          id: "email_todos",
+          name: "Email To-Dos",
+          description: "Tasks from your email.",
+          state: "not_installed",
+          guide_url: "https://mxr.sh/guides/email-todos-app/",
+        },
+      ],
+    });
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "pw" } });
+    expect(apps.fetchCompanionApps).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
+
+    expect(await screen.findByRole("button", { name: /install: email to-dos/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /open now/i })).toBeEnabled();
+    expect(apps.installCompanionApp).not.toHaveBeenCalled();
   });
 
   test("a changed port drops the security mode found for the old port", async () => {

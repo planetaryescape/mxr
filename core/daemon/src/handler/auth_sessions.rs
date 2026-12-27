@@ -408,7 +408,7 @@ async fn start_outlook_auth_session(
     let handle = tokio::spawn(async move {
         let auth = crate::provider_credentials::outlook_auth(client_id, token_ref, tenant);
         let auth_result = async {
-            if !reauthorize && auth.load_tokens()?.is_some() {
+            if !reauthorize && auth.load_tokens().await?.is_some() {
                 return Ok(());
             }
 
@@ -427,7 +427,7 @@ async fn start_outlook_auth_session(
             let tokens = auth
                 .poll_for_token(&device.device_code, device.interval)
                 .await?;
-            auth.save_tokens(&tokens)?;
+            auth.save_tokens(&tokens).await?;
             Ok::<(), mxr_provider_outlook::OutlookError>(())
         }
         .await;

@@ -1188,7 +1188,7 @@ test "completing a to-do animates briefly then leaves the open list optimistical
 
 test "inline fix command runner enforces allowlist, displays output, and auto-retries on success" {
     assert is_runnable_fix_command("mxr status")
-    assert is_runnable_fix_command("mxr daemon start")
+    assert is_runnable_fix_command("mxr restart")
     assert !is_runnable_fix_command("rm -rf /")
     assert !is_runnable_fix_command("which mxr")
     assert classify_load_error("cannot connect to daemon at https://mxr.justlivin.life: daemon_unavailable").eyebrow == "CANNOT REACH REMOTE MXR"

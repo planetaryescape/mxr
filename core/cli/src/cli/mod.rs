@@ -1483,6 +1483,13 @@ pub enum Command {
         #[arg(long, value_enum, global = true)]
         format: Option<OutputFormat>,
     },
+    /// See and install the other mxr apps for the computer that runs mxr
+    Apps {
+        #[command(subcommand)]
+        action: Option<AppsAction>,
+        #[arg(long, value_enum, global = true)]
+        format: Option<OutputFormat>,
+    },
     /// Run diagnostics
     Doctor {
         #[arg(long)]
@@ -2249,17 +2256,17 @@ pub enum Command {
         message_ids: Vec<String>,
         #[arg(long)]
         yes: bool,
-        /// Scope an address's unsubscribe to matching mail. Not with --purge, which acts on the whole sender footprint.
+        /// Scope an address's unsubscribe to matching mail. Not with --purge, which acts on all the sender's newsletters.
         #[arg(long, conflicts_with = "purge")]
         search: Option<String>,
         #[arg(long)]
         account: Option<String>,
         #[arg(long)]
         dry_run: bool,
-        /// Unsubscribe, then mark read and archive the sender's whole footprint.
+        /// Unsubscribe, then mark read and archive the sender's newsletters. Other mail from the address stays.
         #[arg(long, alias = "archive-all")]
         purge: bool,
-        /// With --purge, archive the footprint even if no List-Unsubscribe method exists.
+        /// With --purge, archive all the sender's mail if there is no way to unsubscribe.
         #[arg(long, requires = "purge")]
         archive_on_no_method: bool,
         /// With --purge, unsubscribe using the previewed method and keep existing mail.

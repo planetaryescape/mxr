@@ -510,6 +510,11 @@ fn pane_lines(state: &DiagnosticsPageState, pane: DiagnosticsPaneKind) -> Vec<St
                 .flat_map(feature_health_lines),
         )
         .chain(
+            state
+                .indexing_power_saving
+                .map(|saving| format!("Background indexing: {}", saving.message())),
+        )
+        .chain(
             doctor
                 .map_or(&[][..], |report| report.findings.as_slice())
                 .iter()
@@ -995,6 +1000,27 @@ mod tests {
             address_cache_stale: false,
             html_helper: mxr_sdk::types::HtmlHelperStats::default(),
         }
+    }
+
+    #[test]
+    fn status_pane_says_when_a_low_battery_pauses_indexing() {
+        let lines = |indexing_power_saving| {
+            pane_lines(
+                &DiagnosticsPageState {
+                    indexing_power_saving,
+                    ..Default::default()
+                },
+                DiagnosticsPaneKind::Status,
+            )
+            .join("\n")
+        };
+
+        assert!(
+            lines(Some(mxr_sdk::types::IndexingPowerSaving::Paused)).contains(
+                "Background indexing: Paused until the computer is plugged in, because its battery is low."
+            )
+        );
+        assert!(!lines(None).contains("Background indexing"));
     }
 
     #[test]

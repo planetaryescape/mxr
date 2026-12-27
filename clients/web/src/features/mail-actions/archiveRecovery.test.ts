@@ -11,6 +11,8 @@ import {
   type ArchiveOperation,
 } from "./archiveRecovery";
 import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
+import { useBulkProgress } from "@/state/bulkProgressStore";
+
 import { performMailAction } from "./mailMutations";
 
 const WAIT_LIMIT_MS = 60_000;
@@ -284,6 +286,83 @@ describe("Archive wait limit", () => {
     },
   );
 
+  test("an Archive that keeps moving is waited for past the limit", async () => {
+    const bridge = fakeBridge();
+    let archived = 0;
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: archived < reviewed.items.length,
+      items: reviewed.items.map((item, index) =>
+        index < archived ? { ...item, state: "completed" } : item,
+      ),
+    });
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1", "m-2"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    archived = 1;
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    archived = 2;
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await expect(archive).resolves.toMatchObject({ ok: true });
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  test("a check that settles an unknown message counts as movement", async () => {
+    const bridge = fakeBridge();
+    let states: Array<ArchiveOperation["items"][number]["state"]> = ["unknown", "unknown"];
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: states.includes("unknown"),
+      items: reviewed.items.map((item, index) => ({ ...item, state: states[index]! })),
+    });
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1", "m-2"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    states = ["completed", "unknown"];
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    states = ["completed", "completed"];
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await expect(archive).resolves.toMatchObject({ ok: true });
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  test("a large Archive shows one progress toast that counts up", async () => {
+    const bridge = fakeBridge();
+    const ids = Array.from({ length: 400 }, (_, index) => `m-${index}`);
+    let archived = 0;
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: archived < reviewed.items.length,
+      items: reviewed.items.map((item, index) =>
+        index < archived ? { ...item, state: "completed" } : item,
+      ),
+    });
+    const loading = vi.spyOn(toast, "loading").mockReturnValue(0);
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ids);
+    await vi.advanceTimersByTimeAsync(100);
+    archived = 150;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(useBulkProgress.getState().batches).toEqual([
+      expect.objectContaining({ title: "Archiving 400 messages", completed: 150, total: 400 }),
+    ]);
+    archived = 400;
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await expect(archive).resolves.toMatchObject({ ok: true });
+    expect(loading).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(useBulkProgress.getState().batches).toEqual([]);
+  });
+
   test("a lost connection after submission keeps the Archive outcome unknown", async () => {
     const bridge = fakeBridge();
     bridge.disconnected = true;
@@ -394,7 +473,35 @@ describe("Archive wait limit", () => {
     });
     expect(toast.warning).toHaveBeenCalledWith(
       "Archived 1 of 2 messages; the rest failed",
-      expect.objectContaining({ action: expect.anything() }),
+      expect.objectContaining({
+        description: "1 message did not change. Press u to undo what changed.",
+        action: expect.anything(),
+      }),
     );
+  });
+
+  test("a finished Archive leaves the journal when the next one starts, so it never fills up", async () => {
+    const bridge = fakeBridge();
+    let state: ArchiveOperation["items"][number]["state"] = "completed";
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: false,
+      items: reviewed.items.map((item) => ({ ...item, state })),
+    });
+
+    await performMailAction("archive", ["m-1"]);
+    await performMailAction("archive", ["m-2"]);
+    expect(onlyRetained().items.map((item) => item.message_id)).toEqual(["m-2"]);
+
+    state = "not_executed";
+    await performMailAction("archive", ["m-3"]);
+    state = "completed";
+    await performMailAction("archive", ["m-4"]);
+    expect(
+      retainedArchives()
+        .flatMap((retained) => retained.items.map((item) => item.message_id))
+        .toSorted(),
+    ).toEqual(["m-3", "m-4"]);
   });
 });

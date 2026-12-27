@@ -12,8 +12,16 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+test-util = []
+
 [dependencies]
+base64 = { workspace = true }
 keyring = { workspace = true }
+ring = "0.17"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 

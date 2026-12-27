@@ -166,6 +166,9 @@ pub(crate) struct MailboxSelection {
     /// Set when the daemon answered a search-backed lens from SQLite because
     /// its index was down; the page shows the notice.
     pub(crate) degraded: Option<mxr_protocol::SearchDegraded>,
+    /// Whether the daemon has more matches, for a lens that asks it. Other
+    /// lenses judge by a full page.
+    pub(crate) has_more: Option<bool>,
 }
 
 /// The two lines of chrome the shell shows about sync: a short label and a
@@ -658,6 +661,7 @@ pub(crate) async fn load_mailbox_selection(
                 counts: mailbox_counts(chrome, &envelopes),
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
         MailboxLensKind::AllMail => {
@@ -679,6 +683,7 @@ pub(crate) async fn load_mailbox_selection(
                 counts,
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
         MailboxLensKind::Starred => {
@@ -699,6 +704,7 @@ pub(crate) async fn load_mailbox_selection(
                 counts,
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
         MailboxLensKind::Label => {
@@ -725,6 +731,7 @@ pub(crate) async fn load_mailbox_selection(
                 ),
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
         MailboxLensKind::Category => {
@@ -762,14 +769,15 @@ pub(crate) async fn load_mailbox_selection(
                 counts: (category.unread_count, total).into(),
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
         MailboxLensKind::SavedSearch => {
             let name = lens.saved_search.as_deref().ok_or_else(|| {
                 BridgeError::BadRequest("saved search lens missing saved_search".into())
             })?;
-            let (envelopes, degraded) =
-                run_saved_search(socket_path, name, account_id, limit).await?;
+            let (envelopes, degraded, has_more) =
+                run_saved_search(socket_path, name, account_id, limit, offset).await?;
             Ok(MailboxSelection {
                 lens_label: chrome
                     .searches
@@ -779,6 +787,7 @@ pub(crate) async fn load_mailbox_selection(
                 counts: derived_counts(&envelopes),
                 envelopes,
                 degraded,
+                has_more: Some(has_more),
             })
         }
         MailboxLensKind::Subscription => {
@@ -795,6 +804,7 @@ pub(crate) async fn load_mailbox_selection(
                     counts: derived_counts(&envelopes),
                     envelopes,
                     degraded,
+                    has_more: None,
                 });
             }
 
@@ -819,6 +829,7 @@ pub(crate) async fn load_mailbox_selection(
                 },
                 envelopes,
                 degraded: None,
+                has_more: None,
             })
         }
     }

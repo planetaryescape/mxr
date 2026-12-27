@@ -342,6 +342,8 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::SetDefaultAccount { .. }
         | Request::TestAccountConfig { .. }
         | Request::DiscoverAccountSettings { .. }
+        | Request::ListCompanionApps
+        | Request::InstallCompanionApp { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::ListEvents { .. }

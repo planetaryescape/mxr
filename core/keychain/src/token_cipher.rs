@@ -7,20 +7,20 @@ use crate::token_encryption::TokenKey;
 const FORMAT: &str = "mxr-encrypted-tokens-v1";
 
 #[derive(Serialize, Deserialize)]
-pub(crate) struct SealedTokens {
+pub struct SealedTokens {
     format: String,
     nonce: String,
     ciphertext: String,
 }
 
 impl SealedTokens {
-    pub(crate) fn parse(bytes: &[u8]) -> Option<Self> {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
         serde_json::from_slice::<Self>(bytes)
             .ok()
             .filter(|sealed| sealed.format == FORMAT)
     }
 
-    pub(crate) fn open(&self, key: &TokenKey) -> Option<Vec<u8>> {
+    pub fn open(&self, key: &TokenKey) -> Option<Vec<u8>> {
         let base64 = base64::engine::general_purpose::STANDARD;
         let nonce = base64.decode(&self.nonce).ok()?;
         let mut data = base64.decode(&self.ciphertext).ok()?;
@@ -32,7 +32,7 @@ impl SealedTokens {
     }
 }
 
-pub(crate) fn seal(key: &TokenKey, plain: &str) -> std::io::Result<String> {
+pub fn seal(key: &TokenKey, plain: &str) -> std::io::Result<String> {
     let failed = || std::io::Error::other("could not encrypt the OAuth tokens");
     let mut nonce = [0; NONCE_LEN];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
@@ -63,6 +63,11 @@ fn cipher(key: &TokenKey) -> Option<LessSafeKey> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "tests unwrap fixture setup for direct failures"
+    )]
+
     use super::*;
 
     #[test]

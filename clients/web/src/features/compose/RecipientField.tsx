@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
 import { fetchContactsAutocomplete } from "./api";
+import { plainName, splitAddresses } from "./session/composeDraft";
 
 interface RecipientFieldProps {
   label: "To" | "Cc" | "Bcc";
@@ -320,13 +321,6 @@ function parseAddressTokens(text: string): string[] {
     .filter(Boolean);
 }
 
-function splitAddresses(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 function extractEmail(value: string): string {
   const match = value.match(/<([^>]+)>/);
   return (match?.[1] ?? value).trim();
@@ -334,6 +328,6 @@ function extractEmail(value: string): string {
 
 function displayName(value: string): string {
   const match = value.match(/^(.*?)\s*<[^>]+>$/);
-  const name = match?.[1]?.trim();
+  const name = plainName(match?.[1] ?? "");
   return name || extractEmail(value);
 }

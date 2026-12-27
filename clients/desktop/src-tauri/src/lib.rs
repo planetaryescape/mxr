@@ -29,6 +29,7 @@ const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
 const SHORTCUT_ENV: &str = "MXR_DESKTOP_SHORTCUT";
 const _RECOMPILE_WHEN_RELEASE_CONFIG_CHANGES: Option<&str> = option_env!("TAURI_CONFIG");
+const _RECOMPILE_WHEN_TAURI_CONFIG_FILE_CHANGES: &str = include_str!("../tauri.conf.json");
 
 #[derive(Default)]
 struct UpdateCheckState {

@@ -33,9 +33,9 @@ The daemon downloads some attachments from your own mail provider before you ope
 
 IMAP and SMTP passwords are stored in `secrets.toml` in the mxr config directory, a plaintext file with mode `0600` (owner read and write only). This is the same model as `~/.aws/credentials`: any process running as you can read it, and it is not encrypted at rest. mxr chose this because macOS revokes keychain access for the release binary on every upgrade, which used to stop the daemon from starting.
 
-mxr encrypts Gmail OAuth tokens with AES-256-GCM and saves them in files with mode `0600` under the active token directory. The key is in the OS secret store: macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux. If that store is missing, or you set `MXR_KEYCHAIN=off`, the files stay plain text and only the file mode protects them. Other programs that run as you can ask for the key, so encryption protects a copied file or a lost disk, not a computer someone already controls.
+mxr encrypts Gmail and Outlook OAuth tokens with AES-256-GCM and saves them in files with mode `0600` under the active token directory. Each provider has its own key in the OS secret store: macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux. If that store is missing, or you set `MXR_KEYCHAIN=off`, the files stay plain text and only the file mode protects them. Other programs that run as you can ask for the keys, so encryption protects a copied file or a lost disk, not a computer someone already controls.
 
-Outlook OAuth tokens are plain JSON files with mode `0600` in the same directory. Older builds kept Gmail tokens in the OS secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. `MXR_KEYCHAIN=off` stops that read. `config.toml` refers to credentials and never contains a password.
+Older builds saved Outlook OAuth tokens as plain text. mxr encrypts such a file the next time it uses the account. Older builds kept Gmail tokens in the OS secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. `MXR_KEYCHAIN=off` stops that read. `config.toml` refers to credentials and never contains a password.
 
 ---
 
@@ -71,6 +71,8 @@ mxr makes network requests for the following:
   choose to add or delete an event.
 - GitHub, where the Mac app looks for a new version each time it starts and
   downloads it when there is one. The request carries no mail.
+- GitHub, when you choose to install Email To-Dos. mxr downloads the installer and
+  the app from there. The requests carry no mail.
 - Apple's push notification service. The iPhone app registers with Apple when you
   allow notifications. mxr sends alerts through Apple only if you add your own
   Apple push key. See [phone notifications](https://mxr.sh/privacy/#phone-notifications).

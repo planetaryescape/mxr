@@ -800,6 +800,7 @@ pub struct AppState {
     pub activity: crate::activity::Recorder,
     pub search: SearchServiceHandle,
     pub semantic: SemanticServiceHandle,
+    pub(crate) sorting_power_saving: ParkingMutex<Option<mxr_core::types::IndexingPowerSaving>>,
     pub relationship: RelationshipServiceHandle,
     pub contacts_refresh: ContactsRefreshHandle,
     /// LLM provider for thread summarisation and draft assist. Always
@@ -828,6 +829,7 @@ pub struct AppState {
     pub(crate) sweep_gate: crate::handler::places::SweepGate,
     /// Conversations waiting for a list-row gist (`GetThreadGists`).
     pub(crate) gist_queue: crate::handler::thread_gists::GistQueue,
+    pub(crate) companion_apps: crate::companion_apps::CompanionApps,
     /// The in-app assistant's running turns and its tools.
     pub(crate) assistant: crate::assistant::AssistantRuntime,
     runtime: RwLock<ProviderRuntime>,
@@ -1178,6 +1180,7 @@ impl AppState {
         let (semantic, semantic_worker) = SemanticServiceHandle::start(
             SemanticEngine::new(store.clone(), &data_dir, config.search.semantic.clone()),
             background_db.clone(),
+            Arc::new(crate::power::read),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -1233,6 +1236,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -1249,6 +1253,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers: provider_setup.providers,
@@ -2980,6 +2985,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3018,6 +3024,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -3034,6 +3041,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers,
@@ -3108,6 +3116,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3134,6 +3143,7 @@ impl AppState {
             activity,
             search,
             semantic,
+            sorting_power_saving: ParkingMutex::new(None),
             relationship,
             contacts_refresh,
             llm,
@@ -3150,6 +3160,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers: HashMap::new(),
@@ -3247,6 +3258,7 @@ impl AppState {
                 config.search.semantic.clone(),
             ),
             background_db.clone(),
+            Arc::new(mxr_semantic::PowerState::default),
         );
         runtime_tasks.set_semantic_worker(semantic_worker);
         let llm = build_llm_runtime(&config.llm);
@@ -3298,6 +3310,7 @@ impl AppState {
                 activity,
                 search,
                 semantic,
+                sorting_power_saving: ParkingMutex::new(None),
                 relationship,
                 contacts_refresh,
                 llm,
@@ -3314,6 +3327,7 @@ impl AppState {
                 compose_proposals: Default::default(),
                 sweep_gate: Default::default(),
                 gist_queue: Default::default(),
+                companion_apps: Default::default(),
                 assistant: Default::default(),
                 runtime: RwLock::new(ProviderRuntime {
                     providers,

@@ -16,7 +16,7 @@ Paired remote `wss://` connections use audited operating system TLS through a sm
 
 ## Handshake, workspace safety, retries, and events
 
-Every new local connection sends `DeclareClient` with protocol version 40 and checks the daemon identity against the compatible range (36 through 40). Paired remote connections send `DeclareClient` and `GetRemoteReady`, then check protocol compatibility, `host_id`, and workspace identity. Incompatible daemons fail with `MxrError.IncompatibleProtocol`.
+Every new local connection sends `DeclareClient` with protocol version 41 and checks the daemon identity against the compatible range (36 through 41). Paired remote connections send `DeclareClient` and `GetRemoteReady`, then check protocol compatibility, `host_id`, and workspace identity. Incompatible daemons fail with `MxrError.IncompatibleProtocol`.
 
 Call `pin_workspace()` or pass `expected_workspace` in `ConnectOptions` to attach `expected_workspace` to every frame. If the daemon workspace changes, the SDK closes or rejects the call with `MxrError.WorkspaceConflict`.
 

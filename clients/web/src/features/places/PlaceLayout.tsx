@@ -9,8 +9,10 @@ import { useAdvanceOnRemoval, useRouteStillShows } from "@/hooks/useAdvanceOnRem
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { pickSearch } from "@/hooks/useSearchParam";
 import { useSplitPane } from "@/hooks/useSplitPane";
+import { letterIsOpen, useStayListed } from "@/hooks/useStayOpen";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
 import { refocusPaneAfter } from "@/lib/keys/focusPane";
+import { useKeysFollowThread } from "@/features/mailbox/useKeysFollowThread";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -44,19 +46,17 @@ export function PlaceLayout({
     active: split,
   });
 
-  useEffect(() => {
-    if (!threadOpen && useMailboxPane.getState().activePane === "reader") setActivePane("mailbox");
-  }, [setActivePane, threadOpen]);
+  const takeKeys = useKeysFollowThread(params.threadId);
 
   const open = useCallback(
     (threadId: string, options?: { focusReader?: boolean }) => {
-      setActivePane(options?.focusReader === false ? "mailbox" : "reader");
+      takeKeys(threadId, options);
       void navigate({
         to: `${basePath}/${encodeURIComponent(threadId)}`,
         search: (prev: Record<string, unknown>) => pickSearch(prev, keepSearch),
       } as never);
     },
-    [basePath, keepSearch, navigate, setActivePane],
+    [basePath, keepSearch, navigate, takeKeys],
   );
   const close = useCallback(() => {
     setActivePane("mailbox");
@@ -81,14 +81,23 @@ export function PlaceLayout({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [close, threadOpen]);
 
-  const ids = useMemo(() => threadIds(), [threadIds]);
+  const account = useUiPrefs((s) => s.accountScope);
+  const listed = useMemo(() => threadIds().map((id) => ({ id, threadIds: [id] })), [threadIds]);
+  const { items, isHeld } = useStayListed(listed, {
+    openId: params.threadId ?? null,
+    scope: account ?? "all",
+  });
+  const ids = useMemo(() => items.map((item) => item.id), [items]);
   const idsRef = useRef(ids);
   idsRef.current = ids;
   const isListed = useCallback((id: string) => idsRef.current.includes(id), []);
+  const holding = items !== listed;
+  const siblings = useCallback(() => (holding ? ids : threadIds()), [holding, ids, threadIds]);
   const stillShows = useRouteStillShows();
   const expectRemoval = useAdvanceOnRemoval({
     ids,
     selectedId: params.threadId ?? null,
+    busy: letterIsOpen,
     onAdvance: (next, from) => {
       if (from !== null && !stillShows(from)) return;
       open(next, { focusReader: useMailboxPane.getState().activePane === "reader" });
@@ -98,8 +107,8 @@ export function PlaceLayout({
     },
   });
   const nav = useMemo<ReaderNav>(
-    () => ({ threadIds, open, close, expectRemoval, isListed }),
-    [close, expectRemoval, isListed, open, threadIds],
+    () => ({ threadIds: siblings, open, close, expectRemoval, isListed, isHeld }),
+    [close, expectRemoval, isHeld, isListed, open, siblings],
   );
 
   return (

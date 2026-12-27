@@ -820,8 +820,7 @@ pub fn AppState.effective_open_count(s: AppState) -> u64 {
 
 pub fn is_runnable_fix_command(cmd: str) -> bool {
     cmd == "mxr status"
-        || cmd == "mxr daemon start"
-        || cmd == "mxr daemon restart"
+        || cmd == "mxr restart"
         || cmd == "mxr doctor"
         || cmd == "mxr todos --format json"
         || cmd == "mxr now --format json"

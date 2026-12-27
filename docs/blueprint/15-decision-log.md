@@ -1784,3 +1784,69 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On 30 days of one person's inbox the first version marked 222 of 966 emails, and 152 threads stood in Needs attention at once. The prompt asked for anything "you would regret missing", so routine sign-in notices, terms updates and codes qualified. Nothing ended an alert, so a code that lasted 15 minutes was still there a month later. The email modes design already says that each item has a relevance window and that a rule change must not flood a screen ([blueprint 22](22-email-modes.md)). With this rule the same 966 emails give 46 alerts before repeats and ended alerts are removed, and 2 stand at once. The 1,000 emails before them, which nobody used to tune the prompt, give 17.
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
+
+## D205: Setup offers other mxr apps once, and installs only what you choose
+
+**Chosen**: After an account connects, the First sync page lists the other mxr apps that this computer can run. Nothing is selected. Each app has one line, its state and one button. **Settings → Apps** and `mxr apps` show the same list. The daemon decides what fits the computer, so each client shows the same answer. It installs Email To-Dos with the published install script from the release tag it was built from. For Raycast it gives the store page, because only Raycast can install an extension. A paired device cannot list or install apps. A browser that holds the bridge token can be on another computer, for example through an SSH tunnel, and mxr cannot detect that. So each list names the computer that gets the app.
+
+**Considered**: A separate setup step that you must answer or skip. Selecting the common apps for you. Listing every client with a link. Building an installer into the Mac app. Offering the command-line tool to people who have the Mac app.
+
+**Why**: A list on the last page needs no answer, so it is not a tour (D118). A list that includes apps with no build for the computer sends people to a dead end. The iPhone app is not on the App Store, and Email To-Dos has no build for Intel Macs, so neither is shown there. The Mac app already contains mxr, and a second copy makes the two restart each other's daemon ([issue](../issues/two-mxr-copies-restart-each-other.md)), so the command-line tool is not offered.
+
+**Trade-offs accepted**: The TUI has no page for this, because a person in a terminal can run `mxr apps`. MCP has no tool for it, because an agent must not install software without the person. A failed install gives one general reason unless the installer could not be downloaded; the daemon log has the details.
+
+## D211: Select all is always visible above a list
+
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection, but an email that you ticked yourself keeps its row until you untick it or act on it (D275). Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+
+**Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows; changing only the message that matched the search, which left the rest of each conversation in the Inbox.
+
+**Why**: BK searches, selects all, then archives or marks as read many times a day. BK could not find Select all, because nothing showed it before a row was selected.
+
+**Trade-offs accepted**: The bar takes one row of height on every list. More than 1,000 conversations need a second pass.
+
+## D212: A large change shows one toast with a progress bar
+
+**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
+
+**Considered**: One toast for each change; a page for background work only.
+
+**Why**: Each progress update raised its toast again, and the rule of one toast at a time closed the other one. With two large changes, the toasts replaced each other several times a second until both ended.
+
+**Trade-offs accepted**: While another toast is in front, the bar is behind it for a few seconds.
+
+## D213: Selected text offers Search
+
+**Chosen**: Select text in an email or on a page and a small Search button shows beside it. `/` does the same. A word that is cut by the selection counts as a whole word, and two or more words search as an exact phrase.
+
+**Considered**: Replacing the browser's right-click menu; searching at once without showing the words.
+
+**Why**: BK asked for it. The search box shows the words first, so you can change them. The browser's own menu keeps Copy and Look Up.
+
+**Trade-offs accepted**: While text is selected, `/` does not open an empty search box.
+
+## D275: An open email closes or gives way only to a change made in this window
+
+**Chosen**: The web app opens the next email when a person archives, trashes, snoozes, moves or finishes the open one in this window. When the open email leaves its list for another reason, it stays open and its row keeps its place. A search also keeps each email that was opened in it, until the search changes. While a letter is open, only an action on that same conversation can close it.
+
+**Considered**: Opening the next email each time the open one leaves the list, as before. Closing the email when it leaves the list.
+
+**Why**: In a search for unread mail, opening an email marks it as read, so it left the list and the next one opened. One Enter opened 22 emails in 25 seconds. When a second tab archived a conversation, the letter closed in the first tab and the rest of the sentence ran as shortcuts, which archived four other conversations.
+
+**Trade-offs accepted**: A search for unread mail can show emails that are read now. An email that was archived somewhere else stays in the list until the person leaves it.
+
+## D276: Background indexing slows down on battery and pauses at 20%
+
+**Chosen**: While a macOS or Linux laptop runs on its battery, two jobs rest three times as long as they work: semantic indexing, and sorting the whole mailbox again after an update changes the sorting rules. At 20% charge or less, both pause. They read the power state only when work waits, and at most once every 30 seconds, so they return to full speed within 30 seconds of plugging in. A computer with no battery, or with a power state that mxr cannot read, runs at full speed. A battery with an unknown charge slows the work and never pauses it. `mxr status` and the terminal app say when the battery holds either job back. `mxr semantic status`, the web app and the iPhone app say it for semantic indexing.
+
+These keep full speed:
+
+- New mail. It arrives, goes into word search and is sorted as before.
+- A semantic reindex or backfill that a person starts, because they wait for it.
+- The word search rebuild. It empties the index first, so a slower rebuild would hide older mail for longer. It took 1.7 seconds for 8,000 messages.
+
+**Considered**: Fewer model threads on battery (the model uses two at most, so this saves at most half and keeps the processor awake all the time); a pause for the whole time on battery (semantic search would stay behind for people who rarely plug in); a setting (nobody has asked for a different value).
+
+**Why**: BK asked for it. The first semantic index of a large mailbox keeps up to two cores busy for hours, which can empty a laptop's battery.
+
+**Trade-offs accepted**: On battery, a first semantic index takes about four times as long, and semantic search finds new mail later. At 20% charge or less, semantic search does not find new mail until the laptop is plugged in. After an update that changes the sorting rules, older mail takes longer to be sorted again.

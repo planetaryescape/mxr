@@ -1,5 +1,95 @@
 # Changelog
 
+## [0.6.402](https://github.com/planetaryescape/mxr/compare/v0.6.401...v0.6.402) (2026-12-27)
+
+
+### Bug Fixes
+
+* stop the engine soon after you quit while it indexes mail ([#1522](https://github.com/planetaryescape/mxr/issues/1522)) ([f365457](https://github.com/planetaryescape/mxr/commit/f365457aa2e8bf9c79ce09ab70d0dd4c9316e272))
+
+## [0.6.401](https://github.com/planetaryescape/mxr/compare/v0.6.400...v0.6.401) (2026-12-27)
+
+
+### Features
+
+* slow background indexing on battery and pause it at 20% ([#1519](https://github.com/planetaryescape/mxr/issues/1519)) ([e131c49](https://github.com/planetaryescape/mxr/commit/e131c498203de58e55b1814597c75beacd918473))
+
+## [0.6.400](https://github.com/planetaryescape/mxr/compare/v0.6.399...v0.6.400) (2026-12-27)
+
+
+### Bug Fixes
+
+* a new account keeps your default sender ([#1517](https://github.com/planetaryescape/mxr/issues/1517)) ([7020377](https://github.com/planetaryescape/mxr/commit/70203778b9c30a4279e660b3ef6d351af494e9be))
+
+## [0.6.399](https://github.com/planetaryescape/mxr/compare/v0.6.398...v0.6.399) (2026-12-27)
+
+
+### Features
+
+* encrypt saved Outlook sign-ins ([#1516](https://github.com/planetaryescape/mxr/issues/1516)) ([04a309b](https://github.com/planetaryescape/mxr/commit/04a309bc3b1f6f5d5300df3a052f069a2cb18bb3))
+
+## [0.6.398](https://github.com/planetaryescape/mxr/compare/v0.6.397...v0.6.398) (2026-12-26)
+
+
+### Bug Fixes
+
+* keep personal mail when you unsubscribe and clear a sender ([#1514](https://github.com/planetaryescape/mxr/issues/1514)) ([963b337](https://github.com/planetaryescape/mxr/commit/963b3371832bc6b425180db8e13e6c5a0bc5c5c5))
+* keep the letter as it was typed, and read names with a comma ([#1511](https://github.com/planetaryescape/mxr/issues/1511)) ([742b473](https://github.com/planetaryescape/mxr/commit/742b473418e067357cf38ff0efabd59547824d46))
+* one key press acts on one email, and an open letter stays open ([#1513](https://github.com/planetaryescape/mxr/issues/1513)) ([fbb07ae](https://github.com/planetaryescape/mxr/commit/fbb07aebd104ce739d0898d549b80c7e427b8141))
+
+
+### Documentation
+
+* give exact steps for the Google verification video ([#1509](https://github.com/planetaryescape/mxr/issues/1509)) ([b8bfb2b](https://github.com/planetaryescape/mxr/commit/b8bfb2b3020997fc211e50707dc91e51fc16f236))
+* record two setup problems and the website upload that works ([#1510](https://github.com/planetaryescape/mxr/issues/1510)) ([87c400e](https://github.com/planetaryescape/mxr/commit/87c400e5ab054947c77e4e634a55c6f7e572e33a))
+
+## [0.6.397](https://github.com/planetaryescape/mxr/compare/v0.6.396...v0.6.397) (2026-12-26)
+
+
+### Features
+
+* choose and install other mxr apps at the end of setup ([#1501](https://github.com/planetaryescape/mxr/issues/1501)) ([9219557](https://github.com/planetaryescape/mxr/commit/9219557b8cc5403f89b9af5863d95f1b990d38db))
+* select all, search selected text, and one progress toast for bulk changes ([#1493](https://github.com/planetaryescape/mxr/issues/1493)) ([90d2094](https://github.com/planetaryescape/mxr/commit/90d209403f50e3840a1e6d50c0576ff16b8a707a))
+
+
+### Bug Fixes
+
+* answer bad assistant and redact requests with 404 and 400 ([#1476](https://github.com/planetaryescape/mxr/issues/1476)) ([51dc7cd](https://github.com/planetaryescape/mxr/commit/51dc7cd35ae51af42d275082d193daa1bb560908))
+* keep a conversation in Inbox and All mail when its star is removed ([#1477](https://github.com/planetaryescape/mxr/issues/1477)) ([e714ab1](https://github.com/planetaryescape/mxr/commit/e714ab134483576a6385cf6c5ce518a771622482))
+* keep keys on the open email when its list does not hold it ([#1506](https://github.com/planetaryescape/mxr/issues/1506)) ([36bcdd4](https://github.com/planetaryescape/mxr/commit/36bcdd46810313d7c2b1ff56e03116a4e680b26a))
+
+
+### Performance
+
+* let checkouts share compiled crates in scripts/cargo-test ([#1487](https://github.com/planetaryescape/mxr/issues/1487)) ([be0dfeb](https://github.com/planetaryescape/mxr/commit/be0dfeb60f471e37a3b8eaef2f5cf319afdee642))
+
+## [0.6.396](https://github.com/planetaryescape/mxr/compare/v0.6.395...v0.6.396) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep retry check green on cancelled runs ([#1503](https://github.com/planetaryescape/mxr/issues/1503)) ([911f277](https://github.com/planetaryescape/mxr/commit/911f277637adec0ab383eb6342303015a3027c2a))
+
+## [0.6.395](https://github.com/planetaryescape/mxr/compare/v0.6.394...v0.6.395) (2026-12-25)
+
+
+### Features
+
+* offer your own Google app beside mxr's when you add Gmail ([#1467](https://github.com/planetaryescape/mxr/issues/1467)) ([294fbad](https://github.com/planetaryescape/mxr/commit/294fbad7f3d4c1b7db27b89346325776dca570c2))
+
+
+### Bug Fixes
+
+* save a new account without waiting for mail indexing ([#1468](https://github.com/planetaryescape/mxr/issues/1468)) ([9cfe61b](https://github.com/planetaryescape/mxr/commit/9cfe61b05149633ebde7c7a92ccdc6de64084977))
+
+## [0.6.394](https://github.com/planetaryescape/mxr/compare/v0.6.393...v0.6.394) (2026-12-25)
+
+
+### Bug Fixes
+
+* say when Linux is missing libdbus and complete the privacy policy ([#1465](https://github.com/planetaryescape/mxr/issues/1465)) ([d4164dc](https://github.com/planetaryescape/mxr/commit/d4164dc76bd13314030891a6a34af263d9311ff6))
+* stop the Mac app asking to restart for an update it already has ([#1466](https://github.com/planetaryescape/mxr/issues/1466)) ([18a89aa](https://github.com/planetaryescape/mxr/commit/18a89aae893d2624d8a32896445e85abf4338192))
+
 ## [0.6.393](https://github.com/planetaryescape/mxr/compare/v0.6.392...v0.6.393) (2026-12-24)
 
 

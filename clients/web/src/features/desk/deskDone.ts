@@ -54,7 +54,7 @@ export async function markDeskDone(
   const threadIds = unique.map((item) => item.thread_id);
   useDeskDone.getState().hide(threadIds);
   if (useSelection.getState().ids.size > 0) useSelection.getState().clear();
-  const claim = claimUndo();
+  const claim = claimUndo({ about: { threadIds } });
   try {
     const result = await mxr().post("/api/v1/mail/desk/done", {
       body: { items: unique },

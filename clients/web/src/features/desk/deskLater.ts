@@ -47,7 +47,7 @@ export async function deferThreadsAt(
   const unique = [...new Set(threadIds)];
   if (unique.length === 0) return false;
   useDeskDone.getState().hide(unique);
-  const claim = claimUndo();
+  const claim = claimUndo({ about: { threadIds: unique } });
   try {
     const result = await mxr().post("/api/v1/mail/desk/later", {
       body: { thread_ids: unique, until },

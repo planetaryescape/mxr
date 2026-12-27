@@ -197,7 +197,7 @@ describe("SearchResultsRoute", () => {
         scope: "threads",
         sort: "relevance",
         mode: "lexical",
-        total: 3,
+        total: 2,
         has_more: true,
         next_offset: 100,
         groups: [{ id: "today", label: "Today", rows }],
@@ -206,7 +206,7 @@ describe("SearchResultsRoute", () => {
         scope: "threads",
         sort: "relevance",
         mode: "lexical",
-        total: 3,
+        total: 1,
         has_more: false,
         next_offset: null,
         groups: [{ id: "today", label: "Today", rows: nextRows }],
@@ -215,9 +215,11 @@ describe("SearchResultsRoute", () => {
     renderWithQueryClient(<SearchResultsRoute />);
 
     expect(await screen.findByText("Subject 1")).toBeVisible();
+    expect(screen.getByText("2+ conversations")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /load more/i }));
 
     expect(await screen.findByText("Subject 3")).toBeVisible();
+    expect(screen.getByText("3 conversations")).toBeVisible();
     expect(searchApi.fetchSearch).toHaveBeenLastCalledWith(
       expect.objectContaining({ offset: 100 }),
       expect.anything(),

@@ -133,7 +133,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.393"
+version = "0.6.402"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"
@@ -429,6 +429,7 @@ chrono-tz = { workspace = true }
 constant_time_eq = { workspace = true }
 csv = { workspace = true }
 dirs = { workspace = true }
+gethostname = "1.1"
 futures = { workspace = true }
 hickory-resolver = { workspace = true }
 htmlescape = { workspace = true }
@@ -477,6 +478,7 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow"] }
+objc2-io-kit = { version = "0.3", default-features = false, features = ["std", "ps"] }
 tikv-jemallocator = { version = "0.8", default-features = false, features = ["override_allocator_on_supported_platforms"] }
 tikv-jemalloc-sys = { version = "0.8", default-features = false, features = ["override_allocator_on_supported_platforms"] }
 

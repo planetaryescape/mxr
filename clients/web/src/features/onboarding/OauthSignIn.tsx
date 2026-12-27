@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ExternalLink as ExternalLinkIcon } from "lucide-react";
+import { ExternalLink as ExternalLinkIcon, KeyRound, LogIn } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -16,11 +16,30 @@ import {
 } from "@/features/accounts/api";
 import { describeAuthSession, isTerminalAuthState } from "@/features/accounts/authSession";
 
+import { ChoiceTiles, type ChoiceTile } from "./ChoiceTiles";
 import { ConnectionError, ExternalLink, Text } from "./fields";
 import { providerLabel, type OauthProvider } from "./providers";
 
 const PERSONAL_MODE_URL = "https://console.cloud.google.com/auth/overview/personal";
 const GMAIL_API_URL = "https://console.cloud.google.com/apis/library/gmail.googleapis.com";
+
+type GoogleKeys = "mxr" | "own";
+
+const GOOGLE_KEY_TILES: readonly ChoiceTile<GoogleKeys>[] = [
+  {
+    id: "mxr",
+    label: "Use mxr\u2019s Google app",
+    description: "The quickest way. Google warns you because it has not verified mxr yet.",
+    Icon: LogIn,
+  },
+  {
+    id: "own",
+    label: "Use your own Google app",
+    description:
+      "Paste your own client ID and secret. Quota and access stay in your own Google project.",
+    Icon: KeyRound,
+  },
+];
 
 function openExternal(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
@@ -52,6 +71,7 @@ export function OauthSignIn({
 }) {
   const label = providerLabel(provider);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [choice, setChoice] = useState<GoogleKeys>("mxr");
   const [keys, setKeys] = useState<GmailCustomCredentials>({ clientId: "", clientSecret: "" });
   const openedSession = useRef<string | null>(null);
   const completedSession = useRef<string | null>(null);
@@ -161,7 +181,9 @@ export function OauthSignIn({
               {session.user_code}
             </div>
           ) : null}
-          {provider === "gmail" && session?.state !== "authorized" ? <GoogleWarningSteps /> : null}
+          {provider === "gmail" && !startAuth.variables && session?.state !== "authorized" ? (
+            <GoogleWarningSteps />
+          ) : null}
           {signInUrl && session && !isTerminalAuthState(session.state) ? (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button
@@ -185,7 +207,14 @@ export function OauthSignIn({
           ) : null}
         </div>
       ) : provider === "gmail" ? (
-        <GoogleStart email={email} keys={keys} onKeysChange={setKeys} onStart={begin} />
+        <GoogleStart
+          email={email}
+          choice={choice}
+          onChoiceChange={setChoice}
+          keys={keys}
+          onKeysChange={setKeys}
+          onStart={begin}
+        />
       ) : (
         <Button className="mt-4" size="sm" onClick={() => begin()}>
           Try again
@@ -228,16 +257,19 @@ function GoogleWarningSteps() {
 
 function GoogleStart({
   email,
+  choice,
+  onChoiceChange,
   keys,
   onKeysChange,
   onStart,
 }: {
   email: string;
+  choice: GoogleKeys;
+  onChoiceChange: (choice: GoogleKeys) => void;
   keys: GmailCustomCredentials;
   onKeysChange: (keys: GmailCustomCredentials) => void;
   onStart: (keys?: GmailCustomCredentials) => void;
 }) {
-  const [hadKeys] = useState(Boolean(keys.clientId));
   return (
     <>
       <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
@@ -246,39 +278,31 @@ function GoogleStart({
         if you set one up. Read the{" "}
         <ExternalLink href="https://mxr.sh/privacy/">privacy policy</ExternalLink>.
       </p>
-      <p className="mt-3 max-w-[60ch] text-sm text-muted-foreground">
+      <div className="mt-5 max-w-2xl">
+        <ChoiceTiles
+          label="How to sign in to Google"
+          tiles={GOOGLE_KEY_TILES}
+          value={choice}
+          onChange={onChoiceChange}
+          className="sm:grid-cols-2"
+        />
+      </div>
+      <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
         Google opens in your browser. Sign in as {email} and allow access. mxr finishes the rest.
       </p>
-      <GoogleWarningSteps />
-      <Button className="mt-4" size="sm" onClick={() => onStart()}>
-        Sign in with Google
-      </Button>
-      <details
-        open={hadKeys}
-        className="mt-5 max-w-md rounded-md border border-border px-3 py-2 text-xs"
-      >
-        <summary className="cursor-pointer text-muted-foreground">
-          Google blocks the sign-in? Use your own Google keys
-        </summary>
-        <ol className="mt-3 list-decimal space-y-1 pl-4 text-muted-foreground">
-          <li>
-            Open{" "}
-            <ExternalLink href={PERSONAL_MODE_URL}>Google&rsquo;s personal app page</ExternalLink>.
-            Sign in as {email}. No other account can use these keys.
-          </li>
-          <li>Choose Desktop app, accept the terms, then select Continue.</li>
-          <li>Copy the client ID and secret. Google shows the secret only once.</li>
-          <li>
-            Turn on the <ExternalLink href={GMAIL_API_URL}>Gmail API</ExternalLink> in the same
-            project.
-          </li>
-          <li>Paste both keys here.</li>
-        </ol>
+      {choice === "mxr" ? (
+        <>
+          <GoogleWarningSteps />
+          <Button className="mt-4" size="sm" onClick={() => onStart()}>
+            Sign in with Google
+          </Button>
+        </>
+      ) : (
         <form
-          className="mt-3 space-y-3"
+          className="mt-4 max-w-md space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            onStart({ clientId: keys.clientId.trim(), clientSecret: keys.clientSecret.trim() });
+            onStart(keys);
           }}
         >
           <Text
@@ -286,7 +310,7 @@ function GoogleStart({
             required
             autoComplete="off"
             value={keys.clientId}
-            onChange={(clientId) => onKeysChange({ ...keys, clientId })}
+            onChange={(clientId) => onKeysChange({ ...keys, clientId: clientId.trim() })}
           />
           <Text
             label="Google client secret"
@@ -294,13 +318,35 @@ function GoogleStart({
             required
             autoComplete="off"
             value={keys.clientSecret}
-            onChange={(clientSecret) => onKeysChange({ ...keys, clientSecret })}
+            onChange={(clientSecret) =>
+              onKeysChange({ ...keys, clientSecret: clientSecret.trim() })
+            }
           />
-          <Button type="submit" variant="outline" size="sm">
-            Sign in with these keys
+          <Button type="submit" size="sm">
+            Sign in with Google
           </Button>
+          <details className="rounded-md border border-border px-3 py-2 text-xs">
+            <summary className="cursor-pointer text-muted-foreground">
+              How to get a client ID and secret
+            </summary>
+            <ol className="mt-3 list-decimal space-y-1 pl-4 text-muted-foreground">
+              <li>
+                Open{" "}
+                <ExternalLink href={PERSONAL_MODE_URL}>
+                  Google&rsquo;s personal app page
+                </ExternalLink>
+                . Sign in as {email}. No other account can use these keys.
+              </li>
+              <li>Choose Desktop app, accept the terms, then select Continue.</li>
+              <li>Copy the client ID and secret. Google shows the secret only once.</li>
+              <li>
+                Turn on the <ExternalLink href={GMAIL_API_URL}>Gmail API</ExternalLink> in the same
+                project.
+              </li>
+            </ol>
+          </details>
         </form>
-      </details>
+      )}
     </>
   );
 }

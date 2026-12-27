@@ -1378,6 +1378,7 @@ pub(crate) async fn run_saved_search(
     state: &AppState,
     name: &str,
     limit: u32,
+    offset: u32,
     account_id: Option<&AccountId>,
 ) -> HandlerResult {
     let saved = state
@@ -1389,7 +1390,7 @@ pub(crate) async fn run_saved_search(
         state,
         &saved.query,
         limit as usize,
-        0,
+        offset as usize,
         account_id.or(saved.account_id.as_ref()),
         saved.search_mode,
         SortOrder::DateDesc,
@@ -1445,7 +1446,12 @@ pub(crate) async fn get_status_within_budget(
     } else {
         crate::server::search_requires_repair(state, total_messages).await
     };
-    let semantic_runtime = state.semantic.runtime_metrics().ok();
+    let semantic_runtime = state.semantic.runtime_metrics().ok().map(|mut runtime| {
+        runtime.power_saving = runtime
+            .power_saving
+            .or_else(|| *state.sorting_power_saving.lock());
+        runtime
+    });
     let recovery = if degraded {
         None
     } else {

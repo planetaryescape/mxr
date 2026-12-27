@@ -1,0 +1,14 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Install one app, or open its store page when only the store can install it
+
+Usage: mxr apps install [OPTIONS] <APP>
+
+Arguments:
+  <APP>  [possible values: email-todos, raycast]
+
+Options:
+      --format <FORMAT>  [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

@@ -168,6 +168,7 @@ fn refusal(command: Option<&Command>) -> Option<&'static str> {
         | Command::Activity { .. }
         | Command::History { .. }
         | Command::Accounts { .. }
+        | Command::Apps { .. }
         | Command::Doctor { .. }
         | Command::Categories { .. }
         | Command::Rules { .. }

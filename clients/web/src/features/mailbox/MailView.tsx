@@ -95,13 +95,19 @@ function LensView({ lens }: { lens: MailLens }) {
     <ListWithReader
       basePath={lens.path}
       title={lens.label}
+      keepOpened={lens.section === "saved"}
       meta={counts ? countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0) : null}
       groups={groups}
       scopeKey={`${lens.key}|${account ?? "all"}|${listMode}`}
       status={mailbox}
       hasMore={mailbox.hasNextPage}
       loadingMore={mailbox.isFetchingNextPage}
-      onLoadMore={() => void mailbox.fetchNextPage()}
+      onLoadMore={() =>
+        mailbox.fetchNextPage({ cancelRefetch: false }).then((page) => ({
+          failed: page.isFetchNextPageError,
+          hasMore: page.hasNextPage,
+        }))
+      }
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}

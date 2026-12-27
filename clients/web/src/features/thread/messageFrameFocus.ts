@@ -1,4 +1,10 @@
+export const KEEPS_FRAME_SELECTION = "data-keeps-frame-selection";
+
 let selectionFrame: HTMLIFrameElement | null = null;
+
+export function frameWithSelection(): HTMLIFrameElement | null {
+  return selectionFrame?.isConnected ? selectionFrame : null;
+}
 
 export function returnFocusFromFrame(frame: HTMLIFrameElement, onReturn?: () => void): () => void {
   const doc = frame.ownerDocument;
@@ -47,12 +53,20 @@ export function returnFocusFromFrame(frame: HTMLIFrameElement, onReturn?: () => 
     event.preventDefault();
   };
 
+  const onPointerDown = (event: PointerEvent) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.button !== 0 || target?.closest(`[${KEEPS_FRAME_SELECTION}]`)) return;
+    frameSelection()?.removeAllRanges();
+  };
+
   view.addEventListener("blur", onBlur);
+  doc.addEventListener("pointerdown", onPointerDown);
   doc.addEventListener("beforecopy", onBeforeCopy);
   doc.addEventListener("copy", onCopy);
   return () => {
     view.clearTimeout(timer);
     view.removeEventListener("blur", onBlur);
+    doc.removeEventListener("pointerdown", onPointerDown);
     doc.removeEventListener("beforecopy", onBeforeCopy);
     doc.removeEventListener("copy", onCopy);
     if (selectionFrame === frame) selectionFrame = null;

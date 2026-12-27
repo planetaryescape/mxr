@@ -134,6 +134,31 @@ secret. mxr uses the loopback redirect in the user's browser.
 Record in English and upload it to YouTube as unlisted. Use a test mailbox with
 no private mail. Set the consent screen language to English.
 
+Record with mxr 0.6.397 or later. That version has the full setup, from the
+email address to the list of other mxr apps.
+
+### Open a separate copy of mxr
+
+Your own mxr must not appear in the video. This script opens the installed Mac
+app with separate settings, mail and port:
+
+1. Update mxr, then quit it with **Cmd+Q**.
+2. Run `bash scripts/record-google-video.sh` from the repository root.
+3. Record the video.
+4. Quit mxr with **Cmd+Q**. The script then stops the test copy's background
+   engine. Open mxr as usual, and your own mail is there again.
+5. After Google approves the app, move `~/mxr-video-test` to the Trash and
+   remove mxr's access in the test account's
+   [Google connections](https://myaccount.google.com/connections).
+
+The test copy saves its Gmail sign-in as plain text because it does not use your
+Keychain. Use it only for the test mailbox.
+
+Before you record, send the test mailbox one message with an attachment. Open
+Gmail for the same mailbox in a second browser tab.
+
+### What to show
+
 Keep the whole browser window in view. Read the words in the second column aloud
 or add them as captions.
 
@@ -142,12 +167,14 @@ or add them as captions.
 | Open <https://mxr.sh/>, then select the privacy policy link. | "This is mxr, an open-source email client. It keeps your mail on your own computer." |
 | Open mxr and enter the test address. Stop on the page that explains how mxr uses the mail. | "I enter my address. mxr explains what it will do with my mail before I sign in." |
 | Select **Sign in with Google**. Show the full address bar so that the client ID is readable. | "Sign-in happens in my browser, on Google's own page." |
+| Google warns that it has not verified the app. Select **Advanced**, then **Go to mxr (unsafe)**. | "Google shows this warning until it approves mxr." |
 | Show the app name and the requested permission, then allow access. | "mxr asks for one permission: read, compose and send email. This is gmail.modify." |
-| Show the first sync. Open a message, then an attachment. | "mxr downloads my mail to this computer so that I can read and search it." |
+| Show the first sync page and its list of other mxr apps. Do not install one. | "mxr is ready. Other mxr apps are optional, and mxr installs nothing until I choose it." |
+| Open a message, then an attachment. | "mxr downloads my mail to this computer so that I can read and search it." |
 | Archive a message, star one and apply a label. Show each change in Gmail. | "I organize mail in mxr, and Gmail shows the same change." |
 | Write a draft and show it in Gmail. Send it and show it in Sent. | "I can write drafts and send mail. This needs the same permission." |
 | Move a message to trash and show it in Gmail's trash. | "mxr can move mail to trash. It cannot delete mail permanently." |
-| Open the AI settings and show that no hosted model is set. | "Nothing goes to an AI service unless I set one up." |
+| Open **Settings → Language model** and show that no hosted model is set. | "Nothing goes to an AI service unless I set one up." |
 
 ## After approval
 

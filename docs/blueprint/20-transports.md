@@ -135,7 +135,7 @@ After token authentication where required, send this framed IPC message
 (`Cli`, `Tui`, `Web`, `Agent` and `Mcp` all use the same common client setup):
 
 ```json
-{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":40}}
+{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":41}}
 ```
 
 The daemon sends an `Ack` with the same id before any event. Both kind fields

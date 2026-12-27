@@ -376,6 +376,7 @@ async fn dispatch_run_saved_search_returns_results() {
         payload: IpcPayload::Request(Request::RunSavedSearch {
             name: "Deploy".into(),
             limit: 10,
+            offset: 0,
             account_id: None,
         }),
     };

@@ -218,10 +218,11 @@ function Bands({
   );
   const current: RunwayItem | undefined = live[index];
   const itemIds = useMemo(() => live.map((item) => item.todo.id), [live]);
+  const openEmailStays = Boolean(params.threadId && nav?.isHeld?.(params.threadId));
   useAdvanceOnRemoval({
     ids: itemIds,
     selectedId: cursorId,
-    onAdvance: (next) => setCursorId(next),
+    onAdvance: (next) => setCursorId(openEmailStays ? null : next),
     onEmpty: () => setCursorId(null),
   });
   const listRef = useRef<HTMLDivElement>(null);

@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 /// The most threads one `GetThreadPreviews` request may name.
 pub const THREAD_PREVIEWS_MAX: usize = 100;
 
+/// The most threads one `ListThreads` request may name in `thread_ids`.
+pub const THREADS_BY_ID_MAX: usize = 500;
+
 /// One thread at a glance. Sender, date, snippet come from its latest
 /// message; counts and the attachment flag cover the whole thread.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

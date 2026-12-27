@@ -1,0 +1,32 @@
+name: Restore the workspace's Rust build cache
+description: >-
+  Swatinem/rust-cache puts [workspace.package].version in its key, so every
+  release discarded every cache and saved them all again, over GitHub's 10 GB
+  limit. This hides the version while the key is computed. Only main saves.
+
+inputs:
+  workspaces:
+    description: Workspace and target folder, in Swatinem/rust-cache's format.
+    default: ". -> target-cli"
+  shared-key:
+    description: Name of a cache that jobs with the same compiled dependencies share.
+    default: ""
+  save:
+    description: Set to "false" in a job that only reads a shared cache.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Hide the workspace version from the cache key
+      shell: bash
+      run: scripts/hide_workspace_version.sh hide
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ${{ inputs.workspaces }}
+        shared-key: ${{ inputs.shared-key }}
+        save-if: ${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}
+    - name: Put the workspace version back
+      if: always()
+      shell: bash
+      run: scripts/hide_workspace_version.sh restore

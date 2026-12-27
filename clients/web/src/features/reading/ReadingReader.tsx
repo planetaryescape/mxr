@@ -504,7 +504,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                       showImagesKey={null}
                     />
                   ) : null}
-                  <div ref={bodyRef}>
+                  <div ref={bodyRef} data-selection-menu="">
                     {articleHtml ? (
                       <ReaderArticle
                         html={articleHtml}

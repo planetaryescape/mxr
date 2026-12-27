@@ -114,6 +114,22 @@ describe("installKeyDispatcher", () => {
       expect(copy.run).not.toHaveBeenCalled();
     });
 
+    test("/ opens search from the page and types a slash in a text field", () => {
+      const search = runAction("shell.search-palette", "/");
+      registry.define(search.action);
+      const input = document.createElement("input");
+      const editor = document.createElement("div");
+      editor.setAttribute("contenteditable", "true");
+      document.body.append(input, editor);
+
+      expect(press({ key: "/", code: "Slash" }, input)).toBe(true);
+      expect(press({ key: "/", code: "Slash" }, editor)).toBe(true);
+      expect(search.run).not.toHaveBeenCalled();
+
+      expect(press({ key: "/", code: "Slash" })).toBe(false);
+      expect(search.run).toHaveBeenCalledTimes(1);
+    });
+
     test("an open dialog owns its keys", () => {
       const compose = runAction("compose", "c");
       registry.define(compose.action);

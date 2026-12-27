@@ -35,6 +35,8 @@ Current conclusion:
 | `ListAccounts` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Runtime account inventory is an mxr product capability. | Shared across CLI/TUI/web. |
 | `ListAccountsConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Config-backed account definitions are mxr runtime config. | Not timeless mail protocol. |
 | `DiscoverAccountSettings` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Finds the provider and mail servers for an address. | Shared by CLI, TUI and web. |
+| `ListCompanionApps` | Request | mxr-platform | `companion_apps` | `companion_apps` | keep | Lists the other mxr apps this computer can run. | Used by CLI and web (D205). |
+| `InstallCompanionApp` | Request | mxr-platform | `companion_apps` | `companion_apps` | keep | Runs the published installer for one app. | Used by CLI and web (D205). |
 | `AuthorizeAccountConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Account authorization flow is mxr platform/runtime. | Stable platform surface. |
 | `UpsertAccountConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Account config mutation is mxr platform/runtime. | Shared across clients. |
 | `SetDefaultAccount` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Default sender/runtime account is mxr-level behavior. | Platform setting. |
@@ -116,6 +118,7 @@ Current conclusion:
 | `ExportResult` | ResponseData | core-mail | runtime/export handlers | runtime/export handlers | keep | Export output is a reusable mail workflow result. | Stable. |
 | `Rules` | ResponseData | mxr-platform | rules handlers | rules handlers | keep | Rules are mxr product/runtime entities. | Platform-owned. |
 | `RuleData` | ResponseData | mxr-platform | rules handlers | rules handlers | keep | Rule payload is product/runtime config. | Platform-owned. |
+| `CompanionApps` | ResponseData | mxr-platform | `companion_apps` | `companion_apps` | keep | The state of each app the computer can run. | Stable. |
 | `Accounts` | ResponseData | mxr-platform | accounts handlers | accounts handlers | keep | Runtime account inventory is platform state. | Stable. |
 | `AccountsConfig` | ResponseData | mxr-platform | accounts handlers | accounts handlers | keep | Config-backed account definitions are platform state. | Stable. |
 | `AccountOperation` | ResponseData | mxr-platform | accounts handlers | accounts handlers | keep | Account setup/test/auth result is platform workflow output. | Stable. |

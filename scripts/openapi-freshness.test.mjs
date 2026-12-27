@@ -22,7 +22,8 @@ test('OpenAPI CI checks the committed input before fixtures or lint copies', () 
   const lintScript = readFileSync(join(repo, 'scripts/openapi_schemathesis_lint.py'), 'utf8');
   assert.ok(workflow.includes('python3 scripts/openapi_schemathesis_lint.py .openapi/spec.json'));
   assert.ok(lintScript.includes('schemathesis run --dry-run --validate-schema=true'));
-  assert.ok(workflow.includes('openapi_documented_paths_are_reachable_by_documented_method'));
+  const ci = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8');
+  assert.ok(ci.includes('- run: cargo nextest run --workspace --features semantic-local\n'), 'CI must run the mxr-web route and schema tests');
 });
 
 test('OpenAPI CI watches all workspace schema sources for each event', () => {

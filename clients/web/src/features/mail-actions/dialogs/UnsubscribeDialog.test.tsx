@@ -74,6 +74,7 @@ function preview(overrides: Partial<NonNullable<UnsubscribePurgeResponse["result
       method: { OneClick: { url: "https://digest.example/u" } },
       message_count: 12,
       archived_count: 0,
+      preview_token: "tok-1",
       ...overrides,
     },
   } satisfies UnsubscribePurgeResponse;
@@ -112,12 +113,13 @@ afterEach(() => {
 });
 
 describe("UnsubscribeDialog", () => {
-  test("e archives everything from the sender, with undo", async () => {
+  test("e archives exactly the newsletters that the preview counted, with undo", async () => {
     api.unsubscribeAndClearSender
       .mockResolvedValueOnce(preview())
       .mockResolvedValueOnce(preview({ archived_count: 12, mutation_id: "mut-7" }));
     renderDialog();
     await screen.findByText("Unsubscribe and archive 12 messages");
+    expect(screen.getByText(/Other mail from this address stays/)).toBeVisible();
 
     press("e");
 
@@ -127,6 +129,7 @@ describe("UnsubscribeDialog", () => {
       address: "news@digest.example",
       accountId: "acc-1",
       archiveOnNoMethod: false,
+      previewToken: "tok-1",
     });
     await vi.waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(

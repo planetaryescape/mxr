@@ -565,6 +565,14 @@ async fn async_mutation_job_reports_progress_and_undo_ids_for_large_batch() {
         "large jobs should surface all chunk undo ids; got {:?}",
         job.undo_ids
     );
+    let finished_at = job.finished_at.unwrap() / 1000;
+    for undo_id in &job.undo_ids {
+        let entry = state.store.read_undo_entry(undo_id).await.unwrap().unwrap();
+        assert!(
+            entry.expires_at >= finished_at + 10 * 60,
+            "chunk {undo_id} must outlive the job and its undo"
+        );
+    }
 
     for id in ids.iter().take(5) {
         let envelope = state.store.get_envelope(id).await.unwrap().unwrap();
@@ -2380,7 +2388,11 @@ async fn unsubscribe_keep_or_clear_uses_previewed_method_even_if_selected_issue_
             let preview =
                 sender_unsubscribe_result(sender_unsubscribe(&state, true, archive, None).await);
             assert_eq!(preview.method, method);
-            assert!(preview.message_ids.contains(&selected_id));
+            assert_eq!(
+                preview.message_ids.contains(&selected_id),
+                selected.unsubscribe != UnsubscribeMethod::None,
+                "a personal email from the same address is not an issue"
+            );
             assert!(preview.message_ids.contains(&previewed_issue.id));
             let mut before = Vec::new();
             for id in &preview.message_ids {
@@ -2585,6 +2597,57 @@ fn an_env_default_override_is_not_written_by_an_untouched_toggle() {
             let written =
                 mxr_config::load_config_file_as_written(&config_file).expect("load as written");
             assert_eq!(written.general.default_account.as_deref(), Some("side"));
+        })
+    });
+}
+
+#[test]
+fn adding_or_editing_an_account_keeps_the_current_default_sender() {
+    with_config_file(THREE_ACCOUNTS, None, |config_file| {
+        Box::pin(async move {
+            let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+            for (key, name) in [("new", "New"), ("work", "Work Mail"), ("personal", "Home")] {
+                let result = crate::handler::account_config::upsert_account_config(
+                    &state,
+                    config_account(key, name, false),
+                    true,
+                )
+                .await;
+                assert!(result.ok, "{}", result.summary);
+                let written =
+                    mxr_config::load_config_file_as_written(&config_file).expect("load as written");
+                assert_eq!(written.accounts[key].name, name);
+                assert_eq!(
+                    written.general.default_account.as_deref(),
+                    Some("personal"),
+                    "after saving {key}"
+                );
+            }
+        })
+    });
+}
+
+#[test]
+fn the_first_account_becomes_the_default_sender_and_the_second_does_not() {
+    with_config_file("", None, |config_file| {
+        Box::pin(async move {
+            let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+            for key in ["first", "second"] {
+                let result = crate::handler::account_config::upsert_account_config(
+                    &state,
+                    config_account(key, key, false),
+                    true,
+                )
+                .await;
+                assert!(result.ok, "{}", result.summary);
+                let written =
+                    mxr_config::load_config_file_as_written(&config_file).expect("load as written");
+                assert_eq!(
+                    written.general.default_account.as_deref(),
+                    Some("first"),
+                    "after saving {key}"
+                );
+            }
         })
     });
 }

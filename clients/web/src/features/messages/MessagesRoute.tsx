@@ -31,6 +31,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { doneToast, markModeDone, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
+import { letterIsOpen, useStayListed } from "@/hooks/useStayOpen";
 import { openMovePicker } from "@/features/arrivals/moves";
 import { moveCommands } from "@/features/arrivals/moveSubjects";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
@@ -246,7 +247,17 @@ function MessagesBody({
     () => [...data.your_turn, ...data.pinned, ...data.recent, ...data.quiet],
     [data],
   );
-  const allRowIds = useMemo(() => new Set(allRows.map((row) => row.id)), [allRows]);
+  const listedPeople = useMemo(
+    () =>
+      allRows.map((row) => ({ id: row.id, threadIds: row.topics.map((item) => item.thread_id) })),
+    [allRows],
+  );
+  const scope = useUiPrefs((s) => s.accountScope) ?? "all";
+  const { items: people } = useStayListed(listedPeople, {
+    openId: search.person ?? null,
+    scope,
+  });
+  const peopleIds = useMemo(() => new Set(people.map((row) => row.id)), [people]);
   const selectedId = search.person ?? linked?.id ?? null;
   const selected: MessagesRow | undefined = allRows.find((row) => row.id === selectedId);
   const topic = search.topic ?? (linked ? threadId : undefined) ?? null;
@@ -863,7 +874,7 @@ function MessagesBody({
         ids={rowIds}
         ready={!stale}
         selectedId={search.person ?? null}
-        present={allRowIds}
+        present={peopleIds}
         onAdvance={advanceTo}
         onEmpty={clearSelection}
       />
@@ -1020,6 +1031,7 @@ function SelectionAdvance({
     selectedId,
     isPresent: (id) => present.has(id),
     presenceSource: present,
+    busy: letterIsOpen,
     onAdvance: (id) => onAdvance(id),
     onEmpty,
   });

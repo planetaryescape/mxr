@@ -148,10 +148,11 @@ target dir) so workspace CI never builds tauri.
 
 With `--features web-ui` the bridge serves `clients/web/dist` at `/` with a strict
 CSP (`img-src 'self' data: blob: https:`, `connect-src 'self' ws://127.0.0.1:*
-ws://localhost:* ws://[::1]:*`, no inline script), refuses `*.map` source map
-requests with 404, and falls back to `index.html` for client routes. Without a
-built SPA it serves `core/web/src/spa_placeholder.html` from
-`core/web/spa-empty-dist/`.
+ws://localhost:*`, no inline script), refuses `*.map` source map requests with
+404, and falls back to `index.html` for client routes. CSP host sources cannot
+hold an IPv6 address, so a page served on `[::1]` opens its own event socket
+through `'self'`. Without a built SPA it serves
+`core/web/src/spa_placeholder.html` from `core/web/spa-empty-dist/`.
 
 `core/web/src/legacy.rs` still redirects v0.4 API paths, but only for API
 clients. A browser navigation (`Accept: text/html` or `Sec-Fetch-Mode:
@@ -182,7 +183,7 @@ exact origin, query string included.
 | `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
 | `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` (including `/settings/devices`) | Tools |
 | `/compose/new`, `/compose/<draft>` | Deep links that open the compose host |
-| `/sender/<address>` | Sender profile page |
+| `/sender/<address>` | One person: your mail with them, promises and recent emails |
 | `/records` | The answer box, the ledger of records by month and the record card. Not All Mail, which is `/m/archive` |
 
 `features/mailbox/lenses.ts` turns the shell's sidebar items into typed lenses.
@@ -360,8 +361,24 @@ for motion), implement the command in the view's controller, done.
   is, including messages outside the lens (a starred reply in Sent); the row
   names those in `starred_message_ids`, so its unstar (`MailTarget.unstarIds`)
   reaches them too. Starring stars the listed messages.
-- Batches of 200 or more run as daemon mutation jobs with a progress toast;
-  Undo reverses every chunk. Snooze undoes by waking the messages.
+- Search results and saved searches in conversation view get their
+  `message_ids` from `matched_thread_rows` in the bridge: every message of the
+  matched thread, without trash and spam unless a match is there, and without
+  drafts unless every match is one. The row shows the first message that matched; its
+  count and unread mark describe `message_ids`. When an account's labels are
+  unknown, the row covers the matches alone.
+- `MailboxList` drops ids from the selection when their rows leave an
+  unfiltered list. After a full batch of 1,000 it remembers the last row taken,
+  and the next Select all starts after it. Clearing the selection forgets that
+  row, unless a mail action ran since.
+- Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
+  numbers come from `bulkProgressStore`, so an update never raises a toast
+  again; two batches share the toast. All except Archive, Route and Snooze run
+  as daemon mutation jobs;
+  Undo sends every chunk, for at most 14 minutes (`UNDO_RUN_MS`), and says if
+  a part was not restored. The daemon keeps a job's undo for 15 minutes
+  (`JOB_UNDO_WINDOW_SECS`), so the client's 60 s decides only when an undo may
+  start. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and
   label edits restore the prior label set; a star restores each message's

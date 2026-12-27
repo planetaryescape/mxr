@@ -116,6 +116,7 @@ export interface SemanticStatusSnapshot {
     last_extract_ms?: number | null;
     last_embedding_prep_ms?: number | null;
     last_ingest_ms?: number | null;
+    power_saving?: "slower" | "paused" | null;
   };
 }
 

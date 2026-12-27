@@ -78,7 +78,7 @@ impl Raycast {
     }
 }
 
-fn extension_installed(extensions: &Path) -> bool {
+pub(crate) fn extension_installed(extensions: &Path) -> bool {
     #[derive(serde::Deserialize)]
     struct Manifest {
         name: String,

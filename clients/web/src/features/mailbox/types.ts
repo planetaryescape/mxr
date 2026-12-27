@@ -237,6 +237,7 @@ export interface AccountMutationResult {
 export interface MutationResult {
   requested: number;
   succeeded: number;
+  unchanged?: number;
   skipped: number;
   failed: number;
   accounts?: AccountMutationResult[];

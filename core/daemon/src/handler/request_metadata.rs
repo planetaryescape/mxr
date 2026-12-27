@@ -64,6 +64,8 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::SetDefaultAccount { .. } => "set_default_account",
         Request::TestAccountConfig { .. } => "test_account_config",
         Request::DiscoverAccountSettings { .. } => "discover_account_settings",
+        Request::ListCompanionApps => "list_companion_apps",
+        Request::InstallCompanionApp { .. } => "install_companion_app",
         Request::DisableAccountConfig { .. } => "disable_account_config",
         Request::RemoveAccountConfig { .. } => "remove_account_config",
         Request::RepairAccountConfig { .. } => "repair_account_config",

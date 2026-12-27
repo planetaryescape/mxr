@@ -178,6 +178,7 @@ async fn fetch_threads(
             offset,
             sort,
             label_role: selection.label_role,
+            thread_ids: Vec::new(),
         })
         .await?;
     expect_response(resp, |r| match r {

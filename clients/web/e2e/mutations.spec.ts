@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { ArchiveOperation } from "./helpers/archive";
 import { cursorTo, mailRows, openList } from "./helpers/mail";
@@ -9,6 +9,78 @@ import { bridge, readE2EState } from "./helpers/state";
 import { deliver, rejectMutationFor } from "./helpers/spool";
 
 test.use({ viewport: { width: 1440, height: 900 } });
+
+test("Select all in search archives every message of the conversations it counts", async ({
+  page,
+}) => {
+  const word = `sweep${Date.now()}`;
+  const delivered = ["one", "two"].flatMap((name) => [
+    deliver({
+      from: `${name}@example.test`,
+      subject: `${word} ${name}`,
+      body: "The first message names the search word.",
+      thread: `${word}-${name}`,
+    }),
+    deliver({
+      from: `${name}@example.test`,
+      subject: `Re: ${name}`,
+      body: "The reply does not name it.",
+      thread: `${word}-${name}`,
+    }),
+  ]);
+  try {
+    await bridge(page, "/api/v1/mail/sync", {});
+    const query = `/api/v1/mail/search?q=${word}&scope=threads`;
+    await expect
+      .poll(async () => (await searchRows(page, query)).map((row) => row.message_ids.length), {
+        timeout: 15_000,
+      })
+      .toEqual([2, 2]);
+    const named = (await searchRows(page, query)).flatMap((row) => row.message_ids);
+
+    await openList(page, `/search?q=${word}`);
+    await page.getByRole("button", { name: /Select all results/ }).click();
+    await expect(page.getByText("All 2 selected")).toBeVisible();
+    const late = deliver({
+      from: "late@example.test",
+      subject: `${word} late`,
+      body: "This arrives after the selection.",
+    });
+    delivered.push(late);
+    await bridge(page, "/api/v1/mail/sync", {});
+
+    const submit = page.waitForRequest((request) =>
+      request.url().endsWith("/archive-operations/submit"),
+    );
+    await page.getByRole("button", { name: "Archive", exact: true }).click();
+    // SAFETY: the request is emitted by the Archive client with the generated submit DTO.
+    const sent = (await submit).postDataJSON() as { mutation: { message_ids: string[] } };
+    expect(sent.mutation.message_ids.toSorted()).toEqual(named.toSorted());
+    await expect(page.getByText("Archived 4 messages")).toBeVisible({ timeout: 15_000 });
+
+    const inbox = await bridge<{ mailbox: MailGroups }>(
+      page,
+      "/api/v1/mail/mailbox?lens_kind=inbox&view=messages&limit=200&offset=0",
+    );
+    const left = inbox.mailbox.groups.flatMap((group) => group.rows).map((row) => row.id);
+    expect(left.filter((id) => named.includes(id))).toEqual([]);
+    await page.keyboard.press("u");
+    await expect(page.getByText(/^Undone$/).first()).toBeVisible();
+  } finally {
+    for (const name of delivered) {
+      rmSync(join(readE2EState().runtimeDir, "spool", `${name}.msg`), { force: true });
+    }
+  }
+});
+
+interface MailGroups {
+  groups: { rows: { id: string; message_ids: string[] }[] }[];
+}
+
+async function searchRows(page: Page, query: string) {
+  const { groups } = await bridge<MailGroups>(page, query);
+  return groups.flatMap((group) => group.rows);
+}
 
 test("a provider rejection in a multi-message Archive keeps Undo for the completed item", async ({
   page,
@@ -51,7 +123,7 @@ test("a provider rejection in a multi-message Archive keeps Undo for the complet
     await page.keyboard.press("x");
 
     await page.keyboard.press("e");
-    await expect(page.getByText(/1 confirmed complete; .*not_executed:/).first()).toBeVisible();
+    await expect(page.getByText(/^1 message did not change\./).first()).toBeVisible();
 
     let receipt: ArchiveOperation | undefined;
     await expect

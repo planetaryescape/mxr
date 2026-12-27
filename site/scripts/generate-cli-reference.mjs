@@ -164,6 +164,7 @@ const COMMAND_EXAMPLES = {
     ],
   },
   unsend: { use: 'Cancel a scheduled send while keeping the draft.', examples: ["mxr unsend DRAFT_ID"] },
+  apps: { use: 'See which mxr apps the computer that runs mxr can use, and install the one you choose there.', examples: ["mxr apps", "mxr apps install email-todos"] },
   accounts: { use: 'Add, test, repair, disable, or inspect accounts and aliases.', examples: ["mxr accounts add gmail", "mxr accounts addresses add --account work alias@example.com"] },
   sync: {
     use: 'Trigger a sync and return, or hold until the account goes idle. The trigger acks as soon as the sync has started; `--wait` polls for idle and prints live progress. `--wait-timeout-secs` bounds the wait, not the sync.',

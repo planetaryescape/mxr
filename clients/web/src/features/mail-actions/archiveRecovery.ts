@@ -5,6 +5,7 @@ import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { plural } from "@/lib/format";
 import { ArchiveUnsettledError } from "./archiveUnsettled";
+import type { ReportProgress } from "./bulkProgress";
 
 export type ArchiveOperation = components["schemas"]["ArchiveOperationData"] & {
   binding?: WorkspaceBinding;
@@ -13,6 +14,9 @@ type Identity = components["schemas"]["ArchiveIdentityData"];
 const PREFIX = "mxr.archive.operation.";
 const CALLER = "mxr.archive.caller";
 const ARCHIVE_WAIT_LIMIT_MS = 60_000;
+const ARCHIVE_POLL_MS = 100;
+const LARGE_ARCHIVE = 50;
+const LARGE_ARCHIVE_POLL_MS = 500;
 export const ARCHIVE_JOURNAL_CHANGED = "mxr-archive-journal-changed";
 const STATES = new Set(["pending", "unknown", "provider_succeeded", "completed", "not_executed"]);
 function object(value: unknown): value is Record<string, unknown> {
@@ -74,6 +78,20 @@ export function needsRecovery(operation: ArchiveOperation): boolean {
     operation.running ||
     operation.items.some((item) => item.state !== "completed")
   );
+}
+function forgetSettledArchives(): void {
+  let retained: ArchiveOperation[];
+  try {
+    retained = retainedArchives();
+  } catch {
+    return;
+  }
+  for (const operation of retained) {
+    if (needsRecovery(operation)) continue;
+    localStorage.removeItem(
+      `${journalPrefix(operation.binding?.target)}${operation.identity.operation_id}`,
+    );
+  }
 }
 export function retainArchive(operation: ArchiveOperation): void {
   const key = `${journalPrefix(operation.binding?.target)}${operation.identity.operation_id}`;
@@ -218,10 +236,25 @@ function withinLimit<T>(signal: AbortSignal, work: Promise<T>, expired: () => Er
     work.then(resolve, (error: unknown) => (signal.aborted ? expire() : reject(error)));
   });
 }
-async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
+async function settleWithinLimit(
+  ids: string[],
+  report?: ReportProgress,
+): Promise<ArchiveOperation> {
   const limit = new AbortController();
   const { signal } = limit;
-  const timer = window.setTimeout(() => limit.abort(), ARCHIVE_WAIT_LIMIT_MS);
+  const startLimit = () => window.setTimeout(() => limit.abort(), ARCHIVE_WAIT_LIMIT_MS);
+  let timer = startLimit();
+  let lastStates = "";
+  function restartLimitOnProgress(receipt: ArchiveOperation): void {
+    const states = receipt.items
+      .map((item) => item.state)
+      .filter((state) => state !== "pending")
+      .join();
+    if (states === lastStates || signal.aborted) return;
+    lastStates = states;
+    window.clearTimeout(timer);
+    timer = startLimit();
+  }
   const waited = `${ARCHIVE_WAIT_LIMIT_MS / 1000} seconds`;
   async function waitForOutcome(
     operation: ArchiveOperation,
@@ -230,11 +263,13 @@ async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
   ): Promise<ArchiveOperation> {
     seen(outcome);
     if (!outcome.running) return outcome;
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+    const pause = outcome.items.length > LARGE_ARCHIVE ? LARGE_ARCHIVE_POLL_MS : ARCHIVE_POLL_MS;
+    await new Promise<void>((resolve) => window.setTimeout(resolve, pause));
     signal.throwIfAborted();
     return waitForOutcome(operation, await queryArchive(operation, signal), seen);
   }
   try {
+    forgetSettledArchives();
     const requested = new Set(ids);
     const candidates = overlappingArchives(requested);
     if (candidates.length > 0) {
@@ -260,9 +295,15 @@ async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
         submitArchive(operation, signal).then((accepted) =>
           waitForOutcome(operation, accepted, (seen) => {
             receipt = seen;
+            restartLimitOnProgress(seen);
+            report?.(completedItems(seen), seen.items.length);
           }),
         ),
-        () => new ArchiveUnsettledError(receipt, `after ${waited}`),
+        () =>
+          new ArchiveUnsettledError(
+            receipt,
+            lastStates ? `after ${waited} with no progress` : `after ${waited}`,
+          ),
       );
     } catch (error) {
       if (error instanceof DaemonUnavailableError) {
@@ -274,20 +315,40 @@ async function settleWithinLimit(ids: string[]): Promise<ArchiveOperation> {
     window.clearTimeout(timer);
   }
 }
-export async function archiveMessagesRecoverably(ids: string[]): Promise<MutationResponse> {
-  const outcome = await settleWithinLimit(ids);
-  const succeeded = outcome.items.filter((item) => item.state === "completed").length;
+function describeIncomplete(items: ArchiveOperation["items"]): string {
+  const stopped = items.filter((item) => item.state === "not_executed").length;
+  const unsure = items.length - stopped;
+  const reason = items.find((item) => item.reason)?.reason;
+  return [
+    stopped > 0 ? `${plural(stopped, "message")} did not change` : null,
+    unsure > 0
+      ? `${plural(unsure, "message")} may have changed: open Archive recovery to check`
+      : null,
+    reason?.replace(/\.$/, "") ?? null,
+  ]
+    .filter((part) => part !== null)
+    .map((part) => `${part}.`)
+    .join(" ");
+}
+function completedItems(operation: ArchiveOperation): number {
+  return operation.items.filter((item) => item.state === "completed").length;
+}
+export async function archiveMessagesRecoverably(
+  ids: string[],
+  report?: ReportProgress,
+): Promise<MutationResponse> {
+  const outcome = await settleWithinLimit(ids, report);
+  const succeeded = completedItems(outcome);
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
-  const error =
-    incomplete.length > 0
-      ? `Archive operation ${outcome.identity.operation_id}: ${succeeded} confirmed complete; ${incomplete.map((item) => `${item.message_id} ${item.state}: ${item.reason ?? "Query again"}`).join("; ")}. Unknown effects may have applied. Open Archive recovery; do not create another operation.`
-      : undefined;
+  const error = incomplete.length > 0 ? describeIncomplete(incomplete) : undefined;
   return {
     ok: incomplete.length === 0,
     error,
     result: {
       requested: outcome.items.length,
       succeeded,
+      unchanged: outcome.items.filter((item) => item.state === "completed" && !item.was_inbox)
+        .length,
       skipped: 0,
       failed: incomplete.length,
       accounts: [...new Set(outcome.items.map((item) => item.account_id))].map((accountId) => {

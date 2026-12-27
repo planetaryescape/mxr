@@ -11,6 +11,8 @@
 mod raycast;
 mod sync_wait;
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use raycast::extension_installed as raycast_extension_installed;
 #[cfg(target_os = "macos")]
 pub use raycast::raycast_loop;
 

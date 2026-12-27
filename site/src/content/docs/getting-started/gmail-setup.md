@@ -7,12 +7,12 @@ mxr connects to Gmail through the Gmail API using OAuth.
 
 There are two ways to sign in:
 
-- **Sign in with Google.** Official release builds include mxr's own Google keys. This is the quickest way. Google shows a warning because it has not verified mxr yet.
-- **Use your own Google keys.** This takes a few minutes. It avoids the warning, and the quota and app access stay in your own Google project. Use it if Google blocks the first option.
+- **Use mxr's Google app.** Official release builds include mxr's own Google keys. This is the quickest way. Google shows a warning because it has not verified mxr yet.
+- **Use your own Google app.** You paste your own client ID and secret. The quota and app access stay in your own Google project. If you have no keys yet, it takes a few minutes to create them.
 
-## Sign in with Google
+## Sign in with mxr's Google app
 
-1. In the web or desktop app, open **Set up your email**, enter your address and select **Sign in with Google**.
+1. In the web or desktop app, open **Set up your email** and enter your address. Keep **Use mxr's Google app** selected and select **Sign in with Google**.
 2. When Google says it hasn't verified this app, select **Advanced**, then **Go to mxr (unsafe)**.
 3. Allow access to your mail and select **Continue**. mxr saves the account and starts the first sync.
 
@@ -31,7 +31,7 @@ Google's **personal** app mode makes a project and keys in one step. These apps 
 If you skip step 4, sign-in works but mxr shows a sync error when it tries to fetch your mail.
 :::
 
-In the app, open **Google blocks the sign-in? Use your own Google keys**, paste both keys and select **Sign in with these keys**.
+In the app, select **Use your own Google app**, paste both keys and select **Sign in with Google**.
 
 ### Share one set of keys between several accounts
 

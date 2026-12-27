@@ -137,7 +137,7 @@ export async function markModeDone(
   }
   useModeDone.getState().hide(mode, unique);
   if (options.via && foldsFor(options.via)) useModeDone.getState().fold(mode, unique);
-  const claim = claimUndo();
+  const claim = claimUndo({ about: options.sender ? undefined : { threadIds: unique } });
   try {
     const result = await doneModeRequest(
       mode,

@@ -8,6 +8,13 @@ pub fn resolve_mxr_bin() -> str needs { std.sys.Env, std.sys.Fs } {
         .MacOs => {
             if (std.sys.Fs.exists("/opt/homebrew/bin/mxr") ?? false) { return "/opt/homebrew/bin/mxr" }
             if (std.sys.Fs.exists("/usr/local/bin/mxr") ?? false) { return "/usr/local/bin/mxr" }
+            if std.sys.Env.var("HOME") is .Some(home) && !home.trim().is_empty() {
+                let home_app = std.path.join(home.trim(), "Applications/mxr.app/Contents/MacOS/mxr-engine")
+                if (std.sys.Fs.exists(home_app) ?? false) { return move home_app }
+            }
+            if (std.sys.Fs.exists("/Applications/mxr.app/Contents/MacOS/mxr-engine") ?? false) {
+                return "/Applications/mxr.app/Contents/MacOS/mxr-engine"
+            }
             "mxr"
         }
         .Linux => {
@@ -304,7 +311,7 @@ priv fn safe_preview_filename(raw: str, index: u64) -> str {
 priv fn target_is_remote(target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>) -> bool {
     match target_res {
         .Ok(t) => match t.addr {
-            .PairedRemote { .. } | .WsLoopback { .. } => true
+            .PairedRemote { .. } | .WsLoopback { .. } | .Cmd { .. } => true
             _ => false
         }
         .Err(_) => false
@@ -339,8 +346,8 @@ priv fn diagnose_sdk_error(
         .IncompatibleProtocol { .. } => todos_shared.ErrorDetail {
             eyebrow: "VERSION MISMATCH"
             cause: "The running mxr daemon speaks an incompatible protocol version."
-            next_step: "Restart or update the mxr daemon, then press R."
-            fix_command: "mxr daemon restart"
+            next_step: if is_remote { "Update or restart mxr on its own computer, then press R." } else { "Restart or update the mxr daemon, then press R." }
+            fix_command: if is_remote { "mxr status" } else { "mxr restart" }
             technical: move tech
         }
         .WorkspaceConflict { .. } | .SelectionChanged { .. } => todos_shared.ErrorDetail {
@@ -378,7 +385,7 @@ priv fn diagnose_sdk_error(
                     eyebrow: "MXR DAEMON STOPPED"
                     cause: "No local mxr daemon is listening at ${target}."
                     next_step: "Start the local mxr daemon, then press R to retry."
-                    fix_command: "mxr daemon start"
+                    fix_command: "mxr restart"
                     technical: move tech
                 }
             }
@@ -401,10 +408,8 @@ priv fn diagnose_sdk_error(
 priv fn run_fix_command(bin: str, move command: str) -> todos_shared.HostEvent needs { std.sys.Process } {
     let args: Vec<str> = if command == "mxr status" {
         ["status"]
-    } else if command == "mxr daemon start" {
-        ["daemon", "start"]
-    } else if command == "mxr daemon restart" {
-        ["daemon", "restart"]
+    } else if command == "mxr restart" {
+        ["restart"]
     } else if command == "mxr doctor" {
         ["doctor"]
     } else if command == "mxr todos --format json" {
@@ -421,14 +426,15 @@ priv fn run_fix_command(bin: str, move command: str) -> todos_shared.HostEvent n
     }
     let cmd = std.sys.command(bin)
     cmd.args = move args
-    cmd.timeout_ns = 15_000_000_000u64
+    let limit_secs = if command == "mxr restart" { 330u64 } else { 15u64 }
+    cmd.timeout_ns = limit_secs * 1_000_000_000u64
     let out = try { std.sys.run_bytes(cmd, 65_536u64)? } catch {
         std.sys.IoError { kind, path } => {
             let target = if path.is_empty() { bin } else { path }
             let msg = match kind {
                 .NotFound => "Could not find mxr at ${target}."
                 .Denied => "Permission denied running ${target}."
-                .TimedOut => "Command timed out after 15 seconds."
+                .TimedOut => "Command timed out after ${limit_secs} seconds."
                 _ => "Could not start ${target}."
             }
             return .FixCommandDone {

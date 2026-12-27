@@ -340,13 +340,11 @@ export function useComposeAutosave({
           binding: snapshot.binding,
           draftIntent: response.session.draftIntent ?? latest.draftIntent,
         };
-        const savedDraft = draftFromSession(savedSession, snapshot.accountId);
-        const next = savedDraft;
-        if (
-          response.session.bodyMarkdown === snapshot.body &&
-          latest.bodyMarkdown === snapshot.body
-        )
-          next.modelSpans = latest.modelSpans;
+        const next = {
+          ...draftFromSession(savedSession, snapshot.accountId),
+          bodyMarkdown: latest.bodyMarkdown,
+          modelSpans: latest.modelSpans,
+        };
         next.recoverySourcePath = recoverySource;
         next.preservedRecoveryPath = latest.preservedRecoveryPath;
         setDraft(next);

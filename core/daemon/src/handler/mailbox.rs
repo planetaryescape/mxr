@@ -1,6 +1,6 @@
 use super::{
     find_label_by_name, materialize_attachment_file, open_local_file,
-    populate_envelope_label_provider_ids, HandlerResult,
+    populate_envelope_label_provider_ids, HandlerError, HandlerResult,
 };
 use crate::state::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -15,11 +15,11 @@ use mxr_html_worker::Job;
 use mxr_protocol::{
     AttachmentChunk, AttachmentTransferMetadata, BodyFailure, CalendarInviteActionData,
     CalendarInviteData, CalendarInviteResponsePreview, CalendarInviteResponseResult, ResponseData,
-    SystemMailboxCount, MAX_ATTACHMENT_CHUNK_BYTES,
+    SystemMailboxCount, MAX_ATTACHMENT_CHUNK_BYTES, THREADS_BY_ID_MAX,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 const MAX_REMOTE_ASSET_BYTES: u64 = 25 * 1024 * 1024;
@@ -1729,6 +1729,32 @@ pub(super) async fn list_threads(
                 .await?
         };
     Ok(ResponseData::Threads { threads })
+}
+
+pub(super) async fn list_named_threads(
+    state: &AppState,
+    account_id: Option<&AccountId>,
+    thread_ids: &[ThreadId],
+) -> HandlerResult {
+    if thread_ids.len() > THREADS_BY_ID_MAX {
+        return Err(HandlerError::InvalidRequest(format!(
+            "at most {THREADS_BY_ID_MAX} threads at once"
+        )));
+    }
+    let accounts = enabled_accounts_in_scope(state, account_id).await?;
+    let mut found = state
+        .store
+        .hydrate_threads_in_accounts(thread_ids, &accounts)
+        .await?
+        .into_iter()
+        .map(|thread| (thread.id.clone(), thread))
+        .collect::<HashMap<_, _>>();
+    Ok(ResponseData::Threads {
+        threads: thread_ids
+            .iter()
+            .filter_map(|id| found.remove(id))
+            .collect(),
+    })
 }
 
 pub(super) async fn list_labels(

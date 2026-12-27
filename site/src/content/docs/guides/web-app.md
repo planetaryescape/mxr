@@ -350,13 +350,14 @@ See [Records](/guides/records/).
 The mailbox Archive action removes messages from the provider Inbox. It is
 separate from filing a record in Records or using **Done** on the desk. Press
 `e`, or use the Archive button, swipe or hover action, and the conversation
-leaves the list at once. There is no confirmation dialog: the toast offers
-**Undo**, and a second Archive of a message that is still being archived does
+leaves the list at once. An Archive of up to 20 messages does not ask first: the
+toast offers **Undo**, and a second Archive of a message that is still being archived does
 nothing. Behind the scenes the web app still reviews the selection with the
 daemon, keeps a record of it in the browser, submits exactly what was reviewed
 and polls the outcome.
 
-The web app waits up to 60 seconds. Then it stops waiting, so your next mail
+The web app waits while the Archive makes progress. After 60 seconds with no
+progress it stops waiting, so your next mail
 action can run. If it had not sent the submission, the error says that mxr did
 not submit the Archive. If it had sent it, the **Archive not confirmed** warning
 names the operation. The daemon may still be archiving, and some or all of the
@@ -394,16 +395,36 @@ each.
   later take a time in words ("fri 3", "in 2d") and show the exact time
   before you commit; see [time phrases](/reference/time-phrases/). Changes
   show at once. Undo reverses the last archive, trash, spam, read change,
-  star, snooze, move or label change for about a minute. For changes the
-  daemon can undo, its 60-second window starts when it applies the change.
-  The browser starts its own 60-second window when it offers Undo. If the
-  reply arrives late, the daemon's window can end while the browser still
-  offers Undo. Unstarring a conversation clears every star in it, including a
+  star, snooze, move or label change for about a minute after the change
+  ends. If part of a large change can't be restored at once, **Retry** tries
+  that part again. Unstarring a conversation clears every star in it, including a
   starred reply in Sent.
-- **Select.** Select rows one at a time, a range, everything, or all read,
-  unread or starred mail. Trashing or marking several conversations as spam,
-  or changing more than 20 messages, asks first and lists what will change.
-  Very large batches run in the background with a progress toast.
+- **Select.** **Select all** sits above every list. It selects the whole list,
+  not only the rows on screen, up to 1,000 conversations at a time. In search
+  the button says **Select all results**. While you filter a list it says
+  **Select all shown**, because it takes only the rows that the filter shows.
+  Then choose **Archive**, **Mark as read**, **Read and archive** or **Trash**,
+  or open **⋯** for the other actions. You can also select rows one at a time,
+  a range, or all read, unread or starred mail. Trashing or marking several
+  conversations as spam, or changing more than 20 messages, asks first. The
+  question says how many conversations and messages will change, and only those
+  change, even if new mail arrives while it is open.
+- **Act on search results.** A result stands for its whole conversation, also
+  when only one message matches, and that includes your own replies. An action
+  covers messages in Trash or Spam only when the search found one there, and a
+  draft only when nothing but drafts matched. The number beside a result is the
+  number of messages an action covers. With more than 1,000 results, act on the
+  first 1,000, then choose **Select the next 1,000**.
+- **Follow a large change.** A change to 200 or more messages shows one toast
+  with a progress bar and a count. The same toast then offers **Undo**. If two
+  large changes run at once, one toast shows a bar for each. You can close the
+  toast; the change continues. If part of the change fails, the toast says how
+  many messages changed and how many did not, and **Undo** reverses the ones
+  that changed. Start **Undo** within a minute. It then has 14 minutes to
+  reverse the change. If a part was not reversed, the toast says so.
+- **Search for text you select.** Select words in an email or on a page, then
+  choose **Search** beside them or press `/`. The search box opens with those
+  words. Two or more words search as an exact phrase.
 - **Filter.** Filter the loaded list by sender, subject or snippet;
   `⌘Enter` in the filter searches all mail instead.
 
@@ -738,11 +759,11 @@ decision, however old.
 
 ## Sender standalone route
 
-`/sender/<email>` is a deep-linkable sender page. It uses the first account
-from `/platform/accounts`, shows the relationship profile
-(`/mail/relationship`) and the sender profile (`/mail/sender`), and has a
-**Recipient briefing** button. The right-rail sender panel still opens inside
-a thread.
+`/sender/<email>` opens one person's page. It shows how many emails you have
+swapped, how many conversations wait for your answer, how fast you usually
+reply, open promises, and recent emails. It uses your first account. With a
+language model set up, **Recipient briefing** adds a short written summary. While
+you read an email, **Sender** opens the same facts beside it.
 
 ## Deliveries page
 

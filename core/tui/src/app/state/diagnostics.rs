@@ -44,6 +44,7 @@ pub struct DiagnosticsPageState {
     pub total_messages: Option<u32>,
     pub sync_statuses: Vec<mxr_sdk::types::AccountSyncStatus>,
     pub status_degraded: bool,
+    pub indexing_power_saving: Option<mxr_sdk::types::IndexingPowerSaving>,
     pub recovery: Option<mxr_core::RecoveryStatusData>,
     pub recovery_preview: Option<RecoveryPreview>,
     pub selected_recovery_draft: usize,

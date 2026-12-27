@@ -98,6 +98,7 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::ListRules
         | Request::ListAccounts
         | Request::ListAccountsConfig
+        | Request::ListCompanionApps
         | Request::GetAuthSession { .. }
         | Request::GetRule { .. }
         | Request::GetRuleForm { .. }
@@ -347,6 +348,7 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::SetDefaultAccount { .. }
         | Request::TestAccountConfig { .. }
         | Request::DiscoverAccountSettings { .. }
+        | Request::InstallCompanionApp { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::RuleTreatment {

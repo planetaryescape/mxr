@@ -75,22 +75,28 @@ pub(crate) async fn run_saved_search(
     name: &str,
     account_id: Option<&AccountId>,
     limit: u32,
-) -> Result<(Vec<Envelope>, Option<SearchDegraded>), BridgeError> {
+    offset: u32,
+) -> Result<(Vec<Envelope>, Option<SearchDegraded>, bool), BridgeError> {
     match ipc_request(
         socket_path,
         Request::RunSavedSearch {
             name: name.to_string(),
             limit,
+            offset,
             account_id: account_id.cloned(),
         },
     )
     .await?
     {
         ResponseData::SearchResults {
-            results, degraded, ..
+            results,
+            degraded,
+            has_more,
+            ..
         } => Ok((
             search_result_envelopes(socket_path, &results).await?,
             degraded,
+            has_more,
         )),
         _ => Err(BridgeError::UnexpectedResponse),
     }
@@ -198,7 +204,7 @@ pub(crate) fn mailbox_message_rows(
 }
 
 /// Envelope-page fallback for lenses without a daemon thread listing
-/// (saved searches, subscriptions). Counts, `message_ids` and participants
+/// (categories, subscriptions). Counts, `message_ids` and participants
 /// are page-local here.
 pub(crate) fn mailbox_thread_rows(
     envelopes: Vec<Envelope>,
@@ -444,16 +450,6 @@ pub(crate) fn reorder_bodies(bodies: Vec<MessageBody>, order: &[MessageId]) -> V
     }
 
     order.iter().filter_map(|id| by_id.remove(id)).collect()
-}
-
-pub(crate) fn dedupe_search_results_by_thread(
-    results: Vec<SearchResultItem>,
-) -> Vec<SearchResultItem> {
-    let mut seen = HashSet::new();
-    results
-        .into_iter()
-        .filter(|result| seen.insert(result.thread_id.clone()))
-        .collect()
 }
 
 /// URL slug for a label or saved search. Letters and digits in any script

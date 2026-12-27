@@ -66,7 +66,12 @@ export function UnsubscribeDialog({
     const opened = openPreviewedPage(result);
     onClose();
     onDone?.();
-    unsubscribeAndClearSender({ address, accountId: target.accountId, archiveOnNoMethod: noMethod })
+    unsubscribeAndClearSender({
+      address,
+      accountId: target.accountId,
+      archiveOnNoMethod: noMethod,
+      previewToken: result?.preview_token ?? undefined,
+    })
       .then((response) => {
         const outcome = response.result;
         if (!response.ok || !outcome) {
@@ -154,7 +159,7 @@ export function UnsubscribeDialog({
                   ? `Preview failed: ${preview.error.message}`
                   : noMethod
                     ? "No unsubscribe link found; this only archives"
-                    : "Everything from this sender leaves the inbox; undo for a minute"}
+                    : "Its newsletters leave the inbox. Other mail from this address stays."}
               </span>
             </span>
             <KeyChip>{optionLetter("unsubscribe.and-archive")}</KeyChip>

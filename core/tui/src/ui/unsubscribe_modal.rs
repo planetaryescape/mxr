@@ -49,7 +49,7 @@ pub fn draw(
         Line::from(vec![
             Span::styled("[e] ", Style::default().fg(theme.accent).bold()),
             Span::raw(format!(
-                "unsubscribe + archive all from this sender ({archive_count} messages)"
+                "unsubscribe + archive its newsletters ({archive_count} loaded)"
             )),
         ]),
         Line::from(vec![

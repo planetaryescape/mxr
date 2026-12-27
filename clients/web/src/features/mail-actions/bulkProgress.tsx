@@ -1,0 +1,98 @@
+import { toast } from "sonner";
+
+import { plural } from "@/lib/format";
+import { useBulkProgress, type BulkBatch } from "@/state/bulkProgressStore";
+
+export type ReportProgress = (completed: number, total: number) => void;
+
+export interface BulkProgress {
+  report: ReportProgress;
+  finish: () => string | null;
+}
+
+let sequence = 0;
+
+export function startBulkProgress(title: string, total: number): BulkProgress {
+  const id = (sequence += 1);
+  const { toastId, batches } = useBulkProgress.getState();
+  const shown = toastId ?? `bulk-${id}`;
+  const running = [...batches, { id, title, completed: 0, total }];
+  useBulkProgress.setState({ toastId: shown, batches: running });
+  show(shown, running);
+  let finished = false;
+  return {
+    report: (completed, latestTotal) => {
+      if (finished) return;
+      useBulkProgress.setState((state) => ({
+        batches: state.batches.map((batch) =>
+          batch.id === id
+            ? {
+                ...batch,
+                total: latestTotal,
+                completed: Math.max(batch.completed, Math.min(completed, latestTotal)),
+              }
+            : batch,
+        ),
+      }));
+    },
+    finish: () => {
+      if (finished) return null;
+      finished = true;
+      const left = useBulkProgress.getState().batches.filter((batch) => batch.id !== id);
+      useBulkProgress.setState({ toastId: left.length > 0 ? shown : null, batches: left });
+      const open = toast.getToasts();
+      if (!open.some((item) => item.id === shown)) return null;
+      if (left.length > 0) {
+        show(shown, left);
+        return null;
+      }
+      if (open.length === 1) return shown;
+      toast.dismiss(shown);
+      return null;
+    },
+  };
+}
+
+function show(id: string, batches: readonly BulkBatch[]): void {
+  toast.loading(
+    batches.length === 1 ? batches[0]!.title : `Making ${plural(batches.length, "change")}`,
+    { id, description: <BulkMeters />, action: undefined },
+  );
+}
+
+export function BulkMeters() {
+  const batches = useBulkProgress((state) => state.batches);
+  return (
+    <span className="mt-1.5 block space-y-2">
+      {batches.map((batch) => (
+        <BulkMeter key={batch.id} batch={batch} named={batches.length > 1} />
+      ))}
+    </span>
+  );
+}
+
+function BulkMeter({ batch, named }: { batch: BulkBatch; named: boolean }) {
+  const { title, completed, total } = batch;
+  const share = total > 0 ? completed / total : 0;
+  return (
+    <span className="block">
+      {named ? <span className="block">{title}</span> : null}
+      <span
+        role="progressbar"
+        aria-label={title}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={completed}
+        className="block h-1 w-full overflow-hidden rounded-sm bg-rule-soft"
+      >
+        <span
+          className="block h-full w-full origin-left bg-signal transition-transform duration-slow motion-reduce:transition-none"
+          style={{ transform: `scaleX(${share})` }}
+        />
+      </span>
+      <span aria-hidden className="mt-1 block tabular-nums">
+        {completed.toLocaleString()} of {total.toLocaleString()}
+      </span>
+    </span>
+  );
+}

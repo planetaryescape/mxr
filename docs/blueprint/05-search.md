@@ -347,9 +347,11 @@ wrong vector from a current one.
 A reindex reports progress as it runs: `mxr semantic status --format json`
 returns `status`, `progress_completed` and `progress_total` for the active
 profile, updated every page, plus `runtime.queue_depth` for the background
-ingest backlog. Only one index pass runs at a time; a profile switch or backfill
-requested while one is running is refused rather than allowed to overwrite its
-progress.
+ingest backlog. `runtime.power_saving` is `slower` or `paused` while a laptop's
+battery holds the waiting work back (D276). In `mxr status`, the same field also
+covers sorting older mail again. Only one index pass runs at a time; a profile
+switch or backfill requested while one is running is refused rather than allowed
+to overwrite its progress.
 
 ## Profiles and local models
 

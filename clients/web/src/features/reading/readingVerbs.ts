@@ -169,7 +169,7 @@ async function changeHighlight(
 ): Promise<boolean> {
   const refresh = () =>
     getActiveQueryClient()?.invalidateQueries({ queryKey: [...READING_KEY, "item", itemKey] });
-  const claim = claimUndo();
+  const claim = claimUndo({ about: null });
   try {
     const result = await change();
     const mutationId = result.mutation_id ?? null;

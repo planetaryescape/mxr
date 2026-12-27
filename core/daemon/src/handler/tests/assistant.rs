@@ -380,3 +380,51 @@ async fn a_trusted_conversation_stars_without_asking() {
         }
     )));
 }
+
+#[tokio::test]
+async fn an_unknown_conversation_is_not_found() {
+    let fx = Fixture::new().await;
+    let conversation_id = || "asst_missing".to_string();
+    for request in [
+        Request::GetAssistantConversation {
+            conversation_id: conversation_id(),
+        },
+        Request::GetAssistantStepRows {
+            conversation_id: conversation_id(),
+            call_id: "call".into(),
+            seq: 0,
+        },
+        Request::AssistantCancel {
+            conversation_id: conversation_id(),
+        },
+        Request::SetAssistantAutoApprove {
+            conversation_id: conversation_id(),
+            enabled: true,
+        },
+        Request::AssistantDecide {
+            conversation_id: conversation_id(),
+            decisions: vec![AssistantDecisionData {
+                call_id: "call".into(),
+                decision: AssistantDecisionKindData::Approve,
+            }],
+        },
+        Request::DeleteAssistantConversation {
+            conversation_id: conversation_id(),
+            dry_run: true,
+        },
+    ] {
+        let label = format!("{request:?}");
+        let message = IpcMessage {
+            expected_workspace: None,
+            id: 1,
+            source: ::mxr_protocol::ClientKind::default(),
+            payload: IpcPayload::Request(request),
+        };
+        let IpcPayload::Response(Response::Error { kind, .. }) =
+            handle_request(&fx.state, &message).await.payload
+        else {
+            panic!("{label} must be refused");
+        };
+        assert_eq!(kind, ::mxr_protocol::IpcErrorKind::NotFound, "{label}");
+    }
+}

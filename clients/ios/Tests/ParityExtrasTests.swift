@@ -125,7 +125,7 @@ struct DiagnosticsExtrasTests {
            "installed_at":null,"activated_at":null,"last_indexed_at":null,"progress_completed":1200,"progress_total":5000,"last_error":null},
           {"id":"p2","profile":"bge-m3","backend":"fastembed","model_revision":"r1","dimensions":1024,"status":"error",
            "progress_completed":0,"progress_total":5000,"last_error":"Download failed"}
-        ],"runtime":{"queue_depth":4,"in_flight":1}}}
+        ],"runtime":{"queue_depth":4,"in_flight":1,"power_saving":"paused"}}}
         """).snapshot
         #expect(status.enabled)
         #expect(status.activeTitle == "English, small")
@@ -134,6 +134,7 @@ struct DiagnosticsExtrasTests {
         #expect(status.record(for: .multilingualSmall) == nil)
         #expect(status.queue_depth == 4)
         #expect(status.in_flight == 1)
+        #expect(status.powerSavingLine == "Paused until the computer is plugged in, because its battery is low.")
 
         let snapshot = try decode(MxrSemanticSnapshotEnvelope.self, """
         {"kind":"SemanticStatus","snapshot":{"enabled":false,"active_profile":"bge-m3","profiles":[]}}
@@ -141,6 +142,7 @@ struct DiagnosticsExtrasTests {
         #expect(!snapshot.enabled)
         #expect(snapshot.activeTitle == "Many languages, large")
         #expect(snapshot.queue_depth == 0)
+        #expect(snapshot.powerSavingLine == nil)
     }
 
     @Test func semanticJobsDescribeTheirScopeBeforeTheyRun() {

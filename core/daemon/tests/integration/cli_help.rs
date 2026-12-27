@@ -306,6 +306,8 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_burn", &["burn", "--help"]),
         ("cli_help_bug_report", &["bug-report", "--help"]),
         ("cli_help_accounts", &["accounts", "--help"]),
+        ("cli_help_apps", &["apps", "--help"]),
+        ("cli_help_apps_install", &["apps", "install", "--help"]),
         (
             "cli_help_accounts_identity",
             &["accounts", "identity", "--help"],

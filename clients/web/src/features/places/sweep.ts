@@ -1,9 +1,16 @@
 import { toast } from "sonner";
 
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
+import { startBulkProgress } from "@/features/mail-actions/bulkProgress";
 import { awaitJob } from "@/features/mail-actions/mailMutationJobs";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
-import { claimUndo, offerUndo, undoAll, undoDeadline } from "@/features/mail-actions/mailUndo";
+import {
+  adoptToast,
+  claimUndo,
+  offerUndo,
+  undoAll,
+  undoDeadline,
+} from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
 import { plural } from "@/lib/format";
@@ -29,10 +36,13 @@ export async function runSweep(
       toast.info(`Nothing left to sweep from ${senderLabel}`);
       return true;
     }
-    const response = await awaitJob(swept.job.job_id, {
-      start: `Archiving ${plural(swept.preview.count, "message")} from ${senderLabel}…`,
-      progress: (completed, total) =>
-        `Archiving ${completed.toLocaleString()} of ${plural(total, "message")}`,
+    const progress = startBulkProgress(
+      `Archiving ${plural(swept.preview.count, "message")} from ${senderLabel}`,
+      swept.preview.count,
+    );
+    const response = await awaitJob(swept.job.job_id, progress.report).finally(() => {
+      const toastId = progress.finish();
+      if (toastId) adoptToast(claim, toastId);
     });
     const archived = response.result?.succeeded ?? 0;
     const undoIds = response.result?.undo_ids ?? [];

@@ -229,7 +229,7 @@ export async function setSourcePin(line: UpdateLine, pinned: boolean): Promise<v
   const messageId = line.latest_message_id;
   if (!messageId) return;
   if (refuseWhileDaemonDown(pinned ? "pin it" : "unpin it")) return;
-  const claim = claimUndo();
+  const claim = claimUndo({ about: null });
   try {
     const result = await pinMessages([messageId], pinned);
     await refreshUpdates();

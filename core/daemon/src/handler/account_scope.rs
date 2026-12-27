@@ -99,6 +99,13 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::GetAssistantConversation { .. }
         | Request::GetAssistantStepRows { .. }
         | Request::DeleteAssistantConversation { .. } => AllAccounts,
+        Request::ListThreads { account_id, thread_ids, .. } if !thread_ids.is_empty() => Targets(
+            thread_ids
+                .iter()
+                .map(T::Thread)
+                .chain(account_id.as_ref().map(T::Account))
+                .collect(),
+        ),
         Request::ListEnvelopes {
             account_id,
             label_id,
@@ -501,6 +508,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         Request::ListAccounts
         | Request::ListAccountsConfig
         | Request::DiscoverAccountSettings { .. }
+        | Request::ListCompanionApps
+        | Request::InstallCompanionApp { .. }
         | Request::DraftEvalQuick
         | Request::CreateCategory { .. }
         | Request::PreviewCategoryName { .. }

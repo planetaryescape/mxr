@@ -28,7 +28,7 @@ const CSP: &str = "default-src 'self'; \
     style-src 'self' 'unsafe-inline'; \
     img-src 'self' data: blob: https:; \
     font-src 'self' data:; \
-    connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; \
+    connect-src 'self' ws://127.0.0.1:* ws://localhost:*; \
     frame-ancestors 'none'; \
     base-uri 'none'; \
     form-action 'self'";
@@ -168,5 +168,16 @@ mod tests {
         assert!(CSP.contains("img-src 'self' data: blob: https:;"));
         assert!(!CSP.contains("wss:;"));
         assert!(!CSP.contains("ws:;"));
+    }
+
+    #[test]
+    fn csp_connect_sources_leave_out_ipv6_literals_which_browsers_reject() {
+        let connect = CSP
+            .split(';')
+            .find_map(|directive| directive.trim().strip_prefix("connect-src "))
+            .unwrap();
+        let sources: Vec<_> = connect.split_whitespace().collect();
+        assert!(sources.contains(&"'self'"));
+        assert!(!sources.iter().any(|source| source.contains('[')));
     }
 }

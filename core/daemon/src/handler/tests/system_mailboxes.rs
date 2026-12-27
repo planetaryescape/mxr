@@ -120,6 +120,7 @@ fn list_threads(
         offset: 0,
         sort: None,
         label_role: label_role.map(str::to_string),
+        thread_ids: Vec::new(),
     }
 }
 
@@ -244,4 +245,51 @@ async fn a_disabled_accounts_message_in_a_shared_thread_never_reaches_a_merged_r
     assert_eq!(thread.account_id, a.second);
     assert_eq!(thread.message_count, 1);
     assert_eq!(thread.message_ids, vec![visible.id.clone()]);
+}
+
+#[tokio::test]
+async fn named_threads_come_back_in_order_with_every_message_and_without_unknown_ids() {
+    let a = accounts().await;
+    let inbox = a.first_inbox.clone();
+    let older = mail(&a.fx, &a.first, &inbox, 90, "older").await;
+    let newer = mail(&a.fx, &a.second, &a.second_inbox, 5, "newer").await;
+    let thread_of = |id: &mxr_core::id::MessageId| {
+        let (store, id) = (a.fx.state.store.clone(), id.clone());
+        async move { store.get_envelope(&id).await.unwrap().unwrap().thread_id }
+    };
+    let (first, second) = (thread_of(&older).await, thread_of(&newer).await);
+
+    let hidden = crate::test_fixtures::TestEnvelopeBuilder::new()
+        .account_id(a.disabled.clone())
+        .thread_id(first.clone())
+        .provider_id("named-hidden")
+        .build();
+    a.fx.state
+        .store
+        .upsert_envelope_with_direction(&hidden, MessageDirection::Inbound)
+        .await
+        .unwrap();
+
+    let named = |thread_ids: Vec<ThreadId>| Request::ListThreads {
+        account_id: None,
+        label_id: None,
+        limit: 1,
+        offset: 7,
+        sort: None,
+        label_role: None,
+        thread_ids,
+    };
+    let ResponseData::Threads { threads } = request(
+        &a.fx,
+        named(vec![first.clone(), ThreadId::new(), second.clone()]),
+    )
+    .await
+    else {
+        panic!("expected threads")
+    };
+    let got: Vec<_> = threads
+        .into_iter()
+        .map(|thread| (thread.id, thread.message_ids))
+        .collect();
+    assert_eq!(got, vec![(first, vec![older]), (second, vec![newer])]);
 }

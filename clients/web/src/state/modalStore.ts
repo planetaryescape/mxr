@@ -4,6 +4,7 @@ export interface ModalState {
   commandPaletteOpen: boolean;
   commandPaletteMode: "all" | "lens";
   searchPaletteOpen: boolean;
+  searchPaletteText: string | null;
   composeLauncherOpen: boolean;
   rightRail: { kind: string; payload?: unknown } | null;
   helpOpen: boolean;
@@ -12,6 +13,7 @@ export interface ModalState {
   setCommandPaletteOpen: (open: boolean) => void;
   openCommandPaletteAt: (mode: "all" | "lens") => void;
   setSearchPaletteOpen: (open: boolean) => void;
+  openSearchPalette: (text: string) => void;
   setComposeLauncherOpen: (open: boolean) => void;
   openRightRail: (kind: string, payload?: unknown) => void;
   closeRightRail: () => void;
@@ -22,6 +24,7 @@ export const useModals = create<ModalState>((set) => ({
   commandPaletteOpen: false,
   commandPaletteMode: "all",
   searchPaletteOpen: false,
+  searchPaletteText: null,
   composeLauncherOpen: false,
   rightRail: null,
   helpOpen: false,
@@ -35,7 +38,8 @@ export const useModals = create<ModalState>((set) => ({
     ),
   openCommandPaletteAt: (commandPaletteMode) =>
     set({ commandPaletteOpen: true, commandPaletteMode }),
-  setSearchPaletteOpen: (searchPaletteOpen) => set({ searchPaletteOpen }),
+  setSearchPaletteOpen: (searchPaletteOpen) => set({ searchPaletteOpen, searchPaletteText: null }),
+  openSearchPalette: (text) => set({ searchPaletteOpen: true, searchPaletteText: text || null }),
   setComposeLauncherOpen: (composeLauncherOpen) => set({ composeLauncherOpen }),
   openRightRail: (kind, payload) => set({ rightRail: { kind, payload } }),
   closeRightRail: () => set({ rightRail: null }),

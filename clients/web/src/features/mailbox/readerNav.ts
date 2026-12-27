@@ -9,6 +9,7 @@ export interface ReaderNav {
   close: () => void;
   expectRemoval?: ExpectRemoval;
   isListed?: (threadId: string) => boolean;
+  isHeld?: (threadId: string) => boolean;
   hasMore?: boolean;
   loadingMore?: boolean;
   loadMore?: () => void;

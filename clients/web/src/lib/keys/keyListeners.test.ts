@@ -205,9 +205,9 @@ const ALLOWED = {
     rule: "arrow-key widget",
     why: "the wrapped dashboard's arrows step the cards",
   },
-  "features/onboarding/ProviderPicker.tsx": {
+  "features/onboarding/ChoiceTiles.tsx": {
     rule: "arrow-key widget",
-    why: "the provider tiles' arrows, Home and End",
+    why: "the setup choice tiles' arrows, Home and End",
   },
 
   "lib/keys/dispatcher.ts": { rule: "dispatcher or observer", why: "the one key dispatcher" },

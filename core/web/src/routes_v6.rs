@@ -606,6 +606,7 @@ async fn run_saved_search(
         Request::RunSavedSearch {
             name: body.name,
             limit: body.limit,
+            offset: 0,
             account_id: None,
         },
     )
@@ -3158,6 +3159,12 @@ async fn redact_activity(
     headers: HeaderMap,
     Json(body): Json<RedactBody>,
 ) -> Result<Json<Value>, BridgeError> {
+    ensure_authorized(&headers, body.token.as_deref(), &state.config.auth_token)?;
+    if body.ids.is_empty() == body.filter.is_none() {
+        return Err(BridgeError::BadRequest(
+            "redact requires either `ids` or `filter`".into(),
+        ));
+    }
     let response = dispatch(
         &state,
         &headers,

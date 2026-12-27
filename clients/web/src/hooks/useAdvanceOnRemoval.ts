@@ -12,6 +12,7 @@ export interface AdvanceOnRemoval {
   isPresent?: (id: string) => boolean;
   presenceSource?: unknown;
   ready?: boolean;
+  busy?: () => boolean;
   onAdvance: (to: string, from: string | null) => void;
   onEmpty: (removed: string) => void;
 }
@@ -30,6 +31,7 @@ export function useAdvanceOnRemoval({
   isPresent,
   presenceSource,
   ready = true,
+  busy,
   onAdvance,
   onEmpty,
 }: AdvanceOnRemoval): ExpectRemoval {
@@ -47,8 +49,8 @@ export function useAdvanceOnRemoval({
   const [expectedRevision, setExpectedRevision] = useState(0);
   const gone = useRef(new Map<string, { list: readonly string[]; at: number }>());
   const scanned = useRef<{ list: readonly string[]; source: unknown } | null>(null);
-  const latest = useRef({ isPresent, onAdvance, onEmpty });
-  latest.current = { isPresent, onAdvance, onEmpty };
+  const latest = useRef({ busy, isPresent, onAdvance, onEmpty });
+  latest.current = { busy, isPresent, onAdvance, onEmpty };
   const expectRemoval = useCallback<ExpectRemoval>((id, direction) => {
     const token = Symbol(id);
     expected.current.set(id, { direction, token, completed: false, expiresAt: null });
@@ -116,7 +118,8 @@ export function useAdvanceOnRemoval({
     const back = restore.current;
     if (back && back.to === selectedId && present(back.from)) {
       restore.current = null;
-      if (now - back.at < UNDO_WINDOW_MS) latest.current.onAdvance(back.from, back.to);
+      if (now - back.at < UNDO_WINDOW_MS && !latest.current.busy?.())
+        latest.current.onAdvance(back.from, back.to);
       return;
     }
 

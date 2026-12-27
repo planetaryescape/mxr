@@ -77,3 +77,42 @@ test("a forward with a note goes out from Rich text", async ({ page }) => {
   expect((await sent).ok()).toBe(true);
   await expect(letter).toHaveCount(0);
 });
+
+test("a saved forward opens from Drafts with its note, and goes out", async ({ page }) => {
+  test.setTimeout(60_000);
+  const note = `e2e-saved-${Date.now().toString(36)}`;
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "mxr.uiPrefs",
+      JSON.stringify({ state: { undoSendSeconds: 3 }, version: 8 }),
+    );
+  });
+  await openList(page, "/m/inbox");
+  await mailRows(page)
+    .filter({ hasText: /Acme Login/ })
+    .first()
+    .click();
+  await expect(reader(page).getByRole("button", { name: /^Forward/ })).toBeVisible();
+
+  await page.keyboard.press("f");
+  const letter = page.locator("[data-compose-surface]");
+  const body = letter.getByRole("textbox", { name: "Message body" });
+  await expect(letter.getByRole("combobox", { name: "To" })).toBeFocused();
+  await page.keyboard.type("alice@example.com");
+  await page.keyboard.press("Enter");
+  await letter.getByRole("textbox", { name: "Subject" }).fill(note);
+  await body.focus();
+  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.type(`${note}\n\n`);
+  await page.keyboard.press("Escape");
+  await expect(letter).toHaveCount(0);
+
+  await page.goto("/drafts");
+  await page.getByText(note).first().click();
+  await expect(body).toContainText(note);
+  await expect(body).toContainText("Forwarded message");
+  const sent = page.waitForResponse("**/api/v1/mail/compose/session/send", { timeout: 30_000 });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect((await sent).ok()).toBe(true);
+  await expect(letter).toHaveCount(0);
+});

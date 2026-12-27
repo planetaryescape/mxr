@@ -3824,13 +3824,14 @@ async fn restore_saved_draft_session(
 ) -> Result<RestoredComposeSession, BridgeError> {
     let socket_path = &state.config.socket_path;
     let draft = saved_draft(socket_path, &draft_id).await?;
+    let forward_source = mxr_compose::forward::stored_source(&draft);
     let body = match &draft.content {
-        mxr_core::DraftContent::Html { html, .. } => {
+        mxr_core::DraftContent::Html { html, .. } if forward_source.is_none() => {
             return Ok(RestoredComposeSession::HtmlNotEditable {
                 preview_html: html.clone(),
             });
         }
-        mxr_core::DraftContent::Markdown { source } => source.clone(),
+        content => content.analysis_text().to_owned(),
     };
     if draft.revision.is_none() {
         return Err(BridgeError::BadRequest(
@@ -3873,7 +3874,8 @@ async fn restore_saved_draft_session(
     .await
     .map_err(|error| BridgeError::Ipc(error.to_string()))?;
 
-    let frontmatter = mxr_compose::draft_codec::frontmatter_from_draft(&draft, &account.email);
+    let mut frontmatter = mxr_compose::draft_codec::frontmatter_from_draft(&draft, &account.email);
+    frontmatter.forward_source = forward_source;
     let rendered = render_compose_file(&frontmatter, &body, None)
         .map_err(|error| BridgeError::Ipc(error.to_string()))?;
     write_compose_file(&draft_path, rendered).await?;

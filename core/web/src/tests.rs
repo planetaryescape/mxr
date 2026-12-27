@@ -2017,6 +2017,96 @@ fn html_body_draft(draft_id: &DraftId, account_id: &AccountId) -> Draft {
     }
 }
 
+#[tokio::test]
+async fn a_saved_forward_opens_again_with_its_note_and_its_original() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let account_id = AccountId::new();
+    let draft_id = DraftId::new();
+    let original = "---------- Forwarded message ----------\nFrom: a@example.com\n\nOriginal";
+    let mut draft = html_body_draft(&draft_id, &account_id);
+    draft.intent = mxr_core::DraftIntent::Forward;
+    draft.content = DraftContent::html(
+        "<html><body><p>Please <strong>review</strong>.</p>\n<table><tr><td>Original</td></tr></table></body></html>",
+        Some(format!("Please **review**.\n\n{original}")),
+    );
+    draft.managed_attachments = Some(vec![mxr_core::DraftAttachment {
+        id: mxr_core::DraftAttachmentId::new(),
+        draft_id: draft_id.clone(),
+        account_id: account_id.clone(),
+        filename: "report.pdf".into(),
+        mime_type: "application/pdf".into(),
+        content_id: None,
+        content_location: None,
+        length_bytes: 0,
+        sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".into(),
+    }]);
+    let stored = draft.clone();
+    let account = sample_account(&account_id);
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::GetDraft { .. } => Some(Response::Ok {
+                data: ResponseData::Draft {
+                    draft: draft.clone(),
+                },
+            }),
+            Request::ListAccounts => Some(Response::Ok {
+                data: ResponseData::Accounts {
+                    accounts: vec![account.clone()],
+                },
+            }),
+            _ => None,
+        },
+        None,
+    )
+    .await;
+    let addr = bind_and_serve(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        0,
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+    )
+    .await
+    .unwrap();
+
+    let response = test_http_client()
+        .post(format!("http://{addr}/compose/session/restore"))
+        .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({ "draft_id": draft_id.to_string() }))
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let body: serde_json::Value = response.json().await.unwrap();
+    let session = &body["session"];
+    assert_eq!(session["draftIntent"], "forward");
+    assert_eq!(
+        session["bodyMarkdown"],
+        format!("Please **review**.\n\n{original}")
+    );
+    let path = session["draftPath"].as_str().unwrap();
+    let raw = std::fs::read_to_string(path).unwrap();
+    let saved = compose_draft_from_snapshot(
+        path,
+        &account_id.to_string(),
+        Some(draft_id),
+        ComposeDraftValidation::Incomplete,
+        &raw.replace("Please **review**.", "Thanks."),
+        Some(stored.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        saved.content,
+        DraftContent::html(
+            "<html><body><p>Thanks.</p>\n<table><tr><td>Original</td></tr></table></body></html>",
+            Some(format!("Thanks.\n\n{original}")),
+        )
+    );
+    assert_eq!(saved.managed_attachments, stored.managed_attachments);
+}
+
 /// Opening an HTML-bodied draft in the browser composer is a permanent
 /// refusal, and the refusal is actionable: a distinct status the client can
 /// branch on, a machine-readable code, and the document itself so the client

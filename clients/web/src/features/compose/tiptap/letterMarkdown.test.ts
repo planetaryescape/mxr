@@ -205,6 +205,15 @@ test.each(["<!--", "<pre", "<script", "<div"])(
   },
 );
 
+test.each([
+  ["Hall <4*5*3> metres", "Hall &#0060;4&#0042;5&#0042;3> metres"],
+  ["a<-b*c*d->e", "a<-b&#0042;c&#0042;d->e"],
+  ["<name_of_file_x>", "<name_of_file_x>"],
+])("signs between < and > are written so that the email shows them: %s", (typed, source) => {
+  expect(letterSource({ type: "doc", content: [block("paragraph", text(typed))] })).toBe(source);
+  expect(reopened(source)).toBe(source);
+});
+
 test("an address between < and > stays a link that ends before the >", () => {
   const typed = "Join <https://zoom.test/j/1?pwd=a_b> *now*, <team>";
   const page = sentPage(block("paragraph", text(typed)));

@@ -22,6 +22,7 @@ const BRACKETED_ADDRESS = /^<https?:\/\/[^\s<>]+>$/i;
 const WEB_ADDRESS = /<https?:\/\/[^\s<>]+>|(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<]+/giu;
 const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|[^\\s@]+@[^\\s@]+`, "giu");
 const FORMATTING_SIGN = /[*_~`]/;
+const SIGN_IN_BRACKETS = /<[^<>]*[*_~`][^<>]*>/;
 const INLINE_SIGNS =
   /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)|(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu;
 
@@ -180,6 +181,10 @@ function writtenBlock(node: JSONContent): string {
 
 function checked(nodes: readonly JSONContent[], type: string, opening: string): string {
   const sources: string[] = [];
+  const reads = (source: string, guarded: readonly JSONContent[]) =>
+    readsAs(nodes, type, source) &&
+    (!SIGN_IN_BRACKETS.test(typedText(guarded)) ||
+      readsAs(nodes, type, opening + writtenInline(withoutBrackets(guarded))));
   for (const guard of [
     asTyped,
     guardLineStarts,
@@ -188,8 +193,9 @@ function checked(nodes: readonly JSONContent[], type: string, opening: string): 
     guardSignedAddresses,
     guardEverySign,
   ]) {
-    const source = opening + writtenInline(guard(nodes));
-    if (readsAs(nodes, type, source)) return source;
+    const guarded = guard(nodes);
+    const source = opening + writtenInline(guarded);
+    if (reads(source, guarded)) return source;
     sources.push(source);
   }
   const words = withoutMarks(nodes);
@@ -208,6 +214,16 @@ function readsAs(
   const [read, ...more] = blocks(marked.lexer(`${source}\n`, LETTER_MARKDOWN));
   if (more.length > 0 || read?.type !== type) return false;
   return shown(compare(read.content ?? [])) === shown(nodes);
+}
+
+function typedText(nodes: readonly JSONContent[]): string {
+  return nodes.map((node) => (isLiteral(node) ? "" : (node.text ?? "\n"))).join("");
+}
+
+function withoutBrackets(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return nodes.map((node) =>
+    isLiteral(node) ? node : { ...node, text: node.text?.replace(/</g, named) },
+  );
 }
 
 function withoutMarks(nodes: readonly JSONContent[]): readonly JSONContent[] {

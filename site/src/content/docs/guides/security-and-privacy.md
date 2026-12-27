@@ -176,17 +176,17 @@ starting. Set `MXR_KEYCHAIN=off` to disable keychain reads and writes for
 IMAP/SMTP passwords; with that setting, `secrets.toml` is their only source.
 
 Gmail and Outlook OAuth tokens are private files under the active token dir
-(`<data_dir>/tokens` by default, `MXR_TOKEN_DIR` when set). Gmail token files are
-encrypted. Their key is the `mxr-gmail-oauth-key` item in the macOS Keychain or
-the Linux Secret Service. mxr encrypts an older plain file the next time it loads
-the account. Outlook token files are plain JSON.
+(`<data_dir>/tokens` by default, `MXR_TOKEN_DIR` when set). The files are
+encrypted. Their keys are the `mxr-gmail-oauth-key` and `mxr-outlook-oauth-key`
+items in the macOS Keychain or the Linux Secret Service. mxr encrypts an older
+plain file the next time it loads the account.
 
-- **Keychain locked:** Gmail sync waits and tries again. You do not need to sign
-  in again.
+- **Keychain locked:** sync waits and tries again. You do not need to sign in
+  again.
 - **Key deleted, or the token files copied to another computer:** mxr starts, and
-  the Gmail account asks you to sign in again.
-- **No secret store, or `MXR_KEYCHAIN=off`:** Gmail token files stay plain text
-  with mode `0600`. If the files are already encrypted, turning the store off
+  the account asks you to sign in again.
+- **No secret store, or `MXR_KEYCHAIN=off`:** token files stay plain text with
+  mode `0600`. If the files are already encrypted, turning the store off
   means you sign in again.
 
 Older builds kept the Gmail token itself in the OS keychain. When a Gmail token

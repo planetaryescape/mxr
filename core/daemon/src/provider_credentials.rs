@@ -367,8 +367,10 @@ pub(crate) fn outlook_auth(
     token_ref: String,
     tenant: mxr_provider_outlook::OutlookTenant,
 ) -> mxr_provider_outlook::OutlookAuth {
-    mxr_provider_outlook::OutlookAuth::new(client_id, token_ref, tenant)
-        .with_token_root(mxr_config::token_dir())
+    mxr_provider_outlook::OutlookAuth::new(client_id, token_ref, tenant).with_storage(
+        mxr_config::token_dir(),
+        mxr_config::outlook_oauth_keychain_service(),
+    )
 }
 
 pub(crate) fn scoped_password_ref(password_ref: &str) -> String {

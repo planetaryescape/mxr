@@ -1,6 +1,6 @@
 //! `TokenStorage` impl that persists yup-oauth2 token caches in a private,
 //! encrypted file on disk. The key is in the OS secret store (see
-//! `token_encryption`). Without a secret store, or with `MXR_KEYCHAIN=off`, the file
+//! `mxr_keychain`). Without a secret store, or with `MXR_KEYCHAIN=off`, the file
 //! stays plain text and only its `0600` mode protects it.
 //!
 //! When the file is missing, a cache that an older build kept in the OS
@@ -11,14 +11,12 @@
 //! encrypted when it is loaded.
 
 use async_trait::async_trait;
+use mxr_keychain::saved_tokens::{self, SavedTokens};
+use mxr_keychain::token_encryption::{keychain_disabled, SystemTokenKeyStore, TokenKeyStore};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use yup_oauth2::storage::{TokenInfo, TokenStorage, TokenStorageError};
-
-use crate::token_cache_file;
-use crate::token_cipher::{seal, SealedTokens};
-use crate::token_encryption::{read_or_create, SystemTokenKeyStore, TokenKeyError, TokenKeyStore};
 
 pub(crate) const KEYCHAIN_SERVICE: &str = "mxr-gmail-oauth";
 
@@ -102,7 +100,10 @@ impl LoadedTokens {
 
 impl DiskTokenStorage {
     pub(crate) fn new_with_service(token_ref: &str, path: PathBuf, keychain_service: &str) -> Self {
-        let keys = Arc::new(SystemTokenKeyStore::new(keychain_service));
+        let keys = Arc::new(SystemTokenKeyStore::new(
+            keychain_service,
+            "mxr Gmail token key",
+        ));
         Self::open(token_ref, path, keys, || {
             read_keychain_token_cache(keychain_service, token_ref)
         })
@@ -155,38 +156,12 @@ impl DiskTokenStorage {
     }
 
     fn persist(&self, json: &str) -> std::io::Result<()> {
-        write_token_cache(&self.path, json, self.keys.as_ref())?;
+        saved_tokens::write(&self.path, json, self.keys.as_ref()).map_err(std::io::Error::other)?;
         if let Ok(mut locked) = self.locked.lock() {
             *locked = None;
         }
         Ok(())
     }
-}
-
-fn write_token_cache(
-    path: &std::path::Path,
-    json: &str,
-    keys: &dyn TokenKeyStore,
-) -> std::io::Result<()> {
-    match read_or_create(keys) {
-        Ok(key) => token_cache_file::write(path, &seal(&key, json)?),
-        Err(TokenKeyError::Disabled) => token_cache_file::write(path, json),
-        Err(error) => {
-            let encrypted =
-                std::fs::read(path).is_ok_and(|bytes| SealedTokens::parse(&bytes).is_some());
-            if encrypted {
-                return Err(std::io::Error::other(format!(
-                    "{error}. Unlock it and try again"
-                )));
-            }
-            tracing::warn!(%error, "saving the OAuth token cache without encryption");
-            token_cache_file::write(path, json)
-        }
-    }
-}
-
-pub(crate) fn keychain_disabled() -> bool {
-    std::env::var("MXR_KEYCHAIN").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
 }
 
 #[cfg(target_os = "macos")]
@@ -291,7 +266,7 @@ fn load_initial(
         tracing::warn!(token_ref = %token_ref, "keychain OAuth token cache is not valid JSON; ignoring it");
         return LoadedTokens::default();
     };
-    match write_token_cache(path, &payload, keys) {
+    match saved_tokens::write(path, &payload, keys) {
         Ok(()) => tracing::info!(
             token_ref = %token_ref,
             "copied OAuth token cache from keychain to disk"
@@ -313,73 +288,32 @@ fn read_disk_token_cache(
     path: &std::path::Path,
     keys: &dyn TokenKeyStore,
 ) -> Option<LoadedTokens> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
+    let (bytes, plain) = match saved_tokens::read(token_ref, path, keys) {
+        Ok(SavedTokens::Plain(bytes)) => (bytes, true),
+        Ok(SavedTokens::Opened(bytes)) => (bytes, false),
+        Ok(SavedTokens::Locked(error)) => {
+            return Some(LoadedTokens {
+                tokens: Vec::new(),
+                locked: Some(error.to_string()),
+            });
+        }
+        Ok(SavedTokens::KeyLost) => return Some(LoadedTokens::default()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => {
             tracing::warn!(token_ref = %token_ref, error = %error, "could not read OAuth token cache file");
             return Some(LoadedTokens::default());
         }
     };
-    if let Some(sealed) = SealedTokens::parse(&bytes) {
-        return Some(open_sealed(token_ref, &sealed, keys));
-    }
     match serde_json::from_slice::<Vec<StoredToken>>(&bytes) {
         Ok(tokens) => {
-            encrypt_plain_file(token_ref, path, &bytes, keys);
+            if plain {
+                saved_tokens::encrypt_plain_file(token_ref, path, &bytes, keys);
+            }
             Some(LoadedTokens::ready(tokens))
         }
         Err(error) => {
             tracing::warn!(token_ref = %token_ref, error = %error, "OAuth token cache file is not valid JSON");
             Some(LoadedTokens::default())
-        }
-    }
-}
-
-fn open_sealed(token_ref: &str, sealed: &SealedTokens, keys: &dyn TokenKeyStore) -> LoadedTokens {
-    let key = match keys.read() {
-        Ok(key) => key,
-        Err(TokenKeyError::Unavailable(reason)) => {
-            let error = TokenKeyError::Unavailable(reason).to_string();
-            tracing::warn!(token_ref = %token_ref, %error, "cannot open the saved sign-in yet");
-            return LoadedTokens {
-                tokens: Vec::new(),
-                locked: Some(error),
-            };
-        }
-        Err(error) => {
-            tracing::warn!(token_ref = %token_ref, %error, "cannot open the saved sign-in; sign in again");
-            return LoadedTokens::default();
-        }
-    };
-    let tokens = sealed
-        .open(&key)
-        .and_then(|plain| serde_json::from_slice(&plain).ok());
-    if tokens.is_none() {
-        tracing::warn!(token_ref = %token_ref, "the saved sign-in does not match its key; sign in again");
-    }
-    LoadedTokens::ready(tokens.unwrap_or_default())
-}
-
-fn encrypt_plain_file(
-    token_ref: &str,
-    path: &std::path::Path,
-    bytes: &[u8],
-    keys: &dyn TokenKeyStore,
-) {
-    let result = match read_or_create(keys) {
-        Ok(key) => String::from_utf8(bytes.to_vec())
-            .map_err(std::io::Error::other)
-            .and_then(|json| seal(&key, &json))
-            .and_then(|sealed| token_cache_file::write(path, &sealed))
-            .map_err(|error| error.to_string()),
-        Err(TokenKeyError::Disabled) => return,
-        Err(error) => Err(error.to_string()),
-    };
-    match result {
-        Ok(()) => tracing::info!(token_ref = %token_ref, "encrypted the OAuth token cache file"),
-        Err(error) => {
-            tracing::warn!(token_ref = %token_ref, %error, "the OAuth token cache file stays unencrypted");
         }
     }
 }
@@ -453,7 +387,9 @@ mod tests {
     )]
 
     use super::*;
-    use crate::token_encryption::test_store::FakeKeyStore;
+    use mxr_keychain::token_cache_file;
+    use mxr_keychain::token_cipher::SealedTokens;
+    use mxr_keychain::token_encryption::{test_store::FakeKeyStore, TokenKeyError};
     use tempfile::tempdir;
 
     fn no_store() -> Arc<FakeKeyStore> {
@@ -573,7 +509,7 @@ mod tests {
                     token_cache_file::ReplaceStage::BeforeRename => {
                         Err(std::io::Error::other("injected interruption"))
                     }
-                    token_cache_file::ReplaceStage::AfterRename => Ok(()),
+                    _ => Ok(()),
                 }
             });
 

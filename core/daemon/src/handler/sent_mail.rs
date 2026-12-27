@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use mxr_core::types::{
-    Address, Draft, DraftContent, Envelope, MessageBody, MessageDirection, MessageFlags,
-    MessageMetadata, SendReceipt, UnsubscribeMethod,
+    Address, Draft, Envelope, MessageBody, MessageDirection, MessageFlags, MessageMetadata,
+    SendReceipt, UnsubscribeMethod,
 };
 
 pub(super) async fn clear_reply_later_for_reply_parent(state: &AppState, draft: &Draft) {

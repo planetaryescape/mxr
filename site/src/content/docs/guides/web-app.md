@@ -625,7 +625,7 @@ field and replies in the body. The editor is Markdown with vim keys by
 default. **Writing options** changes Rich text or Markdown for this draft only;
 **Settings → Compose** remains the default for new drafts. Rich text shows bold, italic, lists,
 quotes and links as you write, and sends them that way. Signs that you type, such as `*` or `<name>`,
-arrive as you typed them. Snippets are in
+arrive as you typed them. In a forward, write your note above the original message, which goes out unchanged. Snippets are in
 Writing options; signatures fold under the message body. Send timing and reply
 actions are in More send options.
 

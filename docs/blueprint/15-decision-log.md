@@ -1870,3 +1870,13 @@ These keep full speed:
 **Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". Protection of every sign would fill the letter with numbers when the person changes to Plain text.
 
 **Trade-offs accepted**: A person who changes to Plain text can see some signs written by number. The recipient sees a web address between `<` and `>` as a link without the two signs. An address with `<` directly after it is not a link. An address that has signs of its own, such as `https://*.x.io/*`, goes out as text and not as a link when a link would lose them.
+
+## D307: Rich text keeps the original of a forward as one part
+
+**Chosen**: In a forward, Rich text shows the original message as one part below the note. The person writes the note on its own line above. The original can be selected and copied, but not changed. A click in it, or a letter typed while its words are selected, goes to the note. Select all and Delete clears the note only. mxr saves the original character for character.
+
+**Considered**: The engine accepts the changes that Rich text makes to the original, such as two spaces at a line end. An original that the person can edit, as Plain text shows it.
+
+**Why**: The engine sends a forward only when its original is unchanged. Rich text wrote the original again in its own form at each save, so a forward with a note could not be saved or sent. The engine cannot know every form that Rich text uses for a sign or an empty line.
+
+**Trade-offs accepted**: Plain text still lets the person type in the original, and then refuses to save. The arrow keys do not move through the original in Rich text.

@@ -9,6 +9,7 @@ import {
   Paperclip,
   Send,
 } from "lucide-react";
+import { useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -49,6 +50,7 @@ interface ComposeActionBarProps {
   onRetrySave: () => void;
   editorPreference: ComposeEditor;
   onEditorChange: (editor: ComposeEditor) => void;
+  onReturnToLetter: () => void;
   onOpenSnippets: () => void;
   onOpenSignatures: () => void;
 }
@@ -68,9 +70,15 @@ export function ComposeActionBar({
   onRetrySave,
   editorPreference,
   onEditorChange,
+  onReturnToLetter,
   onOpenSnippets,
   onOpenSignatures,
 }: ComposeActionBarProps) {
+  const choseEditor = useRef(false);
+  const chooseEditor = (editor: ComposeEditor) => {
+    choseEditor.current = true;
+    onEditorChange(editor);
+  };
   return (
     <footer className="shrink-0 border-t border-rule">
       <div className="mx-auto flex min-h-14 w-full max-w-[860px] flex-wrap items-center gap-x-1 gap-y-1 sm:gap-x-2 px-3 py-2 sm:px-5">
@@ -141,13 +149,22 @@ export function ComposeActionBar({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
+          <DropdownMenuContent
+            align="start"
+            className="w-52"
+            onCloseAutoFocus={(event) => {
+              if (!choseEditor.current) return;
+              choseEditor.current = false;
+              event.preventDefault();
+              onReturnToLetter();
+            }}
+          >
             <DropdownMenuLabel>Editor</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => onEditorChange("tiptap")}>
+            <DropdownMenuItem onSelect={() => chooseEditor("tiptap")}>
               {editorPreference === "tiptap" ? <Check className="size-3.5" /> : null}
               Rich text
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onEditorChange("codemirror-vim")}>
+            <DropdownMenuItem onSelect={() => chooseEditor("codemirror-vim")}>
               {editorPreference === "codemirror-vim" ? <Check className="size-3.5" /> : null}
               Markdown
             </DropdownMenuItem>

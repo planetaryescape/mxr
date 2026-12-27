@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use mxr_core::types::{
-    Address, Draft, DraftContent, Envelope, MessageBody, MessageDirection, MessageFlags,
-    MessageMetadata, SendReceipt, UnsubscribeMethod,
+    Address, Draft, Envelope, MessageBody, MessageDirection, MessageFlags, MessageMetadata,
+    SendReceipt, UnsubscribeMethod,
 };
 
 pub(super) async fn clear_reply_later_for_reply_parent(state: &AppState, draft: &Draft) {
@@ -63,15 +63,9 @@ async fn append_sent_to_server(
         .map_err(|error| error.to_string())
 }
 
-fn sent_body_parts(content: &DraftContent) -> (String, Option<String>) {
-    match content {
-        DraftContent::Markdown { source } => (source.clone(), None),
-        DraftContent::Html { html, text } => (
-            text.clone()
-                .unwrap_or_else(|| mxr_outbound::html::generate_text_alternative(html)),
-            Some(html.clone()),
-        ),
-    }
+fn sent_body_parts(draft: &Draft) -> (String, Option<String>) {
+    let sent = mxr_outbound::render::render_draft(draft);
+    (sent.plain, draft.content.is_html().then_some(sent.html))
 }
 
 pub(super) async fn ingest_sent_message(
@@ -188,7 +182,7 @@ pub(super) async fn ingest_sent_message(
         }
     }
 
-    let (sent_text, sent_html) = sent_body_parts(&draft.content);
+    let (sent_text, sent_html) = sent_body_parts(draft);
 
     let snippet: String = sent_text
         .chars()

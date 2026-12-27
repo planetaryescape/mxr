@@ -1,6 +1,7 @@
 //! Forward assembly shared by the CLI, TUI and web compose-file clients.
 use crate::frontmatter::{ComposeError, ComposeFrontmatter};
 use mxr_core::{Draft, DraftContent, ForwardSource};
+use mxr_outbound::render::render_fragment;
 
 /// Separate authored text from the original without interpreting the original
 /// as markdown, snippets, or a compose context marker.
@@ -66,7 +67,7 @@ pub fn apply(draft: &mut Draft, fm: &ComposeFrontmatter) -> Result<(), ComposeEr
 
 pub fn content(source: &ForwardSource, body: &str) -> Result<DraftContent, ComposeError> {
     let intro = introduction(source, body)?;
-    let rendered = comrak::markdown_to_html(intro, &comrak::Options::default());
+    let rendered = render_fragment(intro);
     let (original_html, original_text) = match &source.content {
         DraftContent::Html {
             html,

@@ -1,5 +1,7 @@
 export const FORWARD_HEADER = "---------- Forwarded message ----------";
 
+const ORIGINAL = new RegExp(`^(?!>)(.*?)${FORWARD_HEADER}`, "m");
+
 export interface TextRegion {
   prefix: string;
   text: string;
@@ -16,6 +18,21 @@ export function cutOffset(body: string): number {
     if (newline === -1) return body.length;
     offset = newline + 1;
   }
+}
+
+export function originalOffset(body: string): number {
+  const found = ORIGINAL.exec(body);
+  return found ? found.index + (found[1]?.length ?? 0) : body.length;
+}
+
+export function addToOwnText(
+  { bodyMarkdown: body, draftIntent }: { bodyMarkdown: string; draftIntent?: string | null },
+  add: (own: string) => string,
+): string {
+  const end = draftIntent === "forward" ? originalOffset(body) : body.length;
+  const original = body.slice(end);
+  const own = add(body.slice(0, end).replace(/\n*$/, ""));
+  return original ? `${own}\n\n${original}` : own;
 }
 
 export function splitTextRegion(body: string): TextRegion {

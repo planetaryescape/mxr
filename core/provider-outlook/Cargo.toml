@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 mxr-outbound = { workspace = true }
 mxr-core = { workspace = true }
+mxr-keychain = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
@@ -22,7 +23,11 @@ lettre = { workspace = true, features = ["tokio1-rustls-tls", "pool", "smtp-tran
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+mxr-keychain = { workspace = true, features = ["test-util"] }
+tempfile = { workspace = true }
+wiremock = { workspace = true }

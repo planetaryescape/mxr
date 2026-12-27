@@ -1,6 +1,13 @@
 use crate::error::OutlookError;
+use mxr_keychain::saved_tokens::{self, SaveTokensError, SavedTokens};
+use mxr_keychain::token_encryption::{SystemTokenKeyStore, TokenKeyStore};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+const KEYCHAIN_SERVICE: &str = "mxr-outlook-oauth";
+static TOKEN_FILES: Mutex<()> = Mutex::new(());
 
 /// Bundled Azure app client ID for mxr.
 /// Build with `OUTLOOK_CLIENT_ID` env var set, or users provide their own in config.
@@ -107,7 +114,10 @@ pub struct OutlookAuth {
     client_id: String,
     token_ref: String,
     tenant: OutlookTenant,
+    token_url: String,
     token_root: PathBuf,
+    keys: Arc<dyn TokenKeyStore>,
+    tried_to_encrypt: Arc<AtomicBool>,
 }
 
 impl OutlookAuth {
@@ -116,12 +126,16 @@ impl OutlookAuth {
             client_id,
             token_ref,
             tenant,
+            token_url: tenant.token_url().to_string(),
             token_root: legacy_token_root(),
+            keys: system_keys(KEYCHAIN_SERVICE),
+            tried_to_encrypt: Arc::default(),
         }
     }
 
-    pub fn with_token_root(mut self, token_root: PathBuf) -> Self {
+    pub fn with_storage(mut self, token_root: PathBuf, keychain_service: String) -> Self {
         self.token_root = token_root;
+        self.keys = system_keys(&keychain_service);
         self
     }
 
@@ -140,24 +154,28 @@ impl OutlookAuth {
         self.token_root.join(format!("{safe_ref}.json"))
     }
 
-    pub fn load_tokens(&self) -> Result<Option<OutlookTokens>, OutlookError> {
-        let path = self.token_path();
-        if !path.exists() {
-            return Ok(None);
+    fn token_file(&self) -> TokenFile {
+        TokenFile {
+            path: self.token_path(),
+            token_ref: self.token_ref.clone(),
+            keys: self.keys.clone(),
+            tried_to_encrypt: self.tried_to_encrypt.clone(),
         }
-        let content = std::fs::read_to_string(&path)?;
-        let tokens: OutlookTokens = serde_json::from_str(&content)?;
-        Ok(Some(tokens))
     }
 
-    pub fn save_tokens(&self, tokens: &OutlookTokens) -> Result<(), OutlookError> {
-        let path = self.token_path();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let content = serde_json::to_string_pretty(tokens)?;
-        crate::token_cache_file::write(&path, &content)?;
-        Ok(())
+    pub async fn load_tokens(&self) -> Result<Option<OutlookTokens>, OutlookError> {
+        let file = self.token_file();
+        tokio::task::spawn_blocking(move || file.load())
+            .await
+            .map_err(std::io::Error::other)?
+    }
+
+    pub async fn save_tokens(&self, tokens: &OutlookTokens) -> Result<(), OutlookError> {
+        let file = self.token_file();
+        let content = serde_json::to_string(tokens)?;
+        tokio::task::spawn_blocking(move || file.save(&content))
+            .await
+            .map_err(std::io::Error::other)?
     }
 
     /// Initiate the device code flow. Returns the response with `user_code` and `verification_uri`
@@ -197,7 +215,7 @@ impl OutlookAuth {
             tokio::time::sleep(poll_interval).await;
 
             let sent = client
-                .post(self.tenant.token_url())
+                .post(&self.token_url)
                 .form(&[
                     ("client_id", self.client_id.as_str()),
                     ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
@@ -272,7 +290,7 @@ impl OutlookAuth {
     ) -> Result<OutlookTokens, OutlookError> {
         let client = oauth_http_client();
         let resp = client
-            .post(self.tenant.token_url())
+            .post(&self.token_url)
             .form(&[
                 ("client_id", self.client_id.as_str()),
                 ("grant_type", "refresh_token"),
@@ -308,16 +326,66 @@ impl OutlookAuth {
     /// Returns a valid access token, refreshing if near expiry.
     /// Saves refreshed tokens back to disk.
     pub async fn get_valid_access_token(&self) -> Result<String, OutlookError> {
-        let tokens = self.load_tokens()?.ok_or(OutlookError::TokenExpired)?;
+        let tokens = self
+            .load_tokens()
+            .await?
+            .ok_or(OutlookError::TokenExpired)?;
 
         if tokens.is_near_expiry() {
             let refreshed = self.refresh_access_token(&tokens).await?;
-            self.save_tokens(&refreshed)?;
+            self.save_tokens(&refreshed).await?;
             Ok(refreshed.access_token)
         } else {
             Ok(tokens.access_token)
         }
     }
+}
+
+struct TokenFile {
+    path: PathBuf,
+    token_ref: String,
+    keys: Arc<dyn TokenKeyStore>,
+    tried_to_encrypt: Arc<AtomicBool>,
+}
+
+impl TokenFile {
+    fn load(&self) -> Result<Option<OutlookTokens>, OutlookError> {
+        let _guard = TOKEN_FILES.lock().unwrap_or_else(PoisonError::into_inner);
+        match saved_tokens::read(&self.token_ref, &self.path, self.keys.as_ref()) {
+            Ok(SavedTokens::Plain(bytes)) => {
+                let tokens = serde_json::from_slice(&bytes)?;
+                if !self.tried_to_encrypt.swap(true, Ordering::Relaxed) {
+                    saved_tokens::encrypt_plain_file(
+                        &self.token_ref,
+                        &self.path,
+                        &bytes,
+                        self.keys.as_ref(),
+                    );
+                }
+                Ok(Some(tokens))
+            }
+            Ok(SavedTokens::Opened(bytes)) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Ok(SavedTokens::Locked(error)) => Err(OutlookError::SignInLocked(error.to_string())),
+            Ok(SavedTokens::KeyLost) => Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn save(&self, content: &str) -> Result<(), OutlookError> {
+        let _guard = TOKEN_FILES.lock().unwrap_or_else(PoisonError::into_inner);
+        saved_tokens::write(&self.path, content, self.keys.as_ref()).map_err(|error| match error {
+            SaveTokensError::Locked(_) => OutlookError::SignInLocked(error.to_string()),
+            SaveTokensError::Io(error) => error.into(),
+        })
+    }
+}
+
+fn system_keys(keychain_service: &str) -> Arc<dyn TokenKeyStore> {
+    Arc::new(SystemTokenKeyStore::new(
+        keychain_service,
+        "mxr Outlook token key",
+    ))
 }
 
 fn legacy_token_root() -> PathBuf {
@@ -330,29 +398,198 @@ fn legacy_token_root() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mxr_keychain::token_encryption::{test_store::FakeKeyStore, TokenKeyError};
+    use wiremock::matchers::{body_string_contains, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[test]
-    fn failed_save_leaves_no_temporary_file_behind() -> Result<(), Box<dyn std::error::Error>> {
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn locked() -> TokenKeyError {
+        TokenKeyError::Unavailable("synthetic lock".into())
+    }
+
+    fn auth(directory: &tempfile::TempDir, keys: &Arc<FakeKeyStore>) -> OutlookAuth {
+        let mut auth = OutlookAuth::new("client".into(), "work".into(), OutlookTenant::Work);
+        auth.token_root = directory.path().to_path_buf();
+        auth.keys = keys.clone();
+        auth.token_url = "http://127.0.0.1:1/unused".into();
+        auth
+    }
+
+    fn tokens(access: &str, expires_at: i64) -> OutlookTokens {
+        OutlookTokens {
+            access_token: access.into(),
+            refresh_token: format!("{access}-refresh"),
+            expires_at,
+        }
+    }
+
+    fn later() -> i64 {
+        chrono::Utc::now().timestamp() + 3600
+    }
+
+    fn on_disk(auth: &OutlookAuth) -> std::io::Result<String> {
+        std::fs::read_to_string(auth.token_path())
+    }
+
+    #[tokio::test]
+    async fn failed_save_leaves_no_temporary_file_behind() -> TestResult {
         let directory = tempfile::tempdir()?;
-        let auth = OutlookAuth::new("client".into(), "work".into(), OutlookTenant::Work)
-            .with_token_root(directory.path().to_path_buf());
-        std::fs::create_dir(directory.path().join("work.json"))?;
+        let auth = auth(&directory, &FakeKeyStore::failing(TokenKeyError::Disabled));
+        std::fs::create_dir(auth.token_path())?;
 
-        assert!(auth.save_tokens(&sample_tokens()).is_err());
+        assert!(auth.save_tokens(&tokens("access", 0)).await.is_err());
 
-        let mut names = std::fs::read_dir(directory.path())?
-            .map(|entry| entry.map(|entry| entry.file_name()))
-            .collect::<Result<Vec<_>, _>>()?;
-        names.sort();
-        assert_eq!(names, vec![std::ffi::OsString::from("work.json")]);
+        assert_eq!(std::fs::read_dir(directory.path())?.count(), 1);
+        assert!(auth.token_path().is_dir());
         Ok(())
     }
 
-    fn sample_tokens() -> OutlookTokens {
-        OutlookTokens {
-            access_token: "access".into(),
-            refresh_token: "refresh".into(),
-            expires_at: 0,
+    #[tokio::test]
+    async fn a_new_sign_in_is_encrypted_and_opens_again() -> TestResult {
+        let directory = tempfile::tempdir()?;
+        let keys = FakeKeyStore::failing(TokenKeyError::Missing);
+        let first = auth(&directory, &keys);
+
+        first.save_tokens(&tokens("new-access", later())).await?;
+
+        assert!(!on_disk(&first)?.contains("new-access"));
+        let reopened = auth(&directory, &keys);
+        assert_eq!(reopened.get_valid_access_token().await?, "new-access");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_old_plain_file_is_encrypted_without_a_new_sign_in() -> TestResult {
+        let directory = tempfile::tempdir()?;
+        let keys = FakeKeyStore::failing(TokenKeyError::Missing);
+        let auth = auth(&directory, &keys);
+        let plain = serde_json::to_string_pretty(&tokens("old-access", later()))?;
+        std::fs::write(auth.token_path(), plain)?;
+
+        assert_eq!(auth.get_valid_access_token().await?, "old-access");
+        assert!(!on_disk(&auth)?.contains("old-access"));
+        assert_eq!(auth.get_valid_access_token().await?, "old-access");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_refreshed_token_is_saved_encrypted() -> TestResult {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(body_string_contains("refresh_token=stale-refresh"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "fresh-access",
+                "refresh_token": "fresh-refresh",
+                "expires_in": 3600,
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let directory = tempfile::tempdir()?;
+        let keys = FakeKeyStore::failing(TokenKeyError::Missing);
+        let mut auth = auth(&directory, &keys);
+        auth.token_url = server.uri();
+        auth.save_tokens(&tokens("stale", 0)).await?;
+
+        assert_eq!(auth.get_valid_access_token().await?, "fresh-access");
+
+        assert!(!on_disk(&auth)?.contains("fresh"));
+        let saved = auth.load_tokens().await?.ok_or("no saved sign-in")?;
+        assert_eq!(saved.refresh_token, "fresh-refresh");
+        assert_eq!(auth.get_valid_access_token().await?, "fresh-access");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn without_a_key_store_the_file_stays_plain_and_usable() -> TestResult {
+        for error in [TokenKeyError::Disabled, locked()] {
+            let directory = tempfile::tempdir()?;
+            let auth = auth(&directory, &FakeKeyStore::failing(error));
+
+            auth.save_tokens(&tokens("plain-access", later())).await?;
+
+            assert_eq!(auth.get_valid_access_token().await?, "plain-access");
+            assert!(on_disk(&auth)?.contains("plain-access"));
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_broken_key_store_is_asked_once_for_an_old_plain_file() -> TestResult {
+        #[derive(Default)]
+        struct Broken(std::sync::atomic::AtomicUsize);
+        impl TokenKeyStore for Broken {
+            fn read(&self) -> Result<[u8; 32], TokenKeyError> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Err(locked())
+            }
+            fn create(&self, _: &[u8; 32]) -> Result<(), TokenKeyError> {
+                Err(locked())
+            }
+        }
+        let directory = tempfile::tempdir()?;
+        let broken = Arc::new(Broken::default());
+        let mut auth = auth(&directory, &FakeKeyStore::failing(locked()));
+        auth.keys = broken.clone();
+        std::fs::write(
+            auth.token_path(),
+            serde_json::to_string(&tokens("plain", later()))?,
+        )?;
+
+        for _ in 0..3 {
+            assert_eq!(auth.get_valid_access_token().await?, "plain");
+        }
+
+        assert_eq!(broken.0.load(Ordering::Relaxed), 1);
+        assert!(on_disk(&auth)?.contains("plain"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_locked_key_store_keeps_the_sign_in_and_recovers() -> TestResult {
+        let directory = tempfile::tempdir()?;
+        let keys = FakeKeyStore::failing(TokenKeyError::Missing);
+        let auth = auth(&directory, &keys);
+        auth.save_tokens(&tokens("kept", later())).await?;
+        let before = on_disk(&auth)?;
+        let key = keys.read();
+
+        keys.replace(Err(locked()));
+        for result in [
+            auth.get_valid_access_token().await.map(drop),
+            auth.save_tokens(&tokens("other", later())).await,
+        ] {
+            let error = result.err().ok_or("a locked store must fail")?;
+            assert!(matches!(error, OutlookError::SignInLocked(_)));
+            assert!(error.to_string().contains("temporarily unavailable"));
+            assert!(error.to_string().contains("synthetic lock"));
+        }
+        assert_eq!(on_disk(&auth)?, before);
+
+        keys.replace(key);
+        assert_eq!(auth.get_valid_access_token().await?, "kept");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_lost_or_wrong_key_asks_for_a_new_sign_in_and_then_works() -> TestResult {
+        for state in [Err(TokenKeyError::Missing), Ok([9; 32])] {
+            let directory = tempfile::tempdir()?;
+            let keys = FakeKeyStore::failing(TokenKeyError::Missing);
+            let auth = auth(&directory, &keys);
+            auth.save_tokens(&tokens("lost", later())).await?;
+
+            keys.replace(state);
+            assert!(auth.load_tokens().await?.is_none());
+            assert!(matches!(
+                auth.get_valid_access_token().await,
+                Err(OutlookError::TokenExpired)
+            ));
+
+            auth.save_tokens(&tokens("again", later())).await?;
+            assert_eq!(auth.get_valid_access_token().await?, "again");
+        }
+        Ok(())
     }
 }

@@ -33,7 +33,7 @@ test.each([
   "```js\nconst a = `b`;\n\n- not a list\n```",
   "[the plan](https://x.test/a_b?c=1&d=2) https://bare.test/a_b me@x.test <https://z.test>",
   '[the plan](https://x.test "Title") and [another][ref]\n\n[ref]: https://ref.test',
-  "5 * 3 * 2 = 30, snake_case_name, R&D, 1 < 2 and &#42;stars&#42;",
+  "5 * 3 * 2 = 30, snake_case_name, R&D, 1 < 2 and &#0042;stars&#0042;",
   "Fish & <b>chips</b> ![pic](cid:abc)",
   "  indented text",
   "Ends with a `` tick ` `` mark",
@@ -46,7 +46,7 @@ test.each([
   ["Things:\n* one\n* two", "Things:\n\n- one\n- two"],
   ["__bold__ and *it*", "**bold** and _it_"],
   ["R&amp;D and 5 \\* 3", "R&D and 5 * 3"],
-  ["\\*stars\\* here", "&#42;stars* here"],
+  ["\\*stars\\* here", "&#0042;stars* here"],
 ])("a letter written another way reads the same: %j", (source, tidy) => {
   expect(reopened(source)).toBe(tidy);
   expect(reopened(tidy)).toBe(tidy);
@@ -66,7 +66,7 @@ const text = (words: string, ...marks: string[]) => ({
   marks: marks.map((type) => ({ type })),
 });
 
-const sentHtml = (source: string) => String(marked.parse(source.replaceAll("&#38;", "&amp;")));
+const sentHtml = (source: string) => String(marked.parse(source.replaceAll("&#0038;", "&amp;")));
 
 test("formatted words with spaces at their ends still send as formatted", () => {
   const source = letterSource({
@@ -124,6 +124,10 @@ test.each([
   "Rooms ~~50 to ~~60, see https://en.example/wiki/Bath_(Somerset)",
   "Ask first_last@x.test about *this* and _that_",
   "C:\\_work\\*.txt and *more*",
+  "Use https://api.x.test/users/<id> to fetch one",
+  "GET https://api.x.test/a_b_/<id>/orders?from=<date>&n=5 or https://x.test/a_b_",
+  "Call www.x.test/<name> now",
+  "HTTPS://X.test/<id>*2*",
 ])("typed text is sent as it looks: %j", (typed) => {
   const doc = { type: "doc", content: [{ type: "paragraph", content: [text(typed)] }] };
   const page = new DOMParser().parseFromString(sentHtml(letterSource(doc)), "text/html");
@@ -184,7 +188,7 @@ test("two typed lines that look like a heading stay two lines", () => {
     text("# x"),
   ];
   const source = letterSource({ type: "doc", content: [{ type: "paragraph", content: lines }] });
-  expect(source).toBe("Sam  \n&#45;--  \n&#35; x");
+  expect(source).toBe("Sam  \n&#0045;--  \n&#0035; x");
 });
 
 test.each(["<!--", "<pre", "<script", "<div"])(
@@ -200,6 +204,11 @@ test("an address between < and > stays a link that ends before the >", () => {
   const page = sentPage(block("paragraph", text(typed)));
   expect(page.querySelector("a")?.getAttribute("href")).toBe("https://zoom.test/j/1?pwd=a_b");
   expect(page.textContent.trim()).toBe("Join https://zoom.test/j/1?pwd=a_b *now*, <team>");
+});
+
+test("a bold word in brackets directly after an address keeps its words", () => {
+  const page = sentPage(block("paragraph", text("See https://x.test/a/"), text("<id>", "bold")));
+  expect(page.textContent.trim()).toBe("See https://x.test/a/<id>");
 });
 
 test("a web address is written as it was typed, also beside signs that need care", () => {

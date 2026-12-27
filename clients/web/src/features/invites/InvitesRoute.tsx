@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -32,7 +32,9 @@ import {
 } from "./CalendarViews";
 import {
   buildCalendarItems,
+  caldavWindowForAgenda,
   caldavWindowForAnchor,
+  caldavWindowForWeek,
   localDayKey,
   parseDayKey,
   shiftDayKey,
@@ -60,7 +62,7 @@ import {
   useInviteResponse,
   type InviteAction,
 } from "@/features/invites/useInviteResponse";
-import { respondToInvite } from "@/features/invites/inviteResponse";
+import { respondToInvite, useInviteRsvp } from "@/features/invites/inviteResponse";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
@@ -477,11 +479,44 @@ const SOURCE_OPTIONS: readonly (readonly [SourceFilter, string])[] = [
 export function InvitesRoute() {
   const queryClient = useQueryClient();
   const account = useUiPrefs((s) => s.accountScope) ?? undefined;
-  const todayKey = useMemo(() => localDayKey(new Date()), []);
+  const [todayKey, setTodayKey] = useState(() => localDayKey(new Date()));
   const todayParts = useMemo(
-    () => parseDayKey(todayKey) ?? { year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() },
+    () =>
+      parseDayKey(todayKey) ?? {
+        year: new Date().getFullYear(),
+        month: new Date().getMonth() + 1,
+        day: new Date().getDate(),
+      },
     [todayKey],
   );
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = localDayKey(new Date());
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      1,
+    );
+    const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const timer = window.setTimeout(syncToday, delayMs);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncToday();
+    };
+    window.addEventListener("focus", syncToday);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", syncToday);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [todayKey]);
 
   const [mode, setMode] = useState<CalendarMode>("month");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
@@ -489,11 +524,19 @@ export function InvitesRoute() {
   const [viewMonth, setViewMonth] = useState(todayParts.month);
   const [selectedDayKey, setSelectedDayKey] = useState(todayKey);
   const [includePast, setIncludePast] = useState(false);
+  const [agendaMonthsAhead, setAgendaMonthsAhead] = useState(6);
+  const [agendaMonthsBack, setAgendaMonthsBack] = useState(3);
 
-  const caldavWindow = useMemo(
-    () => caldavWindowForAnchor(viewYear, viewMonth),
-    [viewYear, viewMonth],
+  const agendaWindow = useMemo(
+    () => caldavWindowForAgenda(todayKey, includePast, agendaMonthsAhead, agendaMonthsBack),
+    [todayKey, includePast, agendaMonthsAhead, agendaMonthsBack],
   );
+
+  const caldavWindow = useMemo(() => {
+    if (mode === "week") return caldavWindowForWeek(selectedDayKey);
+    if (mode === "agenda") return agendaWindow;
+    return caldavWindowForAnchor(viewYear, viewMonth);
+  }, [mode, selectedDayKey, agendaWindow, viewYear, viewMonth]);
 
   const invites = useQuery({
     queryKey: ["invites", account ?? "all"],
@@ -567,12 +610,17 @@ export function InvitesRoute() {
     return allItems.filter((item) => item.source === sourceFilter);
   }, [allItems, sourceFilter]);
 
+  const rsvpPending = useInviteRsvp((state) => state.pending);
+  const rsvpSending = useInviteRsvp((state) => state.sending);
+
   const calendarActions: CalendarEventActions = {
     caldavConnected,
+    isRsvpBusy: (messageId: string) =>
+      Boolean(rsvpPending[messageId] || rsvpSending[messageId]),
     onRespondInvite: (item: CalendarItem, action: InviteAction) => {
-      if (item.messageId) {
-        respondToInvite(item.messageId, action);
-      }
+      if (!item.messageId) return;
+      if (rsvpPending[item.messageId] || rsvpSending[item.messageId]) return;
+      respondToInvite(item.messageId, action);
     },
     onCommentInvite: (item: CalendarItem, action: InviteAction) => {
       if (item.messageId) {
@@ -696,6 +744,54 @@ export function InvitesRoute() {
         </div>
       ) : null}
 
+      {mode !== "invites" && invites.isError ? (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-2 border border-rule bg-card px-3 py-2 text-xs text-text-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle aria-hidden className="size-3.5 shrink-0 text-danger" />
+            <span>
+              Could not load mail invites:{" "}
+              {invites.error instanceof Error ? invites.error.message : String(invites.error)}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            onClick={() => void invites.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {mode !== "invites" && events.isError ? (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-2 border border-rule bg-card px-3 py-2 text-xs text-text-2"
+        >
+          <span className="flex items-center gap-2">
+            <AlertCircle aria-hidden className="size-3.5 shrink-0 text-danger" />
+            <span>
+              Could not load detected mail events:{" "}
+              {events.error instanceof Error ? events.error.message : String(events.error)}
+            </span>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            onClick={() => void events.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
       {isInitialLoading ? (
         <PageSkeleton rows={5} label="Loading calendar" />
       ) : mode === "month" ? (
@@ -730,7 +826,10 @@ export function InvitesRoute() {
           todayKey={todayKey}
           items={visibleItems}
           includePast={includePast}
+          rangeLabel={agendaWindow.rangeLabel}
           onTogglePast={() => setIncludePast((prev) => !prev)}
+          onLoadMoreFuture={() => setAgendaMonthsAhead((prev) => prev + 3)}
+          onLoadEarlierPast={() => setAgendaMonthsBack((prev) => prev + 3)}
           actions={calendarActions}
         />
       ) : invites.isPending || invitesHeld ? (

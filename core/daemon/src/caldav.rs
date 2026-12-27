@@ -7,6 +7,7 @@ use url::Url;
 const TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_ICS_BYTES: usize = 1_000_000;
 const MAX_REPORT_BYTES: usize = 10_000_000;
+const MAX_ERROR_BYTES: usize = 4_096;
 const MULTIGET_BATCH_SIZE: usize = 50;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -398,7 +399,7 @@ impl CalDavClient {
         );
 
         let report_xml = self.send_report(&query_body).await?;
-        let entries = parse_multistatus(&report_xml);
+        let entries = parse_multistatus(&report_xml)?;
         let collection_path = self.collection_url.path().trim_end_matches('/');
 
         let mut resources = Vec::new();
@@ -452,7 +453,7 @@ impl CalDavClient {
                 );
                 match self.send_report(&multiget_body).await {
                     Ok(mg_xml) => {
-                        for item in parse_multistatus(&mg_xml) {
+                        for item in parse_multistatus(&mg_xml)? {
                             let href = item.href.trim().to_string();
                             if href.is_empty() {
                                 continue;
@@ -472,7 +473,7 @@ impl CalDavClient {
                         status: 405 | 501, ..
                     }) => {
                         for (href, etag) in chunk {
-                            if let Ok(Some(res)) = self.get_event_raw(href, etag.clone()).await {
+                            if let Some(res) = self.get_event_raw(href, etag.clone()).await? {
                                 resources.push(res);
                             }
                         }
@@ -518,16 +519,16 @@ impl CalDavClient {
             return Err(CalDavError::NotFound(self.collection_url.to_string()));
         }
         if !(status.is_success() || status.as_u16() == 207) {
-            let body = resp.text().await.unwrap_or_default();
+            let body = self
+                .read_bounded_text(resp, MAX_ERROR_BYTES)
+                .await
+                .unwrap_or_default();
             return Err(CalDavError::Server {
                 status: status.as_u16(),
                 message: body.chars().take(200).collect(),
             });
         }
-        let bytes = resp.bytes().await.map_err(|e| self.http_error(e))?;
-        if bytes.len() > MAX_REPORT_BYTES {
-            return Err(CalDavError::TooLarge);
-        }
+        let bytes = self.read_bounded_bytes(resp, MAX_REPORT_BYTES).await?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -544,8 +545,30 @@ impl CalDavClient {
             .send()
             .await
             .map_err(|e| self.http_error(e))?;
-        if !resp.status().is_success() {
+        let status = resp.status();
+        if status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
             return Ok(None);
+        }
+        if status.is_redirection() {
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("unknown");
+            return Err(CalDavError::Redirected(loc.to_string()));
+        }
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            return Err(CalDavError::Unauthorized);
+        }
+        if !status.is_success() {
+            let body = self
+                .read_bounded_text(resp, MAX_ERROR_BYTES)
+                .await
+                .unwrap_or_default();
+            return Err(CalDavError::Server {
+                status: status.as_u16(),
+                message: body.chars().take(200).collect(),
+            });
         }
         let etag = resp
             .headers()
@@ -555,10 +578,7 @@ impl CalDavClient {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .or(fallback_etag);
-        let bytes = resp.bytes().await.map_err(|e| self.http_error(e))?;
-        if bytes.len() > MAX_ICS_BYTES {
-            return Ok(None);
-        }
+        let bytes = self.read_bounded_bytes(resp, MAX_ICS_BYTES).await?;
         let calendar_data = String::from_utf8_lossy(&bytes).into_owned();
         if calendar_data.trim().is_empty() {
             return Ok(None);
@@ -568,6 +588,46 @@ impl CalDavClient {
             etag,
             calendar_data,
         }))
+    }
+
+    async fn read_bounded_bytes(
+        &self,
+        mut resp: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, CalDavError> {
+        if let Some(len) = resp.content_length() {
+            if len > max_bytes as u64 {
+                return Err(CalDavError::TooLarge);
+            }
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| self.http_error(e))? {
+            if out.len().saturating_add(chunk.len()) > max_bytes {
+                return Err(CalDavError::TooLarge);
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(out)
+    }
+
+    async fn read_bounded_text(
+        &self,
+        mut resp: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<String, CalDavError> {
+        let mut out = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| self.http_error(e))? {
+            let remaining = max_bytes.saturating_sub(out.len());
+            if remaining == 0 {
+                break;
+            }
+            let take = chunk.len().min(remaining);
+            out.extend_from_slice(&chunk[..take]);
+            if out.len() >= max_bytes {
+                break;
+            }
+        }
+        Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
     fn http_error(&self, error: reqwest::Error) -> CalDavError {
@@ -615,7 +675,7 @@ fn decode_xml_entity(entity: &str) -> Option<String> {
     }
 }
 
-fn parse_multistatus(xml: &str) -> Vec<MultiStatusEntry> {
+fn parse_multistatus(xml: &str) -> Result<Vec<MultiStatusEntry>, CalDavError> {
     let mut reader = quick_xml::Reader::from_str(xml);
     let mut entries = Vec::new();
     let mut current: Option<MultiStatusEntry> = None;
@@ -682,11 +742,17 @@ fn parse_multistatus(xml: &str) -> Vec<MultiStatusEntry> {
                     active_field = None;
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(err) => {
+                return Err(CalDavError::Server {
+                    status: 207,
+                    message: format!("invalid CalDAV XML response: {err}"),
+                });
+            }
             _ => {}
         }
     }
-    entries
+    Ok(entries)
 }
 
 fn append_multistatus_chunk(entry: &mut MultiStatusEntry, field: &str, chunk: &str) {
@@ -909,5 +975,59 @@ END:VCALENDAR</c:calendar-data>
             .contains("SUMMARY:Standup & Sync"));
         assert_eq!(resources[1].href, "/calendars/me/zoho-only-href.ics");
         assert!(resources[1].calendar_data.contains("SUMMARY:Board Review"));
+    }
+
+    #[test]
+    fn parse_multistatus_rejects_malformed_xml() {
+        let err = parse_multistatus("<d:multistatus><d:response><d:href>/a.ics</d:broken>")
+            .expect_err("malformed XML must fail");
+        assert!(matches!(err, CalDavError::Server { status: 207, .. }));
+    }
+
+    #[tokio::test]
+    async fn list_events_propagates_get_fallback_errors() {
+        let server = MockServer::start().await;
+        let query_xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/calendars/me/fail.ics</d:href>
+    <d:propstat><d:prop><d:getetag>"e1"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+  </d:response>
+</d:multistatus>"#;
+
+        Mock::given(method("REPORT"))
+            .and(path("/calendars/me/"))
+            .and(wiremock::matchers::body_string_contains("calendar-query"))
+            .respond_with(ResponseTemplate::new(207).set_body_string(query_xml))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("REPORT"))
+            .and(path("/calendars/me/"))
+            .and(wiremock::matchers::body_string_contains(
+                "calendar-multiget",
+            ))
+            .respond_with(ResponseTemplate::new(501))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        Mock::given(method("GET"))
+            .and(path("/calendars/me/fail.ics"))
+            .respond_with(ResponseTemplate::new(503).set_body_string("temporarily down"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client =
+            CalDavClient::new(&format!("{}/calendars/me/", server.uri()), "me", "pw").unwrap();
+        let start = DateTime::from_timestamp(1_779_000_000, 0).unwrap();
+        let end = DateTime::from_timestamp(1_782_000_000, 0).unwrap();
+        let err = client
+            .list_events(start, end, 50)
+            .await
+            .expect_err("503 on fallback GET must propagate");
+        assert!(matches!(err, CalDavError::Server { status: 503, .. }));
     }
 }

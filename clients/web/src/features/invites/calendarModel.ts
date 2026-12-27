@@ -12,6 +12,7 @@ export interface CalendarItem {
   id: string;
   source: CalendarSource;
   uid: string | null;
+  recurrenceId: string | null;
   title: string;
   allDay: boolean;
   startDayKey: string | null;
@@ -25,6 +26,7 @@ export interface CalendarItem {
   statusLabel: string | null;
   cancelled: boolean;
   syncedToCalDav: boolean;
+  hasCalDavWritebackLink: boolean;
   caldavHost: string | null;
   caldavHref: string | null;
   messageId: string | null;
@@ -258,6 +260,10 @@ function inviteStatusLabel(partstat: CalendarPartstatView | null, cancelled: boo
   }
 }
 
+function recurrenceKey(recId: string | null | undefined): string {
+  return (recId ?? "").trim().toLowerCase();
+}
+
 export function buildCalendarItems(params: {
   invites: CalendarInviteData[];
   detectedEvents: CalendarEventData[];
@@ -272,12 +278,13 @@ export function buildCalendarItems(params: {
   const byUid = new Map<string, CalendarItem>();
 
   const indexItem = (item: CalendarItem) => {
+    const rec = recurrenceKey(item.recurrenceId);
     if (item.caldavHref) {
-      byHref.set(item.caldavHref, item);
+      byHref.set(`${item.caldavHref}\u0000${rec}`, item);
     }
     const normUid = normalizeUid(item.uid);
     if (normUid) {
-      byUid.set(normUid, item);
+      byUid.set(`${normUid}\u0000${rec}`, item);
     }
   };
 
@@ -302,6 +309,7 @@ export function buildCalendarItems(params: {
       id: `invite:${invite.id}`,
       source: "invite",
       uid: meta.uid ?? linked?.uid ?? null,
+      recurrenceId: meta.recurrence_id ?? null,
       title: meta.summary?.trim() || "(Untitled invite)",
       allDay: Boolean(meta.all_day),
       startDayKey: span.startDayKey,
@@ -315,6 +323,7 @@ export function buildCalendarItems(params: {
       statusLabel: inviteStatusLabel(meta.viewer_partstat ?? null, cancelled),
       cancelled,
       syncedToCalDav: Boolean(linked?.caldav_href),
+      hasCalDavWritebackLink: Boolean(linked?.caldav_href),
       caldavHost: linked?.caldav_href ? caldavHost : null,
       caldavHref: linked?.caldav_href ?? null,
       messageId: invite.message_id,
@@ -342,6 +351,7 @@ export function buildCalendarItems(params: {
       id: `detected:${ev.id}`,
       source: "detected",
       uid: ev.uid || null,
+      recurrenceId: null,
       title: ev.title.trim() || "(Untitled event)",
       allDay: Boolean(ev.all_day),
       startDayKey: span.startDayKey,
@@ -355,6 +365,7 @@ export function buildCalendarItems(params: {
       statusLabel: ev.stage ? ev.stage.charAt(0).toUpperCase() + ev.stage.slice(1) : null,
       cancelled,
       syncedToCalDav: Boolean(ev.caldav_href),
+      hasCalDavWritebackLink: Boolean(ev.caldav_href),
       caldavHost: ev.caldav_href ? caldavHost : null,
       caldavHref: ev.caldav_href ?? null,
       messageId: ev.message_id,
@@ -369,20 +380,11 @@ export function buildCalendarItems(params: {
   }
 
   for (const cev of caldavEvents) {
+    const rec = recurrenceKey(cev.recurrence_id);
+    const normUid = normalizeUid(cev.uid) ?? "";
     const matched =
-      byHref.get(cev.href) ??
-      (!cev.recurrence_id ? byUid.get(normalizeUid(cev.uid) ?? "") : undefined);
-    if (matched) {
-      matched.syncedToCalDav = true;
-      matched.caldavHost = caldavHost;
-      matched.caldavHref = cev.href;
-      matched.caldavEvent = cev;
-      if (!matched.location && cev.location) {
-        matched.location = cev.location;
-      }
-      continue;
-    }
-
+      byHref.get(`${cev.href}\u0000${rec}`) ??
+      (normUid ? byUid.get(`${normUid}\u0000${rec}`) : undefined);
     const cancelled = (cev.status ?? "").toUpperCase() === "CANCELLED";
     const span = resolveEventSpan({
       allDay: Boolean(cev.all_day),
@@ -391,10 +393,37 @@ export function buildCalendarItems(params: {
       startRaw: cev.starts_at_text,
       endRaw: cev.ends_at_text,
     });
+    if (matched) {
+      matched.syncedToCalDav = true;
+      matched.caldavHost = caldavHost;
+      matched.caldavHref = cev.href;
+      matched.caldavEvent = cev;
+      if (cev.title.trim()) {
+        matched.title = cev.title.trim();
+      }
+      if (span.startDayKey) {
+        matched.allDay = Boolean(cev.all_day);
+        matched.startDayKey = span.startDayKey;
+        matched.endDayKey = span.endDayKey;
+        matched.startMs = span.startMs;
+        matched.endMs = span.endMs;
+        matched.timeLabel = span.timeLabel;
+      }
+      if (cev.location) {
+        matched.location = cev.location;
+      }
+      if (cancelled) {
+        matched.cancelled = true;
+        matched.statusLabel = "Cancelled";
+      }
+      continue;
+    }
+
     items.push({
       id: `caldav:${cev.uid}:${cev.recurrence_id ?? cev.href}`,
       source: "caldav",
       uid: cev.uid,
+      recurrenceId: cev.recurrence_id ?? null,
       title: cev.title.trim() || "(Untitled event)",
       allDay: Boolean(cev.all_day),
       startDayKey: span.startDayKey,
@@ -408,6 +437,7 @@ export function buildCalendarItems(params: {
       statusLabel: cancelled ? "Cancelled" : caldavHost || "CalDAV",
       cancelled,
       syncedToCalDav: true,
+      hasCalDavWritebackLink: false,
       caldavHost,
       caldavHref: cev.href,
       messageId: null,
@@ -546,5 +576,56 @@ export function caldavWindowForAnchor(year: number, month: number): {
   return {
     startUtc: Math.floor(start.getTime() / 1000),
     endUtc: Math.floor(end.getTime() / 1000),
+  };
+}
+
+export function caldavWindowForWeek(anchorDayKey: string): {
+  startUtc: number;
+  endUtc: number;
+} {
+  const startKey = shiftDayKey(anchorDayKey, -21);
+  const endKey = shiftDayKey(anchorDayKey, 28);
+  const startParts = parseDayKey(startKey);
+  const endParts = parseDayKey(endKey);
+  const start = startParts
+    ? new Date(Date.UTC(startParts.year, startParts.month - 1, startParts.day, 0, 0, 0))
+    : new Date(Date.now() - 21 * 86_400_000);
+  const end = endParts
+    ? new Date(Date.UTC(endParts.year, endParts.month - 1, endParts.day, 23, 59, 59))
+    : new Date(Date.now() + 28 * 86_400_000);
+  return {
+    startUtc: Math.floor(start.getTime() / 1000),
+    endUtc: Math.floor(end.getTime() / 1000),
+  };
+}
+
+export function caldavWindowForAgenda(
+  todayKey: string,
+  includePast: boolean,
+  monthsAhead: number,
+  monthsBack: number,
+): {
+  startUtc: number;
+  endUtc: number;
+  rangeLabel: string;
+} {
+  const parts = parseDayKey(todayKey);
+  const year = parts?.year ?? new Date().getUTCFullYear();
+  const month = parts?.month ?? new Date().getUTCMonth() + 1;
+  const day = parts?.day ?? new Date().getUTCDate();
+  const start = includePast
+    ? new Date(Date.UTC(year, month - 1 - monthsBack, 1, 0, 0, 0))
+    : new Date(Date.UTC(year, month - 1, day - 1, 0, 0, 0));
+  const end = new Date(Date.UTC(year, month - 1 + monthsAhead, day, 23, 59, 59));
+  const fmt = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return {
+    startUtc: Math.floor(start.getTime() / 1000),
+    endUtc: Math.floor(end.getTime() / 1000),
+    rangeLabel: `${fmt.format(start)} to ${fmt.format(end)}`,
   };
 }

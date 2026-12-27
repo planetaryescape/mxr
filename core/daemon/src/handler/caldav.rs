@@ -117,7 +117,8 @@ pub(in crate::handler) async fn set_connection(
             let client =
                 CalDavClient::new(url.as_str(), &username, &password).map_err(map_error)?;
             client.verify().await.map_err(map_error)?;
-            save_password(&password)?;
+            let prev = state.config_snapshot().calendar;
+            let _ = remove_password();
             let saved_url = url.to_string();
             state
                 .mutate_config(|config| {
@@ -126,6 +127,15 @@ pub(in crate::handler) async fn set_connection(
                 })
                 .await
                 .map_err(HandlerError::from)?;
+            if let Err(err) = save_password(&password) {
+                let _ = state
+                    .mutate_config(|config| {
+                        config.calendar.caldav_url = prev.caldav_url;
+                        config.calendar.caldav_username = prev.caldav_username;
+                    })
+                    .await;
+                return Err(err);
+            }
             tracing::info!(host = %client.host(), "CalDAV calendar connected");
         }
         None => {
@@ -181,51 +191,7 @@ pub(in crate::handler) async fn list_events(
         .map_err(map_error)?;
     let mut events = Vec::new();
     for resource in raw_resources {
-        let parsed = mxr_mail_parse::parse_ics_vevents(&resource.calendar_data);
-        for meta in parsed {
-            let uid = meta
-                .uid
-                .filter(|u| !u.trim().is_empty())
-                .unwrap_or_else(|| resource.href.clone());
-            let title = meta
-                .summary
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "(Untitled event)".to_string());
-            let organizer = meta.organizer.map(|org| {
-                org.name
-                    .filter(|n| !n.trim().is_empty())
-                    .unwrap_or(org.email)
-            });
-            let description = meta.description.map(|desc| {
-                let trimmed = desc.trim();
-                if trimmed.chars().count() > 2000 {
-                    let mut short: String = trimmed.chars().take(2000).collect();
-                    short.push('…');
-                    short
-                } else {
-                    trimmed.to_string()
-                }
-            });
-            events.push(CalDavEventData {
-                uid,
-                href: resource.href.clone(),
-                etag: resource.etag.clone(),
-                title,
-                starts_at_utc: meta.starts_at_utc.map(|dt| dt.timestamp()),
-                ends_at_utc: meta.ends_at_utc.map(|dt| dt.timestamp()),
-                starts_at_text: meta.starts_at,
-                ends_at_text: meta.ends_at,
-                tzid: meta.tzid,
-                all_day: meta.all_day,
-                location: meta.location.filter(|s| !s.trim().is_empty()),
-                description: description.filter(|s| !s.is_empty()),
-                organizer: organizer.filter(|s| !s.trim().is_empty()),
-                status: meta.status.filter(|s| !s.trim().is_empty()),
-                recurrence_id: meta.recurrence_id.filter(|s| !s.trim().is_empty()),
-                rrule: meta.rrule.filter(|s| !s.trim().is_empty()),
-            });
-        }
+        events.extend(expand_caldav_resource(&resource, start, end));
     }
 
     events.sort_by_key(|ev| {
@@ -241,6 +207,275 @@ pub(in crate::handler) async fn list_events(
         connected: true,
         host: Some(client.host()),
     })
+}
+
+fn expand_caldav_resource(
+    resource: &crate::caldav::CalDavRawResource,
+    window_start: DateTime<Utc>,
+    window_end: DateTime<Utc>,
+) -> Vec<CalDavEventData> {
+    let parsed = mxr_mail_parse::parse_ics_vevents(&resource.calendar_data);
+    let mut raw_events = Vec::with_capacity(parsed.len());
+    for meta in parsed {
+        let uid = meta
+            .uid
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| resource.href.clone());
+        let title = meta
+            .summary
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "(Untitled event)".to_string());
+        let organizer = meta.organizer.map(|org| {
+            org.name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or(org.email)
+        });
+        let description = meta.description.map(|desc| {
+            let trimmed = desc.trim();
+            if trimmed.chars().count() > 2000 {
+                let mut short: String = trimmed.chars().take(2000).collect();
+                short.push('…');
+                short
+            } else {
+                trimmed.to_string()
+            }
+        });
+        raw_events.push(CalDavEventData {
+            uid,
+            href: resource.href.clone(),
+            etag: resource.etag.clone(),
+            title,
+            starts_at_utc: meta.starts_at_utc.map(|dt| dt.timestamp()),
+            ends_at_utc: meta.ends_at_utc.map(|dt| dt.timestamp()),
+            starts_at_text: meta.starts_at,
+            ends_at_text: meta.ends_at,
+            tzid: meta.tzid,
+            all_day: meta.all_day,
+            location: meta.location.filter(|s| !s.trim().is_empty()),
+            description: description.filter(|s| !s.is_empty()),
+            organizer: organizer.filter(|s| !s.trim().is_empty()),
+            status: meta.status.filter(|s| !s.trim().is_empty()),
+            recurrence_id: meta.recurrence_id.filter(|s| !s.trim().is_empty()),
+            rrule: meta.rrule.filter(|s| !s.trim().is_empty()),
+        });
+    }
+
+    let mut override_timestamps: std::collections::HashSet<(String, i64)> =
+        std::collections::HashSet::new();
+    for ev in &raw_events {
+        if let Some(rec_id) = ev.recurrence_id.as_deref() {
+            if let Some(ts) = parse_ical_timestamp(rec_id, ev.tzid.as_deref()) {
+                override_timestamps.insert((ev.uid.clone(), ts));
+            }
+        }
+    }
+
+    let mut expanded = Vec::new();
+    for ev in raw_events {
+        if ev.recurrence_id.is_some() {
+            expanded.push(ev);
+            continue;
+        }
+        if let Some(rrule) = ev.rrule.as_deref() {
+            if let Some(occurrences) =
+                expand_rrule_event(&ev, rrule, window_start, window_end, &override_timestamps)
+            {
+                expanded.extend(occurrences);
+                continue;
+            }
+        }
+        expanded.push(ev);
+    }
+    expanded
+}
+
+fn parse_ical_timestamp(raw: &str, tzid: Option<&str>) -> Option<i64> {
+    mxr_core::calendar_time::parse_ics_datetime(raw, tzid, None).map(|(dt, _)| dt.timestamp())
+}
+
+fn parse_weekday_code(code: &str) -> Option<chrono::Weekday> {
+    let trimmed = code.trim();
+    let suffix = if trimmed.len() >= 2 {
+        &trimmed[trimmed.len() - 2..]
+    } else {
+        trimmed
+    };
+    match suffix {
+        "MO" => Some(chrono::Weekday::Mon),
+        "TU" => Some(chrono::Weekday::Tue),
+        "WE" => Some(chrono::Weekday::Wed),
+        "TH" => Some(chrono::Weekday::Thu),
+        "FR" => Some(chrono::Weekday::Fri),
+        "SA" => Some(chrono::Weekday::Sat),
+        "SU" => Some(chrono::Weekday::Sun),
+        _ => None,
+    }
+}
+
+fn add_months_clamped(dt: DateTime<Utc>, months: u32) -> Option<DateTime<Utc>> {
+    use chrono::{Datelike, NaiveDate, Timelike};
+    let total_months = (dt.year() * 12 + (dt.month0() as i32)) + months as i32;
+    let target_year = total_months.div_euclid(12);
+    let target_month = (total_months.rem_euclid(12) + 1) as u32;
+    let mut day = dt.day();
+    let date = loop {
+        if let Some(d) = NaiveDate::from_ymd_opt(target_year, target_month, day) {
+            break d;
+        }
+        if day <= 1 {
+            return None;
+        }
+        day -= 1;
+    };
+    let naive = date.and_hms_opt(dt.hour(), dt.minute(), dt.second())?;
+    Some(DateTime::from_naive_utc_and_offset(naive, Utc))
+}
+
+fn expand_rrule_event(
+    master: &CalDavEventData,
+    rrule: &str,
+    window_start: DateTime<Utc>,
+    window_end: DateTime<Utc>,
+    overrides: &std::collections::HashSet<(String, i64)>,
+) -> Option<Vec<CalDavEventData>> {
+    use chrono::Datelike;
+
+    let start_ts = master.starts_at_utc?;
+    let start_dt = DateTime::from_timestamp(start_ts, 0)?;
+    let duration = master
+        .ends_at_utc
+        .map(|end_ts| Duration::seconds((end_ts - start_ts).max(0)));
+
+    let mut freq: Option<&str> = None;
+    let mut interval: u32 = 1;
+    let mut count: Option<usize> = None;
+    let mut until: Option<DateTime<Utc>> = None;
+    let mut byday: Vec<chrono::Weekday> = Vec::new();
+
+    for part in rrule.split(';') {
+        let Some((k, v)) = part.split_once('=') else {
+            continue;
+        };
+        match k.trim().to_ascii_uppercase().as_str() {
+            "FREQ" => freq = Some(v.trim()),
+            "INTERVAL" => {
+                if let Ok(n) = v.trim().parse::<u32>() {
+                    interval = n.max(1);
+                }
+            }
+            "COUNT" => {
+                if let Ok(n) = v.trim().parse::<usize>() {
+                    count = Some(n);
+                }
+            }
+            "UNTIL" => {
+                until = mxr_core::calendar_time::parse_ics_datetime(v.trim(), None, None)
+                    .map(|(dt, _)| dt);
+            }
+            "BYDAY" => {
+                for code in v.split(',') {
+                    if let Some(wd) = parse_weekday_code(code) {
+                        if !byday.contains(&wd) {
+                            byday.push(wd);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let freq = freq?.to_ascii_uppercase();
+    if !matches!(freq.as_str(), "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY") {
+        return None;
+    }
+
+    let effective_end = match until {
+        Some(u) if u < window_end => u,
+        _ => window_end,
+    };
+
+    let mut out = Vec::new();
+    let mut generated = 0usize;
+    let max_iterations = 2000usize;
+    let mut step = 0u32;
+
+    while step < max_iterations as u32 {
+        let candidates: Vec<DateTime<Utc>> = match freq.as_str() {
+            "DAILY" => vec![start_dt + Duration::days(i64::from(step) * i64::from(interval))],
+            "WEEKLY" => {
+                if byday.is_empty() {
+                    vec![start_dt + Duration::weeks(i64::from(step) * i64::from(interval))]
+                } else {
+                    let week_start =
+                        start_dt + Duration::weeks(i64::from(step) * i64::from(interval));
+                    let start_wd = week_start.weekday().num_days_from_monday() as i64;
+                    let monday = week_start - Duration::days(start_wd);
+                    let mut days = Vec::new();
+                    for offset in 0..7i64 {
+                        let candidate = monday + Duration::days(offset);
+                        if candidate >= start_dt && byday.contains(&candidate.weekday()) {
+                            days.push(candidate);
+                        }
+                    }
+                    days
+                }
+            }
+            "MONTHLY" => match add_months_clamped(start_dt, step.saturating_mul(interval)) {
+                Some(dt) => vec![dt],
+                None => break,
+            },
+            "YEARLY" => match add_months_clamped(start_dt, step.saturating_mul(interval * 12)) {
+                Some(dt) => vec![dt],
+                None => break,
+            },
+            _ => break,
+        };
+
+        if candidates.is_empty() {
+            step += 1;
+            continue;
+        }
+        let earliest = candidates[0];
+        if earliest > effective_end {
+            break;
+        }
+
+        for occ_start in candidates {
+            if occ_start > effective_end {
+                break;
+            }
+            if let Some(max_count) = count {
+                if generated >= max_count {
+                    return Some(out);
+                }
+            }
+            generated += 1;
+
+            let occ_ts = occ_start.timestamp();
+            let occ_end_dt = duration.map(|d| occ_start + d);
+            let occ_end_ts = occ_end_dt.map(|d| d.timestamp());
+            let overlaps =
+                occ_start <= window_end && occ_end_dt.unwrap_or(occ_start) >= window_start;
+
+            if overlaps && !overrides.contains(&(master.uid.clone(), occ_ts)) {
+                let mut instance = master.clone();
+                instance.starts_at_utc = Some(occ_ts);
+                instance.ends_at_utc = occ_end_ts;
+                instance.starts_at_text = Some(occ_start.to_rfc3339());
+                instance.ends_at_text = occ_end_dt.map(|d| d.to_rfc3339());
+                instance.recurrence_id = Some(occ_start.format("%Y%m%dT%H%M%SZ").to_string());
+                out.push(instance);
+                if out.len() >= 500 {
+                    return Some(out);
+                }
+            }
+        }
+        step += 1;
+    }
+
+    Some(out)
 }
 
 async fn load_or_build_calendar_event(
@@ -799,5 +1034,50 @@ mod tests {
         );
         let secrets = std::fs::read_to_string(config_dir.join("secrets.toml")).unwrap_or_default();
         assert!(!secrets.contains(PASSWORD));
+    }
+
+    #[test]
+    fn expands_recurring_caldav_series_and_respects_overrides() {
+        let resource = crate::caldav::CalDavRawResource {
+            href: "/calendars/me/weekly.ics".to_string(),
+            etag: Some("\"r1\"".to_string()),
+            calendar_data: concat!(
+                "BEGIN:VCALENDAR\r\n",
+                "VERSION:2.0\r\n",
+                "BEGIN:VEVENT\r\n",
+                "UID:weekly-standup@example.com\r\n",
+                "SUMMARY:Weekly Standup\r\n",
+                "DTSTART:20260105T090000Z\r\n",
+                "DTEND:20260105T093000Z\r\n",
+                "RRULE:FREQ=WEEKLY\r\n",
+                "END:VEVENT\r\n",
+                "BEGIN:VEVENT\r\n",
+                "UID:weekly-standup@example.com\r\n",
+                "RECURRENCE-ID:20261214T090000Z\r\n",
+                "SUMMARY:Weekly Standup (Moved)\r\n",
+                "DTSTART:20261215T110000Z\r\n",
+                "DTEND:20261215T113000Z\r\n",
+                "END:VEVENT\r\n",
+                "END:VCALENDAR\r\n"
+            )
+            .to_string(),
+        };
+        let window_start = DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let window_end = DateTime::parse_from_rfc3339("2026-12-31T23:59:59Z")
+            .unwrap()
+            .with_timezone(&Utc);
+
+        let expanded = expand_caldav_resource(&resource, window_start, window_end);
+        assert_eq!(expanded.len(), 4);
+        assert!(expanded
+            .iter()
+            .any(|ev| ev.title == "Weekly Standup (Moved)"));
+        let normal_count = expanded
+            .iter()
+            .filter(|ev| ev.title == "Weekly Standup")
+            .count();
+        assert_eq!(normal_count, 3);
     }
 }

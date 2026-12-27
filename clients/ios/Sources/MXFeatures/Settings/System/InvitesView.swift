@@ -22,7 +22,7 @@ public struct InvitesView: View {
         let detailText: String
         let statusLabel: String?
         let isCancelled: Bool
-        let dayKey: String?
+        let dayKeys: [String]
         let sortTimestamp: Int64
         let threadID: String?
         let exportMessageID: String?
@@ -71,8 +71,16 @@ public struct InvitesView: View {
     private var unifiedItems: [UnifiedCalendarItem] {
         var items: [UnifiedCalendarItem] = []
         let caldavList = caldav?.events ?? []
-        let caldavHrefs = Set(caldavList.map(\.href).filter { !$0.isEmpty })
-        let caldavUids = Set(caldavList.map(\.uid).filter { !$0.isEmpty })
+        let caldavHrefKeys = Set(caldavList.compactMap { ev -> String? in
+            guard !ev.href.isEmpty else { return nil }
+            let rec = (ev.recurrence_id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return "\(ev.href)\u{0}\(rec)"
+        })
+        let caldavUidKeys = Set(caldavList.compactMap { ev -> String? in
+            guard !ev.uid.isEmpty else { return nil }
+            let rec = (ev.recurrence_id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return "\(ev.uid.lowercased())\u{0}\(rec)"
+        })
 
         for ev in caldavList {
             let cancelled = ev.status?.uppercased() == "CANCELLED"
@@ -89,7 +97,7 @@ public struct InvitesView: View {
                 detailText: details,
                 statusLabel: cancelled ? "Cancelled" : "CalDAV",
                 isCancelled: cancelled,
-                dayKey: Self.dayKeyForSeconds(ev.starts_at_utc, allDay: ev.all_day),
+                dayKeys: Self.dayKeysForSeconds(ev.starts_at_utc, end: ev.ends_at_utc, allDay: ev.all_day),
                 sortTimestamp: ev.starts_at_utc ?? Int64.max,
                 threadID: nil,
                 exportMessageID: nil,
@@ -98,12 +106,16 @@ public struct InvitesView: View {
         }
 
         for invite in invites ?? [] {
-            if let uid = invite.metadata.uid, !uid.isEmpty, caldavUids.contains(uid) {
-                continue
-            }
             let meta = invite.metadata
-            let parsedDate = (meta.starts_at_utc ?? meta.starts_at).flatMap { MxrJSON.parseDate($0) }
-            let dayKey = parsedDate.map { meta.all_day ? Self.utcDayKey(for: $0) : Self.localDayKey(for: $0) }
+            if let uid = meta.uid, !uid.isEmpty {
+                let rec = (meta.recurrence_id ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if caldavUidKeys.contains("\(uid.lowercased())\u{0}\(rec)") {
+                    continue
+                }
+            }
+            let parsedStart = (meta.starts_at_utc ?? meta.starts_at).flatMap { MxrJSON.parseDate($0) }
+            let parsedEnd = (meta.ends_at_utc ?? meta.ends_at).flatMap { MxrJSON.parseDate($0) }
+            let dayKeys = Self.dayKeysForDates(start: parsedStart, end: parsedEnd, allDay: meta.all_day)
             items.append(UnifiedCalendarItem(
                 id: "invite-\(invite.id)",
                 source: .invite,
@@ -112,8 +124,8 @@ public struct InvitesView: View {
                 detailText: meta.detailLine,
                 statusLabel: meta.trailLabel,
                 isCancelled: meta.isCancelled,
-                dayKey: dayKey,
-                sortTimestamp: parsedDate.map { Int64($0.timeIntervalSince1970) } ?? Int64.max,
+                dayKeys: dayKeys,
+                sortTimestamp: parsedStart.map { Int64($0.timeIntervalSince1970) } ?? Int64.max,
                 threadID: invite.thread_id,
                 exportMessageID: invite.message_id,
                 invite: invite
@@ -121,10 +133,10 @@ public struct InvitesView: View {
         }
 
         for event in extraEvents {
-            if let href = event.caldav_href, !href.isEmpty, caldavHrefs.contains(href) {
+            if let href = event.caldav_href, !href.isEmpty, caldavHrefKeys.contains("\(href)\u{0}") {
                 continue
             }
-            if !event.uid.isEmpty, caldavUids.contains(event.uid) {
+            if !event.uid.isEmpty, caldavUidKeys.contains("\(event.uid.lowercased())\u{0}") {
                 continue
             }
             let isCancelled = event.stage == "cancelled"
@@ -147,7 +159,7 @@ public struct InvitesView: View {
                 detailText: details,
                 statusLabel: Self.eventStageLabel(event.stage),
                 isCancelled: isCancelled,
-                dayKey: Self.dayKeyForSeconds(event.starts_at_utc, allDay: event.all_day),
+                dayKeys: Self.dayKeysForSeconds(event.starts_at_utc, end: event.ends_at_utc, allDay: event.all_day),
                 sortTimestamp: event.starts_at_utc ?? Int64.max,
                 threadID: event.thread_id,
                 exportMessageID: event.starts_at_utc != nil ? event.message_id : nil,
@@ -166,11 +178,16 @@ public struct InvitesView: View {
     private var itemsByDayKey: [String: [UnifiedCalendarItem]] {
         var grouped: [String: [UnifiedCalendarItem]] = [:]
         for item in unifiedItems {
-            if let key = item.dayKey {
+            for key in item.dayKeys {
                 grouped[key, default: []].append(item)
             }
         }
         return grouped
+    }
+
+    private var monthTaskKey: String {
+        let comps = Self.mondayCalendar.dateComponents([.year, .month], from: displayMonth)
+        return "\(store.selectedAccountID ?? "all")-\(comps.year ?? 0)-\(comps.month ?? 0)"
     }
 
     public var body: some View {
@@ -210,6 +227,7 @@ public struct InvitesView: View {
         .mxOfflineBanner(store.offlineBannerMessage)
         .refreshable { await load() }
         .task(id: store.selectedAccountID) { await load() }
+        .task(id: monthTaskKey) { await loadCalDavForMonth() }
         .sheet(item: $pending) { reply in
             InviteReplyProofSheet(
                 title: reply.invite.metadata.title,
@@ -230,6 +248,20 @@ public struct InvitesView: View {
     private var calendarContent: some View {
         if let caldavError {
             Text("Could not load connected calendar. \(caldavError)")
+                .mxFont(.meta)
+                .foregroundStyle(theme.danger)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.bottom, MXSpace.s)
+        }
+        if let loadError {
+            Text("Could not load mail invites. \(loadError)")
+                .mxFont(.meta)
+                .foregroundStyle(theme.danger)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.bottom, MXSpace.s)
+        }
+        if let eventsError {
+            Text("Could not load detected mail events. \(eventsError)")
                 .mxFont(.meta)
                 .foregroundStyle(theme.danger)
                 .padding(.horizontal, MXSpace.pageX)
@@ -757,10 +789,51 @@ public struct InvitesView: View {
         return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 1, comps.day ?? 1)
     }
 
-    private static func dayKeyForSeconds(_ seconds: Int64?, allDay: Bool) -> String? {
-        guard let seconds else { return nil }
-        let date = Date(timeIntervalSince1970: TimeInterval(seconds))
-        return allDay ? utcDayKey(for: date) : localDayKey(for: date)
+    private static func dayKeysForSeconds(_ startSeconds: Int64?, end endSeconds: Int64?, allDay: Bool) -> [String] {
+        guard let startSeconds else { return [] }
+        let startDate = Date(timeIntervalSince1970: TimeInterval(startSeconds))
+        let endDate = endSeconds.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        return dayKeysForDates(start: startDate, end: endDate, allDay: allDay)
+    }
+
+    private static func dayKeysForDates(start: Date?, end: Date?, allDay: Bool) -> [String] {
+        guard let start else { return [] }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = allDay ? (TimeZone(secondsFromGMT: 0) ?? .gmt) : .current
+        let startDay = cal.startOfDay(for: start)
+        let lastDay: Date
+        if let end, end > start {
+            if allDay {
+                let inclusive = end.addingTimeInterval(-1)
+                lastDay = max(startDay, cal.startOfDay(for: inclusive))
+            } else {
+                let endStartOfDay = cal.startOfDay(for: end)
+                let adjusted = end == endStartOfDay ? end.addingTimeInterval(-1) : end
+                lastDay = max(startDay, cal.startOfDay(for: adjusted))
+            }
+        } else {
+            lastDay = startDay
+        }
+        var keys: [String] = []
+        var cursor = startDay
+        var guardCount = 0
+        while cursor <= lastDay && guardCount < 62 {
+            let comps = cal.dateComponents([.year, .month, .day], from: cursor)
+            keys.append(String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 1, comps.day ?? 1))
+            guard let next = cal.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+            guardCount += 1
+        }
+        return keys
+    }
+
+    private static func caldavWindowForMonth(_ monthDate: Date) -> (startUTC: Int64, endUTC: Int64) {
+        let cal = mondayCalendar
+        let comps = cal.dateComponents([.year, .month], from: monthDate)
+        let first = cal.date(from: comps) ?? monthDate
+        let start = cal.date(byAdding: .month, value: -1, to: first) ?? first
+        let end = cal.date(byAdding: .month, value: 2, to: first) ?? first
+        return (Int64(start.timeIntervalSince1970), Int64(end.timeIntervalSince1970))
     }
 
     private static func monthGridDates(for monthDate: Date, calendar: Calendar) -> [Date] {
@@ -900,9 +973,14 @@ public struct InvitesView: View {
                 return .failure(error)
             }
         }()
+        let window = Self.caldavWindowForMonth(displayMonth)
         async let caldavTask: Result<MxrCalDavEventsResponse, Error> = {
             do {
-                return .success(try await api.fetchCalDavEvents(limit: 200))
+                return .success(try await api.fetchCalDavEvents(
+                    startUTC: window.startUTC,
+                    endUTC: window.endUTC,
+                    limit: 500
+                ))
             } catch {
                 return .failure(error)
             }
@@ -933,6 +1011,24 @@ public struct InvitesView: View {
         case .failure(let error) where error is CancellationError:
             return
         case .failure(let error):
+            caldavError = SystemText.errorMessage(error)
+        }
+    }
+
+    private func loadCalDavForMonth() async {
+        guard !store.isSampleMode else { return }
+        let window = Self.caldavWindowForMonth(displayMonth)
+        do {
+            let loaded = try await store.api.fetchCalDavEvents(
+                startUTC: window.startUTC,
+                endUTC: window.endUTC,
+                limit: 500
+            )
+            caldav = loaded
+            caldavError = nil
+        } catch is CancellationError {
+            return
+        } catch {
             caldavError = SystemText.errorMessage(error)
         }
     }

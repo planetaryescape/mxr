@@ -169,4 +169,77 @@ describe("calendarModel", () => {
     const all = groupAgendaItems(items, "2026-12-27", true);
     expect(all).toHaveLength(3);
   });
+
+  it("updates date and cancellation from CalDAV without marking UID-only match as writeback-linked", () => {
+    const items = buildCalendarItems({
+      invites: [
+        makeInvite({
+          metadata: {
+            uid: "move-1@example.com",
+            summary: "Planning",
+            starts_at: "20261229T100000Z",
+            ends_at: "20261229T110000Z",
+            starts_at_utc: "2026-12-29T10:00:00Z",
+            ends_at_utc: "2026-12-29T11:00:00Z",
+            all_day: false,
+            rsvp_requested: true,
+            is_update: false,
+            attendees: [],
+            warnings: [],
+          },
+        }),
+      ],
+      detectedEvents: [],
+      caldavEvents: [
+        makeCalDavEvent({
+          uid: "move-1@example.com",
+          href: "/caldav/me/events/move-1.ics",
+          title: "Planning (Cancelled)",
+          starts_at_utc: Math.floor(Date.UTC(2026, 11, 30, 10, 0, 0) / 1000),
+          ends_at_utc: Math.floor(Date.UTC(2026, 11, 30, 11, 0, 0) / 1000),
+          status: "CANCELLED",
+        }),
+      ],
+      caldavHost: "calendar.zoho.eu",
+    });
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.startDayKey).toBe("2026-12-30");
+    expect(items[0]?.cancelled).toBe(true);
+    expect(items[0]?.syncedToCalDav).toBe(true);
+    expect(items[0]?.hasCalDavWritebackLink).toBe(false);
+  });
+
+  it("keeps distinct recurrence overrides separate from master events", () => {
+    const items = buildCalendarItems({
+      invites: [
+        makeInvite({
+          metadata: {
+            uid: "series-1@example.com",
+            recurrence_id: "20261228T090000Z",
+            summary: "Weekly Sync (Special)",
+            starts_at: "20261229T100000Z",
+            starts_at_utc: "2026-12-29T10:00:00Z",
+            all_day: false,
+            rsvp_requested: true,
+            is_update: false,
+            attendees: [],
+            warnings: [],
+          },
+        }),
+      ],
+      detectedEvents: [],
+      caldavEvents: [
+        makeCalDavEvent({
+          uid: "series-1@example.com",
+          href: "/caldav/me/events/series-1.ics",
+          title: "Weekly Sync",
+          starts_at_utc: Math.floor(Date.UTC(2026, 11, 21, 9, 0, 0) / 1000),
+        }),
+      ],
+      caldavHost: "calendar.zoho.eu",
+    });
+
+    expect(items).toHaveLength(2);
+  });
 });

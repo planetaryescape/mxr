@@ -774,7 +774,12 @@ fn print_caldav_events(
                     .as_deref()
                     .map(|l| format!(" · {}", terminal_text(l)))
                     .unwrap_or_default();
-                println!("{}  {}{}", when, terminal_text(&ev.title), loc);
+                println!(
+                    "{}  {}{}",
+                    terminal_text(&when),
+                    terminal_text(&ev.title),
+                    loc
+                );
             }
         }
     }

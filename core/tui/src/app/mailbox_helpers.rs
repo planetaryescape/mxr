@@ -879,7 +879,9 @@ impl App {
         } else if self.mailbox.selected_index >= self.mailbox.scroll_offset + h {
             self.mailbox.scroll_offset = self.mailbox.selected_index + 1 - h;
         }
-        self.queue_body_window();
+        if self.mailbox.mailbox_view != MailboxView::CalendarInvites {
+            self.queue_body_window();
+        }
     }
 
     pub fn set_subscriptions(&mut self, subscriptions: Vec<SubscriptionSummary>) {

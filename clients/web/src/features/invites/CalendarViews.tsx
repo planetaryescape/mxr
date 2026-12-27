@@ -54,6 +54,7 @@ function sourceChipClasses(source: CalendarSource, cancelled: boolean): string {
 
 export interface CalendarEventActions {
   caldavConnected: boolean;
+  isRsvpBusy: (messageId: string) => boolean;
   onRespondInvite: (item: CalendarItem, action: InviteAction) => void;
   onCommentInvite: (item: CalendarItem, action: InviteAction) => void;
   onPushCalDav: (messageId: string) => void;
@@ -69,10 +70,11 @@ function EventCard({
   actions: CalendarEventActions;
 }) {
   const isInvite = item.source === "invite" && item.invite !== null;
+  const rsvpBusy = Boolean(item.messageId && actions.isRsvpBusy(item.messageId));
   const canExport = Boolean(item.messageId);
   const canPushCalDav = actions.caldavConnected && Boolean(item.messageId);
   const canDeleteCalDav =
-    actions.caldavConnected && Boolean(item.messageId) && item.syncedToCalDav;
+    actions.caldavConnected && Boolean(item.messageId) && item.hasCalDavWritebackLink;
 
   return (
     <article className="border border-rule bg-card p-3">
@@ -150,6 +152,7 @@ function EventCard({
               size="sm"
               variant={item.viewerPartstat === "accepted" ? "default" : "outline"}
               className="h-7 px-2 text-xs"
+              disabled={rsvpBusy}
               onClick={() => actions.onRespondInvite(item, "accept")}
             >
               <Check aria-hidden className="mr-1 size-3" />
@@ -160,6 +163,7 @@ function EventCard({
               size="sm"
               variant={item.viewerPartstat === "tentative" ? "default" : "outline"}
               className="h-7 px-2 text-xs"
+              disabled={rsvpBusy}
               onClick={() => actions.onRespondInvite(item, "tentative")}
             >
               <HelpCircle aria-hidden className="mr-1 size-3" />
@@ -170,6 +174,7 @@ function EventCard({
               size="sm"
               variant={item.viewerPartstat === "declined" ? "default" : "outline"}
               className="h-7 px-2 text-xs"
+              disabled={rsvpBusy}
               onClick={() => actions.onRespondInvite(item, "decline")}
             >
               <X aria-hidden className="mr-1 size-3" />
@@ -551,32 +556,60 @@ export function AgendaCalendarView({
   todayKey,
   items,
   includePast,
+  rangeLabel,
   onTogglePast,
+  onLoadMoreFuture,
+  onLoadEarlierPast,
   actions,
 }: {
   todayKey: string;
   items: CalendarItem[];
   includePast: boolean;
+  rangeLabel: string;
   onTogglePast: () => void;
+  onLoadMoreFuture: () => void;
+  onLoadEarlierPast: () => void;
   actions: CalendarEventActions;
 }) {
   const groups = groupAgendaItems(items, todayKey, includePast);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="type-caption text-text-3">
-          {includePast ? "Showing past and upcoming events" : "Showing upcoming events"}
+          {includePast ? "Past and upcoming" : "Upcoming"} · CalDAV range: {rangeLabel}
         </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          onClick={onTogglePast}
-        >
-          {includePast ? "Hide past events" : "Show past events"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {includePast ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              onClick={onLoadEarlierPast}
+            >
+              Load earlier
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={onTogglePast}
+          >
+            {includePast ? "Hide past events" : "Show past events"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={onLoadMoreFuture}
+          >
+            Load +3 months
+          </Button>
+        </div>
       </div>
 
       {groups.length === 0 ? (

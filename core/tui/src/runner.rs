@@ -2101,7 +2101,7 @@ pub async fn run() -> anyhow::Result<()> {
                 AsyncResult::CalendarEvents(result)
             });
             let bg_caldav = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let result = ipc_call(
                     &bg_caldav,
                     ops::ListCalDavEvents {
@@ -4219,24 +4219,34 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         AsyncResult::CalendarInvites(Ok(invites)) => {
                             app.mailbox.calendar_invites_page.entries = invites;
-                            app.mailbox.selected_index = app.mailbox.selected_index.min(
-                                app.mailbox
-                                    .calendar_invites_page
-                                    .total_count()
-                                    .saturating_sub(1),
-                            );
+                            if app.screen == crate::app::Screen::Mailbox
+                                && app.mailbox.mailbox_view
+                                    == crate::app::MailboxView::CalendarInvites
+                            {
+                                app.mailbox.selected_index = app.mailbox.selected_index.min(
+                                    app.mailbox
+                                        .calendar_invites_page
+                                        .total_count()
+                                        .saturating_sub(1),
+                                );
+                            }
                         }
                         AsyncResult::CalendarInvites(Err(e)) => {
                             app.status_message = Some(format!("Calendar invites error: {e}"));
                         }
                         AsyncResult::CalendarEvents(Ok(events)) => {
                             app.mailbox.calendar_invites_page.events = events;
-                            app.mailbox.selected_index = app.mailbox.selected_index.min(
-                                app.mailbox
-                                    .calendar_invites_page
-                                    .total_count()
-                                    .saturating_sub(1),
-                            );
+                            if app.screen == crate::app::Screen::Mailbox
+                                && app.mailbox.mailbox_view
+                                    == crate::app::MailboxView::CalendarInvites
+                            {
+                                app.mailbox.selected_index = app.mailbox.selected_index.min(
+                                    app.mailbox
+                                        .calendar_invites_page
+                                        .total_count()
+                                        .saturating_sub(1),
+                                );
+                            }
                         }
                         AsyncResult::CalendarEvents(Err(e)) => {
                             app.status_message = Some(format!("Calendar events error: {e}"));
@@ -4245,12 +4255,17 @@ pub async fn run() -> anyhow::Result<()> {
                             app.mailbox.calendar_invites_page.caldav_events = caldav.events;
                             app.mailbox.calendar_invites_page.caldav_connected = caldav.connected;
                             app.mailbox.calendar_invites_page.caldav_host = caldav.host;
-                            app.mailbox.selected_index = app.mailbox.selected_index.min(
-                                app.mailbox
-                                    .calendar_invites_page
-                                    .total_count()
-                                    .saturating_sub(1),
-                            );
+                            if app.screen == crate::app::Screen::Mailbox
+                                && app.mailbox.mailbox_view
+                                    == crate::app::MailboxView::CalendarInvites
+                            {
+                                app.mailbox.selected_index = app.mailbox.selected_index.min(
+                                    app.mailbox
+                                        .calendar_invites_page
+                                        .total_count()
+                                        .saturating_sub(1),
+                                );
+                            }
                         }
                         AsyncResult::CalDavEvents(Err(e)) => {
                             app.status_message = Some(format!("CalDAV calendar error: {e}"));

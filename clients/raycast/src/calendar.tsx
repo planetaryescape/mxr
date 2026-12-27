@@ -192,12 +192,32 @@ function CalendarCommand() {
     if (search.searching) search.revalidate();
   });
 
-  const caldavEvents = (data?.caldavEvents ?? []).filter((event) =>
-    search.keep(event.title, event.location, event.organizer, event.description),
-  );
-  const caldavHrefs = new Set((data?.caldavEvents ?? []).map((event) => event.href));
-  const caldavUids = new Set(
-    (data?.caldavEvents ?? []).map((event) => event.uid).filter((uid): uid is string => Boolean(uid)),
+  const detectedByHref = new Map<string, CalendarEvent>();
+  const detectedByUid = new Map<string, CalendarEvent>();
+  for (const event of data?.events ?? []) {
+    if (event.caldav_href) detectedByHref.set(event.caldav_href, event);
+    if (event.uid) detectedByUid.set(event.uid, event);
+  }
+  const caldavEvents = (data?.caldavEvents ?? []).filter((event) => {
+    const linked =
+      detectedByHref.get(event.href) ??
+      (!event.recurrence_id && event.uid ? detectedByUid.get(event.uid) : undefined);
+    return search.keep(
+      event.title,
+      event.location,
+      event.organizer,
+      event.description,
+      linked?.event_kind,
+      linked?.stage,
+      linked?.confirmation_ref,
+    );
+  });
+  const shownCaldavHrefs = new Set(caldavEvents.map((event) => event.href));
+  const shownCaldavUids = new Set(
+    caldavEvents
+      .filter((event) => !event.recurrence_id)
+      .map((event) => event.uid)
+      .filter((uid): uid is string => Boolean(uid)),
   );
   const invites = (data?.invites ?? []).filter((invite) =>
     search.keep(
@@ -210,8 +230,8 @@ function CalendarCommand() {
   const inviteMessageIds = new Set((data?.invites ?? []).map((invite) => invite.message_id));
   const extraEvents = (data?.events ?? [])
     .filter((event) => !inviteMessageIds.has(event.message_id))
-    .filter((event) => !event.caldav_href || !caldavHrefs.has(event.caldav_href))
-    .filter((event) => !event.uid || !caldavUids.has(event.uid))
+    .filter((event) => !event.caldav_href || !shownCaldavHrefs.has(event.caldav_href))
+    .filter((event) => !event.uid || !shownCaldavUids.has(event.uid))
     .filter((event) =>
       search.keep(
         event.title,
@@ -275,9 +295,19 @@ function CalendarCommand() {
       {caldavEvents.length > 0 && (
         <List.Section title={caldavTitle} subtitle={`${caldavEvents.length}`}>
           {caldavEvents.map((event) => {
+            const linked =
+              detectedByHref.get(event.href) ??
+              (!event.recurrence_id && event.uid ? detectedByUid.get(event.uid) : undefined);
             const cancelled = (event.status ?? "").toUpperCase() === "CANCELLED";
             const when = caldavWhenText(event);
-            const subtitle = [when, event.location, event.organizer].filter(Boolean).join(" · ");
+            const subtitle = [
+              when,
+              event.location,
+              event.organizer,
+              linked?.confirmation_ref ? `Ref ${linked.confirmation_ref}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <List.Item
                 key={`${event.href}:${event.uid}:${event.recurrence_id ?? ""}`}
@@ -295,8 +325,37 @@ function CalendarCommand() {
                 ]}
                 actions={
                   <ActionPanel>
+                    {linked?.thread_id && (
+                      <ReadAction
+                        title="Read Source Email"
+                        threadId={linked.thread_id}
+                        webPath={web.invites()}
+                        onChange={revalidate}
+                      />
+                    )}
+                    {linked && typeof linked.starts_at_utc === "number" && (
+                      <Action
+                        title="Save .ics to Downloads"
+                        icon={Icon.Download}
+                        onAction={() => void saveIcsToDownloads(linked.message_id)}
+                      />
+                    )}
+                    {linked && typeof linked.starts_at_utc === "number" && (
+                      <Action
+                        title="Copy .ics"
+                        icon={Icon.Clipboard}
+                        onAction={() => void copyIcsToClipboard(linked.message_id)}
+                      />
+                    )}
                     {isHttpUrl(event.location) && (
                       <Action.OpenInBrowser title="Open Event Link" url={event.location} />
+                    )}
+                    {linked?.confirmation_ref && (
+                      <Action.CopyToClipboard
+                        title="Copy Reference"
+                        icon={Icon.Clipboard}
+                        content={linked.confirmation_ref}
+                      />
                     )}
                     {webBase && (
                       <Action.OpenInBrowser
@@ -319,6 +378,20 @@ function CalendarCommand() {
               />
             );
           })}
+        </List.Section>
+      )}
+      {data?.invitesError && (
+        <List.Section title="Calendar Invites">
+          <List.Item
+            icon={{ source: Icon.ExclamationMark, tintColor: Color.Red }}
+            title="Calendar invites unavailable"
+            subtitle={data.invitesError}
+            actions={
+              <ActionPanel>
+                <Action title="Retry" icon={Icon.ArrowClockwise} onAction={revalidate} />
+              </ActionPanel>
+            }
+          />
         </List.Section>
       )}
       {invites.length > 0 && (

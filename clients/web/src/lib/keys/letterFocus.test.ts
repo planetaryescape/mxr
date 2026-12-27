@@ -43,6 +43,9 @@ beforeEach(() => {
       <button id="model">Model</button>
       <textarea id="message" aria-label="Message the assistant"></textarea>
     </aside>
+    <header class="app-shell-topbar"><button id="help">Help</button></header>
+    <nav class="app-shell-sidebar"><button id="find">Search</button></nav>
+    <footer class="app-shell-statusbar"><button id="keys">All keys</button></footer>
     <ol data-sonner-toaster tabindex="-1">
       <li id="toast" tabindex="0"><span id="words">Archived</span><button id="undo">Undo</button></li>
     </ol>
@@ -282,6 +285,19 @@ test("words typed on the formatting bar go into the text, not into the field bef
   fireEvent.keyDown(byId("bold"), { key: "e" });
   expect(byId("text")).toHaveFocus();
 });
+
+test.each(["help", "find", "keys"])(
+  "the %s button around the page leaves the letter its cursor",
+  (id) => {
+    byId("text").focus();
+    fireEvent.pointerDown(byId(id));
+    byId(id).focus();
+    fireEvent.keyDown(byId(id), { key: "e" });
+    expect(archive).not.toHaveBeenCalled();
+    expect(heard).toHaveBeenCalledWith("e");
+    expect(byId("text")).toHaveFocus();
+  },
+);
 
 test("a new letter without an address gives the cursor to To first", () => {
   byId("to").setAttribute("placeholder", "To…");

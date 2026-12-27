@@ -9,9 +9,10 @@ const OPEN_BOX =
 const CLOSING_BOX =
   '[role="dialog"][data-state="closed"], [role="alertdialog"][data-state="closed"], [role="menu"][data-state="closed"]';
 const TOASTS = "[data-sonner-toaster]";
+const AROUND_THE_PAGE = ".app-shell-topbar, .app-shell-sidebar, .app-shell-statusbar";
 const ASSISTANT = 'aside[aria-label="Assistant"]';
 const ASSISTANT_TEXT = 'textarea[aria-label="Message the assistant"]';
-const BESIDE_LETTER = `${LETTER}, ${BOX}, [data-radix-popper-content-wrapper], ${TOASTS}, .app-shell-rightrail, ${ASSISTANT}`;
+const BESIDE_LETTER = `${LETTER}, ${BOX}, [data-radix-popper-content-wrapper], ${TOASTS}, ${AROUND_THE_PAGE}, .app-shell-rightrail, ${ASSISTANT}`;
 
 export const TAKE_CURSOR = "mxr-take-cursor";
 
@@ -113,7 +114,7 @@ export function wordsOnAButton(event: KeyboardEvent): HTMLElement | null {
   if (assistant) return assistant.querySelector<HTMLElement>(ASSISTANT_TEXT);
   if (!field || !(event.target instanceof Element) || event.target.closest(FIELD)) return null;
   const onLetter = event.target.closest(LETTER) === letter;
-  if (!onLetter && !event.target.closest(TOASTS)) return null;
+  if (!onLetter && !event.target.closest(`${TOASTS}, ${AROUND_THE_PAGE}`)) return null;
   const back = letterField();
   return back && event.target.closest('[role="toolbar"]')
     ? (letter?.querySelector<HTMLElement>(LETTER_TEXT) ?? null)

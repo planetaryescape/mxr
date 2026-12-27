@@ -19,7 +19,7 @@ import {
   withSecondKeys,
 } from "@/lib/actions";
 import { useKeymapStore } from "@/state/keymapStore";
-import { cursorIsInText } from "@/lib/keys/letterFocus";
+import { cursorIsInText, returnToLetter } from "@/lib/keys/letterFocus";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 
 interface HelpDialogProps {
@@ -70,6 +70,10 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
           const opener = openerRef.current;
           openerRef.current = null;
           if (cursorIsInText()) return;
+          if (returnToLetter()) {
+            event.preventDefault();
+            return;
+          }
           if (!opener?.isConnected || opener.matches(":disabled")) return;
 
           event.preventDefault();

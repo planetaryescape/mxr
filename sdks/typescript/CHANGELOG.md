@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.17...mxr-sdk-v0.1.18) (2026-12-27)
+
+
+### Features
+
+* a calm web and Mac app that leads with people ([#1498](https://github.com/planetaryescape/mxr/issues/1498)) ([4fd15a7](https://github.com/planetaryescape/mxr/commit/4fd15a780def961398b574cbc1eeda8dceaa00a2))
+
 ## [0.1.17](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.16...mxr-sdk-v0.1.17) (2026-12-27)
 
 

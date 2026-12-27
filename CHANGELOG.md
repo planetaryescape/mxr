@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.405](https://github.com/planetaryescape/mxr/compare/v0.6.404...v0.6.405) (2026-12-27)
+
+
+### Features
+
+* a calm web and Mac app that leads with people ([#1498](https://github.com/planetaryescape/mxr/issues/1498)) ([4fd15a7](https://github.com/planetaryescape/mxr/commit/4fd15a780def961398b574cbc1eeda8dceaa00a2))
+
 ## [0.6.404](https://github.com/planetaryescape/mxr/compare/v0.6.403...v0.6.404) (2026-12-27)
 
 

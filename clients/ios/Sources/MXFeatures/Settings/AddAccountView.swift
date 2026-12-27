@@ -87,7 +87,6 @@ struct AddAccountView: View {
     @State private var provider: Provider?
     @State private var email = ""
     @State private var makeDefault = false
-    @State private var didChooseDefault = false
     @State private var form = MxrAccountConfigInput.ImapForm()
     @State private var showsImapForm = false
     @State private var signIn = AccountSignInFlow()
@@ -111,9 +110,6 @@ struct AddAccountView: View {
             if !store.hasCapability(MxrRemoteCapability.admin) {
                 permission = store.permissionNeeded(MxrRemoteCapability.admin)
             }
-            guard !didChooseDefault else { return }
-            didChooseDefault = true
-            makeDefault = store.accounts.isEmpty
         }
         .onDisappear {
             let flow = signIn
@@ -197,7 +193,7 @@ struct AddAccountView: View {
                 contentType: .emailAddress,
                 identifier: "accounts.add.email"
             )
-            defaultToggle
+            if !store.accounts.isEmpty { defaultToggle }
             if let problem {
                 problemText(problem)
             }
@@ -289,7 +285,7 @@ struct AddAccountView: View {
                 }
                 SettingsTextField(label: "Sending password", placeholder: "Leave empty to use the same", text: $form.smtpPassword, secure: true, contentType: .password)
             }
-            defaultToggle
+            if !store.accounts.isEmpty { defaultToggle }
             if let formProblem = form.problem, !form.password.isEmpty || !form.imapHost.isEmpty {
                 Text(formProblem)
                     .mxFont(.meta)

@@ -26,6 +26,7 @@ struct MxrSettingsWireTests {
         let first = try #require(envelope.accounts.first)
         #expect(first.key == "personal")
         #expect(first.is_default)
+        #expect(!first.config().is_default)
         #expect(first.isFullyEditable)
         #expect(first.sync == nil || first.sync?.isNull == true)
         #expect(first.identity?.tag == "DP")

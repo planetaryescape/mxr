@@ -19,10 +19,6 @@ impl App {
                 self.screen = Screen::Accounts;
             }
             Action::SaveAccountForm => {
-                let is_default = self
-                    .selected_account()
-                    .is_some_and(|account| account.is_default)
-                    || self.accounts.page.accounts.is_empty();
                 self.accounts.page.last_result = None;
                 self.accounts.page.form.last_result = None;
                 if let Some((result, first_invalid_field)) = self.account_form_validation_failure()
@@ -32,7 +28,7 @@ impl App {
                 }
                 self.accounts.page.operation_in_flight = true;
                 self.accounts.page.throbber = ThrobberState::default();
-                self.accounts.pending_save = Some(self.account_form_data(is_default));
+                self.accounts.pending_save = Some(self.account_form_data());
                 self.accounts.page.status = Some("Saving account...".into());
             }
             Action::TestAccountForm => {
@@ -45,7 +41,7 @@ impl App {
                         self.fail_account_form_submission(result, first_invalid_field);
                         return;
                     }
-                    self.account_form_data(false)
+                    self.account_form_data()
                 } else if let Some(account) = self.selected_account_config() {
                     self.accounts.page.last_result = None;
                     self.accounts.page.form.last_result = None;
@@ -67,7 +63,7 @@ impl App {
                     self.fail_account_form_submission(result, first_invalid_field);
                     return;
                 }
-                let account = self.account_form_data(false);
+                let account = self.account_form_data();
                 self.accounts.page.operation_in_flight = true;
                 self.accounts.page.throbber = ThrobberState::default();
                 self.accounts.pending_authorize = Some((account, true));

@@ -219,7 +219,7 @@ public struct MxrAccountDetail: Codable, Sendable, Identifiable, Equatable {
             name: name,
             email: email,
             enabled: enabled ?? self.enabled,
-            is_default: is_default,
+            is_default: false,
             sync: sync,
             send: send
         )

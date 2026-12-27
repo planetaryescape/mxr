@@ -20,7 +20,7 @@ const AS_WRITTEN: Mark = { type: "asWritten" };
 const ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/gi;
 const BRACKETED_ADDRESS = /^<https?:\/\/[^\s<>]+>$/i;
 const WEB_ADDRESS = /<https?:\/\/[^\s<>]+>|(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<]+/giu;
-const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|[^\\s@]+@[^\\s@]+`, "giu");
+const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|(?<![^\\s@<])[^\\s@]+@[^\\s@]+`, "giu");
 const FORMATTING_SIGN = /[*_~`]/;
 const SIGN_IN_BRACKETS = /<[^<>]*[*_~`][^<>]*>/;
 const INLINE_SIGNS =
@@ -68,7 +68,7 @@ function block(token: Token): JSONContent {
       content: startsWithText(blocks(item.tokens)),
     }));
     return token.ordered
-      ? { type: "orderedList", attrs: { start: Number(token.start) || 1 }, content }
+      ? { type: "orderedList", attrs: { start: Number(token.start) }, content }
       : { type: "bulletList", content };
   }
   if (isQuote(token)) return { type: "blockquote", content: startsWithText(blocks(token.tokens)) };
@@ -403,10 +403,7 @@ function hrefOf(mark: Mark): string {
 }
 
 function isBare(href: string, text: string): boolean {
-  return (
-    BARE_ADDRESS.test(text) &&
-    (href === text || href.replace(/^(?:mailto:|https?:\/\/)/, "") === text)
-  );
+  return BARE_ADDRESS.test(text) && [text, `http://${text}`, `mailto:${text}`].includes(href);
 }
 
 function encoded(href: string): string {

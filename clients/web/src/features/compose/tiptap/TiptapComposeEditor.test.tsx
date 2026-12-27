@@ -91,6 +91,22 @@ test("a link is added in the letter's own form", async () => {
   expect(onChange).toHaveBeenLastCalledWith("[x.test/plan](https://x.test/plan)");
 });
 
+test("a link beside another link leaves the words of the first one", async () => {
+  const onChange = vi.fn<(value: string) => void>();
+  render(letter({ value: "[the plan](https://x.test)", onChange }));
+  const body: HTMLElement & { editor?: Editor } = await screen.findByRole("textbox", {
+    name: "Message body",
+  });
+  act(() => void body.editor?.commands.setTextSelection(9));
+  fireEvent.click(screen.getByRole("button", { name: "Link" }));
+  const address = await screen.findByLabelText("Web or email address");
+  fireEvent.change(address, { target: { value: "y.test/two" } });
+  fireEvent.click(screen.getByRole("button", { name: /(Add|Change) link/ }));
+  expect(onChange).toHaveBeenLastCalledWith(
+    "[the plan](https://x.test)[y.test/two](https://y.test/two)",
+  );
+});
+
 test("the send key sends from the rich text letter", async () => {
   const onSend = vi.fn<() => void>();
   render(letter({ onSend }));

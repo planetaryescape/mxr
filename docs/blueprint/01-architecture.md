@@ -43,7 +43,8 @@ We considered having the TUI be the entire application (like mutt or aerc). We r
 - `mxr daemon` starts the daemon explicitly (for systemd/launchd integration, headless servers, etc.).
 - `mxr daemon --foreground` handles SIGINT and SIGTERM with the daemon's normal ordered shutdown, so a supervisor can stop it and start the same profile again.
 - Idle shutdown drains service workers cleanly. If a relationship-analytics backlog exceeds the shared shutdown deadline, that queued analytics work may be cancelled; acknowledged mail remains persisted.
-- Supervisors should retain a forced-stop deadline because already-running blocking work may not be cancellable.
+- After the drain, the process waits at most one second for blocking work that is still running, such as a semantic embedding batch, and then exits. The next start embeds that batch again.
+- Supervisors should still retain a forced-stop deadline.
 - `mxr sync`, `mxr search`, `mxr export`, etc. are CLI commands that connect to the running daemon.
 - `mxr doctor` runs diagnostics (config validation, connection tests, daemon health).
 - If the daemon isn't running when a CLI command executes, it either starts it temporarily or errors with a helpful message.

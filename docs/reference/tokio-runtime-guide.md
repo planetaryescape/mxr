@@ -289,7 +289,8 @@ Operational facts that matter:
 
 - it runs on the blocking thread pool, not the async worker pool
 - once started, it cannot be meaningfully aborted
-- runtime shutdown will wait for started blocking jobs to finish
+- dropping the runtime waits for started blocking jobs to finish, with no time limit
+- the `mxr` program does not drop its runtime: `run_to_exit` in `core/daemon/src/runtime/mod.rs` waits at most one second and then exits, so a job must leave valid files if it is cut off
 
 That means every new `spawn_blocking` call is a lifecycle decision, not just a performance trick.
 

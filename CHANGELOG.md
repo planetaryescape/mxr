@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.399](https://github.com/planetaryescape/mxr/compare/v0.6.398...v0.6.399) (2026-12-27)
+
+
+### Features
+
+* encrypt saved Outlook sign-ins ([#1516](https://github.com/planetaryescape/mxr/issues/1516)) ([04a309b](https://github.com/planetaryescape/mxr/commit/04a309bc3b1f6f5d5300df3a052f069a2cb18bb3))
+
 ## [0.6.398](https://github.com/planetaryescape/mxr/compare/v0.6.397...v0.6.398) (2026-12-26)
 
 

@@ -37,6 +37,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./session/composeDraft";
+import { addToOwnText } from "./assist/textRegion";
 import { forgetNotSent } from "./session/notSent";
 import { forgetUnfinished, withUnfinished } from "./session/unfinishedRecipients";
 import type { ComposeController } from "./session/composeController";
@@ -553,8 +554,7 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    const base = current.bodyMarkdown;
-    updateBody(base.trim() ? `${base.replace(/\n*$/, "")}\n\n${body}` : body);
+    updateBody(addToOwnText(current, (own) => (own.trim() ? `${own}\n\n${body}` : body)));
     setSnippetPickerOpen(false);
   }
 
@@ -562,7 +562,7 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    updateBody(`${current.bodyMarkdown.replace(/\n*$/, "")}\n\n--\n${body}`);
+    updateBody(addToOwnText(current, (own) => `${own}\n\n--\n${body}`));
     setSignaturePickerOpen(false);
   }
 

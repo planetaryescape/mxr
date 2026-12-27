@@ -1,9 +1,10 @@
 import { Extension, Node, type JSONContent } from "@tiptap/react";
 import { Plugin } from "@tiptap/pm/state";
 
+import { originalOffset } from "@/features/compose/assist/textRegion";
+
 const NAME = "forwardedOriginal";
 const LOOK = "mt-4 whitespace-pre-wrap! break-words text-text-2";
-const STARTS = /^(?!>)(.*?)---------- Forwarded message ----------/m;
 
 export const Letter = Node.create({
   name: "doc",
@@ -68,12 +69,11 @@ interface ForwardParts {
 }
 
 export function splitOriginal(source: string): ForwardParts {
-  const found = STARTS.exec(source);
-  if (!found) return { note: source, original: [] };
-  const at = found.index + (found[1]?.length ?? 0);
+  const at = originalOffset(source);
+  const original = source.slice(at);
   return {
     note: source.slice(0, at),
-    original: [{ type: NAME, attrs: { source: source.slice(at) } }],
+    original: original ? [{ type: NAME, attrs: { source: original } }] : [],
   };
 }
 

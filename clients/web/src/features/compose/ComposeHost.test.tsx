@@ -195,6 +195,8 @@ function openNewMessage() {
   act(() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay"));
 }
 
+const cursor = () => document.activeElement as HTMLElement | null;
+
 async function openSendLater() {
   fireEvent.keyDown(await screen.findByRole("button", { name: "More send options" }), {
     key: "Enter",
@@ -239,6 +241,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
+  await act(async () => {
+    for (const send of useUndo.getState().pendingSends) send.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   act(() => useComposeUi.setState({ intent: null, expected: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
   useUndo.setState({ lastUndo: null, earlier: [], pendingSends: [], sentAt: 0 });
@@ -1414,7 +1420,9 @@ describe("ComposeHost after a send that mxr stopped", () => {
     renderHost();
     openNewMessage();
     await openSendLater();
-    fireEvent.keyDown(await screen.findByLabelText("Or type a time"), { key: "Escape" });
+    const time = await screen.findByLabelText("Or type a time");
+    await waitFor(() => expect(time.closest("[role=dialog]")).toContainElement(cursor()));
+    fireEvent.keyDown(time, { key: "Escape" });
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
     );

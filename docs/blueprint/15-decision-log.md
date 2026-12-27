@@ -1811,7 +1811,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Why**: The app now runs in a Mac window beside native apps, and square full-width bars made it look like a web page in a frame. BK asked for square corners in March 2026 for a terminal look; the later work on the iOS and to-do apps moved away from that look.
 
-**Trade-offs accepted**: It goes against the March request. It is one set of tokens, so it can go back in one edit.
+**Trade-offs accepted**: It goes against the March request. BK confirmed keeping soft corners on 27 December 2026. It is one set of tokens, so it can go back in one edit.
 
 ## D207: The sidebar holds search and new message, and a list shares the page with what you open
 
@@ -2463,7 +2463,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
 
-**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.
+**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette. BK confirmed keeping the system font on 27 December 2026.
 
 ## D272: mxr keeps its hold on a waiting email until the send takes it
 

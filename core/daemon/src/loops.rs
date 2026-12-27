@@ -4597,6 +4597,11 @@ mod rule_message_text_tests {
         );
         assert_eq!(cc_cond.evaluate_known(&multi_view), Some(true));
     }
+}
+
+#[cfg(test)]
+mod scheduled_sends_wait_tests {
+    use super::*;
 
     #[tokio::test(start_paused = true)]
     async fn scheduled_sends_wait_completes_on_time_without_pause() {

@@ -1,3 +1,4 @@
+use crate::pace::{IndexingPace, PowerReader};
 use crate::{BackfillStart, SemanticEngine, SemanticHit, SemanticIndexJob};
 use anyhow::{anyhow, Result};
 use mxr_config::SemanticConfig;
@@ -119,6 +120,16 @@ impl PassRequest {
             Self::Backfill { .. } => "backfill",
         }
     }
+
+    fn asked_for_by_a_person(self) -> bool {
+        matches!(
+            self,
+            Self::Reindex { .. }
+                | Self::Backfill {
+                    limit: DEFAULT_BACKFILL_LIMIT
+                }
+        )
+    }
 }
 
 fn pass_busy_error(active: PassRequest, requested: PassRequest) -> anyhow::Error {
@@ -166,7 +177,19 @@ impl SemanticServiceHandle {
     /// interactive/status queries of connections. A permit is held across
     /// each unit of work (embedding compute + writes) the worker runs: one
     /// ingest batch, or one page of a reindex.
-    pub fn start(engine: SemanticEngine, background_db: Arc<Semaphore>) -> (Self, JoinHandle<()>) {
+    pub fn start(
+        engine: SemanticEngine,
+        background_db: Arc<Semaphore>,
+        read_power: PowerReader,
+    ) -> (Self, JoinHandle<()>) {
+        Self::start_paced(engine, background_db, IndexingPace::new(read_power))
+    }
+
+    pub(crate) fn start_paced(
+        engine: SemanticEngine,
+        background_db: Arc<Semaphore>,
+        mut pace: IndexingPace,
+    ) -> (Self, JoinHandle<()>) {
         let (tx, mut rx) = mpsc::channel::<SemanticCommand>(32);
         let runtime_metrics = Arc::new(Mutex::new(SemanticRuntimeMetrics::default()));
         let worker_metrics = runtime_metrics.clone();
@@ -199,10 +222,41 @@ impl SemanticServiceHandle {
                     }
                 }
 
+                if let Some(took) = engine.take_finished_build_time() {
+                    pace.worked(took);
+                }
+                let waiting = match pass.as_ref() {
+                    Some(active) => !active.request.asked_for_by_a_person(),
+                    None => !pending.is_empty() || engine.index_build_due(),
+                };
+                let hold_until = if waiting { pace.hold().await } else { None };
+                if let Ok(mut metrics) = worker_metrics.lock() {
+                    metrics.power_saving = pace.saving().filter(|_| waiting);
+                }
+                if let Some(hold_until) = hold_until {
+                    engine.evict_idle_resources();
+                    let wake_at = engine
+                        .next_idle_eviction()
+                        .map_or(hold_until, |eviction| hold_until.min(eviction.into()));
+                    tokio::select! {
+                        biased;
+                        command = rx.recv() => match command {
+                            Some(command) => deferred.push_back(command),
+                            None => break,
+                        },
+                        () = engine.index_build_ready() => {}
+                        () = tokio::time::sleep_until(wake_at) => {}
+                    }
+                    continue;
+                }
+
                 let step = if let Some(active) = pass.as_mut() {
                     let work = async {
                         let _bg_permit = background_db.acquire().await;
-                        engine.index_job_step(&mut active.job).await
+                        let started = Instant::now();
+                        let step = engine.index_job_step(&mut active.job).await;
+                        pace.worked(started.elapsed());
+                        step
                     };
                     let step =
                         run_while_accepting(work, &mut rx, &mut deferred, &worker_metrics).await;
@@ -255,7 +309,10 @@ impl SemanticServiceHandle {
                     let started_at = Instant::now();
                     let work = async {
                         let _bg_permit = background_db.acquire().await;
-                        engine.ingest_messages(&message_ids).await
+                        let started = Instant::now();
+                        let result = engine.ingest_messages(&message_ids).await;
+                        pace.worked(started.elapsed());
+                        result
                     };
                     let result =
                         run_while_accepting(work, &mut rx, &mut deferred, &worker_metrics).await;
@@ -365,6 +422,7 @@ impl SemanticServiceHandle {
         let mut snapshot = resp_rx.await.map_err(|_| worker_stopped())??;
         snapshot.runtime.queue_depth = runtime_metrics.queue_depth;
         snapshot.runtime.in_flight = runtime_metrics.in_flight;
+        snapshot.runtime.power_saving = runtime_metrics.power_saving;
         if runtime_metrics.last_queue_wait_ms.is_some() {
             snapshot.runtime.last_queue_wait_ms = runtime_metrics.last_queue_wait_ms;
         }

@@ -32,6 +32,7 @@ pub(crate) mod llm_tracing;
 pub(crate) use mxr_config::logging;
 pub mod loops;
 pub(crate) mod message_deletion;
+pub(crate) mod power;
 pub(crate) mod provider_credentials;
 pub mod reindex;
 pub(crate) mod remote_lifecycle;

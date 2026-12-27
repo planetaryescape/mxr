@@ -2738,6 +2738,57 @@ fn an_env_default_override_is_not_written_by_an_untouched_toggle() {
     });
 }
 
+#[test]
+fn adding_or_editing_an_account_keeps_the_current_default_sender() {
+    with_config_file(THREE_ACCOUNTS, None, |config_file| {
+        Box::pin(async move {
+            let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+            for (key, name) in [("new", "New"), ("work", "Work Mail"), ("personal", "Home")] {
+                let result = crate::handler::account_config::upsert_account_config(
+                    &state,
+                    config_account(key, name, false),
+                    true,
+                )
+                .await;
+                assert!(result.ok, "{}", result.summary);
+                let written =
+                    mxr_config::load_config_file_as_written(&config_file).expect("load as written");
+                assert_eq!(written.accounts[key].name, name);
+                assert_eq!(
+                    written.general.default_account.as_deref(),
+                    Some("personal"),
+                    "after saving {key}"
+                );
+            }
+        })
+    });
+}
+
+#[test]
+fn the_first_account_becomes_the_default_sender_and_the_second_does_not() {
+    with_config_file("", None, |config_file| {
+        Box::pin(async move {
+            let state = Arc::new(AppState::in_memory_without_accounts().await.unwrap());
+            for key in ["first", "second"] {
+                let result = crate::handler::account_config::upsert_account_config(
+                    &state,
+                    config_account(key, key, false),
+                    true,
+                )
+                .await;
+                assert!(result.ok, "{}", result.summary);
+                let written =
+                    mxr_config::load_config_file_as_written(&config_file).expect("load as written");
+                assert_eq!(
+                    written.general.default_account.as_deref(),
+                    Some("first"),
+                    "after saving {key}"
+                );
+            }
+        })
+    });
+}
+
 struct GmailImapTestSession {
     commands: Arc<std::sync::Mutex<Vec<String>>>,
     messages: Vec<mxr_provider_imap::types::FetchedMessage>,

@@ -8,6 +8,9 @@ pub enum OutlookError {
     #[error("Token expired or missing — re-run `mxr accounts add outlook`")]
     TokenExpired,
 
+    #[error("Saved sign-in temporarily unavailable: {0}")]
+    SignInLocked(String),
+
     #[error("Device code expired — please run the command again")]
     DeviceCodeExpired,
 

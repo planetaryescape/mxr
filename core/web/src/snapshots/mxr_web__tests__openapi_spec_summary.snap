@@ -510,6 +510,7 @@ expression: summary
     "I18nStatusStrings",
     "ImpliedPart",
     "IndexFreshness",
+    "IndexingPowerSaving",
     "InlineAsset",
     "InlineCalendarReply",
     "InlineImageChunkData",

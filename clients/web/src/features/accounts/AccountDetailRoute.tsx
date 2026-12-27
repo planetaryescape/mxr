@@ -566,7 +566,7 @@ function accountConfig(account: RuntimeAccount | undefined): AccountConfig {
     name: account.name,
     email: account.email,
     enabled: account.enabled,
-    is_default: account.is_default,
+    is_default: false,
     sync: account.sync,
     send: account.send,
   };

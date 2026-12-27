@@ -543,8 +543,25 @@ fn reconciler_context_token() -> Option<String> {
     mxr_store::asks_context_token().ok()
 }
 
+async fn backlog_hold(
+    state: &AppState,
+    pace: &mut mxr_semantic::IndexingPace,
+    account: &AccountId,
+) -> Option<tokio::time::Instant> {
+    let hold = pace.hold().await;
+    *state.sorting_power_saving.lock() = pace.saving();
+    let until = hold?;
+    let finished = state
+        .store
+        .dirty_assessment_threads(account, None)
+        .await
+        .is_ok_and(|threads| threads.is_empty());
+    (!finished).then_some(until)
+}
+
 pub(crate) async fn reconciler_loop(
     state: std::sync::Arc<AppState>,
+    mut pace: mxr_semantic::IndexingPace,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
     const BASE_TICK: std::time::Duration = std::time::Duration::from_secs(2);
@@ -559,6 +576,7 @@ pub(crate) async fn reconciler_loop(
     let mut settled_at: HashMap<AccountId, i64> = HashMap::new();
     let mut last_change_seq: Option<u64> = None;
     let mut last_revision: Option<i64> = None;
+    let mut backlog = false;
     loop {
         if *shutdown.borrow() {
             break;
@@ -615,6 +633,7 @@ pub(crate) async fn reconciler_loop(
         };
         let mut did_work = false;
         let mut all_clean = true;
+        let mut held_until: Option<tokio::time::Instant> = None;
         let mut account_state = Vec::with_capacity(accounts.len());
         for account in accounts {
             match settle_account_senders(&state, &account.id).await {
@@ -644,16 +663,26 @@ pub(crate) async fn reconciler_loop(
             if !settled {
                 let mut inbox_after = None;
                 loop {
-                    match reconcile_dirty_inbox_page_at(
+                    if backlog {
+                        if let Some(until) = backlog_hold(&state, &mut pace, &account.id).await {
+                            held_until = Some(until);
+                            all_clean = false;
+                            break;
+                        }
+                    }
+                    let started = std::time::Instant::now();
+                    let page = reconcile_dirty_inbox_page_at(
                         &state,
                         &account.id,
                         inbox_after.as_ref(),
                         chrono::Utc::now(),
                     )
-                    .await
-                    {
+                    .await;
+                    pace.worked(started.elapsed());
+                    match page {
                         Ok(Some(last)) => {
                             did_work = true;
+                            backlog = true;
                             inbox_after = Some(last);
                         }
                         Ok(None) => break,
@@ -717,6 +746,15 @@ pub(crate) async fn reconciler_loop(
             let mut after = None;
             let mut clean = true;
             loop {
+                if backlog && !settled {
+                    if let Some(until) = backlog_hold(&state, &mut pace, &account.id).await {
+                        held_until = Some(until);
+                        clean = false;
+                        all_clean = false;
+                        break;
+                    }
+                }
+                let started = std::time::Instant::now();
                 let result = if settled {
                     replay_projections_at(&state, &account.id, chrono::Utc::now())
                         .await
@@ -736,9 +774,11 @@ pub(crate) async fn reconciler_loop(
                     )
                     .await
                 };
+                pace.worked(started.elapsed());
                 match result {
                     Ok(Some(last)) => {
                         did_work = true;
+                        backlog |= !settled;
                         after = Some(last);
                     }
                     Ok(None) => break,
@@ -773,6 +813,10 @@ pub(crate) async fn reconciler_loop(
                 }
             }
         }
+        backlog = held_until.is_some();
+        if !backlog {
+            *state.sorting_power_saving.lock() = None;
+        }
         if all_clean && !did_work && revision.is_some() {
             last_change_seq = Some(before_change_seq);
             last_revision = revision;
@@ -780,7 +824,11 @@ pub(crate) async fn reconciler_loop(
         } else {
             last_change_seq = None;
             last_revision = None;
-            wait = BASE_TICK;
+            wait = held_until.filter(|_| !did_work).map_or(BASE_TICK, |until| {
+                until
+                    .saturating_duration_since(tokio::time::Instant::now())
+                    .max(BASE_TICK)
+            });
         }
         #[cfg(test)]
         let _ = AFTER_RECONCILE_TICK.try_with(|observe| observe());

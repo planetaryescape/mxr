@@ -2336,6 +2336,25 @@ pub struct SemanticRuntimeMetrics {
     pub last_embedding_prep_ms: Option<u64>,
     #[serde(default)]
     pub last_ingest_ms: Option<u64>,
+    #[serde(default)]
+    pub power_saving: Option<IndexingPowerSaving>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum IndexingPowerSaving {
+    Slower,
+    Paused,
+}
+
+impl IndexingPowerSaving {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Slower => "Slower while the computer runs on its battery.",
+            Self::Paused => "Paused until the computer is plugged in, because its battery is low.",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

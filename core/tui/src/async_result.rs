@@ -464,6 +464,7 @@ pub(crate) struct StatusSnapshot {
     pub(crate) total_messages: u32,
     pub(crate) sync_statuses: Vec<AccountSyncStatus>,
     pub(crate) degraded: bool,
+    pub(crate) indexing_power_saving: Option<mxr_sdk::types::IndexingPowerSaving>,
     pub(crate) freshness: Option<mxr_sdk::types::FreshnessData>,
 }
 

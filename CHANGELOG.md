@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.400](https://github.com/planetaryescape/mxr/compare/v0.6.399...v0.6.400) (2026-12-27)
+
+
+### Bug Fixes
+
+* a new account keeps your default sender ([#1517](https://github.com/planetaryescape/mxr/issues/1517)) ([7020377](https://github.com/planetaryescape/mxr/commit/70203778b9c30a4279e660b3ef6d351af494e9be))
+
+## [0.6.399](https://github.com/planetaryescape/mxr/compare/v0.6.398...v0.6.399) (2026-12-27)
+
+
+### Features
+
+* encrypt saved Outlook sign-ins ([#1516](https://github.com/planetaryescape/mxr/issues/1516)) ([04a309b](https://github.com/planetaryescape/mxr/commit/04a309bc3b1f6f5d5300df3a052f069a2cb18bb3))
+
 ## [0.6.398](https://github.com/planetaryescape/mxr/compare/v0.6.397...v0.6.398) (2026-12-26)
 
 

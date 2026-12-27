@@ -6,6 +6,11 @@ import { semanticProfiles, type SemanticProfile, type SemanticStatusSnapshot } f
 import { useHeldPending } from "@/hooks/useDelayedPending";
 import { plural } from "@/lib/format";
 
+const INDEXING_SPEED = {
+  slower: " Slower while the computer runs on its battery.",
+  paused: " Paused until the computer is plugged in, because its battery is low.",
+};
+
 export function SemanticPanel({
   status,
   loading,
@@ -19,6 +24,7 @@ export function SemanticPanel({
 }) {
   const loadingHeld = useHeldPending(loading);
   const waiting = (status?.runtime?.queue_depth ?? 0) + (status?.runtime?.in_flight ?? 0);
+  const saving = status?.runtime?.power_saving;
   return (
     <PageSection
       title="Search by meaning"
@@ -43,7 +49,7 @@ export function SemanticPanel({
             : !status.enabled
               ? "Off. Search looks for the exact words."
               : waiting > 0
-                ? `On. ${plural(waiting, "email")} still to prepare.`
+                ? `On. ${plural(waiting, "email")} still to prepare.${saving ? INDEXING_SPEED[saving] : ""}`
                 : "On. Your mail is ready."}
         </p>
       )}

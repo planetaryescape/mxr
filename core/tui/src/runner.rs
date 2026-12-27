@@ -3566,6 +3566,7 @@ pub async fn run() -> anyhow::Result<()> {
                                             sync_statuses,
                                             degraded,
                                             recovery,
+                                            semantic_runtime,
                                             ..
                                         } => {
                                     app.apply_status_snapshot(StatusSnapshot {
@@ -3575,6 +3576,8 @@ pub async fn run() -> anyhow::Result<()> {
                                         total_messages,
                                         sync_statuses,
                                         degraded,
+                                        indexing_power_saving: semantic_runtime
+                                            .and_then(|runtime| runtime.power_saving),
                                         freshness: None,
                                     });
                                     app.apply_recovery_status_snapshot(recovery);

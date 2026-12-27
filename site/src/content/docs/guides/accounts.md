@@ -30,6 +30,9 @@ Actions:
   the change with the daemon, and the next `Enter` saves it
 - `r`: refresh runtime account inventory
 
+The first account you add becomes the default sender. Accounts you add or edit
+later do not change it, in any mxr app. You choose another default yourself.
+
 The page shows:
 
 - Details on the left

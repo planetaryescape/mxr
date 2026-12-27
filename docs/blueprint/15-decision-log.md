@@ -1850,3 +1850,23 @@ These keep full speed:
 **Why**: BK asked for it. The first semantic index of a large mailbox keeps up to two cores busy for hours, which can empty a laptop's battery.
 
 **Trade-offs accepted**: On battery, a first semantic index takes about four times as long, and semantic search finds new mail later. At 20% charge or less, semantic search does not find new mail until the laptop is plugged in. After an update that changes the sorting rules, older mail takes longer to be sorted again.
+
+## D300: Rich text keeps its formatting in the sent email
+
+**Chosen**: The Rich text editor reads and writes the letter as Markdown, the same text that the other editors use. Bold, italic, strike, code, links, lists, quotes, headings and line breaks stay when you change the editor, close the letter or send it. What this editor cannot draw, for example a table, stays as it was written. A small form in the letter asks for the address of a link. After you choose an editor, the cursor is in the letter.
+
+**Considered**: The Markdown add-on of the editor library. Removing Rich text.
+
+**Why**: Rich text saved the words only, so the recipient got no bold, no lists and no links. On a busy computer it stopped with "Something went wrong". The link button used a browser prompt, which the Mac app does not show. The add-on lost tables and images, made a heading from a typed `#`, and put `&amp;` in the plain text of the email.
+
+**Trade-offs accepted**: The first edit in Rich text can write the same formatting in another way, for example `*` bullets become `-`. A line break inside a paragraph becomes a line break in the sent email. Two formats that touch in the middle of a word can show their signs.
+
+## D301: Rich text sends the words that it shows
+
+**Chosen**: mxr writes each paragraph of a Rich text letter, reads it back and compares it with the letter. If they differ, it writes the signs that would change the words by number, for example `4&#0042;5&#0042;3` for `4*5*3`. The four digits are the spelling of Rich text only: the plain text part of the email, and the copy in Sent, turn it back into the sign, and leave a `&#42;` that a person typed. A web address stays as it was typed, except when `<` comes directly after it, as in `https://api.x.io/users/<id>`. That address goes out as text and not as a link. The editor makes a link only when the person asks for one or pastes an address. Esc in Rich text saves and closes the letter, as in the other editors.
+
+**Considered**: No protection, as D300 had it. Protection of every sign. A backslash before a sign: mxr could not tell it from a backslash that a person typed in Plain text, for example in `C:\_work`, and it broke web addresses.
+
+**Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". Protection of every sign would fill the letter with numbers when the person changes to Plain text.
+
+**Trade-offs accepted**: A person who changes to Plain text can see some signs written by number. The recipient sees a web address between `<` and `>` as a link without the two signs. An address with `<` directly after it is not a link. An address that has signs of its own, such as `https://*.x.io/*`, goes out as text and not as a link when a link would lose them.

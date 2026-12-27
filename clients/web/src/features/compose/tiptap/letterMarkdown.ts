@@ -19,6 +19,7 @@ const ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/gi;
 const BRACKETED_ADDRESS = /^<https?:\/\/[^\s<>]+>$/i;
 const WEB_ADDRESS = /<https?:\/\/[^\s<>]+>|(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<]+/giu;
 const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|[^\\s@]+@[^\\s@]+`, "giu");
+const FORMATTING_SIGN = /[*_~`]/;
 const INLINE_SIGNS =
   /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)|(?<=\bhttps?):(?=\/\/)|(?<=\bwww)\./giu;
 
@@ -172,7 +173,14 @@ function writtenBlock(node: JSONContent): string {
 
 function checked(nodes: readonly JSONContent[], type: string, opening: string): string {
   const sources: string[] = [];
-  for (const guard of [asTyped, guardLineStarts, guardSigns, guardMoreSigns]) {
+  for (const guard of [
+    asTyped,
+    guardLineStarts,
+    guardSigns,
+    guardMoreSigns,
+    guardSignedAddresses,
+    guardEverySign,
+  ]) {
     const source = opening + writtenInline(guard(nodes));
     if (readsAs(nodes, type, source)) return source;
     sources.push(source);
@@ -180,7 +188,7 @@ function checked(nodes: readonly JSONContent[], type: string, opening: string): 
   const words = withoutMarks(nodes);
   return (
     sources.find((source) => readsAs(words, type, source, withoutMarks)) ??
-    opening + writtenInline(guardMoreSigns(words))
+    opening + writtenInline(guardEverySign(words))
   );
 }
 
@@ -250,12 +258,25 @@ function guardMoreSigns(nodes: readonly JSONContent[]): readonly JSONContent[] {
   return guardAllBut(WEB_ADDRESS, nodes);
 }
 
-function guardAllBut(address: RegExp, nodes: readonly JSONContent[]): readonly JSONContent[] {
+function guardSignedAddresses(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return guardAllBut(WEB_ADDRESS, nodes, (address) => !FORMATTING_SIGN.test(address));
+}
+
+function guardEverySign(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return guardAllBut(WEB_ADDRESS, nodes, () => false);
+}
+
+function guardAllBut(
+  address: RegExp,
+  nodes: readonly JSONContent[],
+  keeps: (address: string) => boolean = () => true,
+): readonly JSONContent[] {
   return guardLineStarts(
     nodes.map((node, index) => {
       if (!node.text || isLiteral(node)) return node;
       const beyond = node.text + (nodes[index + 1]?.text ?? "");
       const kept = [...node.text.matchAll(address)]
+        .filter(([found]) => keeps(found))
         .map(({ index: from, 0: found }) => [from, from + found.length] as const)
         .filter(([, to]) => beyond[to] !== "<");
       const text = node.text.replace(INLINE_SIGNS, (sign, at: number) =>

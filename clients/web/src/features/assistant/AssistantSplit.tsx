@@ -56,9 +56,7 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const settle = useAssistantUi((s) => s.settle);
   const drawer = useMediaQuery(SINGLE_PANE_QUERY);
   const beside = open && !drawer;
-  useEffect(() => {
-    if (!open) returnWhenLost();
-  }, [open]);
+  useEffect(() => (open ? undefined : returnWhenLost()), [open]);
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
   useLayoutEffect(() => {
     const side = document.querySelector<HTMLElement>(

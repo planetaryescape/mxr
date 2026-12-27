@@ -18,8 +18,13 @@ test("a sent message appears in Sent after the undo window", async ({ page }) =>
 
   await page.keyboard.press("c");
   await expect(composer(page)).toBeVisible();
-  await composer(page).getByRole("combobox", { name: "To" }).fill("alice@example.com");
-  await composer(page).getByRole("textbox", { name: "Subject" }).fill(subject);
+  await expect(composer(page).locator(".cm-content")).toBeVisible();
+  await expect(composer(page).getByRole("combobox", { name: "To" })).toBeFocused();
+  await page.keyboard.type("alice@example.com");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(subject);
+  await expect(composer(page).getByRole("textbox", { name: "Subject" })).toHaveValue(subject);
   await typeBody(page, "body from the e2e suite");
 
   const sendResponse = page.waitForResponse("**/api/v1/mail/compose/session/send", {

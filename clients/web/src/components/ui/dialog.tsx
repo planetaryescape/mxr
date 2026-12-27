@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import * as React from "react";
 
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { cursorIsInText } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 
 import { overlayMotion, scrimMotion, sheetMotion } from "./motion";
@@ -40,6 +41,7 @@ const DialogContent = React.forwardRef<
       ref={ref}
       onCloseAutoFocus={(event) => {
         onCloseAutoFocus?.(event);
+        if (cursorIsInText()) event.preventDefault();
         if (event.defaultPrevented) return;
         requestAnimationFrame(() => {
           if (document.activeElement === document.body) focusActivePane();

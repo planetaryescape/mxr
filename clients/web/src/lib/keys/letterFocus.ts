@@ -1,13 +1,17 @@
 const LETTER = "[data-compose-surface]";
 const LETTER_WINDOW = `[role="dialog"][data-state="open"] ${LETTER}`;
 const LETTER_TEXT = '.cm-content[contenteditable="true"], .ProseMirror[contenteditable="true"]';
+const EMPTY_TO = 'input[placeholder="To…"]:enabled';
 const FIELD = 'input:enabled, textarea:enabled, [contenteditable="true"]';
 const BOX = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 const OPEN_BOX =
   '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]';
 const CLOSING_BOX =
   '[role="dialog"][data-state="closed"], [role="alertdialog"][data-state="closed"], [role="menu"][data-state="closed"]';
-const BESIDE_LETTER = `${LETTER}, ${BOX}, [data-radix-popper-content-wrapper], [data-sonner-toaster], .app-shell-rightrail, aside[aria-label="Assistant"]`;
+const TOASTS = "[data-sonner-toaster]";
+const ASSISTANT = 'aside[aria-label="Assistant"]';
+const ASSISTANT_TEXT = 'textarea[aria-label="Message the assistant"]';
+const BESIDE_LETTER = `${LETTER}, ${BOX}, [data-radix-popper-content-wrapper], ${TOASTS}, .app-shell-rightrail, ${ASSISTANT}`;
 
 export const TAKE_CURSOR = "mxr-take-cursor";
 
@@ -37,15 +41,33 @@ export function letterField(): HTMLElement | null {
   const surface = letterInUse();
   const text = surface?.querySelector<HTMLElement>(LETTER_TEXT);
   if (!surface || !text || boxIsOpenOver(surface)) return null;
-  return field && surface.contains(field) && field.matches(FIELD) ? field : text;
+  if (field && surface.contains(field) && field.matches(FIELD)) return field;
+  return surface.querySelector<HTMLElement>(EMPTY_TO) ?? text;
 }
 
-export function strayedFromLetter(target: EventTarget | null): HTMLElement | null {
+function onWordsOfAToast(target: Element): boolean {
+  return target.closest(TOASTS) !== null && !target.closest("button, a");
+}
+
+function selectsTextOutside(surface: Element): boolean {
+  const selection = document.getSelection();
+  return Boolean(
+    selection &&
+    !selection.isCollapsed &&
+    !surface.querySelector(LETTER_TEXT)?.contains(selection.anchorNode),
+  );
+}
+
+export function strayedFromLetter(event: KeyboardEvent): HTMLElement | null {
+  const { target } = event;
   if (!(target instanceof Element)) return null;
   const surface = letterInUse();
   if (!surface) return null;
+  if ((event.metaKey || event.ctrlKey) && selectsTextOutside(surface)) return null;
   const closing = target.closest(CLOSING_BOX);
-  const strayed = closing ? !closing.contains(surface) : target.contains(surface);
+  const strayed = closing
+    ? !closing.contains(surface)
+    : target.contains(surface) || onWordsOfAToast(target);
   return strayed ? letterField() : null;
 }
 
@@ -59,11 +81,30 @@ export function cursorIsInText(): boolean {
   return document.activeElement?.matches(FIELD) ?? false;
 }
 
+function assistantAround(target: Element): Element | null {
+  if (target.closest("[data-keys-owner]")) return null;
+  const menu = target.closest(CLOSING_BOX)?.getAttribute("aria-labelledby");
+  const button = menu ? document.getElementById(menu) : target.closest("button, a");
+  return button?.closest(ASSISTANT) ?? null;
+}
+
+export function onAButtonOfAWriter(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return target.closest(LETTER) !== null || assistantAround(target) !== null;
+}
+
 export function wordsOnAButton(event: KeyboardEvent): HTMLElement | null {
   if (event.key.length !== 1 || event.key === " ") return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  const assistant = event.target instanceof Element ? assistantAround(event.target) : null;
+  if (assistant) return assistant.querySelector<HTMLElement>(ASSISTANT_TEXT);
   if (!field || !(event.target instanceof Element) || event.target.closest(FIELD)) return null;
-  return event.target.closest(LETTER) === letter ? letterField() : null;
+  const onLetter = event.target.closest(LETTER) === letter;
+  if (!onLetter && !event.target.closest(TOASTS)) return null;
+  const back = letterField();
+  return back && event.target.closest('[role="toolbar"]')
+    ? (letter?.querySelector<HTMLElement>(LETTER_TEXT) ?? null)
+    : back;
 }
 
 export function takeCursor(text: HTMLElement): void {
@@ -77,10 +118,15 @@ export function returnToLetter(): boolean {
   return back !== null;
 }
 
-export function returnWhenLost(): void {
+function returnIfLost(): void {
   const active = document.activeElement;
-  if (!active || !field || !letter?.isConnected) return;
+  if (!active || !field || !letter?.isConnected || selectsTextOutside(letter)) return;
   if (active.contains(letter) || active.matches(":disabled")) returnToLetter();
+}
+
+export function returnWhenLost(): () => void {
+  const settled = setTimeout(returnIfLost);
+  return () => clearTimeout(settled);
 }
 
 export function typesOutsideLetter(): boolean {
@@ -110,10 +156,17 @@ export function followLetterFocus(target: Window): () => void {
   const onPointerUp = () => {
     pressed = false;
   };
+  const onClick = (event: MouseEvent) => {
+    if (!(event.target instanceof Element) || !onWordsOfAToast(event.target)) return;
+    const surface = letterInUse();
+    if (surface && !selectsTextOutside(surface)) returnToLetter();
+  };
+  target.addEventListener("click", onClick, true);
   target.addEventListener("focusin", onFocusIn, true);
   target.addEventListener("pointerdown", onPointerDown, true);
   target.addEventListener("pointerup", onPointerUp, true);
   return () => {
+    target.removeEventListener("click", onClick, true);
     target.removeEventListener("focusin", onFocusIn, true);
     target.removeEventListener("pointerdown", onPointerDown, true);
     target.removeEventListener("pointerup", onPointerUp, true);

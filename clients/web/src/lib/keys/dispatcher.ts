@@ -12,6 +12,7 @@ import { focusActivePane } from "./focusPane";
 import {
   followLetterFocus,
   letterIsChanging,
+  onAButtonOfAWriter,
   strayedFromLetter,
   takeCursor,
   wordsOnAButton,
@@ -164,7 +165,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (!token) return;
     const field = LEAVES_TEXT.has(token)
       ? null
-      : (strayedFromLetter(event.target) ?? wordsOnAButton(event));
+      : (strayedFromLetter(event) ?? wordsOnAButton(event));
     if (field) {
       clear();
       leaveHeldReply();
@@ -200,7 +201,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       return;
     }
     if (activatesNativeControl(event.target, token)) return;
-    if (inLetter(event.target) && token !== "Escape" && !isModifierChord(token)) {
+    if (onAButtonOfAWriter(event.target) && token !== "Escape" && !isModifierChord(token)) {
       clear();
       leaveHeldReply();
       return;
@@ -412,10 +413,6 @@ function closesOnQ(target: EventTarget | null): target is Element {
       '[role="dialog"]:not([data-state="closed"]), [role="alertdialog"]:not([data-state="closed"])',
     ) !== null
   );
-}
-
-function inLetter(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("[data-compose-surface]") !== null;
 }
 
 function inChoiceControls(target: EventTarget | null): boolean {

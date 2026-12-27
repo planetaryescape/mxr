@@ -15,6 +15,7 @@ const heard = vi.fn<(key: string) => void>();
 let uninstall: () => void;
 
 const byId = (id: string) => document.getElementById(id)!;
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const lose = () => {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 };
@@ -32,12 +33,20 @@ beforeEach(() => {
   } as Action);
   document.body.innerHTML = `
     <aside class="app-shell-rightrail"><textarea id="ask"></textarea></aside>
+    <aside aria-label="Assistant">
+      <button id="model">Model</button>
+      <textarea id="message" aria-label="Message the assistant"></textarea>
+    </aside>
+    <ol data-sonner-toaster tabindex="-1">
+      <li id="toast" tabindex="0"><span id="words">Archived</span><button id="undo">Undo</button></li>
+    </ol>
     <input id="search" />
     <div id="list" data-active-pane="true" tabindex="-1">
       <div data-compose-surface>
         <input id="to" />
         <div id="text" class="cm-content" contenteditable="true" tabindex="0"></div>
         <button id="attach">Attach</button>
+        <div role="toolbar"><button id="bold">Bold</button></div>
       </div>
     </div>`;
   byId("text").addEventListener("keydown", (event) => heard(event.key));
@@ -120,7 +129,7 @@ test("the page has its keys again when the person goes to the list, clicks it or
   expect(heard).not.toHaveBeenCalled();
 });
 
-test("a click on the letter that puts the focus on the list around it keeps the letter", () => {
+test("a click on the letter that puts the focus on the list around it keeps the letter", async () => {
   byId("text").focus();
   fireEvent.pointerDown(byId("attach"));
   byId("list").focus();
@@ -129,6 +138,7 @@ test("a click on the letter that puts the focus on the list around it keeps the 
   fireEvent.pointerDown(byId("attach"));
   byId("list").focus();
   returnWhenLost();
+  await settle();
   expect(byId("text")).toHaveFocus();
   expect(archive).not.toHaveBeenCalled();
 });
@@ -157,14 +167,82 @@ test("a letter that changes its recipients keeps its keys from the page", () => 
   expect(archive).not.toHaveBeenCalled();
 });
 
-test("a button that turns off gives the cursor back, and a search field keeps it", () => {
+test("a button that turns off gives the cursor back, and a search field keeps it", async () => {
   byId("text").focus();
   byId("attach").focus();
   byId("attach").setAttribute("disabled", "");
   returnWhenLost();
+  await settle();
   expect(byId("text")).toHaveFocus();
   byId("search").focus();
   returnWhenLost();
+  await settle();
   expect(byId("search")).toHaveFocus();
   expect(typesOutsideLetter()).toBe(true);
+});
+
+test("a move from one field of the letter to the next is not a lost cursor", async () => {
+  byId("to").focus();
+  byId("to").addEventListener("blur", () => returnWhenLost());
+  byId("to").blur();
+  byId("text").focus();
+  await settle();
+  expect(byId("text")).toHaveFocus();
+});
+
+test("a click on the words of a toast gives the cursor back to the letter", () => {
+  byId("text").focus();
+  fireEvent.pointerDown(byId("words"));
+  byId("toast").focus();
+  fireEvent.click(byId("words"));
+  expect(byId("text")).toHaveFocus();
+});
+
+test("selected words of a toast can be copied, and the next word goes into the letter", async () => {
+  byId("text").focus();
+  byId("toast").focus();
+  document.getSelection()!.selectAllChildren(byId("words"));
+  fireEvent.click(byId("words"));
+  returnWhenLost();
+  await settle();
+  fireEvent.keyDown(byId("toast"), { key: "c", metaKey: true });
+  expect(byId("toast")).toHaveFocus();
+  fireEvent.keyDown(byId("toast"), { key: "e" });
+  expect(byId("text")).toHaveFocus();
+  expect(archive).not.toHaveBeenCalled();
+});
+
+test("words typed on a button of the assistant go into its message box", () => {
+  byId("model").focus();
+  fireEvent.keyDown(byId("model"), { key: "Backspace" });
+  expect(byId("model")).toHaveFocus();
+  fireEvent.keyDown(byId("model"), { key: "e" });
+  expect(byId("message")).toHaveFocus();
+  expect(archive).not.toHaveBeenCalled();
+});
+
+test("words typed while a menu of the assistant closes go into its message box", () => {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div role="menu" data-state="closed" aria-labelledby="model"><div id="item" tabindex="-1"></div></div>',
+  );
+  byId("item").focus();
+  fireEvent.keyDown(byId("item"), { key: "e" });
+  expect(byId("message")).toHaveFocus();
+  expect(archive).not.toHaveBeenCalled();
+});
+
+test("words typed on the formatting bar go into the text, not into the field before it", () => {
+  byId("to").focus();
+  byId("bold").focus();
+  fireEvent.keyDown(byId("bold"), { key: "e" });
+  expect(byId("text")).toHaveFocus();
+});
+
+test("a new letter without an address gives the cursor to To first", () => {
+  byId("to").setAttribute("placeholder", "To…");
+  fireEvent.pointerDown(byId("attach"));
+  lose();
+  fireEvent.keyDown(document.body, { key: "n" });
+  expect(byId("to")).toHaveFocus();
 });

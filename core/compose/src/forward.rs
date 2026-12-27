@@ -291,7 +291,7 @@ mod tests {
                 "See:\n\n---------- Forwarded message ----------\nmine",
             ] {
                 let (source, draft) = forwarded(html, &text, note);
-                let found = stored_source(&draft).unwrap_or_else(|| panic!("{html} {note}"));
+                let found = stored_source(&draft).unwrap();
                 assert_eq!(found.draft_id, source.draft_id);
                 assert_eq!(found.content, source.content, "{html} {note}");
             }

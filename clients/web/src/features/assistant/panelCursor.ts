@@ -1,3 +1,5 @@
+import { PENDING_CARD_ATTRIBUTE } from "./cardKeys";
+
 const TEXT = 'textarea[aria-label="Message the assistant"]';
 
 function isGone(control: Element): boolean {
@@ -34,8 +36,14 @@ export function keepPanelCursor(panel: HTMLElement | null): (() => void) | undef
     });
   };
   const onClick = ({ target }: MouseEvent) => {
-    const button = target instanceof Element ? target.closest<HTMLElement>("button, a") : null;
-    if (!button) return;
+    if (!(target instanceof Element)) return;
+    const button = target.closest<HTMLElement>("button, a");
+    if (!button) {
+      const card = target.closest(`[${PENDING_CARD_ATTRIBUTE}]`);
+      const onWords = !target.closest("label, input");
+      if (card && onWords && card === document.activeElement) panel.focus({ preventScroll: true });
+      return;
+    }
     setTimeout(() => {
       if (!cursorIsNowhere()) return;
       held = button;

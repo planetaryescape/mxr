@@ -12,6 +12,9 @@ function Page() {
     <>
       <input aria-label="Search" onKeyDown={(event) => event.key === "k" && setOpen(true)} />
       <div tabIndex={-1} data-active-pane="true" aria-label="Inbox" role="region" />
+      <ol data-sonner-toaster>
+        <li tabIndex={0}>Archived</li>
+      </ol>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogTitle>Commands</DialogTitle>
@@ -43,4 +46,15 @@ test("a dialog that did its work gives the keys to the page", async () => {
   openFromSearch();
   fireEvent.click(screen.getByRole("button", { name: "Run" }));
   await waitFor(() => expect(screen.getByLabelText("Inbox")).toHaveFocus());
+});
+
+test("a click on a message such as Archived leaves the dialog open, and a click on the page closes it", async () => {
+  openFromSearch();
+  await new Promise((resolve) => setTimeout(resolve));
+  fireEvent.pointerDown(screen.getByText("Archived"));
+  fireEvent.click(screen.getByText("Archived"));
+  expect(screen.getByLabelText("Command")).toBeInTheDocument();
+  fireEvent.pointerDown(document.body);
+  fireEvent.click(document.body);
+  await waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
 });

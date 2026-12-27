@@ -14,7 +14,7 @@ beforeEach(() => {
   document.body.innerHTML = `
     <main tabindex="-1">Mail</main>
     <aside tabindex="-1">
-      <section tabindex="-1" data-keys-owner><button>Apply</button></section>
+      <section tabindex="-1" data-keys-owner data-pending-card><p>Archive</p><label>Work</label><button>Apply</button></section>
       <button>Stop</button>
       <textarea aria-label="Message the assistant"></textarea>
     </aside>`;
@@ -76,6 +76,14 @@ test("a card that goes away after a click on the words around it gives the curso
   find("aside > button").remove();
   await settled();
   expect(find("textarea")).toHaveFocus();
+});
+
+test("a click on the words of a card takes the keys away from it, and a click on a choice does not", () => {
+  find("section").focus();
+  find("section label").click();
+  expect(find("section")).toHaveFocus();
+  find("section p").click();
+  expect(find("aside")).toHaveFocus();
 });
 
 test("a touch screen does not open its keyboard", async () => {

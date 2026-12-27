@@ -34,7 +34,16 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onCloseAutoFocus, onEscapeKeyDown, onFocus, ...props }, ref) => {
+>((allProps, ref) => {
+  const {
+    className,
+    children,
+    onCloseAutoFocus,
+    onEscapeKeyDown,
+    onFocus,
+    onInteractOutside,
+    ...props
+  } = allProps;
   const openedFrom = React.useRef<HTMLElement | null>(null);
   const backTo = React.useRef<HTMLElement | null>(null);
   return (
@@ -47,6 +56,11 @@ const DialogContent = React.forwardRef<
           const from = event.relatedTarget;
           if (event.currentTarget.contains(from)) return;
           if (from) openedFrom.current = isFieldOutsideLetter(from) ? from : null;
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (event.target instanceof Element && event.target.closest("[data-sonner-toaster]"))
+            event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {
           onEscapeKeyDown?.(event);

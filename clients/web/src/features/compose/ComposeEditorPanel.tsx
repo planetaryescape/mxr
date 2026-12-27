@@ -510,6 +510,7 @@ export function ComposeEditorPanel({
         <Collapsible
           open={controller.signatureFoldOpen}
           onOpenChange={controller.setSignatureFoldOpen}
+          data-signatures-open={controller.signatureFoldOpen ? "" : undefined}
           onKeyDown={(event) => {
             if (event.key !== "Escape" || !controller.signatureFoldOpen) return;
             event.preventDefault();
@@ -536,7 +537,10 @@ export function ComposeEditorPanel({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => controller.insertSignature(signature.body)}
+                      onClick={() => {
+                        controller.insertSignature(signature.body);
+                        controller.focusEditor();
+                      }}
                     >
                       {signature.name}
                     </Button>

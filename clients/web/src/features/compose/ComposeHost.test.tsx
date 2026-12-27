@@ -1357,17 +1357,22 @@ describe("ComposeHost after a send that mxr stopped", () => {
     expect(useUndo.getState().pendingSends).toEqual([]);
   });
 
-  test("Escape closes the list of signatures and puts the cursor back", async () => {
-    renderHost();
-    openNewMessage();
-    const signatures = await screen.findByRole("button", { name: "Signature" });
-    fireEvent.click(signatures);
-    expect(signatures).toHaveAttribute("aria-expanded", "true");
-    fireEvent.keyDown(signatures, { key: "Escape" });
-    await waitFor(() => expect(signatures).toHaveAttribute("aria-expanded", "false"));
-    expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus();
-    expect(useComposeUi.getState().intent).not.toBeNull();
-  });
+  test.each(["Signature", "Browse signatures…"])(
+    "Escape on %s closes the list of signatures, keeps the letter and puts the cursor back",
+    async (name) => {
+      renderHost();
+      openNewMessage();
+      const signatures = await screen.findByRole("button", { name: "Signature" });
+      fireEvent.click(signatures);
+      expect(signatures).toHaveAttribute("aria-expanded", "true");
+      const inTheList = screen.getByRole("button", { name });
+      inTheList.focus();
+      fireEvent.keyDown(inTheList, { key: "Escape" });
+      await waitFor(() => expect(signatures).toHaveAttribute("aria-expanded", "false"));
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus();
+      expect(useComposeUi.getState().intent).not.toBeNull();
+    },
+  );
 
   test("the cursor goes back to the letter after Send later is closed", async () => {
     renderHost();

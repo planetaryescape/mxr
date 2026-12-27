@@ -350,7 +350,7 @@ function changesText(event: KeyboardEvent): boolean {
 function escapeStaysInside(origin: EventTarget | null, controller: ComposeController): boolean {
   const target = origin instanceof Element ? origin : null;
   if (
-    target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true']") ||
+    target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true'], [data-signatures-open]") ||
     target?.closest(".cm-editor")?.querySelector(".cm-tooltip, .cm-panel")
   )
     return true;

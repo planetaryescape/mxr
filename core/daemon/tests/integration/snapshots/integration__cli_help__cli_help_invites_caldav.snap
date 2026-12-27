@@ -8,6 +8,7 @@ Usage: mxr invites caldav <COMMAND>
 
 Commands:
   status      Show whether opt-in CalDAV calendar write-back is connected
+  events      List events from the connected CalDAV calendar
   connect     Connect a CalDAV calendar collection URL (prompts for password or reads stdin)
   disconnect  Disconnect CalDAV write-back and remove the stored password
   push        Push a detected calendar event to the configured CalDAV calendar

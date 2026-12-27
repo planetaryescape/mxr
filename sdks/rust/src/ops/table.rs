@@ -77,6 +77,17 @@ operations! {
         types::Reply::CalDavStatus { status } => status,
     }
 
+    ListCalDavEvents {
+        optional { start_utc: i64, end_utc: i64 }
+        default { limit: u32 = 200 }
+    } -> replies::CalDavEvents {
+        types::Reply::CalDavEvents { events, connected, host } => replies::CalDavEvents {
+            events,
+            connected,
+            host,
+        },
+    }
+
     SetCalDavConnection {
         optional { connection: types::CalDavConnectionData }
     } -> types::CalDavStatusData {

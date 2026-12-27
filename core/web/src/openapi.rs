@@ -55,7 +55,7 @@ use utoipa::{
         admin_activity_saved_list, admin_activity_saved_upsert, admin_activity_saved_get, admin_activity_saved_delete,
         mail_mailbox, mail_search, mail_triage, mail_search_groups, mail_thread, mail_thread_export,
         mail_invites, mail_calendar_events, mail_calendar_event_ics,
-        mail_caldav_status, mail_caldav_connection, mail_calendar_event_caldav_push, mail_calendar_event_caldav_delete,
+        mail_caldav_status, mail_caldav_connection, mail_caldav_events, mail_calendar_event_caldav_push, mail_calendar_event_caldav_delete,
         mail_deliveries, mail_delivery_get, mail_deliveries_scan,
         mail_delivery_resolve, mail_delivery_dismiss, mail_delivery_reopen,
         archive_workspace, archive_preview, archive_submit, archive_query,
@@ -235,9 +235,11 @@ use utoipa::{
         CalDavConnectionBody,
         CalDavWriteBody,
         CalDavStatusResponse,
+        CalDavEventsResponse,
         CalDavWriteResponse,
         mxr_protocol::CalendarEventData,
         mxr_protocol::CalDavConnectionData,
+        mxr_protocol::CalDavEventData,
         mxr_protocol::CalDavStatusData,
         mxr_protocol::CalDavWriteData,
         DeliveryScanResponse,
@@ -897,6 +899,15 @@ fn mail_calendar_event_ics() {}
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_caldav_status() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/caldav/events", summary = "List events from the connected CalDAV calendar within a date window",
+    params(("start_utc" = Option<i64>, Query, description = "Window start as Unix epoch seconds (default: 60 days ago)"),
+           ("end_utc" = Option<i64>, Query, description = "Window end as Unix epoch seconds (default: 180 days ahead)"),
+           ("limit" = Option<u32>, Query, description = "Maximum events to return (default 200, max 500)")),
+    responses((status = 200, description = "Events fetched from the connected CalDAV calendar", body = CalDavEventsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_caldav_events() {}
 
 #[utoipa::path(post, path = "/api/v1/mail/caldav", summary = "Connect an opt-in CalDAV calendar collection (verified first) or disconnect with null",
     request_body = CalDavConnectionBody,

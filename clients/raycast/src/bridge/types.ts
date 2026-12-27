@@ -15,6 +15,7 @@ export type RecordLedger = Schemas["RecordLedgerData"];
 export type RecordRow = Schemas["RecordData"];
 export type CalendarInvite = Schemas["CalendarInviteData"];
 export type CalendarEvent = Schemas["CalendarEventData"];
+export type CalDavEvent = Schemas["CalDavEventData"];
 export type DeskRow = Schemas["DeskRowData"];
 export type ModeKind = Schemas["ModeKindData"];
 export type ComposeSession = Schemas["ComposeSessionData"];

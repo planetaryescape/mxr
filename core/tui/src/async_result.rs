@@ -193,6 +193,7 @@ pub(crate) enum AsyncResult {
     PlaceSwept(Result<(u32, Vec<String>), MxrError>),
     CalendarInvites(Result<Vec<mxr_sdk::types::CalendarInviteData>, MxrError>),
     CalendarEvents(Result<Vec<mxr_sdk::types::CalendarEventData>, MxrError>),
+    CalDavEvents(Result<mxr_sdk::replies::CalDavEvents, MxrError>),
     CalendarIcsExported(Result<String, String>),
     VoiceSourceOpened(u64, Result<(Envelope, Option<MessageBody>), MxrError>),
     InviteEnvelopeOpened(Result<(Envelope, Option<MessageBody>), MxrError>),

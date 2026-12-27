@@ -791,6 +791,14 @@ pub enum Request {
         message_id: MessageId,
     },
     GetCalDavStatus,
+    ListCalDavEvents {
+        #[serde(default)]
+        start_utc: Option<i64>,
+        #[serde(default)]
+        end_utc: Option<i64>,
+        #[serde(default)]
+        limit: u32,
+    },
     SetCalDavConnection {
         connection: Option<CalDavConnectionData>,
     },
@@ -3303,6 +3311,7 @@ impl Request {
             | Self::ListCalendarEvents { .. }
             | Self::ExportCalendarIcs { .. }
             | Self::GetCalDavStatus
+            | Self::ListCalDavEvents { .. }
             | Self::SetCalDavConnection { .. }
             | Self::PushCalendarEventCalDav { .. }
             | Self::DeleteCalendarEventCalDav { .. }
@@ -4132,6 +4141,12 @@ pub enum ResponseData {
     },
     CalDavStatus {
         status: CalDavStatusData,
+    },
+    CalDavEvents {
+        events: Vec<CalDavEventData>,
+        connected: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     CalDavWrite {
         result: CalDavWriteData,
@@ -5260,6 +5275,7 @@ impl ResponseData {
             | Self::CalendarEvents { .. }
             | Self::CalendarIcs { .. }
             | Self::CalDavStatus { .. }
+            | Self::CalDavEvents { .. }
             | Self::CalDavWrite { .. }
             | Self::CalendarInviteBackfill { .. }
             | Self::InviteResponsePreview { .. }
@@ -5632,6 +5648,40 @@ pub struct CalDavStatusData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     pub synced_events: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalDavEventData {
+    pub uid: String,
+    pub href: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at_utc: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at_utc: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tzid: Option<String>,
+    #[serde(default)]
+    pub all_day: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurrence_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rrule: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

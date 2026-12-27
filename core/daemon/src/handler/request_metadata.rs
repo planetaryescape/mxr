@@ -12,6 +12,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::ListCalendarEvents { .. } => "list_calendar_events",
         Request::ExportCalendarIcs { .. } => "export_calendar_ics",
         Request::GetCalDavStatus => "get_caldav_status",
+        Request::ListCalDavEvents { .. } => "list_caldav_events",
         Request::SetCalDavConnection { .. } => "set_caldav_connection",
         Request::PushCalendarEventCalDav { .. } => "push_calendar_event_caldav",
         Request::DeleteCalendarEventCalDav { .. } => "delete_calendar_event_caldav",

@@ -791,6 +791,7 @@ pub fn map_request(
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
         | Request::GetCalDavStatus
+        | Request::ListCalDavEvents { .. }
         | Request::SetCalDavConnection { .. }
         | Request::PushCalendarEventCalDav { .. }
         | Request::DeleteCalendarEventCalDav { .. }

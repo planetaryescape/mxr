@@ -550,6 +550,11 @@ async fn dispatch(
             calendar_events::export_ics(state, message_id).await
         }
         Request::GetCalDavStatus => caldav::status(state).await,
+        Request::ListCalDavEvents {
+            start_utc,
+            end_utc,
+            limit,
+        } => caldav::list_events(state, *start_utc, *end_utc, *limit).await,
         Request::SetCalDavConnection { connection } => {
             caldav::set_connection(state, connection.as_ref()).await
         }

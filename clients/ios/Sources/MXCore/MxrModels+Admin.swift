@@ -482,10 +482,15 @@ public struct MxrInvitePerson: Decodable, Sendable, Equatable {
 }
 
 public struct MxrInviteMetadata: Decodable, Sendable, Equatable {
+    public let uid: String?
+    public let recurrence_id: String?
     public let method: String?
     public let summary: String?
     public let starts_at: String?
     public let ends_at: String?
+    public let starts_at_utc: String?
+    public let ends_at_utc: String?
+    public let all_day: Bool
     public let location: String?
     public let status: String?
     public let organizer: MxrInvitePerson?
@@ -494,14 +499,19 @@ public struct MxrInviteMetadata: Decodable, Sendable, Equatable {
     public let is_update: Bool
 
     enum CodingKeys: String, CodingKey {
-        case method, summary, starts_at, ends_at, location, status, organizer, rsvp_requested, viewer_partstat, is_update
+        case uid, recurrence_id, method, summary, starts_at, ends_at, starts_at_utc, ends_at_utc, all_day, location, status, organizer, rsvp_requested, viewer_partstat, is_update
     }
 
     public init(
+        uid: String? = nil,
+        recurrence_id: String? = nil,
         method: String? = nil,
         summary: String? = nil,
         starts_at: String? = nil,
         ends_at: String? = nil,
+        starts_at_utc: String? = nil,
+        ends_at_utc: String? = nil,
+        all_day: Bool = false,
         location: String? = nil,
         status: String? = nil,
         organizer: MxrInvitePerson? = nil,
@@ -509,10 +519,15 @@ public struct MxrInviteMetadata: Decodable, Sendable, Equatable {
         viewer_partstat: String? = nil,
         is_update: Bool = false
     ) {
+        self.uid = uid
+        self.recurrence_id = recurrence_id
         self.method = method
         self.summary = summary
         self.starts_at = starts_at
         self.ends_at = ends_at
+        self.starts_at_utc = starts_at_utc
+        self.ends_at_utc = ends_at_utc
+        self.all_day = all_day
         self.location = location
         self.status = status
         self.organizer = organizer
@@ -523,10 +538,15 @@ public struct MxrInviteMetadata: Decodable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        uid = c.optional(String.self, .uid)
+        recurrence_id = c.optional(String.self, .recurrence_id)
         method = c.optional(String.self, .method)
         summary = c.optional(String.self, .summary)
         starts_at = c.optional(String.self, .starts_at)
         ends_at = c.optional(String.self, .ends_at)
+        starts_at_utc = c.optional(String.self, .starts_at_utc)
+        ends_at_utc = c.optional(String.self, .ends_at_utc)
+        all_day = c.lenient(Bool.self, .all_day, false)
         location = c.optional(String.self, .location)
         status = c.optional(String.self, .status)
         organizer = c.optional(MxrInvitePerson.self, .organizer)

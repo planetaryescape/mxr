@@ -537,6 +537,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::GetMarginaliaStatus
         | Request::SetMarginaliaConnection { .. }
         | Request::GetCalDavStatus
+        | Request::ListCalDavEvents { .. }
         | Request::SetCalDavConnection { .. }
         | Request::SyncMarginaliaHighlights { item_key: None }
         | Request::EnableSemantic { .. }

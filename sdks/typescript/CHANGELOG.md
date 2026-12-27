@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.16...mxr-sdk-v0.1.17) (2026-12-27)
+
+
+### Features
+
+* add Calendar view and CalDAV event reading across clients ([#1526](https://github.com/planetaryescape/mxr/issues/1526)) ([dce8cad](https://github.com/planetaryescape/mxr/commit/dce8cad3c28932b54d6b43c22ca97e8943532b7b))
+
 ## [0.1.16](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.15...mxr-sdk-v0.1.16) (2026-12-27)
 
 

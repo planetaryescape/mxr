@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.402"
+    "version": "0.6.403"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -2624,6 +2624,61 @@
           },
           "422": {
             "description": "Invalid CalDAV URL or credentials"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/caldav/events": {
+      "get": {
+        "tags": [],
+        "summary": "List events from the connected CalDAV calendar within a date window",
+        "operationId": "mail_caldav_events",
+        "parameters": [
+          {
+            "name": "start_utc",
+            "in": "query",
+            "description": "Window start as Unix epoch seconds (default: 60 days ago)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "end_utc",
+            "in": "query",
+            "description": "Window end as Unix epoch seconds (default: 180 days ahead)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum events to return (default 200, max 500)",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events fetched from the connected CalDAV calendar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavEventsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
           }
         }
       }
@@ -21844,6 +21899,126 @@
           }
         }
       },
+      "CalDavEventData": {
+        "type": "object",
+        "required": [
+          "uid",
+          "href",
+          "title"
+        ],
+        "properties": {
+          "all_day": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at_utc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "href": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organizer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recurrence_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rrule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at_utc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "tzid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uid": {
+            "type": "string"
+          }
+        }
+      },
+      "CalDavEventsResponse": {
+        "type": "object",
+        "required": [
+          "events",
+          "connected"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalDavEventData"
+            }
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CalDavStatusData": {
         "type": "object",
         "required": [
@@ -40840,6 +41015,39 @@
               "cmd": {
                 "type": "string",
                 "enum": [
+                  "ListCalDavEvents"
+                ]
+              },
+              "end_utc": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "start_utc": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
                   "SetCalDavConnection"
                 ]
               },
@@ -50438,6 +50646,37 @@
               },
               "status": {
                 "$ref": "#/components/schemas/CalDavStatusData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "events",
+              "connected",
+              "kind"
+            ],
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CalDavEventData"
+                }
+              },
+              "host": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CalDavEvents"
+                ]
               }
             }
           },

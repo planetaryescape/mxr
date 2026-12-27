@@ -442,9 +442,8 @@ async fn forwarding_strips_ld_json_and_form_controls_from_received_html() {
     else {
         panic!("saved");
     };
-    let ResponseData::SendReceipt { .. } = mutations::send_draft(&state, &saved, None)
-        .await
-        .unwrap()
+    let ResponseData::SendReceipt { .. } =
+        mutations::send_draft(&state, &saved, None).await.unwrap()
     else {
         panic!("sent");
     };
@@ -455,9 +454,18 @@ async fn forwarding_strips_ld_json_and_form_controls_from_received_html() {
         .parse(&messages[0])
         .unwrap();
     let sent_html = parsed.body_html(0).unwrap();
-    assert!(sent_html.contains("Sharing the order confirmation."), "{sent_html}");
-    assert!(sent_html.contains("Your Dell order is confirmed."), "{sent_html}");
-    assert!(sent_html.contains("https://dell.example/track"), "{sent_html}");
+    assert!(
+        sent_html.contains("Sharing the order confirmation."),
+        "{sent_html}"
+    );
+    assert!(
+        sent_html.contains("Your Dell order is confirmed."),
+        "{sent_html}"
+    );
+    assert!(
+        sent_html.contains("https://dell.example/track"),
+        "{sent_html}"
+    );
     assert!(!sent_html.contains("<script"), "{sent_html}");
     assert!(!sent_html.contains("<form"), "{sent_html}");
     assert!(!sent_html.contains("<input"), "{sent_html}");

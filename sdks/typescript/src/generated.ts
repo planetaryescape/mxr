@@ -957,6 +957,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/caldav/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List events from the connected CalDAV calendar within a date window */
+        get: operations["mail_caldav_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/categories": {
         parameters: {
             query?: never;
@@ -7530,6 +7547,31 @@ export interface components {
             url: string;
             username: string;
         };
+        CalDavEventData: {
+            all_day?: boolean;
+            description?: string | null;
+            ends_at_text?: string | null;
+            /** Format: int64 */
+            ends_at_utc?: number | null;
+            etag?: string | null;
+            href: string;
+            location?: string | null;
+            organizer?: string | null;
+            recurrence_id?: string | null;
+            rrule?: string | null;
+            starts_at_text?: string | null;
+            /** Format: int64 */
+            starts_at_utc?: number | null;
+            status?: string | null;
+            title: string;
+            tzid?: string | null;
+            uid: string;
+        };
+        CalDavEventsResponse: {
+            connected: boolean;
+            events: components["schemas"]["CalDavEventData"][];
+            host?: string | null;
+        };
         CalDavStatusData: {
             connected: boolean;
             host?: string | null;
@@ -11860,6 +11902,13 @@ export interface components {
                   /** @enum {string} */
                   kind: "CalDavStatus";
                   status: components["schemas"]["CalDavStatusData"];
+              }
+            | {
+                  connected: boolean;
+                  events: components["schemas"]["CalDavEventData"][];
+                  host?: string | null;
+                  /** @enum {string} */
+                  kind: "CalDavEvents";
               }
             | {
                   /** @enum {string} */
@@ -16476,6 +16525,35 @@ export interface operations {
                 content?: never;
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_caldav_events: {
+        parameters: {
+            query?: {
+                start_utc?: number;
+                end_utc?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalDavEventsResponse"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

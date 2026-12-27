@@ -2136,6 +2136,14 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                     cli::CalDavAction::Status { format } => {
                         commands::invites::caldav_status(format).await?;
                     }
+                    cli::CalDavAction::Events {
+                        start_utc,
+                        end_utc,
+                        limit,
+                        format,
+                    } => {
+                        commands::invites::caldav_events(start_utc, end_utc, limit, format).await?;
+                    }
                     cli::CalDavAction::Connect {
                         url,
                         username,

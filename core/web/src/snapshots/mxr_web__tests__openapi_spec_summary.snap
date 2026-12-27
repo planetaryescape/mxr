@@ -285,6 +285,8 @@ expression: summary
     "CadenceDriftRowData",
     "CalDavConnectionBody",
     "CalDavConnectionData",
+    "CalDavEventData",
+    "CalDavEventsResponse",
     "CalDavStatusData",
     "CalDavStatusResponse",
     "CalDavWriteBody",

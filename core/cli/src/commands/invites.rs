@@ -5,7 +5,7 @@ use crate::commands::{ensure_message_account, expect_response, resolve_optional_
 use crate::ipc_client::IpcClient;
 use crate::output::{jsonl, resolve_format, terminal_block, terminal_text};
 use mxr_protocol::{
-    CalDavConnectionData, CalDavStatusData, CalDavWriteData, CalendarEventData,
+    CalDavConnectionData, CalDavEventData, CalDavStatusData, CalDavWriteData, CalendarEventData,
     CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview, Request, Response,
     ResponseData,
 };
@@ -536,6 +536,34 @@ pub async fn caldav_status(format: Option<OutputFormat>) -> anyhow::Result<()> {
     print_caldav_status(&status, resolve_format(format))
 }
 
+pub async fn caldav_events(
+    start_utc: Option<i64>,
+    end_utc: Option<i64>,
+    limit: u32,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let resp = client
+        .request(Request::ListCalDavEvents {
+            start_utc,
+            end_utc,
+            limit,
+        })
+        .await?;
+    let (events, connected, host) = expect_response(resp, |response| match response {
+        Response::Ok {
+            data:
+                ResponseData::CalDavEvents {
+                    events,
+                    connected,
+                    host,
+                },
+        } => Some((events, connected, host)),
+        _ => None,
+    })?;
+    print_caldav_events(&events, connected, host.as_deref(), resolve_format(format))
+}
+
 pub async fn caldav_connect(
     url: String,
     username: String,
@@ -656,6 +684,101 @@ fn print_caldav_status(status: &CalDavStatusData, format: OutputFormat) -> anyho
             } else {
                 println!(
                     "CalDAV is not connected. Run `mxr invites caldav connect --url <URL> --username <USER>` to opt in."
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_caldav_events(
+    events: &[CalDavEventData],
+    connected: bool,
+    host: Option<&str>,
+    format: OutputFormat,
+) -> anyhow::Result<()> {
+    match format {
+        OutputFormat::Json => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "connected": connected,
+                    "host": host,
+                    "events": events,
+                }))?
+            );
+        }
+        OutputFormat::Jsonl => {
+            for ev in events {
+                println!("{}", serde_json::to_string(ev)?);
+            }
+        }
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record([
+                "uid",
+                "title",
+                "starts_at_utc",
+                "ends_at_utc",
+                "all_day",
+                "location",
+                "href",
+            ])?;
+            for ev in events {
+                writer.write_record([
+                    ev.uid.as_str(),
+                    ev.title.as_str(),
+                    &ev.starts_at_utc.map(|t| t.to_string()).unwrap_or_default(),
+                    &ev.ends_at_utc.map(|t| t.to_string()).unwrap_or_default(),
+                    &ev.all_day.to_string(),
+                    ev.location.as_deref().unwrap_or(""),
+                    ev.href.as_str(),
+                ])?;
+            }
+            print!("{}", String::from_utf8(writer.into_inner()?)?);
+        }
+        OutputFormat::Ids => {
+            for ev in events {
+                println!("{}", ev.uid);
+            }
+        }
+        OutputFormat::Table => {
+            if !connected {
+                println!(
+                    "CalDAV is not connected. Run `mxr invites caldav connect --url <URL> --username <USER>` to opt in."
+                );
+                return Ok(());
+            }
+            if events.is_empty() {
+                println!(
+                    "No CalDAV events in window ({})",
+                    host.unwrap_or("connected")
+                );
+                return Ok(());
+            }
+            for ev in events {
+                let when = ev
+                    .starts_at_utc
+                    .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+                    .map(|dt| {
+                        if ev.all_day {
+                            dt.format("%Y-%m-%d (all day)").to_string()
+                        } else {
+                            dt.format("%Y-%m-%d %H:%M UTC").to_string()
+                        }
+                    })
+                    .or_else(|| ev.starts_at_text.clone())
+                    .unwrap_or_else(|| "undated".to_string());
+                let loc = ev
+                    .location
+                    .as_deref()
+                    .map(|l| format!(" · {}", terminal_text(l)))
+                    .unwrap_or_default();
+                println!(
+                    "{}  {}{}",
+                    terminal_text(&when),
+                    terminal_text(&ev.title),
+                    loc
                 );
             }
         }

@@ -4039,6 +4039,20 @@ pub enum CalDavAction {
         #[arg(long)]
         format: Option<OutputFormat>,
     },
+    /// List events from the connected CalDAV calendar
+    Events {
+        /// Window start as Unix epoch seconds (defaults to 60 days ago)
+        #[arg(long)]
+        start_utc: Option<i64>,
+        /// Window end as Unix epoch seconds (defaults to 180 days ahead)
+        #[arg(long)]
+        end_utc: Option<i64>,
+        /// Maximum number of events to return
+        #[arg(long, default_value_t = 200)]
+        limit: u32,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
     /// Connect a CalDAV calendar collection URL (prompts for password or reads stdin)
     Connect {
         #[arg(long)]

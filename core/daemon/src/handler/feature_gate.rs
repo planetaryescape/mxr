@@ -295,6 +295,7 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
         | Request::GetCalDavStatus
+        | Request::ListCalDavEvents { .. }
         | Request::SetCalDavConnection { .. }
         | Request::PushCalendarEventCalDav { .. }
         | Request::DeleteCalendarEventCalDav { .. }

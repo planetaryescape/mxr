@@ -102,7 +102,7 @@
   "core/mailmerge/src/main.rs": 2,
   "core/outbound/src/attachments.rs": 4,
   "core/outbound/src/email.rs": 13,
-  "core/outbound/src/html.rs": 17,
+  "core/outbound/src/html.rs": 14,
   "core/provider-gmail/src/auth_refresh.rs": 3,
   "core/provider-gmail/src/auth_storage.rs": 1,
   "core/provider-gmail/src/auth.rs": 3,

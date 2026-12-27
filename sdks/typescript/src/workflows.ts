@@ -577,6 +577,18 @@ export interface CalDavWriteOptions extends WorkflowCallOptions {
   force?: boolean;
 }
 
+export interface ListCalDavEventsInput {
+  startUtc?: number;
+  endUtc?: number;
+  limit?: number;
+}
+
+export interface CalDavEventsData {
+  events: Schemas["CalDavEventData"][];
+  connected: boolean;
+  host?: string | null;
+}
+
 /** Checks whether opt-in CalDAV calendar write-back is connected. */
 export async function getCalDavStatus(
   client: MxrClient<boolean>,
@@ -588,6 +600,26 @@ export async function getCalDavStatus(
     workspace: options.workspace,
   });
   return response.status;
+}
+
+/** Lists events from the connected CalDAV calendar within an optional UTC epoch-second window. */
+export async function listCalDavEvents(
+  client: MxrClient<boolean>,
+  input: ListCalDavEventsInput = {},
+  options: WorkflowCallOptions = {},
+): Promise<CalDavEventsData> {
+  return client.get("/api/v1/mail/caldav/events", {
+    params: {
+      query: {
+        start_utc: input.startUtc,
+        end_utc: input.endUtc,
+        limit: input.limit,
+      },
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
 }
 
 /** Connects an opt-in CalDAV calendar collection (verified first) or disconnects with null. */

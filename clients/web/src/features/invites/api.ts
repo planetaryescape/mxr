@@ -2,9 +2,12 @@ import {
   deleteCalendarEventFromCalDav,
   exportCalendarIcs,
   getCalDavStatus,
+  listCalDavEvents,
   listCalendarEvents,
   pushCalendarEventToCalDav,
+  type CalDavEventsData,
   type CalDavWriteOptions,
+  type ListCalDavEventsInput,
   type Schemas,
 } from "mxr-sdk";
 
@@ -12,8 +15,10 @@ import { mxr } from "@/api/client";
 import type { CalendarMetadataView } from "@/features/mailbox/types";
 
 export type CalendarEventData = Schemas["CalendarEventData"];
+export type CalDavEventData = Schemas["CalDavEventData"];
 export type CalDavStatusData = Schemas["CalDavStatusData"];
 export type CalDavWriteData = Schemas["CalDavWriteData"];
+export type { CalDavEventsData };
 
 export interface CalendarInviteData {
   id: string;
@@ -37,6 +42,10 @@ export function fetchCalendarEvents(account?: string) {
 
 export function fetchCalDavStatus() {
   return getCalDavStatus(mxr());
+}
+
+export function fetchCalDavEvents(input: ListCalDavEventsInput = {}) {
+  return listCalDavEvents(mxr(), input);
 }
 
 export function pushCalendarEventCalDav(messageId: string, options: CalDavWriteOptions = {}) {

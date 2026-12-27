@@ -38,18 +38,17 @@ pub(super) async fn prepare_source(
         .is_some_and(|html| !html.trim().is_empty());
     let cleaned_html = if has_html_part {
         let raw = body.text_html.as_deref().unwrap_or_default();
-        let sanitized = mxr_outbound::html::sanitize_forwarded_html(raw).map_err(|error| {
-            let message = format!("Cannot forward original HTML: {error}");
-            if error
-                .issues
-                .iter()
-                .any(|issue| issue.kind == mxr_outbound::html::HtmlIssueKind::CheckerUnavailable)
-            {
-                HandlerError::Message(message)
-            } else {
-                HandlerError::InvalidRequest(message)
-            }
-        })?;
+        let sanitized =
+            mxr_outbound::html::sanitize_forwarded_html(raw).map_err(|error| {
+                let message = format!("Cannot forward original HTML: {error}");
+                if error.issues.iter().any(|issue| {
+                    issue.kind == mxr_outbound::html::HtmlIssueKind::CheckerUnavailable
+                }) {
+                    HandlerError::Message(message)
+                } else {
+                    HandlerError::InvalidRequest(message)
+                }
+            })?;
         validate_html_cid_references(body, &sanitized)?;
         Some(sanitized)
     } else {

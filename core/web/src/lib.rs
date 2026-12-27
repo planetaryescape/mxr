@@ -5202,6 +5202,43 @@ async fn export_calendar_ics(
     }
 }
 
+#[derive(serde::Deserialize)]
+struct CalDavEventsQuery {
+    token: Option<String>,
+    start_utc: Option<i64>,
+    end_utc: Option<i64>,
+    limit: Option<u32>,
+}
+
+async fn caldav_events(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CalDavEventsQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, q.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::ListCalDavEvents {
+            start_utc: q.start_utc,
+            end_utc: q.end_utc,
+            limit: q.limit.unwrap_or(200),
+        },
+    )
+    .await?
+    {
+        ResponseData::CalDavEvents {
+            events,
+            connected,
+            host,
+        } => Ok(Json(json!({
+            "events": events,
+            "connected": connected,
+            "host": host,
+        }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
 async fn caldav_status(
     State(state): State<AppState>,
     headers: HeaderMap,

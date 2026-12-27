@@ -462,6 +462,10 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             &["invites", "caldav", "status", "--help"],
         ),
         (
+            "cli_help_invites_caldav_events",
+            &["invites", "caldav", "events", "--help"],
+        ),
+        (
             "cli_help_invites_caldav_connect",
             &["invites", "caldav", "connect", "--help"],
         ),

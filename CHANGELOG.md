@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.402](https://github.com/planetaryescape/mxr/compare/v0.6.401...v0.6.402) (2026-12-27)
+
+
+### Bug Fixes
+
+* stop the engine soon after you quit while it indexes mail ([#1522](https://github.com/planetaryescape/mxr/issues/1522)) ([f365457](https://github.com/planetaryescape/mxr/commit/f365457aa2e8bf9c79ce09ab70d0dd4c9316e272))
+
 ## [0.6.401](https://github.com/planetaryescape/mxr/compare/v0.6.400...v0.6.401) (2026-12-27)
 
 

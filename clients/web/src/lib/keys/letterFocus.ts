@@ -17,11 +17,15 @@ export const TAKE_CURSOR = "mxr-take-cursor";
 
 let letter: Element | null = null;
 let field: HTMLElement | null = null;
-let pressed = false;
+let control: Element | null = null;
+let pressed: Element | null = null;
+let buttonTookCursor = false;
 
 export function leaveLetter(): void {
   letter = null;
   field = null;
+  control = null;
+  buttonTookCursor = false;
 }
 
 function enterLetter(surface: Element): void {
@@ -118,15 +122,31 @@ export function returnToLetter(): boolean {
   return back !== null;
 }
 
-function returnIfLost(): void {
+function cursorIsLost(): boolean {
   const active = document.activeElement;
-  if (!active || !field || !letter?.isConnected || selectsTextOutside(letter)) return;
-  if (active.contains(letter) || active.matches(":disabled")) returnToLetter();
+  if (!active || !field || !letter?.isConnected || selectsTextOutside(letter)) return false;
+  return active.contains(letter) || active.matches(":disabled");
 }
 
-export function returnWhenLost(): () => void {
-  const settled = setTimeout(returnIfLost);
+function controlIsGone(): boolean {
+  return control !== null && (!control.isConnected || control.matches(":disabled"));
+}
+
+function whenFocusSettles(run: () => void): () => void {
+  const settled = setTimeout(run);
   return () => clearTimeout(settled);
+}
+
+export function returnWhenControlGoes(): () => void {
+  return whenFocusSettles(() => {
+    if ((buttonTookCursor || controlIsGone()) && cursorIsLost()) returnToLetter();
+  });
+}
+
+export function returnFromPanel(): () => void {
+  return whenFocusSettles(() => {
+    if (cursorIsLost()) returnToLetter();
+  });
 }
 
 export function typesOutsideLetter(): boolean {
@@ -140,21 +160,26 @@ export function followLetterFocus(target: Window): () => void {
     const surface = event.target.closest(LETTER);
     if (surface) {
       enterLetter(surface);
+      control = event.target;
+      buttonTookCursor = false;
       if (event.target.matches(FIELD)) field = event.target;
       return;
     }
-    if (pressed && event.target.contains(letter)) return;
+    if (pressed && event.target.contains(letter)) {
+      buttonTookCursor = pressed.closest("button, a") !== null;
+      return;
+    }
     if (!event.target.closest(BESIDE_LETTER)) leaveLetter();
   };
   const onPointerDown = (event: PointerEvent) => {
     if (!(event.target instanceof Element)) return;
     const surface = event.target.closest(LETTER);
-    pressed = surface !== null;
+    pressed = surface && event.target;
     if (surface) enterLetter(surface);
     else if (!event.target.closest(BESIDE_LETTER) && !document.querySelector(BOX)) leaveLetter();
   };
   const onPointerUp = () => {
-    pressed = false;
+    pressed = null;
   };
   const onClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element) || !onWordsOfAToast(event.target)) return;

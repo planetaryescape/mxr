@@ -8,7 +8,12 @@ import type { Action } from "@/lib/actions/types";
 
 import { installKeyDispatcher } from "./dispatcher";
 import { focusActivePane } from "./focusPane";
-import { leaveLetter, returnWhenLost, typesOutsideLetter } from "./letterFocus";
+import {
+  leaveLetter,
+  returnFromPanel,
+  returnWhenControlGoes,
+  typesOutsideLetter,
+} from "./letterFocus";
 
 const archive = vi.fn<() => void>();
 const heard = vi.fn<(key: string) => void>();
@@ -137,7 +142,7 @@ test("a click on the letter that puts the focus on the list around it keeps the 
   expect(byId("text")).toHaveFocus();
   fireEvent.pointerDown(byId("attach"));
   byId("list").focus();
-  returnWhenLost();
+  returnWhenControlGoes();
   await settle();
   expect(byId("text")).toHaveFocus();
   expect(archive).not.toHaveBeenCalled();
@@ -171,11 +176,11 @@ test("a button that turns off gives the cursor back, and a search field keeps it
   byId("text").focus();
   byId("attach").focus();
   byId("attach").setAttribute("disabled", "");
-  returnWhenLost();
+  returnWhenControlGoes();
   await settle();
   expect(byId("text")).toHaveFocus();
   byId("search").focus();
-  returnWhenLost();
+  returnWhenControlGoes();
   await settle();
   expect(byId("search")).toHaveFocus();
   expect(typesOutsideLetter()).toBe(true);
@@ -183,7 +188,7 @@ test("a button that turns off gives the cursor back, and a search field keeps it
 
 test("a move from one field of the letter to the next is not a lost cursor", async () => {
   byId("to").focus();
-  byId("to").addEventListener("blur", () => returnWhenLost());
+  byId("to").addEventListener("blur", () => returnWhenControlGoes());
   byId("to").blur();
   byId("text").focus();
   await settle();
@@ -203,7 +208,7 @@ test("selected words of a toast can be copied, and the next word goes into the l
   byId("toast").focus();
   document.getSelection()!.selectAllChildren(byId("words"));
   fireEvent.click(byId("words"));
-  returnWhenLost();
+  returnWhenControlGoes();
   await settle();
   fireEvent.keyDown(byId("toast"), { key: "c", metaKey: true });
   expect(byId("toast")).toHaveFocus();
@@ -245,4 +250,30 @@ test("a new letter without an address gives the cursor to To first", () => {
   lose();
   fireEvent.keyDown(document.body, { key: "n" });
   expect(byId("to")).toHaveFocus();
+});
+
+test("a save does not move a cursor that the person put away", async () => {
+  byId("text").focus();
+  lose();
+  returnWhenControlGoes();
+  await settle();
+  expect(document.body).toHaveFocus();
+});
+
+test("a control that goes away gives the cursor back to the text", async () => {
+  byId("text").focus();
+  byId("attach").focus();
+  byId("attach").remove();
+  returnWhenControlGoes();
+  await settle();
+  expect(byId("text")).toHaveFocus();
+});
+
+test("a panel that closes gives the cursor back to the letter", async () => {
+  byId("text").focus();
+  byId("message").focus();
+  byId("message").remove();
+  returnFromPanel();
+  await settle();
+  expect(byId("text")).toHaveFocus();
 });

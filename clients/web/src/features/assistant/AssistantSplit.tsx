@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { lazyNamed, loader } from "@/lib/lazyNamed";
-import { returnWhenLost } from "@/lib/keys/letterFocus";
+import { returnFromPanel } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 
 import { useAssistantUi, type OpenVia } from "./assistantStore";
@@ -56,7 +56,7 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const settle = useAssistantUi((s) => s.settle);
   const drawer = useMediaQuery(SINGLE_PANE_QUERY);
   const beside = open && !drawer;
-  useEffect(() => (open ? undefined : returnWhenLost()), [open]);
+  useEffect(() => (open ? undefined : returnFromPanel()), [open]);
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
   useLayoutEffect(() => {
     const side = document.querySelector<HTMLElement>(

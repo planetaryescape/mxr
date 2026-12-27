@@ -11,6 +11,7 @@ import { Composer } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { History } from "./History";
 import { LiveLine } from "./LiveLine";
+import { keepPanelCursor } from "./panelCursor";
 import { PendingCards } from "./PendingCards";
 import { Transcript } from "./Transcript";
 import {
@@ -71,7 +72,7 @@ export function AssistantSidebar() {
   };
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-ink-desk">
+    <div ref={keepPanelCursor} className="flex h-full min-h-0 w-full flex-col bg-ink-desk">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-rule bg-ink-room pr-2 pl-4">
         <CircleDot className="size-4 shrink-0 text-text-2" strokeWidth={1.75} aria-hidden="true" />
         <h2 className="type-body ml-1.5 min-w-0 truncate font-medium text-text-1">

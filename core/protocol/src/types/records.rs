@@ -113,7 +113,7 @@ pub struct RecordFieldData {
     pub copy: String,
     /// schema | rule | delivery | todo | user
     pub source: String,
-    /// "schema.org markup", "a pattern in the email", "you".
+    /// "data the sender put in the email", "a pattern in the email", "you".
     pub source_label: String,
     /// False for money or a date nobody has confirmed. Shown with an open
     /// dot.
@@ -228,7 +228,8 @@ pub struct RecordData {
     pub source_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<RecordGroupData>,
-    /// "Here because: order confirmation with schema.org markup (checked)."
+    /// "Here because: order confirmation. Still to check: Paid, Date."
+    /// Names the labels of `unchecked_fields`.
     pub why: String,
     /// schema | rule | delivery | todo | manual | sender
     pub origin: String,
@@ -251,6 +252,9 @@ pub struct RecordData {
     /// The card only: how many other records this issuer has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_records: Option<u32>,
+    /// The clock times in `detail_line` and `fields`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// Which records a list or an export covers. Every condition is optional.
@@ -314,7 +318,7 @@ pub struct RecordFacetsData {
     pub unchecked: u32,
 }
 
-/// A record with a moment coming up.
+/// A record with a moment coming up, or just passed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RecordMomentData {
@@ -372,8 +376,13 @@ pub struct RecordLedgerData {
     /// totals over all of them, not just this page.
     pub months: Vec<RecordMonthData>,
     pub facets: RecordFacetsData,
-    /// Trips, tickets, return windows and warranties with a moment soon.
+    /// Trips, tickets, return windows, warranties and yearly renewals with
+    /// a moment soon. Never something that already happened.
     pub coming_up: Vec<RecordMomentData>,
+    /// A subscription's new price, or a charge that did not come: what
+    /// already happened, under its own "Recent changes" heading.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<RecordMomentData>,
     pub filter: RecordFilterData,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer: Option<RecordIssuerData>,

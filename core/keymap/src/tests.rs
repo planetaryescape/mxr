@@ -17,6 +17,51 @@ fn the_shipped_definition_is_sound() {
 }
 
 #[test]
+fn todos_borrows_exactly_four_mail_letters_and_motion_keys_never_act_there() {
+    let keymap = defaults();
+    let borrowed = [
+        ("v", "todo.later-evening"),
+        ("m", "todo.later-tomorrow"),
+        ("d", "todo.later-days"),
+        ("w", "todo.later-week"),
+    ];
+    let todo: BTreeMap<String, String> = keymap
+        .web_bindings()
+        .into_iter()
+        .filter(|binding| binding.scope == "todo")
+        .map(|binding| (binding.chord, binding.id))
+        .collect();
+    for (key, id) in borrowed {
+        assert_eq!(todo.get(key).map(String::as_str), Some(id));
+        for (context, keys) in keymap.tui_keymap() {
+            let later = keys
+                .get(key)
+                .is_some_and(|name| name.starts_with("TodoLater"));
+            assert_eq!(later, context == "todo", "{context} `{key}`");
+        }
+        let action = keymap
+            .actions
+            .iter()
+            .find(|action| action.id == id)
+            .expect("every borrowed key names an action");
+        assert!(action.why.is_some(), "{id} says why it may take `{key}`");
+    }
+    let later = keymap
+        .actions
+        .iter()
+        .filter(|action| action.id.starts_with("todo.later-"))
+        .count();
+    assert_eq!(later, borrowed.len());
+    for key in ["j", "k", "h", "l"] {
+        let id = todo.get(key).map(String::as_str);
+        assert!(
+            matches!(id, None | Some("todo.down" | "todo.up" | "list.sidebar")),
+            "`{key}` runs {id:?}"
+        );
+    }
+}
+
+#[test]
 fn the_clients_use_the_same_keys() {
     let differences = defaults().client_differences();
     assert!(
@@ -24,6 +69,40 @@ fn the_clients_use_the_same_keys() {
         "the web app and the TUI differ:\n{}",
         differences.join("\n")
     );
+}
+
+#[test]
+fn h_j_k_l_only_do_what_the_arrow_beside_them_does() {
+    const PAIRS: [(&str, &str); 4] = [
+        ("h", "ArrowLeft"),
+        ("j", "ArrowDown"),
+        ("k", "ArrowUp"),
+        ("l", "ArrowRight"),
+    ];
+    let mut labels: BTreeMap<(String, String), &str> = BTreeMap::new();
+    for action in &defaults().actions {
+        for scope in &action.scopes {
+            for key in action.keys.iter().chain(&action.mac_keys) {
+                labels.insert((format!("web {scope}"), key.clone()), &action.label);
+            }
+        }
+        for binding in &action.tui {
+            for context in binding.contexts.iter() {
+                for key in &binding.keys {
+                    labels.insert((format!("tui {context}"), key.clone()), &action.label);
+                }
+            }
+        }
+    }
+    let other_jobs: Vec<String> = labels
+        .iter()
+        .filter_map(|((place, key), label)| {
+            let (_, arrow) = PAIRS.iter().find(|(letter, _)| letter == key)?;
+            let navigates = labels.get(&(place.clone(), (*arrow).to_string())) == Some(label);
+            (!navigates).then(|| format!("{place} `{key}`: {label}"))
+        })
+        .collect();
+    assert_eq!(other_jobs, Vec::<String>::new());
 }
 
 #[test]
@@ -339,6 +418,32 @@ fn an_action_key_replaces_its_keys_in_both_clients() {
     assert_eq!(tui["list"].get("%").map(String::as_str), Some("Archive"));
     assert_eq!(tui["list"].get("e"), None);
     assert_eq!(tui["reader"].get("%").map(String::as_str), Some("Archive"));
+}
+
+#[test]
+fn two_actions_exchange_keys_and_a_clash_beside_them_is_left_out() {
+    let defaults = defaults();
+    let keys = |id: &str| {
+        let action = defaults.get(id).expect("the action is defined");
+        action.keys.clone()
+    };
+    let mut actions = BTreeMap::from([
+        ("mail.archive".to_string(), keys("mail.star")),
+        ("mail.star".to_string(), keys("mail.archive")),
+    ]);
+    let swapped = defaults.remapped(&actions);
+    assert_eq!(swapped.problems, Vec::<String>::new());
+    assert_eq!(swapped.applied, actions);
+
+    let swap = actions.clone();
+    actions.insert("mail.trash".to_string(), keys("mail.star"));
+    let clashing = defaults.remapped(&actions);
+    assert_eq!(clashing.applied, swap);
+    assert!(!clashing.problems.is_empty());
+    assert!(clashing
+        .problems
+        .iter()
+        .all(|problem| problem.starts_with("mail.trash: ")));
 }
 
 #[test]

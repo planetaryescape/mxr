@@ -1,46 +1,63 @@
-import { toast } from "sonner";
-
-import { deferThreadsAt, deskLaneOf } from "@/features/desk/deskLater";
+import { deferThreadsAt, isWaitingOn } from "@/features/desk/deskLater";
 import { setReplyLater } from "@/features/reply-queue/api";
 
+import { announceChangeFailure } from "./changeFailure";
 import { performMailAction } from "./mailMutations";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { claimUndo, offerUndo, sayUndone } from "./mailUndo";
 import type { MailTarget } from "./target";
-import { toneFor, VERB_FEEDBACK } from "./verbFeedback";
+import { VERB_FEEDBACK } from "./verbFeedback";
 
 export interface NotNowPicker {
   title: string;
   description: string;
   later?: { label: string; hint: string; run: () => Promise<unknown> | void };
+  warn?: (until: string) => string | undefined;
   timeVerb: string;
   at: (until: string, label: string) => Promise<unknown> | void;
 }
 
 export async function replyLaterNow(messageId: string): Promise<void> {
+  const claim = claimUndo({ about: null });
   try {
     await setReplyLater(messageId, true);
   } catch (error) {
-    toast.error("Reply later failed", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    claim.settle(null);
+    announceChangeFailure("Couldn't add it to your reply queue", error);
     return;
   }
-  void invalidateMailQueries();
-  toast[toneFor("reply-later")](VERB_FEEDBACK["reply-later"].pastTense, {
-    action: {
-      label: "Undo",
-      onClick: () => void setReplyLater(messageId, false).then(() => invalidateMailQueries()),
-    },
-  });
+  claim.settle(
+    offerUndo(
+      "reply-later",
+      VERB_FEEDBACK["reply-later"].pastTense,
+      `reply-later-${messageId}`,
+      (_expiresAt, toastId) => leaveReplyQueue(messageId, toastId),
+      claim.run,
+    ),
+  );
+  await invalidateMailQueries().catch(() => undefined);
+}
+
+async function leaveReplyQueue(messageId: string, toastId?: string): Promise<boolean> {
+  try {
+    await setReplyLater(messageId, false);
+    sayUndone(toastId);
+    return true;
+  } catch (error) {
+    announceChangeFailure("Undo failed", error);
+    return false;
+  } finally {
+    await invalidateMailQueries().catch(() => undefined);
+  }
 }
 
 const REPLY_LATER = {
-  label: "Later",
-  hint: "No time: it joins your reply queue now",
+  label: "Reply later",
+  hint: "No time to pick: it joins your Reply later list and stays in the inbox",
 } as const;
 
-function snooze(messageIds: string[], until: string, label: string) {
-  return performMailAction("snooze", messageIds, { until, payload: { untilLabel: label } });
+function snooze(messageIds: string[], until: string, label: string, name: string) {
+  return performMailAction("snooze", messageIds, { name, until, payload: { untilLabel: label } });
 }
 
 export function mailNotNow(
@@ -49,7 +66,7 @@ export function mailNotNow(
   hooks: { onSnoozed?: () => void; onLater?: () => void; onDesk?: boolean } = {},
 ): NotNowPicker {
   const messageId = target.conversations === 1 ? target.primary?.id : undefined;
-  const waiting = target.threadId ? deskLaneOf(target.threadId) === "waiting" : false;
+  const waiting = target.threadId ? isWaitingOn(target.threadId) : false;
   if (hooks.onDesk && target.threadId && target.conversations === 1) {
     return conversationNotNow({ threadId: target.threadId, messageId, subject, waiting });
   }
@@ -57,6 +74,7 @@ export function mailNotNow(
     messageIds: target.messageIds,
     replyLaterId: waiting ? undefined : messageId,
     subject,
+    several: target.conversations > 1,
     ...hooks,
   });
 }
@@ -65,18 +83,22 @@ export function messageNotNow({
   messageIds,
   replyLaterId,
   subject,
+  several = false,
   onSnoozed,
   onLater,
 }: {
   messageIds: string[];
   replyLaterId?: string;
   subject: string;
+  several?: boolean;
   onSnoozed?: () => void;
   onLater?: () => void;
 }): NotNowPicker {
   return {
-    title: "Not now",
-    description: `${subject} leaves the inbox and comes back then.`,
+    title: "Snooze",
+    description: several
+      ? `${subject} leave the inbox and come back at the time you pick.`
+      : `${subject} leaves the inbox and comes back at the time you pick.`,
     later: replyLaterId
       ? {
           ...REPLY_LATER,
@@ -89,7 +111,7 @@ export function messageNotNow({
     timeVerb: "Snooze",
     at: (until, label) => {
       onSnoozed?.();
-      return snooze(messageIds, until, label);
+      return snooze(messageIds, until, label, subject);
     },
   };
 }
@@ -106,23 +128,23 @@ export function conversationNotNow({
   waiting: boolean;
 }): NotNowPicker {
   return {
-    title: waiting ? "Bring back if nobody replies" : "Not now",
+    title: waiting ? "Bring back if nobody replies" : "Snooze",
     description: waiting
       ? `${subject} leaves Waiting on and comes back then, unless someone replies.`
-      : `${subject} leaves the desk and comes back to You owe and your reply queue then.`,
+      : `${subject} leaves the desk and comes back to You owe and Reply later then.`,
     later:
       !waiting && messageId ? { ...REPLY_LATER, run: () => replyLaterNow(messageId) } : undefined,
-    timeVerb: "Set",
+    timeVerb: "Snooze",
     at: (until, label) => deferThreadsAt([threadId], until, label),
   };
 }
 
 export const READING_LATER = {
-  label: "Later",
-  hint: "No time: it stays on your Later shelf",
+  label: "Read later",
+  hint: "No time: it stays on your Read later shelf",
 } as const;
 export const READING_KEEP = {
-  label: "Keep it on Later",
+  label: "Keep it on Read later",
   hint: "No time: it stays on the shelf",
 } as const;
 
@@ -136,10 +158,10 @@ export function readingNotNow({
   later: { label: string; hint: string; run: () => Promise<unknown> | void };
 }): NotNowPicker {
   return {
-    title: "Not now",
-    description: `${title}: keep it for later, or let the email come back at a time.`,
+    title: "Snooze",
+    description: `${title}: keep it to read later, or pick a time for the email to come back.`,
     later,
     timeVerb: "Snooze",
-    at: (until, label) => snooze([messageId], until, label),
+    at: (until, label) => snooze([messageId], until, label, title),
   };
 }

@@ -66,8 +66,8 @@ export function SenderKindDialog({
         <DialogHeader>
           <DialogTitle>Move {senderLabel} to…</DialogTitle>
           <DialogDescription>
-            {current ? `Now in ${KIND_LABELS[current.kind]}: ${current.reason}. ` : ""}Their future
-            mail follows.
+            {current ? `Now in ${KIND_LABELS[current.kind]}: ${current.reason}. ` : ""}
+            Their future mail follows.
           </DialogDescription>
         </DialogHeader>
         <ul className="grid gap-1">

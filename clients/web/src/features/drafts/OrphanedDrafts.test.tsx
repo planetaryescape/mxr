@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrphanedDrafts } from "./OrphanedDrafts";
 import { fetchSendOutcome, readSendReferences, recoverSendOutcome } from "./sendOutcomes";
@@ -54,12 +54,23 @@ test("legacy recovery previews before confirming the exact evidence fingerprint"
     })
     .mockResolvedValueOnce({ kind: "SendOutcome", outcome: { ...unknown, state: "waiting" } });
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "Preview recovery" }));
+  fireEvent.click(await screen.findByRole("button", { name: "See if it is safe to send" }));
   await waitFor(() => expect(recoverSendOutcome).toHaveBeenCalledWith(reference, undefined));
-  expect(await screen.findByText(/No mail sent/)).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: "Resume original approved send" }));
+  expect(await screen.findByText(/safe to finish sending/)).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Finish sending" }));
   await waitFor(() =>
     expect(recoverSendOutcome).toHaveBeenCalledWith(reference, "synthetic-proof-hash"),
   );
   expect(recoverSendOutcome).toHaveBeenCalledTimes(2);
+});
+
+test("a message that was sent is not listed for checking", async () => {
+  vi.mocked(fetchSendOutcome).mockResolvedValue({
+    kind: "SendOutcome",
+    outcome: { ...unknown, state: "accepted" },
+  });
+  show();
+  await waitFor(() => expect(fetchSendOutcome).toHaveBeenCalled());
+  await act(async () => {});
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
 });

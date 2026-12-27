@@ -1,6 +1,6 @@
 ---
 title: Read newsletters as an edition
-description: Your newsletters as an edition you visit, a reader set like a book page, and a Later shelf. Nothing in it is owed.
+description: Your newsletters as an edition you visit, a reader set like a book page, and a Read later shelf. Nothing in it is owed.
 ---
 
 This is where newsletters, digests and posts you subscribed to land. It
@@ -10,9 +10,9 @@ own unless you keep them.
 
 Archiving the email in Gmail or another client does not mean you finished
 reading. When sync observes that change, an eligible item stays in the edition
-or on Later and shows "left the inbox" with the date mxr observed the change,
+or on Read later and shows "left the inbox" with the date mxr observed the change,
 not necessarily the date it was archived. The marker clears if the email returns
-to the inbox. Newsletters' own let-go, Later and expiry rules still apply; mail
+to the inbox. Newsletters' own let-go, Read later and expiry rules still apply; mail
 that was already archived before mxr observed it is not pulled into the edition.
 
 The unit is a readable item, not an email:
@@ -189,12 +189,12 @@ yourself.
 
 ## Keep things on Later
 
-`b` (Not now) opens a picker whose first choice, **Later**, puts an item on
-the Later shelf, the one shelf in Newsletters with a count; `Enter` picks it. A
+`b` (Snooze) opens a picker whose first choice, **Read later**, puts an item on
+the Read later shelf, the one shelf in Newsletters with a count; `Enter` picks it. A
 time from the same picker snoozes the item's email instead. `2` opens
 Later, and `1` comes back to the edition.
-Putting a link on Later also fetches its article, so it is there on a
-plane. Later never fades. Something on it for more than 30 days asks once,
+Putting a link on Read later also fetches its article, so it is there on a
+plane. Read later never fades. Something on it for more than 30 days asks once,
 "Still want it?", and keeping it stops the question.
 
 ```bash
@@ -305,7 +305,7 @@ makes no unsubscribe offers.
 |---|---|
 | `Enter` | Read |
 | `L` | Fetch the linked article |
-| `b` | Not now: Later (`Enter`), or a time |
+| `b` | Snooze: Read later (`Enter`), or a time |
 | `e` | Let go |
 | `D` | Unsubscribe, with evidence and a preview |
 | `R` | The sender's own layout |
@@ -322,6 +322,6 @@ reading time on the right. The lit row shows `Enter` read, `b` later and
 says why the issue is here. The reader's toolbar is quiet buttons with their
 keys in tooltips.
 
-On a phone, swipe a row right to put it on Later and left to let it go.
+On a phone, swipe a row right to put it on Read later and left to let it go.
 
 The old grouping by sender is still there: `mxr newsletters senders`.

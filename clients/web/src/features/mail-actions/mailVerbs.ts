@@ -1,7 +1,9 @@
+import { targetName } from "@/features/mail-actions/undoNotice";
 import { toast } from "sonner";
 
 import { cancelAutoReminder } from "@/features/compose/api";
 import { newMessageIntent, replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import {
   cancelInviteResponse,
   respondToInvite,
@@ -10,24 +12,25 @@ import {
 import { openInviteComment } from "@/features/invites/useInviteResponse";
 import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/moves";
 import { fetchSenderProfile, getThreadBriefing } from "@/features/mailbox/api";
-import { deskLaneOf } from "@/features/desk/deskLater";
+import { isWaitingOn } from "@/features/desk/deskLater";
 import { mxr } from "@/api/client";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import type { ScopeController } from "@/lib/keys/controllers";
-import { parseAddress, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { useModals } from "@/state/modalStore";
 
 import { openMailDialog } from "./mailDialogStore";
 import { performMailAction, refuseMailActionWhileDaemonDown } from "./mailMutations";
 import type { MailMutationOutcome } from "./mailMutations";
 import type { MailAction } from "./pendingMailOps";
+import { otherPersonEmail, otherPersonFirstName } from "./otherPerson";
 import { ensureThread, type MailTarget } from "./target";
 
 export interface MailVerbHooks {
   getTarget: () => MailTarget | null;
   afterLeave?: (action: MailAction) => void;
   afterArchive?: (run: () => Promise<MailMutationOutcome>) => void;
-  composeSurface: "inline" | "overlay";
+  composeSurface: (target: MailTarget) => "inline" | "overlay";
   intercept?: (action: MailAction, target: MailTarget) => InterceptedVerb;
 }
 
@@ -55,9 +58,9 @@ function single(target: MailTarget | null, what: string): MailTarget | null {
 
 export function toggleStar(target: MailTarget): void {
   if (target.conversations <= 1 && target.anyStarred) {
-    void performMailAction("unstar", target.unstarIds);
+    void performMailAction("unstar", target.unstarIds, { name: targetName(target) });
   } else {
-    void performMailAction("star", target.messageIds);
+    void performMailAction("star", target.messageIds, { name: targetName(target) });
   }
 }
 
@@ -74,7 +77,8 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     }
     const run = () => {
       commit?.();
-      const operation = () => performMailAction(action, target.messageIds);
+      const operation = () =>
+        performMailAction(action, target.messageIds, { name: targetName(target) });
       if (action === "archive" && hooks.afterArchive) {
         hooks.afterArchive(operation);
         return;
@@ -105,9 +109,16 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
   };
 
   const openReply = (mode: "single" | "all" | "forward") => () => {
-    const target = single(hooks.getTarget(), mode === "forward" ? "Forward" : "Reply");
+    const chosen = hooks.getTarget();
+    if (!chosen) {
+      sayNoLetter(mode);
+      return;
+    }
+    const target = single(chosen, mode === "forward" ? "Forward" : "Reply");
     if (!target?.primary) return;
-    useComposeUi.getState().openCompose(replyIntent(target.primary.id, mode), hooks.composeSurface);
+    useComposeUi
+      .getState()
+      .openCompose(replyIntent(target.primary.id, mode), hooks.composeSurface(target));
   };
 
   const rsvp = (action: InviteAction, withComment: boolean) => () => {
@@ -120,7 +131,7 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
         return;
       }
       if (withComment) {
-        openInviteComment(invite.message_id, action, hooks.composeSurface);
+        openInviteComment(invite.message_id, action, hooks.composeSurface(target));
       } else {
         respondToInvite(invite.message_id, action);
       }
@@ -173,21 +184,21 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
       openMailDialog({
         kind: "reply-later",
         target,
-        waiting: deskLaneOf(target.threadId) === "waiting",
+        waiting: isWaitingOn(target.threadId),
       });
     },
     makeTodo: () => {
       const target = single(hooks.getTarget(), "Make a to-do");
       const primary = target?.primary;
       if (!primary || refuseWhileDaemonDown("add a to-do")) return;
-      const who = parseAddress(primary.sender_detail ?? primary.sender);
-      const name = (who.name || who.email || "").split(/[\s@]/)[0];
-      openMailDialog({
-        kind: "todo-make",
-        messageId: primary.id,
-        suggestion: name ? `Reply to ${name}` : "",
-        subject: primary.subject || undefined,
-      });
+      void otherPersonFirstName(target).then((name) =>
+        openMailDialog({
+          kind: "todo-make",
+          messageId: primary.id,
+          suggestion: name ? `Reply to ${name}` : "",
+          subject: primary.subject || undefined,
+        }),
+      );
     },
     passToMode: () => {
       const target = single(hooks.getTarget(), "Pass to a mode");
@@ -208,14 +219,16 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     forward: openReply("forward"),
     composeToSender: () => {
       const target = single(hooks.getTarget(), "Write to sender");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!email) return;
-      useComposeUi
-        .getState()
-        .openCompose(
-          { ...newMessageIntent(), key: `compose:new:${email}`, prefillTo: email },
-          "overlay",
-        );
+      if (!target) return;
+      void otherPersonEmail(target).then((email) => {
+        if (!email) return;
+        useComposeUi
+          .getState()
+          .openCompose(
+            { ...newMessageIntent(), key: `compose:new:${email}`, prefillTo: email },
+            "overlay",
+          );
+      });
     },
     exportThread: () => {
       const target = single(hooks.getTarget(), "Export");
@@ -233,31 +246,37 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     briefing: () => {
       const target = single(hooks.getTarget(), "Briefing");
       if (!target?.threadId) return;
-      const toastId = toast.loading("Preparing briefing…");
+      const toastId = toast.loading("Writing a summary…");
       getThreadBriefing({ threadId: target.threadId, refresh: false })
         .then((result) => {
           toast.dismiss(toastId);
           useModals.getState().openRightRail("thread-briefing", result.briefing);
         })
         .catch((error: Error) =>
-          toast.error("Briefing failed", { id: toastId, description: error.message }),
+          toast.error("Couldn't write a summary", { id: toastId, description: error.message }),
         );
     },
     senderProfile: () => {
       const target = single(hooks.getTarget(), "Sender profile");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!target?.accountId || !email) return;
-      fetchSenderProfile({ accountId: target.accountId, email })
-        .then((result) => useModals.getState().openRightRail("sender-profile", result))
+      const accountId = target?.accountId;
+      if (!target || !accountId) return;
+      otherPersonEmail(target)
+        .then(async (email) => {
+          if (!email) return;
+          const result = await fetchSenderProfile({ accountId, email });
+          useModals.getState().openRightRail("sender-profile", result);
+        })
         .catch((error: Error) =>
-          toast.error("Sender profile failed", { description: error.message }),
+          toast.error("Couldn't load this sender", { description: error.message }),
         );
     },
     whois: () => {
       const target = single(hooks.getTarget(), "Whois");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!email) return;
-      useModals.getState().openRightRail("whois", { entity: email, accountId: target?.accountId });
+      if (!target) return;
+      void otherPersonEmail(target).then((email) => {
+        if (!email) return;
+        useModals.getState().openRightRail("whois", { entity: email, accountId: target.accountId });
+      });
     },
     links: () => {
       const target = single(hooks.getTarget(), "Links");

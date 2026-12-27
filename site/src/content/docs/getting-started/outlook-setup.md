@@ -7,12 +7,11 @@ mxr supports both Microsoft 365 work or school accounts and personal Microsoft a
 
 ## Connect in the Mac app or web app
 
-1. Open mxr. If this is your first account, mxr opens the Welcome wizard. Otherwise, open **Accounts** and select **Add account**.
-2. Choose **Microsoft 365** for a work or school mailbox, or **Outlook.com** for a personal account.
-3. Enter your email address and select **Continue**.
-4. Select **Copy code**, then select **Open Microsoft 365 sign-in** (or **Open Outlook.com sign-in**).
-5. Paste the code on Microsoft's verification page and sign in to your account.
-6. Return to mxr. Once the status says access is approved, select **Complete**.
+1. Open mxr. For your first account it opens **Set up your email**. For another account, open **Accounts** and select **Add account**.
+2. Enter your email address and select **Continue**. If mxr does not recognise your address, choose **Microsoft 365** for a work or school mailbox, or **Outlook.com** for a personal account.
+3. mxr shows a code. Select **Copy code and open** to copy it and open Microsoft's page.
+4. Paste the code on that page and sign in to your account.
+5. Return to mxr. It saves the account when Microsoft approves access.
 
 Your mail starts syncing in the background right away.
 

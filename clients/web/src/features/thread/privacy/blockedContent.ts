@@ -1,5 +1,5 @@
 import { plural } from "@/lib/format";
-import { isRemoteSrc, isTrackerImage, remoteHost } from "@/lib/sanitizeHtml";
+import { isRemoteSrc, isTrackerImage, remoteHost } from "@/lib/remoteImages";
 
 export interface BlockedContent {
   trackers: number;

@@ -1,3 +1,5 @@
+import { typesCharacter } from "./chord";
+
 const HOLD_MS = 1500;
 
 function isTextField(target: EventTarget | null): target is HTMLInputElement | HTMLTextAreaElement {
@@ -30,7 +32,7 @@ export function holdTypeAhead(holdMs = HOLD_MS, target: Window = window): void {
       return;
     }
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
-    const printable = event.key.length === 1 && plain;
+    const printable = typesCharacter(event);
     const enter = event.key === "Enter" && plain && held.length > 0;
     if (!printable && !enter) return;
     event.preventDefault();

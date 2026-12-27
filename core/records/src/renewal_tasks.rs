@@ -103,6 +103,7 @@ pub async fn plan<Tz: TimeZone>(
             source_date: Some(source.message_at),
             source_filed_at: None,
             source_unread: None,
+            source_subject: None,
             kind: TodoKind::Renewal.as_str().into(),
             verb: "review".into(),
             doc_type: None,

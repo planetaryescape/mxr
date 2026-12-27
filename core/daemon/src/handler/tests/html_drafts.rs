@@ -113,6 +113,7 @@ async fn send_draft_refuses_dangerous_html_before_it_reaches_a_provider() {
                     send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
                     draft,
                     override_safety_token: None,
+                    only_if_held: false,
                 },
             ),
         )
@@ -187,6 +188,7 @@ async fn a_cid_that_could_forge_a_header_is_refused_on_a_markdown_draft_too() {
                     send_identity: Some(mxr_core::SendIdentity::for_draft(&draft)),
                     draft,
                     override_safety_token: None,
+                    only_if_held: false,
                 },
             ),
         )

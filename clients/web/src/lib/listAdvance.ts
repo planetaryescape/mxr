@@ -10,3 +10,7 @@ export function nextAfterRemoval(
   if (after !== undefined) return after;
   return before.slice(0, at).findLast(kept) ?? null;
 }
+
+export function litRow(atCursor: number, atOpenEmail: number | undefined): number {
+  return atCursor < 0 ? (atOpenEmail ?? 0) : atCursor;
+}

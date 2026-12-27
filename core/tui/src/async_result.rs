@@ -164,7 +164,7 @@ pub(crate) enum AsyncResult {
     UpdatesLetGoPreview(
         Result<
             (
-                Option<(mxr_core::id::AccountId, String)>,
+                Option<crate::app::LetGoLine>,
                 mxr_sdk::types::UpdatesLetGoData,
             ),
             MxrError,

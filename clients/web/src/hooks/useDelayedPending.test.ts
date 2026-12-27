@@ -13,7 +13,7 @@ function setup(pending: boolean) {
 }
 
 describe("useDelayedPending", () => {
-  it("shows the skeleton after 150 ms and holds it at least 400 ms", () => {
+  it("shows the skeleton after 150 ms and holds it long enough not to flash", () => {
     const { result, rerender } = setup(true);
     act(() => vi.advanceTimersByTime(PENDING_DELAY_MS));
     expect(result.current).toBe("skeleton");

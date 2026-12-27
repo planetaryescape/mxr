@@ -32,7 +32,9 @@ function codeRow(code: string, expiresAt = "2026-12-14T10:08:00Z") {
 }
 
 function open(messageId = "m1", date = ARRIVED) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <CodeCard messageId={messageId} date={date} />
@@ -54,9 +56,14 @@ afterEach(() => {
 
 describe("the code in an open email", () => {
   it("shows the code and copies it exactly", async () => {
-    apiFetchMock.mockResolvedValue({ kind: "OneTimeCodes", codes: [codeRow("4ZK-RQ4")] });
+    apiFetchMock.mockResolvedValue({
+      kind: "OneTimeCodes",
+      codes: [codeRow("4ZK-RQ4")],
+    });
     open();
-    const card = await screen.findByRole("region", { name: "Code from this email" });
+    const card = await screen.findByRole("region", {
+      name: "Code from this email",
+    });
     expect(card).toHaveTextContent("4ZK-RQ4");
     expect(card).toHaveTextContent(/expires at/);
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
@@ -82,7 +89,10 @@ describe("the code in an open email", () => {
   });
 
   it("says that the code has expired while the email stays open", async () => {
-    apiFetchMock.mockResolvedValue({ kind: "OneTimeCodes", codes: [codeRow("157392")] });
+    apiFetchMock.mockResolvedValue({
+      kind: "OneTimeCodes",
+      codes: [codeRow("157392")],
+    });
     open();
     expect(await screen.findByText(/expires at/)).toBeInTheDocument();
     vi.setSystemTime(new Date("2026-12-14T10:08:01Z"));
@@ -91,7 +101,10 @@ describe("the code in an open email", () => {
   });
 
   it("shows nothing for an email that gives no code", async () => {
-    apiFetchMock.mockResolvedValue({ kind: "OneTimeCodes", codes: [codeRow("157392")] });
+    apiFetchMock.mockResolvedValue({
+      kind: "OneTimeCodes",
+      codes: [codeRow("157392")],
+    });
     const { container } = open("another");
     await waitFor(() => expect(apiFetchMock).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();

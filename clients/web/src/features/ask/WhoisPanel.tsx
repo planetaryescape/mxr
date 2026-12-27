@@ -56,7 +56,7 @@ export function WhoisPanel({ entity, accountId }: WhoisPayload) {
   return (
     <div className="space-y-4 text-foreground">
       <div>
-        <div className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
+        <div className="text-xs font-semibold text-muted-foreground">
           {KIND_LABEL[info.kind] ?? info.kind}
         </div>
         <h3 className="mt-0.5 break-words text-md font-semibold">{info.canonical_name}</h3>
@@ -100,7 +100,7 @@ export function WhoisPanel({ entity, accountId }: WhoisPayload) {
                 className="border-b border-border/60 py-1.5 text-xs"
               >
                 {candidate.display_name ? `${candidate.display_name} ` : ""}
-                <span className="font-mono text-2xs text-muted-foreground">
+                <span className="text-xs tabular-nums text-muted-foreground">
                   {candidate.value} · {candidate.mention_count} mentions
                 </span>
               </li>

@@ -9,13 +9,14 @@ import { PageEmpty, PageError } from "@/components/PageParts";
 import { UpdatesSkeleton } from "@/features/modes/ModeSkeletons";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
+import { useSettling } from "@/features/modes/settling";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import { answerPendingSenderAsk } from "@/features/arrivals/moves";
 import { moveCommands, updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { useThreadModesMap } from "@/features/modes/membership";
 import { requestRowGists, useGistEpoch } from "@/features/gists/rowGists";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide } from "@/features/modes/api";
 import { ModeFrame } from "@/components/ModeFrame";
@@ -26,10 +27,13 @@ import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
+import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
 import { safeWebUrl } from "@/lib/safeUrl";
+import { litRow } from "@/lib/listAdvance";
 import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -50,6 +54,8 @@ import {
   cutLabel,
   cutLine,
   digestRows,
+  firstStaying,
+  selectableIds,
   openableLink,
   routineLine,
   SECTION_TITLE,
@@ -58,6 +64,7 @@ import {
   canSweepSource,
   canTune,
   gistThread,
+  letGoRefusal,
   type SuggestedSetting,
 } from "./digestView";
 import { LetGoAllDialog, TuneDialog } from "./UpdatesDialogs";
@@ -67,7 +74,9 @@ import {
   LET_GO_ASKS_ABOVE,
   letGoSmallSource,
   letGoSource,
+  type LetGoSelection,
   needsMe,
+  refuse,
   sweepSource,
   togglePinSource,
   tuneSource,
@@ -116,7 +125,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
       </>
     );
   }
-  if (status.isError) {
+  if (status.isError && !data) {
     return (
       <>
         {plainHeader}
@@ -141,6 +150,9 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const params = useParams({ strict: false }) as { threadId?: string };
   const activePane = useMailboxPane((s) => s.activePane);
   const hidden = useUpdatesHidden((s) => s.hidden);
+  const leaving = useUpdatesHidden((s) => s.leaving);
+  const letGoCounts = useUpdatesHidden((s) => s.letGo);
+  const settling = useSettling("updates");
   const [routineOpen, setRoutineOpen] = useState(false);
   const [cursorId, setCursorId] = useSearchParam("row");
   const [peekId, setPeekId] = useSearchParam("peek");
@@ -148,9 +160,14 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const via = useRef<LampVia>("key");
   const [letGoLineOf, setLetGoLineOf] = useState<UpdateLine | null>(null);
   const [tuning, setTuning] = useState<UpdateLine | null>(null);
-  const { rows, bySection, routine } = useMemo(
-    () => digestRows(digest, { routineOpen, hidden }),
-    [digest, routineOpen, hidden],
+  const {
+    rows,
+    bySection,
+    routine,
+    shown: totals,
+  } = useMemo(
+    () => digestRows(digest, { routineOpen, hidden, leaving, letGo: letGoCounts }),
+    [digest, routineOpen, hidden, leaving, letGoCounts],
   );
   const memberThreads = useMemo(
     () =>
@@ -171,12 +188,14 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     }, GIST_REQUEST_DELAY_MS);
     return () => window.clearTimeout(handle);
   }, [gistEpoch, gistThreads]);
-  const index = Math.max(
-    0,
+  const index = litRow(
     rows.findIndex((row) => row.line.id === cursorId),
+    params.threadId
+      ? rows.findIndex((row) => row.line.latest_thread_id === params.threadId)
+      : undefined,
   );
   const current = rows[index]?.line;
-  const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
+  const lineIds = useMemo(() => selectableIds(rows, leaving), [leaving, rows]);
   const openEmailStays = Boolean(params.threadId && nav?.isHeld?.(params.threadId));
   useAdvanceOnRemoval({
     ids: lineIds,
@@ -204,17 +223,21 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
+  const sinceLabel = inReaderClock(digest.since.label, digest.clock_times);
   const hasLines = rows.length > 0 || routine.sources > 0;
   const finished = useLowTide("updates", false, hasLines, { daily: true });
+  const emptyTitle =
+    (digest.empty_state && inReaderClock(digest.empty_state, digest.clock_times)) ??
+    (digest.message_count > 0 ? `The ${cutLabel(digest)} is clear.` : null);
   const firstSuggestion = rows.find((row) => row.line.todo_suggestion && !row.line.in_todo)?.line;
   const firstLine = rows[0]?.line;
   const alone = rows.length === 1;
   const suggestionHint = useHint("updates", "updates.suggestion", {
-    ready: Boolean(firstSuggestion),
+    ready: Boolean(firstSuggestion) && current !== undefined,
     alone,
   });
   const sourceHint = useHint("updates", "updates.source", {
-    ready: Boolean(firstLine && canLetGoSource(firstLine)),
+    ready: Boolean(current && firstLine && canLetGoSource(firstLine)),
     alone,
   });
   const letGoHint = useHint("updates", "updates.let_go", { ready: Boolean(digest.let_go_line) });
@@ -226,7 +249,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         : line.id === firstLine?.id && sourceHint.hint
           ? sourceHint
           : null;
-    return shown?.hint ? <AnchoredHint hint={shown.hint} onDismiss={shown.dismiss} /> : null;
+    return shown?.hint ? <PageHint hint={shown.hint} onDismiss={shown.dismiss} /> : null;
   };
   const { dismiss: dismissSuggestionHint } = suggestionHint;
   const { dismiss: dismissSourceHint } = sourceHint;
@@ -271,12 +294,12 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const advancePast = useCallback(
     (line: UpdateLine) => {
       const read = rows.find((row) => row.line.latest_thread_id === params.threadId);
-      if (!params.threadId || read?.line.source_key !== line.source_key) return;
+      if (!params.threadId || read?.line.id !== line.id) return;
       const at = rows.findIndex((row) => row.line.id === line.id);
       const next = rows
         .slice(at + 1)
         .concat(rows.slice(0, Math.max(at, 0)))
-        .find((row) => row.line.source_key !== line.source_key && row.line.latest_thread_id);
+        .find((row) => row.line.id !== line.id && row.line.latest_thread_id);
       if (next?.line.latest_thread_id) {
         setCursorId(next.line.id);
         nav?.open(next.line.latest_thread_id);
@@ -286,7 +309,10 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const letGoLine = useCallback(
     (line: UpdateLine) => {
-      if (!canLetGoSource(line)) return;
+      if (!canLetGoSource(line)) {
+        refuse(letGoRefusal(line));
+        return;
+      }
       dismissSourceHint();
       const ask = () => {
         setLetGoLineOf(line);
@@ -296,11 +322,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         ask();
         return;
       }
-      void letGoSmallSource(line, digest.cut.at, ask).then((result) => {
+      void letGoSmallSource(line, digest, ask).then((result) => {
         if (result && result.message_count > 0) advancePast(line);
       });
     },
-    [advancePast, digest.cut.at, dismissSourceHint],
+    [advancePast, digest, dismissSourceHint],
   );
   const needs = useCallback(
     (line: UpdateLine) => {
@@ -311,26 +337,30 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const tune = useCallback((line: UpdateLine) => {
     if (canTune(line)) setTuning(line);
+    else refuse({ title: "A parcel has no settings to change" });
   }, []);
   const sweep = useCallback((line: UpdateLine) => {
     if (canSweepSource(line)) sweepSource(line);
+    else refuse({ title: "This notice has no sender to sweep" });
   }, []);
   const pin = useCallback((line: UpdateLine) => {
     if (canPinSource(line)) void togglePinSource(line);
+    else refuse({ title: "This notice has no email to pin" });
   }, []);
   const tuneTo = useCallback(
     (line: UpdateLine, setting: SuggestedSetting) => void tuneSource(line, setting),
     [],
   );
-  const commitLetGoAll = (selectionToken: string) => {
+  const commitLetGoAll = (selection: LetGoSelection) => {
     if (letGoLineOf) {
-      void letGoSource(letGoLineOf, digest.cut.at, selectionToken);
+      void letGoSource(letGoLineOf, digest, selection);
       advancePast(letGoLineOf);
       return;
     }
+    if (!routineOpen) useUpdatesHidden.getState().hide(digest.routine.map((line) => line.id));
     void letGo(
-      { account, cut: digest.cut.at, selectionToken },
-      rows.map((row) => row.line.id),
+      { account, cut: digest.cut.at, selection },
+      [...digest.needs_a_look, ...digest.changed, ...digest.routine].map((line) => line.id),
     );
   };
 
@@ -346,7 +376,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     via.current = "key";
     setCursorId(next.line.id);
   };
-  useLitReason(current?.why, null, current?.account_id);
+  useLitReason(
+    current ? inReaderClock(current.why, current.clock_times) : undefined,
+    null,
+    current?.account_id,
+  );
   usePageKeys(
     current && (!params.threadId || activePane !== "reader")
       ? stripKeys("updates", current.code || latestCode ? [] : ["updates.copy-code"])
@@ -365,7 +399,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
           setLetGoOpen(true);
         }
       : undefined,
-    letGoSource: () => current && letGoLine(current),
+    letGoSource: () => {
+      const { leaving: going, hidden: gone } = useUpdatesHidden.getState();
+      const line = firstStaying(rows, index, (id) => going.has(id) || gone.has(id));
+      if (line) letGoLine(line);
+    },
     needsMe: () => current && !current.in_todo && needs(current),
     tune: () => {
       if (answerPendingSenderAsk()) return;
@@ -468,9 +506,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         purpose={subtitle}
         freshness={cutLabel(digest)}
         primary={
-          digest.let_go_line ? (
+          digest.let_go_line && hasLines ? (
             <Button
               size="sm"
+              variant="ghost"
+              className="text-text-2"
               data-testid="updates-let-go-all"
               aria-keyshortcuts={shownShortcut("updates.let-go-all")}
               onClick={() => {
@@ -486,25 +526,35 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       />
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-6">
         <ModeFrame>
-          <p data-testid="updates-cut" className="type-meta mx-5 mt-3 text-text-2">
-            {cutLine(digest)}
-          </p>
+          {hasLines ? (
+            <p
+              data-testid="updates-cut"
+              aria-busy={settling["aria-busy"]}
+              className={cn(
+                "type-meta mx-5 mt-3 text-text-2",
+                settling.className,
+                totals.sources === 0 && "invisible",
+              )}
+            >
+              {cutLine(totals)}
+            </p>
+          ) : null}
           {latestCode ? <LatestCode code={latestCode} /> : null}
           {letGoHint.hint ? (
-            <AnchoredHint className="mx-5" hint={letGoHint.hint} onDismiss={dismissLetGoHint} />
+            <PageHint className="mx-5" hint={letGoHint.hint} onDismiss={dismissLetGoHint} />
           ) : null}
 
           {!hasLines ? (
-            digest.empty_state ? (
+            emptyTitle ? (
               <div className="mx-5 mt-6">
                 <PageEmpty
                   glyph={finished ? undefined : "updates"}
                   moment={finished ? <FinishingMoment /> : undefined}
-                  title={digest.empty_state}
+                  title={emptyTitle}
                   body={
                     <>
-                      {digest.source_total > 0
-                        ? `${plural(digest.source_total, "source")}, ${digest.muted_total} muted.`
+                      {digest.muted_total > 0
+                        ? `${plural(digest.muted_total, "source")} muted.`
                         : null}
                       <NextPlace current="updates" />
                     </>
@@ -527,13 +577,13 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
           ) : null}
           {digest.since.message_count > 0 ? (
             <section
-              aria-label={digest.since.label}
+              aria-label={sinceLabel}
               data-testid="updates-since"
               className="mx-5 mt-5 border-t border-dashed border-border pt-2 text-xs text-muted-foreground"
             >
               <details className="group/since">
                 <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 hover:text-foreground">
-                  <span>{digest.since.label}</span>
+                  <span>{sinceLabel}</span>
                   <span className="tabular-nums">{digest.since.message_count} so far</span>
                 </summary>
                 <ul className="mt-2 space-y-1">

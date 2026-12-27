@@ -46,6 +46,7 @@ export function MoreSheet() {
               trigger.focus();
             }
           }}
+          data-from-left
           className={cn(
             "fixed z-50 flex flex-col bg-ink-overlay text-text-1 outline-none",
             "inset-x-0 bottom-0 max-h-[85dvh] border-t border-rule",

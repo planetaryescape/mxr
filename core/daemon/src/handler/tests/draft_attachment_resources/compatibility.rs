@@ -50,6 +50,7 @@ async fn draft_attachment_resources_pre_upgrade_hash_replay_preserves_unknown_an
                     draft: replay,
                     send_identity: Some(identity.clone()),
                     override_safety_token: None,
+                    only_if_held: false,
                 },
             )
             .await;

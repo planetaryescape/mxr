@@ -3,14 +3,14 @@ use chrono::{DateTime, Duration, TimeZone, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_deliveries::DeliveryStatus;
 use mxr_protocol::{
-    updates_copy, AutoTodoData, UpdateDeltaData, UpdateExpiredData, UpdateLineData, UpdateLinkData,
-    UpdateNumberData, UpdateProvenanceData, UpdateSectionData, UpdateSignalData,
+    updates_copy, AutoTodoData, ClockTimeData, UpdateDeltaData, UpdateExpiredData, UpdateLineData,
+    UpdateLinkData, UpdateNumberData, UpdateProvenanceData, UpdateSectionData, UpdateSignalData,
     UpdateSourceSettingData, UpdateTrackerData, UpdatesCutData, UpdatesDigestData,
     UpdatesSinceData,
 };
 use mxr_store::{Delivery, MessageImportance, PlaceMessage, TodoRecord, UpdateSourceRow};
 use mxr_updates::{
-    cuts::{digest_title, time_label},
+    cuts::{day_time_label, digest_title, time_label},
     delta, signal, Cuts, Delta, Fact, FactSource, History, Quoted, Signal, TrackedOutcome,
 };
 use sha2::{Digest, Sha256};
@@ -26,7 +26,6 @@ const PARCEL_QUIET_NO_ETA_DAYS: i64 = 14;
 pub(super) struct Item {
     pub message: PlaceMessage,
     pub reason: String,
-    pub corrected: bool,
     pub fact: Fact,
 }
 
@@ -35,6 +34,7 @@ pub(super) struct Scope {
     pub account_id: Option<AccountId>,
     pub cut: Option<DateTime<Utc>>,
     pub source_key: Option<String>,
+    pub line_id: Option<String>,
     pub list_expired: bool,
 }
 
@@ -130,6 +130,7 @@ pub(super) struct Selection {
     pub thread_ids: Vec<ThreadId>,
     pub message_ids: Vec<MessageId>,
     pub token: String,
+    pub shown_count: usize,
     pub source_count: usize,
     pub hidden: usize,
     pub in_todo: usize,
@@ -178,13 +179,18 @@ fn token(ids: &[&MessageId], cut_at: DateTime<Utc>) -> String {
         .collect()
 }
 
+struct PageRows<'a> {
+    shown: HashSet<&'a MessageId>,
+    line: Option<HashSet<&'a MessageId>>,
+}
+
 fn select(
     items: &[Item],
     scope: &Scope,
     deliveries: &[Delivery],
     delivery_sources: &HashMap<mxr_core::DeliveryId, HashSet<MessageId>>,
     cut_at: DateTime<Utc>,
-    shown: &HashSet<&MessageId>,
+    PageRows { shown, line }: &PageRows<'_>,
     todo_threads: &HashSet<&ThreadId>,
 ) -> Selection {
     let parcel_scope = parcel_delivery_id(scope).is_some();
@@ -193,6 +199,9 @@ fn select(
         .filter(|item| {
             (parcel_scope || item.message.date <= cut_at || shown.contains(&item.message.id))
                 && in_scope(item, scope, deliveries, delivery_sources)
+                && line
+                    .as_ref()
+                    .is_none_or(|line| line.contains(&item.message.id))
         })
         .collect();
     let ids: Vec<&MessageId> = picked.iter().map(|item| &item.message.id).collect();
@@ -203,13 +212,18 @@ fn select(
         .filter(|thread| seen.insert(*thread))
         .cloned()
         .collect();
-    let sources: HashSet<(&AccountId, &str)> = picked
+    let on_page: Vec<&&Item> = picked
+        .iter()
+        .filter(|item| parcel_scope || shown.contains(&item.message.id))
+        .collect();
+    let sources: HashSet<(&AccountId, &str)> = on_page
         .iter()
         .map(|item| (&item.message.account_id, item.fact.source_key.as_str()))
         .collect();
     Selection {
         token: token(&ids, cut_at),
-        hidden: ids.iter().filter(|id| !shown.contains(*id)).count(),
+        shown_count: on_page.len(),
+        hidden: ids.len() - on_page.len(),
         in_todo: thread_ids
             .iter()
             .filter(|t| todo_threads.contains(t))
@@ -224,29 +238,76 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     count_phrase(super::display_count::count(n), one, many)
 }
 
-pub(super) fn let_go_line(
-    messages: usize,
-    sources: usize,
-    hidden: usize,
-    in_todo: usize,
-) -> String {
-    let mut line = format!(
-        "Let go of {} from {}",
-        plural(messages, "update", "updates"),
-        plural(sources, "source", "sources")
-    );
-    if hidden > 0 {
-        line.push_str(&format!(", {hidden} of them not shown (tuned or expired)"));
+pub(super) struct LetGoText {
+    pub line: String,
+    pub detail: Option<String>,
+}
+
+pub(super) fn let_go_text(shown: u32, sources: u32, hidden: usize, in_todo: usize) -> LetGoText {
+    let notices = |n: usize| plural(n, "notice", "notices");
+    let mut exceptions = Vec::new();
+    let line = if shown == 0 {
+        format!(
+            "Let go of {} that this page does not show.",
+            notices(hidden)
+        )
+    } else {
+        if hidden > 0 {
+            exceptions.push(format!(
+                "It also clears {hidden} that this page does not show."
+            ));
+        }
+        let from = if sources == 0 {
+            String::new()
+        } else {
+            format!(" from {}", count_phrase(sources, "source", "sources"))
+        };
+        format!(
+            "Let go of {}{from}.",
+            count_phrase(shown, "notice", "notices")
+        )
+    };
+    match in_todo {
+        0 => {}
+        1 => exceptions.push("1 is in Todos too and stays there.".to_string()),
+        n => exceptions.push(format!("{n} are in Todos too and stay there.")),
     }
-    if in_todo > 0 {
-        line.push_str(&format!(
-            "; {} also in Todos {} there",
-            in_todo,
-            if in_todo == 1 { "stays" } else { "stay" }
-        ));
+    LetGoText {
+        line,
+        detail: (!exceptions.is_empty()).then(|| exceptions.join(" ")),
     }
-    line.push('.');
-    line
+}
+
+fn hidden_line(hidden: usize, muted: usize, changes_only: usize, expired: usize) -> Option<String> {
+    if hidden == 0 {
+        return None;
+    }
+    let ended = hidden.saturating_sub(muted + changes_only + expired);
+    let reasons: Vec<String> = [
+        (muted, "from sources you muted"),
+        (
+            changes_only,
+            "with no change, from sources you set to changes only",
+        ),
+        (expired, "out of date"),
+        (ended, "about parcels that have ended"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, reason)| {
+        if count == hidden {
+            reason.to_string()
+        } else {
+            format!("{count} {reason}")
+        }
+    })
+    .collect();
+    Some(format!(
+        "{} hidden: {}. Letting go of the digest clears {} too.",
+        plural(hidden, "more notice is", "more notices are"),
+        reasons.join("; "),
+        if hidden == 1 { "it" } else { "them" }
+    ))
 }
 
 fn setting_of(
@@ -355,6 +416,7 @@ where
 struct LineContext<'a, Tz: TimeZone> {
     inputs: &'a DigestInputs<'a, Tz>,
     digest_label: &'a str,
+    digest_at: DateTime<Utc>,
     todo_by_thread: &'a HashMap<&'a ThreadId, &'a TodoRecord>,
 }
 
@@ -421,7 +483,7 @@ where
             .find_map(|m| m.item.fact.needs_you)
             .map(|needs| {
                 let mut text = format!(
-                    "Suggested to-do: {} from {} (rule). t adds it.",
+                    "Suggested to-do: {} from {}. t adds it.",
                     needs.label(),
                     mxr_updates::fact::branded_name(&fact.source_name, &fact.sender_host)
                 );
@@ -432,44 +494,41 @@ where
                 text
             })
     };
-    let tracker = fact.tracked.as_ref().map(|tracked| {
-        let first = members
-            .iter()
-            .map(|m| m.item.message.date)
-            .min()
-            .unwrap_or(message.date);
-        UpdateTrackerData {
-            kind: tracked.kind.as_str().to_string(),
-            state: tracked.state.clone(),
-            state_label: tracked.state.clone(),
-            outcome: tracked.outcome.as_str().to_string(),
-            steps: Vec::new(),
-            step: None,
-            detail: Some(match tracked.outcome {
-                TrackedOutcome::Bad => format!(
-                    "{} since {}",
-                    plural(members.len(), "email", "emails"),
-                    time_label(first, ctx.inputs.tz)
-                ),
-                _ => plural(members.len(), "email", "emails"),
-            }),
-            delivery_id: None,
-            items: Vec::new(),
-            tracking_number: None,
-            order_number: None,
-        }
+    let first_at = members
+        .iter()
+        .map(|m| m.item.message.date)
+        .min()
+        .unwrap_or(message.date);
+    let tracker = fact.tracked.as_ref().map(|tracked| UpdateTrackerData {
+        kind: tracked.kind.as_str().to_string(),
+        state: tracked.state.clone(),
+        state_label: tracked.state.clone(),
+        outcome: tracked.outcome.as_str().to_string(),
+        steps: Vec::new(),
+        step: None,
+        detail: Some(match tracked.outcome {
+            TrackedOutcome::Bad => format!(
+                "{} since {}",
+                plural(members.len(), "email", "emails"),
+                time_label(first_at, ctx.inputs.tz)
+            ),
+            _ => plural(members.len(), "email", "emails"),
+        }),
+        delivery_id: None,
+        items: Vec::new(),
+        tracking_number: None,
+        order_number: None,
     });
     let account = &message.account_id;
     let setting = setting_of(ctx.inputs.sources, account, &fact.source_key);
-    let source = if newest.item.corrected { "you" } else { "rule" };
     let breakthrough_why = members
         .iter()
         .filter_map(|m| ctx.inputs.importance.get(&m.item.message.id))
         .find(|imp| imp.breakthrough && imp.dismissed_at.is_none())
-        .map(|imp| format!("Important: {} ({}).", imp.reason, imp.source));
+        .map(|imp| format!("Important: {}.", imp.reason));
     let why = breakthrough_why.unwrap_or_else(|| {
         format!(
-            "Here because: {} ({source}). In the {} digest.",
+            "Here because: {}. In the {} digest.",
             newest.item.reason, ctx.digest_label
         )
     });
@@ -510,6 +569,12 @@ where
         fact_message_id: Some(lead.item.message.id.clone()),
         latest_thread_id: Some(message.thread_id.clone()),
         latest_at: message.date,
+        clock_times: ClockTimeData::list(
+            [ctx.digest_at, message.date]
+                .into_iter()
+                .chain(tracker.is_some().then_some(first_at)),
+            ctx.inputs.tz,
+        ),
         time_label: (section == UpdateSectionData::NeedsALook)
             .then(|| time_label(message.date, ctx.inputs.tz)),
         link: fact.link.as_deref().and_then(link_data),
@@ -651,6 +716,7 @@ fn by_source(scored: Vec<Scored<'_>>) -> BTreeMap<(String, String), Vec<Scored<'
 fn build_lines<'a, Tz: TimeZone>(
     scored: Vec<Scored<'a>>,
     ctx: &LineContext<'_, Tz>,
+    cut_at: DateTime<Utc>,
 ) -> (Vec<UpdateLineData>, usize, usize)
 where
     Tz::Offset: std::fmt::Display,
@@ -665,7 +731,10 @@ where
             &first.fact.source_key,
         ) {
             UpdateSourceSettingData::Muted => {
-                muted += members.len();
+                muted += members
+                    .iter()
+                    .filter(|member| member.item.message.date <= cut_at)
+                    .count();
                 continue;
             }
             UpdateSourceSettingData::ChangesOnly => {
@@ -915,6 +984,7 @@ where
         latest_thread_id: delivery.thread_id.clone(),
         latest_at: delivery.last_event_at,
         time_label: None,
+        clock_times: Vec::new(),
         link: delivery.tracking_url.as_deref().and_then(link_data),
         tracker: Some(UpdateTrackerData {
             kind: "parcel".to_string(),
@@ -941,10 +1011,8 @@ where
         todo_suggestion: None,
         auto_todo: None,
         todo_title: parcel_todo_title(&name),
-        why: format!(
-            "Here because: a parcel with a tracking state ({}). Leaves Notices when it ends.",
-            delivery.source
-        ),
+        why: "Here because: a parcel that mxr tracks. It leaves Notices when the delivery is over."
+            .to_string(),
         setting: UpdateSourceSettingData::EveryDigest,
         suggestion: None,
         provenance: vec![UpdateProvenanceData {
@@ -975,37 +1043,35 @@ fn sort_lines(lines: &mut [UpdateLineData], section: UpdateSectionData) {
     }
 }
 
-fn headline(needs: usize, changed: usize, routine: &[UpdateLineData]) -> String {
-    let mut first = Vec::new();
-    if needs > 0 {
-        first.push(format!(
-            "{needs} {}",
-            if needs == 1 {
-                "needs a look"
+fn headline(needs: usize, changed: usize, messages: u32, sources: u32) -> String {
+    let notices = |kind: &str| {
+        format!(
+            "{} from {}",
+            count_phrase(
+                messages,
+                &format!("{kind}notice"),
+                &format!("{kind}notices")
+            ),
+            count_phrase(sources, "source", "sources")
+        )
+    };
+    let lines = match (needs, changed) {
+        (0, 0) if messages == 0 => return String::new(),
+        (0, 0) => return format!("{}.", notices("routine ")),
+        (0, changed) => format!("{} changed", plural(changed, "thing", "things")),
+        (needs, changed) => {
+            let look = plural(needs, "thing needs a look", "things need a look");
+            if changed > 0 {
+                format!("{look}, {changed} changed")
             } else {
-                "need a look"
+                look
             }
-        ));
-    }
-    if changed > 0 {
-        first.push(format!("{changed} changed"));
-    }
-    let mut out = String::new();
-    if !first.is_empty() {
-        out.push_str(&first.join(", "));
-        out.push('.');
-    }
-    if !routine.is_empty() {
-        let messages: u32 = routine.iter().map(|line| line.count).sum();
-        if !out.is_empty() {
-            out.push(' ');
         }
-        out.push_str(&format!(
-            "{messages} routine from {}.",
-            plural(routine.len(), "source", "sources")
-        ));
+    };
+    if messages == 0 {
+        return format!("{lines}.");
     }
-    out
+    format!("{lines}. {} in all.", notices(""))
 }
 
 fn mute_suggestion(
@@ -1037,7 +1103,8 @@ where
     let reference = inputs.scope.cut.map_or(now, |cut| cut.min(now));
     let window = inputs.cuts.window(reference, tz);
     let cut_label = time_label(window.at, tz);
-    let next_label = time_label(window.next, tz);
+    let next_time = time_label(window.next, tz);
+    let next_label = day_time_label(window.next, now, tz);
     let todo_by_thread: HashMap<&ThreadId, &TodoRecord> = inputs
         .todos
         .iter()
@@ -1093,9 +1160,10 @@ where
     let digest_ctx = LineContext {
         inputs,
         digest_label: &cut_label,
+        digest_at: window.at,
         todo_by_thread: &todo_by_thread,
     };
-    let (mut lines, muted, changes_only) = build_lines(digest_scored, &digest_ctx);
+    let (mut lines, muted, changes_only) = build_lines(digest_scored, &digest_ctx, window.at);
     if inputs.scope.source_key.is_none() {
         lines.extend(
             inputs
@@ -1164,7 +1232,8 @@ where
 
     let since_ctx = LineContext {
         inputs,
-        digest_label: &next_label,
+        digest_label: &next_time,
+        digest_at: window.next,
         todo_by_thread: &todo_by_thread,
     };
     let since_count = since_scored.len();
@@ -1176,40 +1245,18 @@ where
         .collect();
 
     let shown = || needs_a_look.iter().chain(&changed).chain(&routine);
-    let message_count: usize = shown().map(|line| line.message_ids.len()).sum();
-    let source_count = shown()
-        .filter(|line| line.tracker.as_ref().is_none_or(|t| t.kind != "parcel"))
-        .map(|line| (&line.account_id, line.source_key.as_str()))
-        .collect::<HashSet<_>>()
-        .len();
     let line_count = needs_a_look.len() + changed.len() + routine.len();
-    let headline = headline(needs_a_look.len(), changed.len(), &routine);
     let empty_state = (line_count == 0).then(|| {
         if inputs.never_had_any {
             updates_copy::NEVER_HAD_ANY.to_string()
         } else if since_count == 0 {
             updates_copy::CLEAR_FOR_NOW
-                .replace("{cut}", &cut_label)
+                .replace("{cut}", &day_time_label(window.at, now, tz))
                 .replace("{next}", &next_label)
         } else {
             format!("The {cut_label} digest is clear. Next digest at {next_label}.")
         }
     });
-    let hidden_line = match (muted, changes_only) {
-        (0, 0) => None,
-        (m, 0) => Some(format!(
-            "{} from muted sources not shown.",
-            plural(m, "update", "updates")
-        )),
-        (0, c) => Some(format!(
-            "{} from changes-only sources not shown.",
-            plural(c, "routine update", "routine updates")
-        )),
-        (m, c) => Some(format!(
-            "{} from muted sources and {c} routine from changes-only sources not shown.",
-            plural(m, "update", "updates")
-        )),
-    };
     let since_last_look = inputs.last_seen.map_or(0, |seen| {
         expired
             .iter()
@@ -1232,15 +1279,32 @@ where
     } else {
         Vec::new()
     };
-    let shown_ids: HashSet<&MessageId> = shown().flat_map(|line| &line.message_ids).collect();
+    let rows = PageRows {
+        shown: shown().flat_map(|line| &line.message_ids).collect(),
+        line: inputs.scope.line_id.as_deref().map(|id| {
+            shown()
+                .filter(|line| line.id == id)
+                .flat_map(|line| &line.message_ids)
+                .collect()
+        }),
+    };
     let selection = select(
         inputs.items,
         inputs.scope,
         inputs.deliveries,
         inputs.delivery_sources,
         window.at,
-        &shown_ids,
+        &rows,
         &todo_by_thread.keys().copied().collect(),
+    );
+    let hidden_line = hidden_line(
+        selection.hidden,
+        muted,
+        changes_only,
+        expired
+            .iter()
+            .filter(|(item, _, _)| item.message.date <= window.at)
+            .count(),
     );
     let all_sources: HashSet<(&AccountId, &str)> = inputs
         .items
@@ -1252,6 +1316,26 @@ where
         .values()
         .filter(|row| row.setting == UpdateSourceSettingData::Muted.as_str())
         .count();
+
+    let message_count = super::display_count::count(selection.shown_count);
+    let source_count = super::display_count::count(selection.source_count);
+    let headline = headline(
+        needs_a_look.len(),
+        changed.len(),
+        message_count,
+        source_count,
+    );
+    let (let_go_line, let_go_detail) = if selection.message_ids.is_empty() {
+        (None, None)
+    } else {
+        let text = let_go_text(
+            message_count,
+            source_count,
+            selection.hidden,
+            selection.in_todo,
+        );
+        (Some(text.line), text.detail)
+    };
 
     let digest = UpdatesDigestData {
         generated_at: now,
@@ -1266,8 +1350,8 @@ where
             cuts: inputs.cuts.labels(),
         },
         headline,
-        message_count: super::display_count::count(message_count),
-        source_count: super::display_count::count(source_count),
+        message_count,
+        source_count,
         since: UpdatesSinceData {
             label: format!("arriving for {next_label}"),
             message_count: super::display_count::count(since_count),
@@ -1282,15 +1366,10 @@ where
             .then(|| format!("{since_last_look} expired since you last looked.")),
         expired_count: super::display_count::count(since_last_look),
         expired: expired_list,
-        let_go_line: (!selection.message_ids.is_empty()).then(|| {
-            let_go_line(
-                selection.message_ids.len(),
-                selection.source_count,
-                selection.hidden,
-                selection.in_todo,
-            )
-        }),
+        let_go_line,
+        let_go_detail,
         selection_token: selection.token.clone(),
+        clock_times: ClockTimeData::list([window.at, window.next], tz),
         empty_state,
         source_total: super::display_count::count(all_sources.len()),
         muted_total: super::display_count::count(muted_total),

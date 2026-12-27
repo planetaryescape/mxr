@@ -2,11 +2,15 @@ import { toast } from "sonner";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { describeChoice, type TimeChoice } from "@/features/time/api";
+import { railKey, type Rail } from "@/features/modes/rail";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { getActiveQueryClient } from "@/lib/queryClient";
+import { useUiPrefs } from "@/state/uiPrefsStore";
 
 import type { Desk, DeskLaneKind } from "./api";
 import { useDeskDone } from "./deskDone";
@@ -24,7 +28,13 @@ function deferredMessageAt(kinds: readonly DeferKind[], when: string): string {
     : `Reply later: back ${when}`;
 }
 
-export function deskLaneOf(threadId: string): DeskLaneKind | undefined {
+export function isWaitingOn(threadId: string): boolean {
+  const scope = useUiPrefs.getState().accountScope;
+  const waiting = getActiveQueryClient()?.getQueryData<Rail>(railKey(scope))?.waiting_threads;
+  return waiting ? waiting.includes(threadId) : deskLaneOf(threadId) === "waiting";
+}
+
+function deskLaneOf(threadId: string): DeskLaneKind | undefined {
   const queries = getActiveQueryClient()?.getQueriesData<Desk>({ queryKey: ["desk"] }) ?? [];
   for (const [, desk] of queries) {
     if (!desk) continue;
@@ -45,7 +55,7 @@ export async function deferThreadsAt(
   when: string,
 ): Promise<boolean> {
   const unique = [...new Set(threadIds)];
-  if (unique.length === 0) return false;
+  if (unique.length === 0 || refuseWhileDaemonDown("set a time")) return false;
   useDeskDone.getState().hide(unique);
   const claim = claimUndo({ about: { threadIds: unique } });
   try {
@@ -56,7 +66,9 @@ export async function deferThreadsAt(
     const failed = result.items.filter((item) => item.error);
     const mutationId = result.mutation_id;
     if (set.length > 0) {
-      const reverse = mutationId ? (expiresAt: number) => performUndo(mutationId, expiresAt) : null;
+      const reverse = mutationId
+        ? (expiresAt: number, toastId?: string) => performUndo(mutationId, expiresAt, toastId)
+        : null;
       claim.settle(
         offerUndo(
           "reply-later-at",
@@ -80,9 +92,8 @@ export async function deferThreadsAt(
     return failed.length === 0;
   } catch (error) {
     claim.settle(null);
-    toast.error("Couldn't set the time", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    announceChangeFailure("Couldn't set the time", error);
+    void invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(unique);

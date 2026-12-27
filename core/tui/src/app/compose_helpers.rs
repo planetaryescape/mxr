@@ -206,6 +206,7 @@ impl App {
                 send_identity: Some(identity),
                 draft,
                 override_safety_token,
+                only_if_held: false,
             }),
             MutationEffect::SentSuccess {
                 status: "Sent!".into(),

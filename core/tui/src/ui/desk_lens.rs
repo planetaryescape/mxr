@@ -57,7 +57,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &DeskView<'_>, theme: &crate::t
             if view.desk.low_tide {
                 "  Low tide. Nobody's waiting on you."
             } else {
-                "  Nothing needs you right now."
+                "  Nobody is waiting for you."
             },
             Style::default().fg(theme.text_secondary),
         )));

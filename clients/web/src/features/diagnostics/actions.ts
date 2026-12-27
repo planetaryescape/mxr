@@ -27,9 +27,9 @@ export const diagnosticsActions: ActionBehavior[] = [
     run: () => {
       closePalette();
       backfillSemantic()
-        .then(() => toast.success("Semantic backfill queued"))
+        .then(() => toast.success("Preparing the missing emails"))
         .catch((error: Error) =>
-          toast.error("Semantic backfill failed", { description: error.message }),
+          toast.error("Couldn't prepare your emails", { description: error.message }),
         );
     },
   },
@@ -40,9 +40,9 @@ export const diagnosticsActions: ActionBehavior[] = [
     run: () => {
       closePalette();
       setSemanticEnabled(true)
-        .then(() => toast.success("Semantic search enabled"))
+        .then(() => toast.success("Search by meaning is on"))
         .catch((error: Error) =>
-          toast.error("Semantic update failed", { description: error.message }),
+          toast.error("Couldn't change search by meaning", { description: error.message }),
         );
     },
   },
@@ -53,9 +53,9 @@ export const diagnosticsActions: ActionBehavior[] = [
     run: () => {
       closePalette();
       setSemanticEnabled(false)
-        .then(() => toast.success("Semantic search disabled"))
+        .then(() => toast.success("Search by meaning is off"))
         .catch((error: Error) =>
-          toast.error("Semantic update failed", { description: error.message }),
+          toast.error("Couldn't change search by meaning", { description: error.message }),
         );
     },
   },
@@ -65,9 +65,9 @@ export const diagnosticsActions: ActionBehavior[] = [
     run: () => {
       closePalette();
       reindexSemantic()
-        .then(() => toast.success("Semantic reindex queued"))
+        .then(() => toast.success("Preparing all your emails again"))
         .catch((error: Error) =>
-          toast.error("Semantic reindex failed", { description: error.message }),
+          toast.error("Couldn't prepare your emails", { description: error.message }),
         );
     },
   },

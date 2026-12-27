@@ -28,7 +28,7 @@ function ChipQuery({
   messageIds: readonly string[];
   children: ReactNode;
 }) {
-  const chips = useArrivalModes(messageIds).data;
+  const chips = useArrivalModes(messageIds);
   return <ChipContext.Provider value={chips}>{children}</ChipContext.Provider>;
 }
 

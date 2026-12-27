@@ -9,8 +9,16 @@ import { VitePWA } from "vite-plugin-pwa";
 
 import { resolveLocalBridgeUrlSync } from "../../sdks/typescript/src/discovery.ts";
 import { mxrVersion } from "./scripts/mxr-version";
+import { compressPlugin } from "./src/lib/compressPlugin";
 import { keymapModules } from "./src/lib/actions/keymapPlugin";
 import { pwaOptions } from "./src/lib/pwaConfig";
+import { routeCodePlugin } from "./src/lib/routeCodePlugin";
+
+const RADIX_FOR_DIALOGS =
+  /node_modules\/(?:cmdk|@radix-ui\/react-(?:select|scroll-area|switch|alert-dialog|collapsible))\//;
+
+const RADIX =
+  /node_modules\/(?:@radix-ui|@floating-ui|aria-hidden|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar)\//;
 
 function bridgeProxy() {
   const target = resolveLocalBridgeUrlSync({
@@ -36,6 +44,8 @@ export default defineConfig(({ command }) => ({
     }),
     react(),
     tailwind(),
+    routeCodePlugin(),
+    compressPlugin(),
     VitePWA(pwaOptions),
     process.env.ANALYZE === "1" &&
       visualizer({ filename: "dist/stats.html", template: "treemap", gzipSize: true }),
@@ -60,7 +70,7 @@ export default defineConfig(({ command }) => ({
     cssCodeSplit: true,
     rollupOptions: {
       output: {
-        experimentalMinChunkSize: 25_000,
+        experimentalMinChunkSize: 10_000,
 
         manualChunks: (id) => {
           if (id.includes("virtual:mxr-action-catalog")) return "keymap-catalog";
@@ -68,8 +78,8 @@ export default defineConfig(({ command }) => ({
           if (id.includes("node_modules/react/") || id.includes("node_modules/react-dom/"))
             return "vendor-react";
           if (id.includes("node_modules/@tanstack")) return "vendor-tanstack";
-          if (id.includes("node_modules/@radix-ui") || id.includes("node_modules/cmdk"))
-            return "vendor-radix";
+          if (RADIX_FOR_DIALOGS.test(id)) return "vendor-dialogs";
+          if (RADIX.test(id)) return "vendor-radix";
           if (id.includes("node_modules/lucide-react")) return "vendor-icons";
         },
       },

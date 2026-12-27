@@ -90,7 +90,7 @@ function SourceList({
               className="inline-flex items-center gap-2 hover:text-foreground hover:underline"
             >
               <span>{draftSourceLabel(source, kind)}</span>
-              <time dateTime={source.date} className="font-mono tabular-nums">
+              <time dateTime={source.date} className="tabular-nums">
                 {formatWhen(source.date)}
               </time>
               <ArrowUpRight aria-hidden className="size-3" />

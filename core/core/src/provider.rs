@@ -80,6 +80,21 @@ pub trait MailSyncProvider: Send + Sync {
     /// request may map to move or copy semantics instead.
     async fn apply_mutation(&self, mutation_id: &str, mutation: &Mutation) -> Result<()>;
 
+    /// Apply a mutation decided earlier, when the mailbox may have changed
+    /// since. An adapter whose message ids can be given to another message
+    /// (an IMAP UID after its mailbox is renumbered) must check, in the
+    /// session that applies the change, that the id still names `message`,
+    /// and answer `Conflict` with nothing changed when it does not.
+    async fn apply_mutation_to(
+        &self,
+        mutation_id: &str,
+        message: &Envelope,
+        mutation: &Mutation,
+    ) -> Result<()> {
+        let _ = message;
+        self.apply_mutation(mutation_id, mutation).await
+    }
+
     /// Only adapters with proof of non-acceptance may classify a mutation as rejected.
     async fn apply_mutation_classified(
         &self,
@@ -89,6 +104,38 @@ pub trait MailSyncProvider: Send + Sync {
         self.apply_mutation(mutation_id, mutation)
             .await
             .map_err(MutationFailure::Unknown)
+    }
+
+    /// The most messages [`Self::modify_labels_together`] takes in one
+    /// provider call. 1 means the provider has no grouped call.
+    fn label_group_limit(&self) -> usize {
+        1
+    }
+
+    /// Apply one label change to many messages. Answers one outcome per id, in
+    /// the order given. As in [`Self::apply_mutation_classified`], only proof
+    /// of non-acceptance may answer `NotAccepted`.
+    ///
+    /// Read, starred, trash and spam travel here as labels too, so a provider
+    /// with a grouped call must take the references `UNREAD`, `STARRED`,
+    /// `TRASH`, `SPAM` and `INBOX`.
+    async fn modify_labels_together(
+        &self,
+        mutation_id: &str,
+        provider_message_ids: &[String],
+        add: &[String],
+        remove: &[String],
+    ) -> Vec<std::result::Result<(), MutationFailure>> {
+        let mut outcomes = Vec::with_capacity(provider_message_ids.len());
+        for provider_message_id in provider_message_ids {
+            let mutation = Mutation::ModifyLabels {
+                provider_message_id: provider_message_id.clone(),
+                add: add.to_vec(),
+                remove: remove.to_vec(),
+            };
+            outcomes.push(self.apply_mutation_classified(mutation_id, &mutation).await);
+        }
+        outcomes
     }
 
     async fn create_label(&self, _name: &str, _color: Option<&str>) -> Result<Label> {

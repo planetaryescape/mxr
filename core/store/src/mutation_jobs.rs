@@ -132,6 +132,34 @@ impl super::Store {
         Ok(result.rows_affected() == 1)
     }
 
+    /// The outcomes, the local mail changes and their history share a commit,
+    /// and only the CAS winner writes them.
+    pub async fn compare_exchange_archive_job_with_mail(
+        &self,
+        job_id: &str,
+        expected: &str,
+        next: &str,
+        messages: &[crate::MessageChange],
+    ) -> Result<bool, sqlx::Error> {
+        let mut transaction = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query("UPDATE mutation_jobs SET data_json = ?, status = 'recoverable' WHERE job_id = ? AND kind = 'recoverable_archive' AND data_json = ?")
+            .bind(next).bind(job_id).bind(expected).execute(&mut *transaction).await?;
+        if result.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let accounts = crate::mail_change::write_messages_on(
+            &mut transaction,
+            messages,
+            &[],
+            None,
+            chrono::Utc::now(),
+        )
+        .await?;
+        crate::mail_change::recount_on(&mut transaction, accounts).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+
     /// Completion and its history event share a commit; only the CAS winner logs it.
     pub async fn compare_exchange_archive_job_with_event(
         &self,
@@ -165,7 +193,8 @@ impl super::Store {
     /// capped at `limit`.
     pub async fn list_mutation_jobs(&self, limit: i64) -> Result<Vec<String>, sqlx::Error> {
         let rows = sqlx::query(
-            r#"SELECT data_json FROM mutation_jobs WHERE kind != 'recoverable_archive'
+            r#"SELECT data_json FROM mutation_jobs
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
                ORDER BY started_at DESC, job_id DESC
                LIMIT ?1"#,
         )
@@ -180,7 +209,8 @@ impl super::Store {
     pub async fn list_unfinished_mutation_jobs(&self) -> Result<Vec<String>, sqlx::Error> {
         let rows = sqlx::query(
             r#"SELECT data_json FROM mutation_jobs
-               WHERE kind != 'recoverable_archive' AND status IN ('queued', 'running')
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
+                 AND status IN ('queued', 'running')
                ORDER BY started_at, job_id"#,
         )
         .fetch_all(self.reader())
@@ -202,9 +232,10 @@ impl super::Store {
     pub async fn prune_mutation_jobs(&self, keep: i64) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"DELETE FROM mutation_jobs
-               WHERE kind != 'recoverable_archive' AND status NOT IN ('queued', 'running') AND job_id NOT IN (
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
+                 AND status NOT IN ('queued', 'running') AND job_id NOT IN (
                    SELECT job_id FROM mutation_jobs
-                   WHERE kind != 'recoverable_archive'
+                   WHERE kind NOT IN ('recoverable_archive', 'provider_push')
                    ORDER BY started_at DESC, job_id DESC
                    LIMIT ?1
                )"#,

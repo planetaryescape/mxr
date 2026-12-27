@@ -156,12 +156,23 @@ impl Recorder {
 type CompactionKey = (Option<String>, String, Option<String>);
 
 const COALESCE_WINDOW_MS: i64 = 250;
+/// The search box previews a search that its page then runs again. The same
+/// query within this window is one search.
+const SAME_SEARCH_WINDOW_MS: i64 = 60_000;
 const COALESCE_CACHE_SIZE: usize = 32;
 
 struct CompactionEntry {
     id: i64,
     ts: i64,
     count: u64,
+    query: Option<String>,
+}
+
+fn searched_for(entry: &OwnedEntry) -> Option<String> {
+    (entry.action == "search.run")
+        .then(|| entry.context.as_ref()?.get("query")?.as_str())
+        .flatten()
+        .map(str::to_string)
 }
 
 async fn worker_loop(
@@ -214,8 +225,14 @@ async fn worker_loop(
                         entry.action.clone(),
                         entry.target_id.clone(),
                     );
+                    let query = searched_for(&entry);
                     if let Some(cached) = cache.get_mut(&key) {
-                        if entry.ts - cached.ts <= COALESCE_WINDOW_MS {
+                        let window = if query.is_some() && query == cached.query {
+                            SAME_SEARCH_WINDOW_MS
+                        } else {
+                            COALESCE_WINDOW_MS
+                        };
+                        if entry.ts - cached.ts <= window {
                             cached.count += 1;
                             cached.ts = entry.ts;
                             if let Err(err) = store
@@ -244,6 +261,7 @@ async fn worker_loop(
                                     id,
                                     ts: now,
                                     count: 1,
+                                    query,
                                 },
                             );
                         }
@@ -468,6 +486,25 @@ mod tests {
         let context: serde_json::Value =
             serde_json::from_str(page.rows[0].context_json.as_deref().unwrap()).unwrap();
         assert_eq!(context, serde_json::json!({"mode": "lexical", "count": 3}));
+    }
+
+    #[tokio::test]
+    async fn a_preview_and_its_page_are_one_search_and_another_query_is_its_own() {
+        let (rec, store) = fresh_recorder().await;
+        let base = current_unix_ms();
+        for (delta, query) in [(0, "invoice"), (3_000, "invoice"), (6_000, "invoices")] {
+            let mut e = entry("search.run");
+            e.ts = base + delta;
+            e.tier = Tier::Standard;
+            e.context = Some(serde_json::json!({ "query": query }));
+            rec.record(e);
+        }
+        settle(&rec).await;
+        let page = store
+            .list_activity(&ActivityFilter::default(), 10, None)
+            .await
+            .unwrap();
+        assert_eq!(page.rows.len(), 2);
     }
 
     #[tokio::test]

@@ -1,6 +1,7 @@
 import {
   BridgeRequestError,
   createMxrClient,
+  isBridgeTimeoutError,
   isBridgeUnavailableError,
   isWorkspaceConflictError,
   type MxrClient,
@@ -20,12 +21,21 @@ import {
 } from "@/lib/workspaceOwner";
 import { OFFLINE_HEADER } from "@/pwa/offlineReads";
 
+import { fetchWithFirstReads } from "./firstReads";
+
 export { BridgeRequestError, BridgeUnauthorizedError as UnauthorizedError } from "mxr-sdk";
 
 export class DaemonUnavailableError extends Error {
   constructor(options?: { cause?: unknown }) {
-    super("Couldn't reach mxr's daemon. It may be stopped or restarting.", options);
+    super("mxr isn't running, or it is restarting.", options);
     this.name = "DaemonUnavailableError";
+  }
+}
+
+export class NoAnswerError extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super("mxr didn't answer in time.", options);
+    this.name = "NoAnswerError";
   }
 }
 
@@ -56,13 +66,25 @@ function reportFailure(error: Error): void {
 
 function toAppError(error: Error): Error {
   if (isBridgeUnavailableError(error)) return new DaemonUnavailableError({ cause: error });
+  if (isBridgeTimeoutError(error) && error.timeoutMs > 0)
+    return new NoAnswerError({ cause: error });
   if (isWorkspaceConflictError(error)) return new WorkspaceConflictError();
   return error;
 }
 
+let leaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => (leaving = true));
+  window.addEventListener("pageshow", () => (leaving = false));
+}
+
+const send: typeof globalThis.fetch = (input, init) =>
+  fetchWithFirstReads(input, leaving ? { ...init, keepalive: true } : init);
+
 function connect(target: string, tracker: WorkspaceTracker): MxrClient<true> {
   return createMxrClient({
     baseUrl: target,
+    fetch: send,
     autoLocalToken: false,
     token: ({ forceRefresh }) =>
       forceRefresh ? tryLocalHandshake() : (getToken() ?? tryLocalHandshake()),
@@ -87,6 +109,23 @@ export function mxr(): MxrClient<true> {
   return connection.client;
 }
 
+const askForStatus = () => mxr().get("/api/v1/admin/status");
+
+let statusRead: { target: string; answer: ReturnType<typeof askForStatus> } | undefined;
+
+export function readDaemonStatus(): ReturnType<typeof askForStatus> {
+  const target = getBridgeBaseUrl();
+  if (statusRead?.target === target) return statusRead.answer;
+  const read = {
+    target,
+    answer: askForStatus().finally(() => {
+      if (statusRead === read) statusRead = undefined;
+    }),
+  };
+  statusRead = read;
+  return read.answer;
+}
+
 export function ownerOf(binding: WorkspaceBinding): WorkspaceOwner {
   assertWorkspaceBinding(binding);
   return binding.workspace;
@@ -99,13 +138,11 @@ export async function captureWorkspaceBinding(signal?: AbortSignal): Promise<Wor
     mxr().get("/api/v1/admin/status", { signal }),
   ]);
   if (status.workspace_owner_supported !== true)
-    throw new Error(
-      "Daemon does not support durable workspace ownership; upgrade before opening private compose work",
-    );
+    throw new Error("This version of mxr is too old for writing here. Update mxr first.");
   assertTarget(target);
   const workspace = parseWorkspace(owner.workspace);
   if (!workspace)
-    throw new Error("Daemon does not support durable workspace identity; upgrade before editing");
+    throw new Error("This version of mxr is too old for writing here. Update mxr first.");
   workspaceTracker(target).observe(workspace);
   return { target, workspace };
 }

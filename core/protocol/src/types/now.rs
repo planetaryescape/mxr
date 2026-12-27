@@ -17,11 +17,11 @@ pub const NOW_SECTION_CAP: usize = 3;
 /// The words Now teaches itself with (D118, the #284 copy).
 pub mod now_copy {
     pub const HEADER: &str = "The few things that need you now, from every mode.";
-    pub const NEVER_HAD_ANY: &str = "Now fills in as mxr sorts your mail, newest first. People waiting on you, things due soon and the latest updates show here.";
-    /// Followed by when the next to-do surfaces, where one is due to.
+    pub const NEVER_HAD_ANY: &str = "Now fills in as mxr sorts your mail, newest first. People waiting on you, things due soon and the latest notices show here.";
+    /// Followed by when the next to-do shows up, where one is due to.
     pub const CLEAR: &str = "Clear.";
     /// The full explanation `?` leads with. Nothing shows it unasked.
-    pub const ABOUT: &str = "Now shows at most ten things: people waiting on you, things due soon, the latest updates and, after 17:00, one thing to read. Acting on a row here does it in that row's own mode.";
+    pub const ABOUT: &str = "Now shows at most ten things: people waiting on you, things due soon, the latest notices and, in the evening, one thing to read. Acting on a row here does it in that row's own mode.";
 }
 
 /// A person row: a desk row from You owe, New from people or Waiting on.
@@ -97,7 +97,7 @@ pub struct NowUpdatesCardData {
     pub source_count: u32,
     /// The busiest three sources.
     pub top_sources: Vec<NowUpdateSourceData>,
-    /// "23 updates from 9 sources. Most from GitHub, Vercel and Stripe."
+    /// "23 notices from 9 sources. Most from GitHub, Vercel and Stripe."
     pub line: String,
     /// The digest's cut: the card holds what arrived by then.
     pub since: chrono::DateTime<chrono::Utc>,
@@ -123,9 +123,13 @@ pub struct NowUpdatesCardData {
     /// Pass to `LetGoDigest` so the card lets go of what it showed.
     #[serde(default)]
     pub selection_token: String,
-    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
+    /// "Let go of 31 notices from 12 sources."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
+    /// "It also clears 1 that this page does not show. 2 are in Todos too
+    /// and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_go_detail: Option<String>,
 }
 
 /// The evening's one thing to read.
@@ -199,7 +203,7 @@ pub struct NowData {
     pub not_now: Option<String>,
     /// Items shown across all sections: never more than ten.
     pub item_count: u32,
-    /// Set when every section is empty: "Clear. The next to-do surfaces
+    /// Set when every section is empty: "Clear. The next to-do shows up
     /// Mon 19 Oct 09:00." or the never-had-any line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_state: Option<String>,
@@ -219,4 +223,7 @@ pub struct NowData {
     pub breakthrough_total: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unaccounted: Option<UnaccountedInboxData>,
+    /// The clock times in `empty_state`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }

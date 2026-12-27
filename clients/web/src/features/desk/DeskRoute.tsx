@@ -232,9 +232,7 @@ function Elsewhere({ counts }: { counts: DeskElsewhere }) {
       aria-label="Everything else"
       className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border px-5 py-2.5 text-xs"
     >
-      <span className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
-        Everything else
-      </span>
+      <span className="text-xs font-semibold text-muted-foreground">Everything else</span>
       {links.map(({ key, label, count, suffix, ...target }) => (
         <Link
           key={key}
@@ -242,7 +240,7 @@ function Elsewhere({ counts }: { counts: DeskElsewhere }) {
           className="text-foreground/85 hover:text-foreground hover:underline"
         >
           {label}{" "}
-          <span className="font-mono text-2xs tabular-nums text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {count}
             {suffix ? ` ${suffix}` : ""}
           </span>

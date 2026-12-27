@@ -13,7 +13,8 @@ impl super::Store {
 
         sqlx::query!(
             "INSERT INTO snoozed (message_id, account_id, snoozed_at, wake_at, original_labels)
-             VALUES (?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(message_id) DO UPDATE SET wake_at = excluded.wake_at",
             mid,
             aid,
             snoozed_at,

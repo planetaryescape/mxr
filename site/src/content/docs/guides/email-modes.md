@@ -156,7 +156,7 @@ record          99       95     96.0%
 99 of 147 labelled emails are in this mailbox; 49901 stored emails have no label.
 
 25 mismatches
-subscriptions-disney-receipt  demo-msg-103  who  expected machine  got person  (possible personal mail; no decisive list or automation evidence)
+subscriptions-disney-receipt  demo-msg-103  who  expected machine  got person  (looks like a person wrote it)
 ```
 
 Each email gets four questions. **who** asks whether a person, a list, a

@@ -10,7 +10,9 @@ import { resetDaemonAvailabilityForTest } from "@/lib/daemonAvailability";
 import { setToken } from "@/lib/tokenStorage";
 
 const markRowSeen = vi.fn<(row: Todo) => void>();
-vi.mock("@/features/modes/rowSeen", () => ({ useMarkRowSeen: () => markRowSeen }));
+vi.mock("@/features/modes/rowSeen", () => ({
+  useMarkRowSeen: () => markRowSeen,
+}));
 
 beforeEach(() => {
   resetDaemonAvailabilityForTest();
@@ -94,7 +96,9 @@ describe("TodoRow", () => {
           status: "pending",
         },
       });
-    const { rerender } = renderRow(makeTodo("todo-a", "offer-a"), "now", { details: true });
+    const { rerender } = renderRow(makeTodo("todo-a", "offer-a"), "now", {
+      details: true,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
     rerender(makeTodo("todo-b", "offer-b"));
 
@@ -124,7 +128,10 @@ describe("TodoRow", () => {
     setToken("todo-revert-test");
     const fetch = vi.fn<() => Promise<Response>>();
     fetch.mockResolvedValue(
-      Response.json({ kind: "TodoChange", change: { summary: "Reverted the date change" } }),
+      Response.json({
+        kind: "TodoChange",
+        change: { summary: "Reverted the date change" },
+      }),
     );
     vi.stubGlobal("fetch", fetch);
     renderRow(
@@ -153,14 +160,20 @@ describe("TodoRow", () => {
       expect.stringMatching(/\/todos\/todo-accepted\/resolution$/),
       expect.objectContaining({
         method: "POST",
-        body: JSON.stringify({ suggestion_id: "accepted-offer", action: "undo", dry_run: false }),
+        body: JSON.stringify({
+          suggestion_id: "accepted-offer",
+          action: "undo",
+          dry_run: false,
+        }),
       }),
     );
   });
 
   test("a completed row stays checked and reopens from the same checkbox", () => {
     const { row, props } = renderRow(todoFixture(), "done");
-    const checkbox = within(row).getByRole("checkbox", { name: "Reopen Pay council tax" });
+    const checkbox = within(row).getByRole("checkbox", {
+      name: "Reopen Pay council tax",
+    });
 
     expect(checkbox).toHaveAttribute("aria-checked", "true");
     fireEvent.click(checkbox);
@@ -180,7 +193,6 @@ describe("TodoRow", () => {
       "now",
     );
     expect(within(row).getByTestId("todo-when")).toHaveClass("text-danger");
-    expect(within(row).getByTestId("todo-mobile-when")).toHaveClass("text-danger");
     expect(within(row).getByTestId("todo-done")).toHaveClass("border-danger/70");
 
     const nowIso = new Date().toISOString();
@@ -197,26 +209,44 @@ describe("TodoRow", () => {
     expect(within(row).getByTestId("todo-when")).not.toHaveClass("text-danger");
   });
 
-  test("renders extracted payment details when present in field sources", () => {
-    renderRow(
-      todoFixture({
-        id: "todo-payment-details",
-        thread_id: null,
-        fields: [
-          {
-            field: "payment_details",
-            source: "attachment",
-            checked: true,
-            evidence: "Bank: FNB · Account: 6200123456 · Branch code: 250655",
-            source_label: "an attachment in the email",
-          },
-        ],
+  test("an open bill shows each payment detail with its source and a copy button", async () => {
+    setToken("todo-payment-test");
+    const fetch = vi.fn<() => Promise<Response>>();
+    fetch.mockResolvedValue(
+      Response.json({
+        kind: "TodoPaymentDetails",
+        details: {
+          todo_id: "todo-payment-details",
+          message_id: "message-1",
+          sender: "Camden Council",
+          received_at: "2026-12-24T03:01:00Z",
+          confirmation_notice: "Check every detail before you pay.",
+          has_conflicts: false,
+          auto_collected_notice: false,
+          sources_checked: [],
+          fields: [
+            {
+              kind: "account_number",
+              label: "Account number",
+              value: "6200123456",
+              source_kind: "attachment",
+              source_label: "invoice.pdf",
+              page: 2,
+              quote: "Account: 6200123456",
+              verified: true,
+            },
+          ],
+        },
       }),
-      "now",
-      { details: true },
     );
-    expect(screen.getByTestId("todo-payment-details")).toHaveTextContent(
-      "Bank: FNB · Account: 6200123456 · Branch code: 250655",
-    );
+    vi.stubGlobal("fetch", fetch);
+    renderRow(todoFixture({ id: "todo-payment-details", kind: "bill", thread_id: null }), "now", {
+      details: true,
+    });
+    const field = await screen.findByTestId("todo-payment-field");
+    expect(field).toHaveTextContent("Account number, from invoice.pdf, page 2");
+    expect(field).toHaveTextContent("6200123456");
+    expect(within(field).getByRole("button", { name: "Copy account number" })).toBeInTheDocument();
+    expect(screen.getByText("Check every detail before you pay.")).toBeInTheDocument();
   });
 });

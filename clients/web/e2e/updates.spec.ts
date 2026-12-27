@@ -33,6 +33,7 @@ interface DigestAnswer {
 interface LetGoAnswer {
   result: {
     message_count: number;
+    hidden_count: number;
     message_ids: string[];
     selection_token: string;
     line: string;
@@ -70,6 +71,7 @@ test("let go of all acts on exactly the previewed cut, and u puts it back", asyn
     (response) =>
       response.url().endsWith("/api/v1/mail/rows/seen") && response.request().method() === "POST",
   );
+  await firstRow.hover();
   await firstRow.getByRole("button", { name: "peek", exact: true }).click();
   expect((await seen).ok()).toBe(true);
   const persisted = (await bridge<DigestAnswer>(page, "/api/v1/mail/updates")).digest;
@@ -88,7 +90,7 @@ test("let go of all acts on exactly the previewed cut, and u puts it back", asyn
   await page.keyboard.press("E");
   const dialog = page.getByTestId("updates-let-go-dialog");
   await expect(dialog).toContainText(
-    new RegExp(`^Let go of ${preview.message_count} updates? from`),
+    new RegExp(`^Let go of ${preview.message_count - preview.hidden_count} notices? from`),
   );
   const done = page.waitForResponse(
     (response) =>

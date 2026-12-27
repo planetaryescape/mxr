@@ -432,6 +432,7 @@ pub(crate) async fn finalize_sync_pass(
         change_seq_before,
     } = pass;
     progress_live.store(false, Ordering::Relaxed);
+    crate::handler::provider_push::reassert_waiting(&state, provider.as_ref()).await;
     let late_note = if detached {
         " after exceeding its wait limit"
     } else {
@@ -1111,6 +1112,13 @@ pub(crate) async fn post_sync_classification(
         apply_rules_to_messages(state, account_id, provider, upserted_message_ids).await
     {
         tracing::error!(account = %account_id, %error, "rule execution failed");
+    }
+    if let Err(error) = state
+        .sync_engine
+        .recount_labels_if_changed(account_id)
+        .await
+    {
+        tracing::warn!(account = %account_id, %error, "label recount after rules failed");
     }
 
     if config.deliveries_enabled() {
@@ -2382,22 +2390,61 @@ pub async fn process_due_scheduled_sends(
     Ok(count)
 }
 
-pub async fn scheduled_sends_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
-    let mut ticker = tokio::time::interval_at(
-        tokio::time::Instant::now() + Duration::from_secs(45),
-        Duration::from_secs(60),
-    );
-    loop {
+const SCHEDULED_SENDS_STARTUP_GRACE: Duration = Duration::from_secs(45);
+const SCHEDULED_SENDS_INTERVAL: Duration = Duration::from_secs(60);
+const SCHEDULED_SENDS_HEARTBEAT: Duration = Duration::from_secs(2);
+const SCHEDULED_SENDS_PAUSE_GAP: Duration = Duration::from_secs(5);
+
+async fn wait_for_scheduled_sends_turn(
+    initial_wait: Duration,
+    grace_after_pause: Duration,
+    shutdown_rx: &mut watch::Receiver<bool>,
+    now_wall: impl Fn() -> chrono::DateTime<chrono::Utc>,
+) -> bool {
+    if *shutdown_rx.borrow() {
+        return false;
+    }
+    let mut remaining = initial_wait;
+    while !remaining.is_zero() {
+        let step = remaining.min(SCHEDULED_SENDS_HEARTBEAT);
+        let before_mono = tokio::time::Instant::now();
+        let before_wall = now_wall();
         tokio::select! {
-            _ = ticker.tick() => {}
+            _ = tokio::time::sleep(step) => {}
             changed = shutdown_rx.changed() => {
                 if changed.is_ok() && *shutdown_rx.borrow_and_update() {
-                    tracing::info!("Scheduled-sends loop exiting: shutdown requested");
-                    break;
+                    return false;
                 }
                 continue;
             }
         }
+        let mono_elapsed = before_mono.elapsed();
+        let wall_elapsed = (now_wall() - before_wall).to_std().unwrap_or_default();
+        let actual = mono_elapsed.max(wall_elapsed);
+        if actual >= step + SCHEDULED_SENDS_PAUSE_GAP {
+            tracing::info!(
+                elapsed_secs = actual.as_secs(),
+                grace_secs = grace_after_pause.as_secs(),
+                "Scheduled-sends loop paused; waiting before sending due drafts"
+            );
+            remaining = grace_after_pause;
+        } else {
+            remaining = remaining.saturating_sub(step);
+        }
+    }
+    true
+}
+
+pub async fn scheduled_sends_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
+    let mut wait = SCHEDULED_SENDS_STARTUP_GRACE;
+    while wait_for_scheduled_sends_turn(
+        wait,
+        SCHEDULED_SENDS_STARTUP_GRACE,
+        &mut shutdown_rx,
+        chrono::Utc::now,
+    )
+    .await
+    {
         match process_due_scheduled_sends(&state, chrono::Utc::now()).await {
             Ok(0) => {}
             Ok(n) => tracing::debug!(fired = n, "scheduled-sends loop fired"),
@@ -2408,7 +2455,9 @@ pub async fn scheduled_sends_loop(state: Arc<AppState>, mut shutdown_rx: watch::
         {
             tracing::warn!(%error, "Approved-send recovery loop failed");
         }
+        wait = SCHEDULED_SENDS_INTERVAL;
     }
+    tracing::info!("Scheduled-sends loop exiting: shutdown requested");
 }
 
 pub async fn draft_sync_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
@@ -4208,6 +4257,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mail_that_a_rule_archives_leaves_the_inbox_count_at_once() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let provider = state.default_provider();
+        let account_id = provider.account_id().clone();
+        let outcome = state
+            .sync_engine
+            .sync_account_with_outcome(provider.as_ref())
+            .await
+            .unwrap();
+        let inbox = || async {
+            let labels = state
+                .store
+                .list_labels_by_account(&account_id)
+                .await
+                .unwrap();
+            labels
+                .into_iter()
+                .find(|label| label.provider_id == "INBOX")
+                .unwrap()
+        };
+        let before = inbox().await;
+        assert!(before.total_count > 0);
+        let now = chrono::Utc::now();
+        let rule = serde_json::json!({
+            "id": "rule-archive",
+            "name": "Archive unread",
+            "enabled": true,
+            "priority": 10,
+            "conditions": {"type":"field","field":"is_unread"},
+            "actions": [{"type":"archive"}],
+            "created_at": now,
+            "updated_at": now
+        });
+        let _ = crate::handler::handle_request(
+            &state,
+            &IpcMessage {
+                expected_workspace: None,
+                id: 1,
+                source: ::mxr_protocol::ClientKind::default(),
+                payload: IpcPayload::Request(Request::UpsertRule { rule }),
+            },
+        )
+        .await;
+
+        post_sync_classification(
+            &state,
+            &account_id,
+            provider.as_ref(),
+            &outcome.upserted_message_ids,
+            false,
+            now,
+        )
+        .await;
+
+        let after = inbox().await;
+        assert!(after.total_count < before.total_count);
+        assert_eq!(after.unread_count, 0);
+        state
+            .store
+            .recalculate_label_counts(&account_id)
+            .await
+            .unwrap();
+        assert_eq!(inbox().await.total_count, after.total_count);
+    }
+
+    #[tokio::test]
     async fn apply_rules_to_messages_marks_message_read_and_logs_history() {
         let state = Arc::new(AppState::in_memory().await.unwrap());
         let outcome = state
@@ -4481,6 +4596,72 @@ mod rule_message_text_tests {
             ]
         );
         assert_eq!(cc_cond.evaluate_known(&multi_view), Some(true));
+    }
+}
+
+#[cfg(test)]
+mod scheduled_sends_wait_tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn scheduled_sends_wait_completes_on_time_without_pause() {
+        let (_tx, mut rx) = watch::channel(false);
+        let base = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let start = tokio::time::Instant::now();
+        let ready = wait_for_scheduled_sends_turn(
+            Duration::from_secs(60),
+            Duration::from_secs(45),
+            &mut rx,
+            || base + chrono::Duration::from_std(start.elapsed()).unwrap(),
+        )
+        .await;
+        assert!(ready);
+        assert_eq!(start.elapsed(), Duration::from_secs(60));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scheduled_sends_wait_resets_to_grace_after_a_freeze() {
+        let (_tx, mut rx) = watch::channel(false);
+        let base = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let start = tokio::time::Instant::now();
+        let ready = wait_for_scheduled_sends_turn(
+            Duration::from_secs(60),
+            Duration::from_secs(45),
+            &mut rx,
+            || {
+                let awake = start.elapsed();
+                let jump = if awake >= Duration::from_secs(58) {
+                    Duration::from_secs(75)
+                } else {
+                    Duration::ZERO
+                };
+                base + chrono::Duration::from_std(awake + jump).unwrap()
+            },
+        )
+        .await;
+        assert!(ready);
+        assert_eq!(start.elapsed(), Duration::from_secs(58 + 45));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scheduled_sends_wait_stops_on_shutdown() {
+        let (tx, mut rx) = watch::channel(false);
+        let base = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        let start = tokio::time::Instant::now();
+        let stopper = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let _ = tx.send(true);
+        });
+        let ready = wait_for_scheduled_sends_turn(
+            Duration::from_secs(60),
+            Duration::from_secs(45),
+            &mut rx,
+            || base + chrono::Duration::from_std(start.elapsed()).unwrap(),
+        )
+        .await;
+        stopper.await.unwrap();
+        assert!(!ready);
+        assert_eq!(start.elapsed(), Duration::from_secs(5));
     }
 }
 

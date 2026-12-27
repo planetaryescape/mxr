@@ -1,3 +1,4 @@
+import { formatDay, formatWeekday } from "@/lib/format";
 import { useQueries } from "@tanstack/react-query";
 
 import { useScopeAccountIds } from "@/features/focus/useFocusSession";
@@ -40,8 +41,5 @@ export function nextDuePromise(commitments: Commitment[], now: number): DuePromi
 export function dueDay(due: number): string {
   const at = new Date(due);
   const days = (at.getTime() - Date.now()) / 86_400_000;
-  return at.toLocaleDateString(undefined, {
-    weekday: "short",
-    ...(days > 6 ? { day: "numeric", month: "short" } : {}),
-  });
+  return days > 6 ? formatDay(at) : formatWeekday(at);
 }

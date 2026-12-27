@@ -26,8 +26,9 @@ export interface ThemeInput {
 }
 
 export const CONTRAST = {
+  neutral: [16.8, 7.8, 6],
   dark: [14.9, 8.5, 5.5],
-  light: [14.5, 7.2, 5.0],
+  light: [14.5, 7.2, 5.4],
   soft: [14.2, 8.5, 5.4],
 } as const satisfies Record<string, Contrast>;
 
@@ -94,14 +95,16 @@ const STEPS: Record<"dark" | "light", Steps> = {
 
 type Lch = readonly [number, number, number];
 const STATUS = {
-  cue: { dark: [0.86, 0.13, 85], light: [0.475, 0.099, 78] },
-  danger: { dark: [0.759, 0.14, 20], light: [0.503, 0.179, 23] },
-  ok: { dark: [0.799, 0.129, 160], light: [0.515, 0.11, 157] },
+  cue: { dark: [0.813, 0.135, 78], light: [0.52, 0.118, 64] },
+  danger: { dark: [0.72, 0.165, 25], light: [0.535, 0.21, 27] },
+  ok: { dark: [0.771, 0.14, 156], light: [0.511, 0.12, 152] },
   pending: { dark: [0.78, 0.111, 293], light: [0.489, 0.189, 285] },
   orange: { dark: [0.79, 0.126, 41], light: [0.583, 0.146, 35] },
   teal: { dark: [0.845, 0.107, 186], light: [0.551, 0.092, 186] },
   star: { dark: [0.86, 0.13, 85], light: [0.615, 0.129, 76] },
 } as const satisfies Record<string, { dark: Lch; light: Lch }>;
+
+const ACTION_LIGHTNESS = 0.5;
 
 const MARK_LIGHT = { fill: [0.953, 0.079, 96], rule: [0.748, 0.153, 85] } as const satisfies Record<
   string,
@@ -286,6 +289,9 @@ export function generateRoles(input: ThemeInput): Roles {
   set("primary", "var(--signal)");
   set("primary-foreground", dark ? onColour(true, "accent", accent.h) : desk);
   set("primary-muted", "var(--signal-soft)");
+  const action = make(ACTION_LIGHTNESS, accent.c, accent.h);
+  set("action", action);
+  set("action-foreground", make(0.985, 0.004, accent.h));
   set("secondary", s.secondary === "subtle" ? subtle : muted);
   set("secondary-foreground", dark ? make(text1.l - 0.04, text1.c * 1.3, text1.h) : text1);
   set("accent", step(s.accent));

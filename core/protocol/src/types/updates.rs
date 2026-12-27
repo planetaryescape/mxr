@@ -15,12 +15,13 @@ use super::{DeliveryItemData, ModeDoneOutcomeData};
 /// The words Notices teaches itself with (D118, the #284 copy).
 pub mod updates_copy {
     pub const HEADER: &str = "Notifications gathered twice a day. Read the digest, then let go.";
-    pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
-    /// Filled by code: "Nothing new since 08:00. Next digest at 16:30."
+    pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest twice a day. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
+    /// Filled by code: "Nothing new since 08:00. Next digest at 16:30." A
+    /// time that is not today names its day.
     pub const CLEAR_FOR_NOW: &str = "Nothing new since {cut}. Next digest at {next}.";
-    pub const ABOUT: &str = "Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
+    pub const ABOUT: &str = "Notices gathers notifications into a digest twice a day, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
     pub const LANDS_HERE: &str = "Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.";
-    pub const WHY: &str = "Here because: {evidence} ({source}). In the {cut} digest.";
+    pub const WHY: &str = "Here because: {evidence}. In the {cut} digest.";
     pub const FIRST_RUN_LINE: &str = "Notifications, twice a day";
     /// Marks a needs-you line already handed to Todos.
     pub const IN_TODO: &str = "already in Todos";
@@ -263,7 +264,7 @@ pub struct UpdateLineData {
     /// (accounts.google.com)", the sending host beside the display name.
     pub todo_title: String,
     /// A sign-in alert, failed payment or delivery problem not yet in
-    /// Todos: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
+    /// Todos: "Suggested to-do: new sign-in alert. t adds it." mxr
     /// makes it automatically only with verified receiver evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo_suggestion: Option<String>,
@@ -271,7 +272,7 @@ pub struct UpdateLineData {
     /// Only on alerts (new sign-in, failed payment, delivery problem).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_todo: Option<AutoTodoData>,
-    /// "Here because: automated sender, not a person (rule). In the 08:00
+    /// "Here because: automated sender, not a person. In the 08:00
     /// digest."
     pub why: String,
     pub setting: UpdateSourceSettingData,
@@ -281,6 +282,9 @@ pub struct UpdateLineData {
     pub suggestion: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub provenance: Vec<UpdateProvenanceData>,
+    /// The clock times in `time_label`, `why` and the tracker's `detail`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// The outcome of automatic to-do creation for one alert (blueprint 22,
@@ -332,6 +336,7 @@ pub struct UpdatesCutData {
     pub title: String,
     pub previous_at: chrono::DateTime<chrono::Utc>,
     pub next_at: chrono::DateTime<chrono::Utc>,
+    /// "16:30", or "08:00 tomorrow" when the next digest is not today.
     pub next_label: String,
     /// Every cut of the day, from `notices.cuts`: ["08:00", "16:30"].
     pub cuts: Vec<String>,
@@ -341,7 +346,7 @@ pub struct UpdatesCutData {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdatesSinceData {
-    /// "arriving for 16:30".
+    /// "arriving for 16:30", or "arriving for 08:00 tomorrow".
     pub label: String,
     pub message_count: u32,
     pub source_count: u32,
@@ -374,14 +379,15 @@ pub struct UpdatesDigestData {
     /// "2 changed, 1 needs a look. 23 routine from 9 sources." Empty when
     /// the digest is.
     pub headline: String,
-    /// Messages in the digest that are shown.
+    /// Notices on the page. Hidden ones are in `hidden_line`.
     pub message_count: u32,
     pub source_count: u32,
     pub needs_a_look: Vec<UpdateLineData>,
     pub changed: Vec<UpdateLineData>,
     pub routine: Vec<UpdateLineData>,
     pub since: UpdatesSinceData,
-    /// "4 from muted sources, 2 from changes-only sources not shown."
+    /// "3 more notices are hidden: 1 from sources you muted; 2 out of date.
+    /// Letting go of the digest clears them too."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_line: Option<String>,
     /// "3 expired since you last looked."
@@ -391,10 +397,14 @@ pub struct UpdatesDigestData {
     /// With `expired: true`: every expired update still in the mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<UpdateExpiredData>,
-    /// What letting go of this digest would do: "Let go of 31 updates from
-    /// 12 sources; 2 also in Todos stay there."
+    /// What letting go of this digest would do: "Let go of 31 notices from
+    /// 12 sources." Counts what the digest shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
+    /// What `let_go_line` leaves out: "It also clears 1 that this page does
+    /// not show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_go_detail: Option<String>,
     /// Pass back to `LetGoDigest` so it acts only on what was shown.
     pub selection_token: String,
     /// Set when the digest is empty: the never-had-any or the clear line.
@@ -403,6 +413,9 @@ pub struct UpdatesDigestData {
     /// Sources seen in this account's Notices, and how many are muted.
     pub source_total: u32,
     pub muted_total: u32,
+    /// The clock times in `cut`, `since.label` and `empty_state`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// Returned by `Request::LetGoDigest`.
@@ -411,11 +424,17 @@ pub struct UpdatesDigestData {
 pub struct UpdatesLetGoData {
     pub dry_run: bool,
     pub cut_at: chrono::DateTime<chrono::Utc>,
-    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
+    /// "Let go of 31 notices from 12 sources." Counts what the digest shows.
     pub line: String,
+    /// What `line` leaves out: "It also clears 1 that this page does not
+    /// show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Every message it clears, `hidden_count` included.
     pub message_count: u32,
+    /// Sources with a notice on the page.
     pub source_count: u32,
-    /// Of those, hidden from the digest by tuning or past their window.
+    /// Of `message_count`, those the page hides.
     pub hidden_count: u32,
     /// Threads Todos also holds: they stay in the inbox.
     pub in_todo_count: u32,

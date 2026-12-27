@@ -18,6 +18,7 @@ const IGNORED_TABLES: &[&str] = &[
     "provider_meta",
     "rule_execution_log",
     "mutation_dedup_log",
+    "mutation_jobs",
     "schema_migrations",
     "search_reindex_pending",
     "semantic_chunks",
@@ -41,6 +42,13 @@ const IGNORED_TABLES: &[&str] = &[
     "asks_legacy_links",
 ];
 
+const FACET_TABLES: &[&str] = &[
+    "mail_assessments",
+    "ask_view_summaries",
+    "assessment_thread_inputs",
+    "assessment_sender_inputs",
+];
+
 /// FTS shadow tables carry their parent's name as a prefix.
 const IGNORED_PREFIXES: &[&str] = &["messages_fts", "user_activity"];
 
@@ -57,6 +65,7 @@ pub struct ChangeFeed {
     seq: AtomicU64,
     label_inputs: AtomicU64,
     reply_pair_inputs: AtomicU64,
+    facet_inputs: AtomicU64,
     mail_changed: tokio::sync::Notify,
     /// Milliseconds after `started` of the latest counted commit.
     last_ms: AtomicU64,
@@ -69,6 +78,7 @@ impl Default for ChangeFeed {
             seq: AtomicU64::new(0),
             label_inputs: AtomicU64::new(0),
             reply_pair_inputs: AtomicU64::new(0),
+            facet_inputs: AtomicU64::new(0),
             mail_changed: tokio::sync::Notify::new(),
             last_ms: AtomicU64::new(0),
             started: Instant::now(),
@@ -107,6 +117,10 @@ impl ChangeFeed {
         self.reply_pair_inputs.load(Ordering::Acquire)
     }
 
+    pub(crate) fn facet_inputs(&self) -> u64 {
+        self.facet_inputs.load(Ordering::Acquire)
+    }
+
     pub(crate) fn record(&self) {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last_ms.store(now, Ordering::Release);
@@ -121,6 +135,7 @@ impl ChangeFeed {
         const VIEW: u8 = 1;
         const LABEL_INPUTS: u8 = 2;
         const REPLY_PAIR_INPUTS: u8 = 4;
+        const FACET_INPUTS: u8 = 8;
         let touched = Arc::new(AtomicU8::new(0));
         let mut handle = connection.lock_handle().await?;
         let on_update = Arc::clone(&touched);
@@ -137,6 +152,9 @@ impl ChangeFeed {
             if matches!(change.table, "messages" | "reply_pair_pending") {
                 bits |= REPLY_PAIR_INPUTS;
             }
+            if FACET_TABLES.contains(&change.table) {
+                bits |= FACET_INPUTS;
+            }
             if bits != 0 {
                 on_update.fetch_or(bits, Ordering::Release);
             }
@@ -151,6 +169,9 @@ impl ChangeFeed {
             }
             if changes & REPLY_PAIR_INPUTS != 0 {
                 feed.reply_pair_inputs.fetch_add(1, Ordering::AcqRel);
+            }
+            if changes & FACET_INPUTS != 0 {
+                feed.facet_inputs.fetch_add(1, Ordering::AcqRel);
             }
             if changes & VIEW != 0 {
                 feed.record();

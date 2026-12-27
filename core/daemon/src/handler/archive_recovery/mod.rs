@@ -1,12 +1,14 @@
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
-use mxr_core::{Envelope, Mutation, MutationFailure};
+use mxr_core::{AccountId, Envelope, Mutation, MutationFailure};
 use mxr_protocol::{
     ArchiveIdentityData, ArchiveItemData, ArchiveItemStateData as ItemState, ArchiveOperationData,
     ArchiveWorkspaceData, MutationCommand, ResponseData,
 };
+use std::collections::{hash_map::Entry, HashMap};
 use std::sync::Arc;
 
+mod group;
 mod runner;
 #[cfg(test)]
 pub(super) use runner::run as run_for_test;
@@ -159,14 +161,25 @@ fn check_selection(
     Ok(())
 }
 
-fn binding(envelope: &Envelope, item: &ArchiveItemData) -> bool {
+fn binding(envelope: &Envelope, item: &ArchiveItemData, inbox: &str) -> bool {
     envelope.account_id == item.account_id
         && envelope.provider_id == item.provider_id
-        && envelope
-            .label_provider_ids
-            .iter()
-            .any(|label| label.eq_ignore_ascii_case("INBOX"))
-            == item.was_inbox
+        && in_inbox(envelope, inbox) == item.was_inbox
+}
+
+const ALREADY_MOVED: &str = "An earlier change already took it out of Inbox";
+
+fn in_inbox(envelope: &Envelope, inbox: &str) -> bool {
+    names_inbox(&envelope.label_provider_ids, inbox)
+}
+
+fn names_inbox(labels: &[String], inbox: &str) -> bool {
+    labels.iter().any(|label| label == inbox)
+}
+
+async fn inbox_id(state: &AppState, account_id: &AccountId) -> Result<String, sqlx::Error> {
+    let labels = state.store.list_labels_by_account(account_id).await?;
+    Ok(super::inbox_provider_id(&labels))
 }
 
 pub(super) async fn preview(
@@ -183,6 +196,7 @@ pub(super) async fn preview(
         return Ok(ResponseData::ArchiveOperation { operation });
     }
     let mut items = Vec::with_capacity(ids.len());
+    let mut inboxes: HashMap<AccountId, String> = HashMap::new();
     for message_id in ids.iter() {
         let envelope = state.store.get_envelope(message_id).await?.ok_or_else(|| {
             failure(
@@ -191,16 +205,18 @@ pub(super) async fn preview(
                 format!("Message {message_id} no longer exists; review a new selection"),
             )
         })?;
+        let inbox = match inboxes.entry(envelope.account_id.clone()) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(inbox_id(state, &envelope.account_id).await?),
+        };
+        let was_inbox = in_inbox(&envelope, inbox);
         items.push(ArchiveItemData {
             message_id: message_id.clone(),
             account_id: envelope.account_id,
             provider_id: envelope.provider_id,
             prior_flags_bits: envelope.flags.bits(),
             prior_label_provider_ids: envelope.label_provider_ids.clone(),
-            was_inbox: envelope
-                .label_provider_ids
-                .iter()
-                .any(|label| label.eq_ignore_ascii_case("INBOX")),
+            was_inbox,
             state: ItemState::Pending,
             reason: None,
         });
@@ -285,6 +301,7 @@ pub(super) async fn submit(
                     "count": operation.items.len(),
                     "target_ids": operation.items.iter().map(|item| item.message_id.as_str()).collect::<Vec<_>>(),
                     "operation_id": identity.operation_id,
+                    "mutation_id": operation.mutation_id,
                     "phase": "accepted",
                 })),
             });
@@ -317,4 +334,10 @@ pub(super) async fn submit(
         state.archive_runners.lock().remove(&job_key(&identity));
     });
     Ok(ResponseData::ArchiveOperation { operation })
+}
+
+fn refused(error: &mxr_core::MxrError) -> String {
+    let error = error.to_string();
+    let reason = error.strip_prefix("Provider error: ").unwrap_or(&error);
+    format!("The mail server refused it: {reason}")
 }

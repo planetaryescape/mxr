@@ -111,7 +111,7 @@ export function TopicSwitcher({
                           <span
                             aria-hidden
                             data-testid="topic-turn"
-                            className="mr-2 inline-block size-1.5 bg-cue align-middle"
+                            className="mr-2 inline-block size-1.5 bg-signal align-middle"
                           />
                         ) : null}
                         {topicLabel(topic)}

@@ -34,8 +34,9 @@ pub(crate) struct ThreadPage {
 /// mutation targets.
 pub(crate) enum Membership<'a> {
     Label(Option<&'a Label>),
-    /// Every message belongs (All Mail).
-    Everything,
+    /// Every message outside Trash and Spam, judged by the message and by the
+    /// role of its own account's labels, like `Role`.
+    AllMail(&'a [Label]),
     /// A system mailbox across accounts. Each message is judged against the
     /// labels of its own account that have this role, because providers name
     /// the same mailbox differently (`SENT` on Gmail, `Sent Items` on IMAP).
@@ -54,7 +55,14 @@ impl Membership<'_> {
             Membership::Label(label) => label.is_some_and(|label| {
                 label.account_id == envelope.account_id && envelope_has_label(envelope, label)
             }),
-            Membership::Everything => true,
+            Membership::AllMail(labels) => {
+                !envelope.is_trash_or_spam()
+                    && !labels.iter().any(|label| {
+                        label.account_id == envelope.account_id
+                            && matches!(label.system_mailbox_role(), Some(Role::Trash | Role::Spam))
+                            && envelope_has_label(envelope, label)
+                    })
+            }
             Membership::Role { role, labels } => {
                 if *role == Role::Starred {
                     return envelope.flags.contains(MessageFlags::STARRED);
@@ -109,11 +117,8 @@ fn thread_lens<'a>(
         },
         MailboxLensKind::AllMail => ThreadLens {
             label_filter: None,
-            label_role: account_id
-                .is_none()
-                .then(|| Role::AllMail.system_mailbox_wire_name().map(str::to_string))
-                .flatten(),
-            membership: Membership::Everything,
+            label_role: Role::AllMail.system_mailbox_wire_name().map(str::to_string),
+            membership: Membership::AllMail(&chrome.scope_labels),
             counts: Some(
                 chrome
                     .role_counts(Role::AllMail)

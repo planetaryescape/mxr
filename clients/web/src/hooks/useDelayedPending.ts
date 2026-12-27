@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export const PENDING_DELAY_MS = 150;
-export const PENDING_MINIMUM_MS = 400;
+export const PENDING_MINIMUM_MS = 120;
 
 export type PendingPhase = "ready" | "quiet" | "skeleton";
 

@@ -315,6 +315,7 @@ impl App {
                     account_id: None,
                     cut: Some(preview.cut_at),
                     source_key: None,
+                    line_id: None,
                     selection_token: Some(preview.selection_token),
                     dry_run: false,
                 }),
@@ -329,7 +330,7 @@ impl App {
             .and_then(|now| now.updates.as_ref())
             .is_none()
         {
-            self.status_message = Some("No updates on Now to let go of".into());
+            self.status_message = Some("No notices on Now to let go of".into());
             return;
         }
         page.pending_digest_preview = true;

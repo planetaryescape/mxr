@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 const MAX_EXCERPTS: usize = 12;
 const MAX_PROMPT_CHARS: usize = 14_000;
-const COMMITMENTS_TASK: &str = "Extract only explicit open asks, promises, decisions, or follow-ups from these emails. Do not infer implied work. Return strict JSON: {\"commitments\":[{\"who_owes\":\"name/email\",\"what\":\"concrete obligation\",\"due\":\"the words in that message that say when, copied exactly, or null\",\"evidence_msg_id\":\"message id from input\",\"direction\":\"yours|theirs\"}]}. Use direction=yours when the account owner owes the contact, theirs when the contact owes the account owner. For due, copy the words as written, such as \"by Friday\" or \"next week\"; never work out a date yourself.";
+const COMMITMENTS_TASK: &str = "Extract only explicit open promises from these emails: things the writer of a message says they will do. A question or a request is not a promise. Do not infer implied work. Return strict JSON: {\"commitments\":[{\"who_owes\":\"name/email\",\"what\":\"concrete obligation\",\"due\":\"the words in that message that say when, copied exactly, or null\",\"evidence_msg_id\":\"message id from input\",\"direction\":\"yours|theirs\"}]}. Use direction=yours when the account owner wrote the promise, theirs when the contact wrote it. For due, copy the words as written, such as \"by Friday\" or \"next week\"; never work out a date yourself.";
 const TRUNCATION_NOTE: &str = "\n[...truncated...]\n";
 
 #[derive(Debug, Deserialize)]
@@ -147,9 +147,11 @@ pub async fn extract_commitments(
         else {
             continue;
         };
-        if commitment.direction == CommitmentDirection::Yours
-            && sample.direction != MessageDirection::Outbound
-        {
+        let spoken_in = match commitment.direction {
+            CommitmentDirection::Yours => MessageDirection::Outbound,
+            CommitmentDirection::Theirs => MessageDirection::Inbound,
+        };
+        if sample.direction != spoken_in {
             continue;
         }
         let normalized_what = normalize_what(&commitment.what);
@@ -360,7 +362,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_promise_of_yours_only_comes_from_mail_you_sent() {
+    async fn each_promise_only_comes_from_mail_its_owner_wrote() {
         let store = Store::in_memory().await.expect("store");
         let account = test_account();
         store.insert_account(&account).await.expect("account");
@@ -379,7 +381,8 @@ mod tests {
             r#"{{"commitments":[
                 {{"who_owes":"me","what":"Rejoin the gym before the 5th","due":null,"evidence_msg_id":"{marketing}","direction":"yours"}},
                 {{"who_owes":"me","what":"Send the signed form","due":null,"evidence_msg_id":"{sent}","direction":"yours"}},
-                {{"who_owes":"Alice","what":"Send the launch date","due":null,"evidence_msg_id":"{marketing}","direction":"theirs"}}
+                {{"who_owes":"Alice","what":"Send the launch date","due":null,"evidence_msg_id":"{marketing}","direction":"theirs"}},
+                {{"who_owes":"Alice","what":"Is the renewal ready?","due":null,"evidence_msg_id":"{sent}","direction":"theirs"}}
             ]}}"#
         )]);
 

@@ -249,7 +249,11 @@ async fn projection_outbox_survives_restart_and_rejects_same_fingerprint_new_gen
         .execute(store.writer())
         .await
         .unwrap();
-    assert!(!store.acknowledge_asks_projection(&ticket).await.unwrap());
+    assert!(store
+        .acknowledge_asks_projections(std::slice::from_ref(&ticket))
+        .await
+        .unwrap()
+        .is_empty());
     let revisions = store
         .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
         .await
@@ -258,15 +262,29 @@ async fn projection_outbox_survives_restart_and_rejects_same_fingerprint_new_gen
         .save_assessment_facets(&account.id, &revisions, &[], std::slice::from_ref(&ask))
         .await
         .unwrap();
-    assert!(!store.acknowledge_asks_projection(&ticket).await.unwrap());
+    assert!(store
+        .acknowledge_asks_projections(std::slice::from_ref(&ticket))
+        .await
+        .unwrap()
+        .is_empty());
     let current = store
         .pending_asks_projections(&account.id)
         .await
         .unwrap()
         .remove(0);
     assert!(current.revision > ticket.revision);
-    assert!(store.acknowledge_asks_projection(&current).await.unwrap());
-    assert!(!store.acknowledge_asks_projection(&current).await.unwrap());
+    assert_eq!(
+        store
+            .acknowledge_asks_projections(&[ticket, current.clone()])
+            .await
+            .unwrap(),
+        std::collections::HashSet::from([message.id.clone()])
+    );
+    assert!(store
+        .acknowledge_asks_projections(&[current])
+        .await
+        .unwrap()
+        .is_empty());
     store
         .save_assessment_facets(&account.id, &revisions, &[], &[ask])
         .await
@@ -304,6 +322,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         (2, "nothing", false, mxr_core::MessageFlags::empty()),
         (3, "not_sure", false, mxr_core::MessageFlags::TRASH),
         (4, "not_sure", false, mxr_core::MessageFlags::empty()),
+        (5, "not_sure", false, mxr_core::MessageFlags::empty()),
     ] {
         let mut message = TestEnvelopeBuilder::new()
             .account_id(account.id.clone())
@@ -316,6 +335,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         messages.push(message);
         readings.push((reading, pending_body));
     }
+    let owners = messages[5].id.clone();
     let threads: Vec<_> = messages.iter().map(|m| m.thread_id.clone()).collect();
     let revisions = store
         .assessment_thread_revisions(&account.id, &threads)
@@ -328,6 +348,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
             let mut ask = answer(&account.id, message);
             ask.pending_body = *pending_body;
             ask.units = vec![unit("nothing"), unit(reading)];
+            ask.facts.owner_authored = message.id == owners;
             ask
         })
         .collect();
@@ -336,13 +357,21 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         .await
         .unwrap());
 
-    let found: Vec<_> = store
-        .uncertain_asks(Some(&account.id))
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|(thread, _, ask)| (thread, ask.message_id))
-        .collect();
+    let found: Vec<_> =
+        store
+            .uncertain_asks(Some(&account.id))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|ask| {
+                assert_eq!(ask.from.email, messages[0].from.email);
+                assert!(messages
+                    .iter()
+                    .any(|m| m.id == ask.asks.message_id
+                        && m.date.timestamp() == ask.date.timestamp()));
+                (ask.thread_id, ask.asks.message_id)
+            })
+            .collect();
     assert_eq!(
         found,
         [
@@ -350,6 +379,38 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
             (messages[0].thread_id.clone(), messages[0].id.clone()),
         ]
     );
+    sqlx::query(
+        "INSERT INTO todos (id, account_id, source_message_id, kind, verb, title, state, origin, reason, rules_version, dedup_key, created_at, updated_at)
+         VALUES ('t1', ?1, ?2, 'bill', 'pay', 'Pay council tax', 'open', 'rule', 'due', 1, 'k1', 1, 1)",
+    )
+    .bind(account.id.as_str())
+    .bind(messages[4].id.as_str())
+    .execute(store.writer())
+    .await
+    .unwrap();
+    for (state, expected) in [
+        ("open", vec![messages[0].id.clone()]),
+        ("done", vec![messages[0].id.clone()]),
+        ("dismissed", vec![messages[0].id.clone()]),
+        (
+            "expired",
+            vec![messages[4].id.clone(), messages[0].id.clone()],
+        ),
+    ] {
+        sqlx::query("UPDATE todos SET state = ?1 WHERE id = 't1'")
+            .bind(state)
+            .execute(store.writer())
+            .await
+            .unwrap();
+        let offered: Vec<_> = store
+            .uncertain_asks(Some(&account.id))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|ask| ask.asks.message_id)
+            .collect();
+        assert_eq!(offered, expected, "{state}");
+    }
     assert!(store
         .uncertain_asks(Some(&AccountId::new()))
         .await
@@ -562,4 +623,85 @@ async fn asks_llm_candidates_use_contact_and_thread_input_indexes_without_scanni
             .any(|step| *step == "SCAN i" || step.starts_with("SCAN i ")),
         "must not full-scan assessment_effective_thread_inputs: {steps:#?}"
     );
+}
+
+#[tokio::test]
+async fn known_answers_are_kept_through_a_label_change_and_dropped_when_the_mail_changes() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let inbox = mxr_core::Label {
+        id: mxr_core::LabelId::from_scoped_provider_id(&account.id, "fake", "INBOX"),
+        account_id: account.id.clone(),
+        name: "Inbox".into(),
+        kind: mxr_core::LabelKind::System,
+        color: None,
+        provider_id: "INBOX".into(),
+        unread_count: 0,
+        total_count: 0,
+        role: Some(mxr_core::Role::Inbox),
+    };
+    store.upsert_label(&inbox).await.unwrap();
+    let message = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    store
+        .upsert_envelope_with_direction(&message, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    let labels = |ids: Vec<mxr_core::LabelId>| {
+        let store = &store;
+        let message = &message;
+        async move {
+            store
+                .set_message_labels(&message.id, &ids, mxr_core::types::EventSource::User)
+                .await
+                .unwrap();
+        }
+    };
+    labels(vec![inbox.id.clone()]).await;
+    let revisions = store
+        .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
+        .await
+        .unwrap();
+    let ask = answer(&account.id, &message);
+    assert!(store
+        .save_assessment_facets(&account.id, &revisions, &[], std::slice::from_ref(&ask))
+        .await
+        .unwrap());
+
+    let ids = [message.id.clone()];
+    let asks = || async {
+        store
+            .assessment_facets_for_messages(&account.id, &ids)
+            .await
+            .unwrap()
+            .1
+            .len()
+    };
+    let kept = || {
+        store
+            .facets
+            .known(
+                store.change_feed().facet_inputs(),
+                &crate::asks_context_token().unwrap(),
+                &account.id,
+                &ids,
+            )
+            .len()
+    };
+    assert_eq!(asks().await, 1);
+    assert_eq!(kept(), 1);
+
+    labels(Vec::new()).await;
+    assert_eq!(kept(), 1, "leaving the inbox changes no answer");
+    assert_eq!(asks().await, 1);
+
+    sqlx::query("UPDATE messages SET subject = 'new input' WHERE id = ?")
+        .bind(message.id.as_str())
+        .execute(store.writer())
+        .await
+        .unwrap();
+    assert_eq!(kept(), 0);
+    assert_eq!(asks().await, 0, "the old answer is for the old mail");
 }

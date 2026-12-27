@@ -3,6 +3,8 @@ import { createMxrClient, isBridgeRequestError, isBridgeUnauthorizedError } from
 import { useState } from "react";
 
 import { RemoteAccessSection } from "./RemoteAccessSection";
+import { SettingGroup, SettingNote } from "./settingsParts";
+import { Details } from "@/components/Details";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,23 +13,21 @@ import { useBridgeToken } from "@/hooks/useBridgeToken";
 import { getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
 import { assertTarget } from "@/lib/workspaceOwner";
 
+const REJECTED = "mxr did not accept the access key. Paste a current one to reconnect.";
+
 export function TokenSection() {
   const { token, setToken, clearToken, hasToken } = useBridgeToken();
   const [draft, setDraft] = useState(token);
   const [reveal, setReveal] = useState(false);
   const reason = new URLSearchParams(window.location.search).get("reason");
-  const [error, setError] = useState<string | null>(
-    reason === "expired"
-      ? "The bridge token was rejected. Paste a valid token to reconnect."
-      : null,
-  );
+  const [error, setError] = useState<string | null>(reason === "expired" ? REJECTED : null);
   const [checking, setChecking] = useState(false);
 
   if (token === "browser-session") {
     if (reason === "expired") {
       return (
         <div className="space-y-4">
-          <Alert variant="destructive">Your hosted session expired or was revoked.</Alert>
+          <Alert variant="destructive">You were signed out, or your access was removed.</Alert>
           <Button onClick={() => window.location.assign("/")}>Sign in again</Button>
         </div>
       );
@@ -64,86 +64,89 @@ export function TokenSection() {
           form.submit();
         } catch (failure) {
           if (isBridgeUnauthorizedError(failure)) {
-            setError("The bridge token was rejected. Paste a valid token to reconnect.");
+            setError(REJECTED);
             return;
           }
           if (isBridgeRequestError(failure)) {
-            setError(`The mail bridge returned ${failure.status}. Try connecting again.`);
+            setError(`mxr answered with an error (${failure.status}). Try again.`);
             return;
           }
           setError(
             saving
-              ? "Couldn't save the token in this browser. Allow site data for mxr and try again."
-              : "Couldn't reach the mail bridge. Check your connection and try again.",
+              ? "This browser would not save the key. Allow site data for mxr, then try again."
+              : "Couldn't reach mxr. Check that it is running, then try again.",
           );
         } finally {
           setChecking(false);
         }
       }}
     >
-      <p className="mb-5 max-w-prose text-sm text-muted-foreground">
-        Paste the bridge token from your active mxr profile to connect to your mail. Most launches
-        on the same computer connect automatically.
-      </p>
-      <details className="mb-4 text-xs text-muted-foreground">
-        <summary className="w-fit cursor-pointer underline underline-offset-4">
-          Technical details
-        </summary>
-        <p className="mt-2 max-w-prose">
-          Local launches use a same-machine handshake. The token is held in localStorage and in the
-          active profile's <code>bridge-token</code> file. The daemon stores that file with mode
-          0600.
-        </p>
-      </details>
-      <div className="space-y-4">
-        {error ? (
-          <Alert variant="destructive" className="px-3 py-2 text-xs">
-            {error}
-          </Alert>
-        ) : null}
-        <div className="space-y-1">
-          <Label htmlFor="token-input">Token</Label>
-          <div className="flex gap-2">
-            <Input
-              id="token-input"
-              type={reveal ? "text" : "password"}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="paste bridge token here"
-              className="font-mono"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              disabled={checking}
-            />
+      <SettingNote className="mb-5">
+        On the computer that runs mxr, this happens by itself. You only need a key if mxr says it
+        doesn't recognise this browser.
+      </SettingNote>
+      {error ? (
+        <Alert variant="destructive" className="type-body mb-4 px-3 py-2">
+          {error}
+        </Alert>
+      ) : null}
+      <SettingGroup label="Access key">
+        <div className="grid gap-4 py-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="token-input" className="sr-only">
+              Access key
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="token-input"
+                type={reveal ? "text" : "password"}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Paste your key"
+                className="h-9 font-mono text-sm"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={checking}
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                type="button"
+                onClick={() => setReveal((r) => !r)}
+                aria-label={reveal ? "Hide key" : "Show key"}
+              >
+                {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" disabled={!draft.trim() || checking}>
+              {checking ? "Connecting…" : "Save and connect"}
+            </Button>
             <Button
               variant="outline"
-              size="icon"
+              size="sm"
               type="button"
-              onClick={() => setReveal((r) => !r)}
-              aria-label={reveal ? "Hide token" : "Show token"}
+              disabled={!hasToken || checking}
+              onClick={() => {
+                clearToken();
+                window.location.reload();
+              }}
             >
-              {reveal ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+              Forget this key
             </Button>
           </div>
         </div>
-        <div className="flex gap-2">
-          <Button type="submit" disabled={!draft.trim() || checking}>
-            {checking ? "Connecting…" : "Save and connect"}
-          </Button>
-          <Button
-            variant="outline"
-            type="button"
-            disabled={!hasToken || checking}
-            onClick={() => {
-              clearToken();
-              window.location.reload();
-            }}
-          >
-            Clear token
-          </Button>
-        </div>
-      </div>
+      </SettingGroup>
+      <Details className="mt-4">
+        <p className="type-meta max-w-[65ch] text-text-2">
+          The key is the bridge token of the mxr daemon. It is in the <code>bridge-token</code> file
+          of the active profile, which only your user account can read. This browser keeps a copy in
+          its local storage. On the same computer, the browser asks the daemon for it.
+        </p>
+      </Details>
     </form>
   );
 }

@@ -1,24 +1,73 @@
 import { BridgeRequestError, UnauthorizedError } from "@/api/client";
-import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { WorkspaceConflictError, type WorkspaceBinding } from "@/lib/workspaceOwner";
 
-import { holdSend, releaseHeldSend } from "../api";
+import { holdSend, isSendHeld, releaseHeldSend } from "../api";
 
 const DAEMON_GRACE_MS = 20_000;
 const RETRY_MS = 2_000;
-const RETRIES = 150;
 
 type Held = "held" | "refused" | "unknown";
-export type Released = "here" | "daemon" | "stopped" | "unsure" | "unreachable";
+export type Released = "here" | "daemon" | "stopped" | "refused" | "unsure" | "unreachable";
 
 export interface HeldSend {
   ready: Promise<Held>;
+  claim: () => Promise<Released | "held">;
   release: () => Promise<Released>;
+  stop: () => Promise<Released>;
   releaseWhenBack: () => Promise<Released>;
 }
 
 function refusedBy(error: unknown): number | null {
   if (!(error instanceof BridgeRequestError) || error instanceof UnauthorizedError) return null;
   return error.status >= 400 && error.status < 500 ? error.status : null;
+}
+
+export function wasStopped(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === "send_not_scheduled";
+}
+
+export function changedElsewhere(error: unknown): boolean {
+  return error instanceof BridgeRequestError && error.code === "draft_revision_conflict";
+}
+
+export async function stillHeld(draftId: string, binding?: WorkspaceBinding): Promise<boolean> {
+  try {
+    return await isSendHeld(draftId, binding);
+  } catch {
+    return false;
+  }
+}
+
+export async function askToStop(
+  draftId: string,
+  binding?: WorkspaceBinding,
+  held: Held = "unknown",
+): Promise<Released> {
+  try {
+    await releaseHeldSend(draftId, binding);
+    return "here";
+  } catch (error) {
+    const status = refusedBy(error);
+    if (status === 404) return held === "held" ? "stopped" : "here";
+    if (status === 422) return "daemon";
+    if (status !== null || error instanceof WorkspaceConflictError) return "refused";
+    return held === "held" ? "unreachable" : "unsure";
+  }
+}
+
+function noAnswer(released: Released): boolean {
+  return released === "unreachable" || released === "unsure";
+}
+
+async function askWhenBack(ask: () => Promise<Released>): Promise<Released> {
+  await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  const released = await ask();
+  return noAnswer(released) ? askWhenBack(ask) : released;
+}
+
+export async function askUntilAnswered(ask: () => Promise<Released>): Promise<Released> {
+  const released = await ask();
+  return noAnswer(released) ? askWhenBack(ask) : released;
 }
 
 export function holdInDaemon(input: {
@@ -34,22 +83,20 @@ export function holdInDaemon(input: {
   );
   const release = async (): Promise<Released> => {
     const held = await ready;
-    if (held === "refused") return "here";
-    try {
-      await releaseHeldSend(input.draftId, input.binding);
-      return "here";
-    } catch (error) {
-      const status = refusedBy(error);
-      if (status === 404) return held === "held" ? "stopped" : "here";
-      if (status === 422) return "daemon";
-      return held === "held" ? "unreachable" : "unsure";
-    }
+    return held === "refused" ? "here" : askToStop(input.draftId, input.binding, held);
   };
-  const releaseWhenBack = async (left = RETRIES): Promise<Released> => {
-    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  const claim = async (): Promise<Released | "held"> => {
+    const held = await ready;
+    if (held === "held" && (await stillHeld(input.draftId, input.binding))) return "held";
     const released = await release();
-    const away = released === "unreachable" || released === "unsure";
-    return away && left > 1 ? releaseWhenBack(left - 1) : released;
+    if (released !== "refused") return released;
+    return held === "held" ? "unreachable" : "unsure";
   };
-  return { ready, release, releaseWhenBack };
+  return {
+    ready,
+    claim,
+    release,
+    stop: () => askUntilAnswered(release),
+    releaseWhenBack: () => askWhenBack(release),
+  };
 }

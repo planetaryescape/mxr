@@ -11,6 +11,7 @@
 
 use crate::decode_id;
 use crate::message::{is_inbox_provider_id, replace_message_labels_tx, union_location_labels_tx};
+use crate::search_reindex_pending::mark_reindex_on;
 use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::EventSource;
@@ -275,13 +276,7 @@ impl super::Store {
             let merged_labels = union_location_labels_tx(&mut tx, &retained_id).await?;
             replace_message_labels_tx(&mut tx, &retained_id, &merged_labels, EventSource::Sync)
                 .await?;
-            sqlx::query(
-                "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
-                 VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
-            )
-            .bind(&mid_str)
-            .execute(&mut *tx)
-            .await?;
+            mark_reindex_on(&mut tx, &mid_str).await?;
             retained_message_ids.push(retained_id);
             let thread_id: ThreadId = decode_id(&tid_str)?;
             if !retained_thread_ids.contains(&thread_id) {

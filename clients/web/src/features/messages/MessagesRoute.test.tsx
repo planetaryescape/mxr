@@ -11,13 +11,16 @@ import {
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { useComposeUi } from "@/features/compose/composeUiStore";
+import { runCommand } from "@/lib/keys/controllers";
+import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { emitSendEvent } from "@/features/compose/session/sendEvents";
 import { MessagesRoute, type MessagesSearch } from "./MessagesRoute";
 import type { Conversation, MessagesData, MessagesRow, MessagesTopic, PersonPage } from "./api";
 import { setActiveQueryClient } from "@/lib/queryClient";
 import { useModeDone, type ModeDoneOutcome } from "@/features/modes/modeDone";
 import { useUndo } from "@/state/undoStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { markLeaving, useLeavingDrafts } from "@/state/waitingSendsStore";
 import { optionalEnum, optionalFlag, optionalString } from "@/lib/searchParams";
 
 type FixtureReply =
@@ -262,6 +265,7 @@ afterEach(() => {
   useModeDone.getState().show("messages", [...useModeDone.getState().hidden.messages]);
   useUndo.setState({ lastUndo: null, lastMutationId: null });
   act(() => useComposeUi.setState({ intent: null, surface: "overlay" }));
+  useLeavingDrafts.setState({ drafts: new Map() });
   vi.restoreAllMocks();
 });
 
@@ -308,6 +312,104 @@ test("opening a person with an unsent reply opens its conversation and resumes t
     }),
   );
   expect(useComposeUi.getState().surface).toBe("inline");
+});
+
+test("a person whose reply is still sending opens without the reply", async () => {
+  const { drafted } = withDraft();
+  markLeaving("draft-a", "sending");
+  const router = await mountMessages("/messages?turn=mine");
+  const listed = await screen.findAllByTestId("listed-row");
+  fireEvent.click(listed.find((item) => item.textContent === drafted.id)!);
+
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ person: drafted.id, topic: "a-drafted" }),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(useComposeUi.getState().intent).toBeNull();
+});
+
+test("a send moves on only while the answered conversation is open and no other letter is", async () => {
+  const [first, second, third] = ["a", "b", "c"].map((name) =>
+    row(`person:${name}`, [topic(`${name}-live`)]),
+  ) as [MessagesRow, MessagesRow, MessagesRow];
+  const list = listOf(first, second, third);
+  client.setQueryData(listKey, list);
+  for (const person of [first, second, third]) {
+    const thread = person.topics[0]!.thread_id;
+    cachePage(person, thread, thread);
+    cachePage(person, null, thread);
+  }
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people")) return { messages: list };
+    throw new Error(`Unexpected synthetic request: ${path}`);
+  });
+  const router = await mountMessages("/messages?turn=mine");
+  const open = async (person: MessagesRow) => {
+    const listed = await screen.findAllByTestId("listed-row");
+    fireEvent.click(listed.find((item) => item.textContent === person.id)!);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        person: person.id,
+        topic: person.topics[0]!.thread_id,
+      }),
+    );
+  };
+  const answer = async (person: MessagesRow) => {
+    await open(person);
+    act(() => void runCommand("messages", "reply"));
+    const thread = person.topics[0]!.thread_id;
+    await waitFor(() =>
+      expect(useComposeUi.getState().intent).toMatchObject({ contextThreadId: thread }),
+    );
+    return useComposeUi.getState().intent!.key;
+  };
+  const queued = (intentKey: string) =>
+    act(async () => emitSendEvent({ kind: "queued", intentKey, sendId: intentKey }));
+
+  const toFirst = await answer(first);
+  await open(third);
+  await queued(toFirst);
+  expect(router.state.location.search).toMatchObject({ person: third.id });
+
+  await open(first);
+  act(() => useComposeUi.getState().openCompose(newMessageIntent()));
+  await queued(toFirst);
+  expect(router.state.location.search).toMatchObject({ person: first.id });
+
+  await queued(await answer(first));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ person: second.id }));
+});
+
+test("a reply waits for a slow conversation, and Escape stops it", async () => {
+  const slow = row("person:slow", [topic("a-slow")]);
+  const list = listOf(slow);
+  client.setQueryData(listKey, list);
+  const page = deferred<FixtureReply>();
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people/page")) return page.promise;
+    if (url.pathname.endsWith("/people")) return { messages: list };
+    throw new Error(`Unexpected synthetic request: ${path}`);
+  });
+  await mountMessages("/messages?turn=mine");
+  await screen.findAllByTestId("listed-row");
+  const reply = () => act(() => void runCommand("messages", "reply"));
+  const { cancelExpected } = useComposeUi.getState();
+
+  reply();
+  expect(useComposeUi.getState().expected).not.toBeNull();
+  await act(async () => cancelExpected());
+  expect(useComposeUi.getState()).toMatchObject({ expected: null, intent: null });
+
+  reply();
+  await act(async () => page.resolve({ page: personPage(slow, "a-slow") }));
+  await waitFor(() =>
+    expect(useComposeUi.getState()).toMatchObject({
+      expected: null,
+      intent: { messageId: "m-a-slow", contextThreadId: "a-slow" },
+    }),
+  );
 });
 
 test("Done advances to the next person's current open topic, not their cached closed default, while its fetch is delayed", async () => {
@@ -428,7 +530,7 @@ test("the filter toggles write the URL, ask the bridge with them, and Clear filt
       expect.stringMatching(/unread=true/),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Past your pace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Later than usual" }));
   await waitFor(() =>
     expect(router.state.location.search).toEqual(
       expect.objectContaining({ turn: "mine", unread: true, pace: true }),
@@ -483,17 +585,22 @@ test("switching account never shows the previous account's rows", async () => {
 const litRow = () =>
   screen.getAllByTestId("listed-row").find((listed) => listed.dataset.lit === "true")?.textContent;
 
-test("the first person is lit and nothing opens until asked", async () => {
+test.each([
+  { window: "a wide window", wide: true },
+  { window: "a narrow window", wide: false },
+])("$window: the first person is lit and nothing opens until asked", async ({ wide }) => {
+  layout.wide = wide;
   const a = row("person:a", [topic("a-live")]);
   const b = row("person:b", [topic("b-live")]);
   client.setQueryData(listKey, listOf(a, b));
   http.send.mockImplementation(async (path) => {
     const url = new URL(path, "http://synthetic.local");
     if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
-    throw new Error(`Unexpected synthetic request: ${path}`);
+    return { page: personPage(a, "a-live") };
   });
   const router = await mountMessages("/messages?turn=mine");
   await waitFor(() => expect(litRow()).toBe("person:a"));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ turn: "mine" }));
   expect(router.state.location.search).not.toHaveProperty("person");
   expect(screen.queryByTestId("person-page")).toBeNull();
 });
@@ -532,10 +639,34 @@ test("Done on the lit row with nothing open moves the light to the next person",
     posts.push(options?.body?.thread_ids ?? []);
     return answer.promise;
   });
+  layout.wide = false;
   const router = await mountMessages("/messages?turn=mine");
   fireEvent.click(await screen.findByRole("button", { name: "Done with person:a" }));
   await waitFor(() => expect(litRow()).toBe("person:b"));
   await waitFor(() => expect(posts).toEqual([["a-live"]]));
   expect(router.state.location.search).not.toHaveProperty("person");
   await act(async () => answer.resolve({ items: [] }));
+});
+
+test("Done works in a conversation opened from a link while the people list is still loading", async () => {
+  const a = row("person:a", [topic("a-live")]);
+  const people = deferred<FixtureReply>();
+  const posts: string[][] = [];
+  cachePage(a, "a-live", "a-live");
+  http.send.mockImplementation(async (path, options) => {
+    if (path.endsWith("/messages/done")) {
+      posts.push(options?.body?.thread_ids ?? []);
+      return { items: [] };
+    }
+    if (path.includes("/people/page")) return { page: personPage(a, "a-live") };
+    return people.promise;
+  });
+  const router = await mountMessages("/messages?turn=mine&person=person%3Aa&topic=a-live");
+  await screen.findByText("a-live");
+
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+  await waitFor(() => expect(posts).toEqual([["a-live"]]));
+  await waitFor(() => expect(router.state.location.search).not.toHaveProperty("person"));
+  await act(async () => people.resolve({ messages: listOf() }));
 });

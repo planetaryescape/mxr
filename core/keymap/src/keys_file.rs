@@ -77,6 +77,22 @@ pub struct Remapped {
     pub problems: Vec<String>,
 }
 
+impl Remapped {
+    fn apply(&mut self, actions: &BTreeMap<&String, &Vec<String>>) -> Vec<String> {
+        let candidate = self.keymap.with_keys(actions);
+        let clashes = new_clashes(&self.keymap, &candidate);
+        if clashes.is_empty() {
+            self.keymap = candidate;
+            self.applied.extend(
+                actions
+                    .iter()
+                    .map(|(id, keys)| ((*id).clone(), (*keys).clone())),
+            );
+        }
+        clashes
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeysFile {
     pub single_keys: bool,
@@ -202,7 +218,7 @@ pub fn action_keys_problems(keymap: &Keymap, id: &str, keys: &[String]) -> Vec<S
         }
         if !is_well_formed(key) {
             problems.push(format!(
-                "{id}: `{key}` is not a key; spell it as `mxr keys` prints keys, e.g. `x`, `g x`, `Mod+Shift+k`"
+                "{id}: `{key}` is not a key. Write it like `x`, `g x` or `Mod+Shift+k`"
             ));
             continue;
         }
@@ -228,17 +244,17 @@ pub fn action_keys_problems(keymap: &Keymap, id: &str, keys: &[String]) -> Vec<S
 fn tui_key_problem(key: &str) -> Option<&'static str> {
     let chords: Vec<&str> = key.split(' ').collect();
     if chords.len() > 2 {
-        return Some("the TUI's sequences are two keys long");
+        return Some("a sequence is two keys long at most, such as `g x`");
     }
     if chords.len() == 2 && chords[0].chars().count() != 1 {
-        return Some("a TUI sequence starts with a single character");
+        return Some("a sequence starts with one character, such as `g x`");
     }
     for chord in chords {
         if chord.chars().count() == 1 || NAMED_KEYS.contains(&chord) {
             continue;
         }
         let Some(rest) = chord.strip_prefix("Ctrl+") else {
-            return Some("the TUI reads a character, Ctrl plus a character, or a named key");
+            return Some("it can't be used, because the terminal app doesn't read it. Use one character, Ctrl plus one character, or a named key: `x`, `Ctrl+x`, `Enter`");
         };
         if rest.starts_with("Shift+") {
             return Some("most terminals send Ctrl+Shift+ as plain Ctrl+");
@@ -247,7 +263,7 @@ fn tui_key_problem(key: &str) -> Option<&'static str> {
             return Some("terminals send this as Tab, Enter, Backspace or Escape");
         }
         if rest.chars().count() != 1 {
-            return Some("the TUI reads a character, Ctrl plus a character, or a named key");
+            return Some("it can't be used, because the terminal app doesn't read it. Use one character, Ctrl plus one character, or a named key: `x`, `Ctrl+x`, `Enter`");
         }
     }
     None
@@ -268,33 +284,52 @@ pub fn is_character_key(key: &str) -> bool {
 
 impl Keymap {
     /// The definition with the person's `[actions]` keys applied. Entries
-    /// apply in id order; one that would share a key with another action,
-    /// or block another's sequence, is left out and named, so the result
-    /// never has a clash a client would reject.
+    /// apply in id order, and those that clash one by one are tried again
+    /// together, so two actions can exchange keys. One that would still
+    /// share a key with another action, or block another's sequence, is left
+    /// out and named, so the result never has a clash a client would reject.
     pub fn remapped(&self, actions: &BTreeMap<String, Vec<String>>) -> Remapped {
         let mut remapped = Remapped {
             keymap: self.clone(),
             applied: BTreeMap::new(),
             problems: Vec::new(),
         };
+        let mut waiting: BTreeMap<&String, &Vec<String>> = BTreeMap::new();
         for (id, keys) in actions {
             let found = action_keys_problems(&remapped.keymap, id, keys);
             if !found.is_empty() {
                 remapped.problems.extend(found);
-                continue;
-            }
-            let candidate = remapped.keymap.with_action_keys(id, keys);
-            let clashes = new_clashes(&remapped.keymap, &candidate);
-            if clashes.is_empty() {
-                remapped.keymap = candidate;
-                remapped.applied.insert(id.clone(), keys.clone());
-            } else {
-                remapped
-                    .problems
-                    .extend(clashes.into_iter().map(|clash| format!("{id}: {clash}")));
+            } else if !remapped.apply(&BTreeMap::from([(id, keys)])).is_empty() {
+                waiting.insert(id, keys);
             }
         }
+        let mut left_out: BTreeMap<&String, &Vec<String>> = BTreeMap::new();
+        while !waiting.is_empty() && !remapped.apply(&waiting).is_empty() {
+            let clashes_without = |id: &&String| {
+                let mut others = waiting.clone();
+                others.remove(*id);
+                new_clashes(&remapped.keymap, &remapped.keymap.with_keys(&others)).len()
+            };
+            let Some(id) = waiting.keys().copied().min_by_key(clashes_without) else {
+                break;
+            };
+            if let Some(keys) = waiting.remove(id) {
+                left_out.insert(id, keys);
+            }
+        }
+        for (id, keys) in left_out {
+            let clashes = remapped.apply(&BTreeMap::from([(id, keys)]));
+            remapped
+                .problems
+                .extend(clashes.into_iter().map(|clash| format!("{id}: {clash}")));
+        }
         remapped
+    }
+
+    fn with_keys(&self, actions: &BTreeMap<&String, &Vec<String>>) -> Self {
+        actions.iter().fold(self.clone(), |keymap, (id, keys)| {
+            keymap.with_action_keys(id, keys)
+        })
     }
 
     /// This definition with `id`'s keys replaced by `keys` in every web

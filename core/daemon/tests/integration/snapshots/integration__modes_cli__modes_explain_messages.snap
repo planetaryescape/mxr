@@ -18,7 +18,8 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
           "verb": "next topic"
         },
         "seen": false,
-        "text": "Every conversation with this person, yours to answer first; } and { step through them."
+        "text": "Every conversation with this person, yours to answer first; } and { step through them.",
+        "touch_text": "Every conversation with this person, yours to answer first. Tap one to read it."
       },
       {
         "anchor": "Got it, the first time it has focus",
@@ -28,7 +29,8 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
           "verb": "got it"
         },
         "seen": false,
-        "text": "Got it (.) sends a short note that you've seen it and takes them off Your turn."
+        "text": "Got it (.) sends a short note that you've seen it and takes them off Your turn.",
+        "touch_text": "Got it sends a short note that you've seen it and takes them off Your turn."
       },
       {
         "anchor": "The toast after the first e (done here) on a conversation",
@@ -38,7 +40,8 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
           "verb": "done here"
         },
         "seen": false,
-        "text": "Done here (e) only clears this mode; it stays in Todos until done there."
+        "text": "Done here (e) clears it from this page. If it also has a to-do, that stays in Todos.",
+        "touch_text": "Done here clears it from this page. If it also has a to-do, that stays in Todos."
       }
     ],
     "keys": [
@@ -72,7 +75,7 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
       },
       {
         "key": "b",
-        "verb": "not now"
+        "verb": "snooze"
       },
       {
         "key": "s",
@@ -111,6 +114,6 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
     "mode": "messages",
     "name": "Messages",
     "never_had_any": "When someone writes to you and you've written to them, they show up here, one row per person, with what they asked you.",
-    "why_template": "Here because: {evidence} ({source})."
+    "why_template": "Here because: {evidence}."
   }
 ]

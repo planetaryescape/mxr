@@ -574,6 +574,15 @@ pub fn parse_ics_time(value: &str) -> Option<DateTime<Utc>> {
     mxr_core::calendar_time::parse_ics_datetime(value, None, None).map(|(at, _)| at)
 }
 
+pub fn stored_title(detection: &Detection) -> String {
+    let title = crate::text::strip_urls(&detection.title);
+    if title.is_empty() {
+        detection.title.clone()
+    } else {
+        title
+    }
+}
+
 pub(crate) fn build_record<Tz>(
     cfg: &PassConfig<Tz>,
     row: &TodoScanRow,
@@ -593,6 +602,7 @@ where
     };
     let timing = lead_time(&input, &cfg.tz, cfg.morning_hour);
     let window = window(&input);
+    let title = stored_title(&detection);
     let placement = place(
         cfg.now,
         &window,
@@ -629,17 +639,11 @@ where
         source_date: Some(row.date),
         source_filed_at: None,
         source_unread: None,
+        source_subject: None,
         kind: detection.kind.as_str().to_string(),
         verb: detection.verb,
         doc_type: detection.doc_type,
-        title: {
-            let title = crate::text::strip_urls(&detection.title);
-            if title.is_empty() {
-                detection.title
-            } else {
-                title
-            }
-        },
+        title,
         counterparty: detection.counterparty,
         sender_domain: detection.sender_domain,
         amount_minor: detection.amount.as_ref().map(|amount| amount.minor),

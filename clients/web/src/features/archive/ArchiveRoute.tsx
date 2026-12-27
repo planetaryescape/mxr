@@ -1,6 +1,6 @@
 import { ActionKey } from "@/components/ActionKey";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { ArrowLeft, SlidersHorizontal, X } from "lucide-react";
+import { SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -13,17 +13,17 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { useReaderNav } from "@/features/mailbox/readerNav";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { useThreadModesMap } from "@/features/modes/membership";
+import { litRow } from "@/lib/listAdvance";
 import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
+import { ParentButton } from "@/components/ParentLink";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
-import { cn } from "@/lib/utils";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
-import { useScrollFade } from "@/hooks/useScrollFade";
 import { useReplaceSearch, useSearchParam } from "@/hooks/useSearchParam";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useSplitPane } from "@/hooks/useSplitPane";
@@ -42,6 +42,7 @@ import {
   type RecordAnswer,
   type RecordFilter,
   type RecordLedger,
+  type RecordMoment,
   type RecordSubscription,
 } from "./api";
 import {
@@ -54,7 +55,14 @@ import {
 } from "./archiveVerbs";
 import { filterFromSearch, searchFromFilter, type ArchiveSearch } from "./archiveSearch";
 import { FacetsPanel } from "./FacetsPanel";
-import { activeChip, answerList, groupByMonth, KIND_CHIPS, stepYear } from "./ledger";
+import {
+  activeChip,
+  answerList,
+  groupByMonth,
+  isWholeLedger,
+  KIND_CHIPS,
+  stepYear,
+} from "./ledger";
 import { AnswerCard, LedgerRow, MatchesHeader, RecordCard } from "./RecordParts";
 import { SubscriptionCard, SubscriptionsList } from "./Subscriptions";
 import { subscriptionAmountCopy } from "./subscriptionRows";
@@ -271,7 +279,6 @@ function Ledger({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputId = useId();
-  const kindStrip = useScrollFade<HTMLDivElement>();
   const list = answerList(answer);
   const records = list?.records ?? ledger.records;
   const months = list?.months ?? ledger.months;
@@ -280,9 +287,11 @@ function Ledger({
   const [onAnswer, setOnAnswer] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [facetsOpen, setFacetsOpen] = useState(false);
-  const index = Math.max(
-    0,
+  const index = litRow(
     records.findIndex((record) => record.id === cursorId),
+    params.threadId
+      ? records.findIndex((record) => record.thread_id === params.threadId)
+      : undefined,
   );
   const rowRecord: RecordData | undefined = records[index];
   const answerRecord = list ? undefined : answer?.answer?.record;
@@ -369,7 +378,8 @@ function Ledger({
   const openEmail = useCallback(
     (record?: RecordData) => {
       dismissRecordHint();
-      if (record?.thread_id) nav?.open(record.thread_id);
+      if (record?.thread_id)
+        nav?.open(record.thread_id, { messageId: record.message_id ?? undefined });
     },
     [dismissRecordHint, nav],
   );
@@ -392,6 +402,22 @@ function Ledger({
   const copySubscriptionAmount = (row?: RecordSubscription) => {
     const text = row ? subscriptionAmountCopy(row) : null;
     if (text) void copyText(text, "amount");
+  };
+  const openMoment = (moment: RecordMoment) => {
+    const { group_id: groupId } = moment;
+    if (groupId && SUBSCRIPTION_SIGNALS.has(moment.kind)) {
+      return () => {
+        setSection("subscriptions");
+        setSubscriptionId(groupId);
+        if (singlePane) setCardOpen(true);
+      };
+    }
+    const target = records.find((record) => record.id === moment.record_id);
+    if (!target) return undefined;
+    return () => {
+      select(target);
+      if (singlePane) setCardOpen(true);
+    };
   };
   const move = (delta: number) => {
     if (showingSubscriptions) {
@@ -429,7 +455,7 @@ function Ledger({
   };
   const recordOnlyAction = () => {
     if (!showingSubscriptions) return false;
-    toast.info("That works on a record: choose All to return to the ledger, or p for this issuer");
+    toast.info("That works on one record. Choose All to see your records.");
     return true;
   };
 
@@ -525,6 +551,7 @@ function Ledger({
   );
   const memberships = useThreadModesMap(memberThreads).data;
   const chip = activeChip(filter);
+  const wholeLedger = !showingSubscriptions && isWholeLedger(filter);
 
   if (ledger.total === 0) {
     return (
@@ -557,14 +584,14 @@ function Ledger({
 
   if (singlePane && cardOpen && showingSubscriptions && subscription) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6" data-testid="subscription-card-screen">
-        <button
-          type="button"
-          onClick={() => setCardOpen(false)}
-          className="mx-3 mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent"
-        >
-          <ArrowLeft aria-hidden className="size-4" /> Subscriptions
-        </button>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto pb-6"
+        data-touch-pane=""
+        data-testid="subscription-card-screen"
+      >
+        <div className="px-5 pt-3">
+          <ParentButton label="Subscriptions" onClick={() => setCardOpen(false)} />
+        </div>
         <SubscriptionCard
           subscription={subscription}
           onCopyAmount={() => copySubscriptionAmount(subscription)}
@@ -580,14 +607,14 @@ function Ledger({
 
   if (singlePane && cardOpen && cardRecord && !showingSubscriptions) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6" data-testid="record-card-screen">
-        <button
-          type="button"
-          onClick={() => setCardOpen(false)}
-          className="mx-3 mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent"
-        >
-          <ArrowLeft aria-hidden className="size-4" /> Records
-        </button>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto pb-6"
+        data-touch-pane=""
+        data-testid="record-card-screen"
+      >
+        <div className="px-5 pt-3">
+          <ParentButton label="Records" onClick={() => setCardOpen(false)} />
+        </div>
         <RecordCard
           emailButton
           record={cardRecord}
@@ -603,6 +630,21 @@ function Ledger({
     );
   }
 
+  const filters = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-label="Filters"
+      aria-keyshortcuts={shownShortcut("archive.filter")}
+      onClick={() => setFacetsOpen(true)}
+      className="type-body ml-auto h-7 shrink-0 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
+    >
+      <SlidersHorizontal aria-hidden className="size-4" strokeWidth={1.75} /> Filters
+      <ActionKey id="archive.filter" />
+    </Button>
+  );
+
   return (
     <ModeFrame width="wide" className="flex min-h-0 flex-1">
       <ResizablePanelGroup className="min-h-0 flex-1" {...pane.groupProps}>
@@ -611,7 +653,11 @@ function Ledger({
           {...pane.otherPanelProps}
           className="flex min-h-0 flex-col"
         >
-          <div ref={listRef} className="@container min-h-0 min-w-0 flex-1 overflow-y-auto pb-6">
+          <div
+            ref={listRef}
+            data-touch-pane=""
+            className="@container min-h-0 min-w-0 flex-1 overflow-y-auto pb-6"
+          >
             <form
               role="search"
               className="mx-5 mt-3"
@@ -626,29 +672,32 @@ function Ledger({
               }}
             >
               <label htmlFor={inputId} className="sr-only">
-                Ask Records
+                Search your records
               </label>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
-                  /
-                </span>
-                <Input
-                  id={inputId}
-                  ref={inputRef}
-                  value={query}
-                  data-testid="archive-ask"
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (isComposingKey(event)) return;
-                    if (event.key === "Escape") {
-                      if (query) setQuery("");
-                      else event.currentTarget.blur();
-                    }
-                  }}
-                  placeholder="What are you looking for?"
-                  className="h-10 pl-7 text-base"
-                  autoComplete="off"
-                />
+              <div className="flex items-center gap-1">
+                <div className="relative min-w-0 flex-1">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 type-meta text-text-2 pointer-coarse:hidden">
+                    /
+                  </span>
+                  <Input
+                    id={inputId}
+                    ref={inputRef}
+                    value={query}
+                    data-testid="archive-ask"
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (isComposingKey(event)) return;
+                      if (event.key === "Escape") {
+                        if (query) setQuery("");
+                        else event.currentTarget.blur();
+                      }
+                    }}
+                    placeholder="What are you looking for?"
+                    className="h-10 pl-7 text-base pointer-coarse:h-11 pointer-coarse:pl-3"
+                    autoComplete="off"
+                  />
+                </div>
+                {singlePane ? filters : null}
               </div>
             </form>
             {list ? (
@@ -664,88 +713,57 @@ function Ledger({
                 />
                 {answerHint.hint ? (
                   <div className="mx-5">
-                    <AnchoredHint hint={answerHint.hint} onDismiss={answerHint.dismiss} />
+                    <PageHint hint={answerHint.hint} onDismiss={answerHint.dismiss} />
                   </div>
                 ) : null}
               </>
             ) : answerPending ? (
-              <p className="mx-5 mt-3 text-xs text-muted-foreground">Looking…</p>
+              <p className="mx-5 mt-3 type-meta text-text-2">Looking…</p>
+            ) : null}
+
+            {answer && !answer.answer && !list ? (
+              <h2 className="mx-5 mt-5 type-heading text-text-1">All records</h2>
             ) : null}
 
             {/* A listed query is not narrowed by the ledger's chips and filters. */}
             {list ? null : (
               <>
-                {ledger.coming_up.length > 0 ? (
-                  <section aria-label="Coming up" data-testid="coming-up" className="mx-5 mt-4">
-                    <SectionHeading>Coming up</SectionHeading>
-                    <ul className="mt-1 grid gap-0.5 text-sm">
-                      {ledger.coming_up.map((moment) => (
-                        <li key={`${moment.kind}-${moment.record_id}`}>
-                          <button
-                            type="button"
-                            className="min-h-8 text-left text-foreground hover:underline"
-                            onClick={() => {
-                              if (SUBSCRIPTION_SIGNALS.has(moment.kind) && moment.group_id) {
-                                setSection("subscriptions");
-                                setSubscriptionId(moment.group_id);
-                                if (singlePane) setCardOpen(true);
-                                return;
-                              }
-                              const target = records.find(
-                                (record) => record.id === moment.record_id,
-                              );
-                              if (target) {
-                                select(target);
-                                if (singlePane) setCardOpen(true);
-                              }
-                            }}
-                          >
-                            {moment.label}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
-
-                <div className="mx-5 mt-4 flex items-center gap-3">
-                  <div
-                    ref={kindStrip.ref}
-                    className={cn(
-                      "min-w-0 max-w-full overflow-x-auto [scrollbar-width:none]",
-                      kindStrip.fade &&
-                        "[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]",
-                    )}
-                  >
-                    <Segmented
-                      label="Kind"
-                      className="w-max"
-                      value={showingSubscriptions ? SUBSCRIPTIONS_SEGMENT : (chip ?? "")}
-                      options={KIND_SEGMENTS}
-                      onChange={(id) => {
-                        if (id === SUBSCRIPTIONS_SEGMENT) {
-                          setSection("subscriptions");
-                          setCardOpen(false);
-                          return;
-                        }
-                        const kindChip = KIND_CHIPS.find((candidate) => candidate.id === id);
-                        if (kindChip) setFilter({ ...filter, kinds: kindChip.kinds });
-                      }}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Filters"
-                    aria-keyshortcuts={shownShortcut("archive.filter")}
-                    onClick={() => setFacetsOpen(true)}
-                    className="type-body ml-auto h-7 shrink-0 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
-                  >
-                    <SlidersHorizontal aria-hidden className="size-4" strokeWidth={1.75} /> Filters
-                    <ActionKey id="archive.filter" />
-                  </Button>
+                <div className="mx-5 mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Segmented
+                    label="Kind"
+                    className="max-w-full flex-wrap"
+                    value={showingSubscriptions ? SUBSCRIPTIONS_SEGMENT : (chip ?? "")}
+                    options={KIND_SEGMENTS}
+                    onChange={(id) => {
+                      if (id === SUBSCRIPTIONS_SEGMENT) {
+                        setSection("subscriptions");
+                        setCardOpen(false);
+                        return;
+                      }
+                      const kindChip = KIND_CHIPS.find((candidate) => candidate.id === id);
+                      if (kindChip) setFilter({ ...filter, kinds: kindChip.kinds });
+                    }}
+                  />
+                  {singlePane ? null : filters}
                 </div>
+                {wholeLedger ? (
+                  <div className="@container mx-5">
+                    <div className="grid gap-x-6 @lg:grid-cols-2 [&>:only-child]:col-span-full">
+                      <Moments
+                        title="Coming up"
+                        testId="coming-up"
+                        moments={ledger.coming_up}
+                        opener={openMoment}
+                      />
+                      <Moments
+                        title="Recent changes"
+                        testId="recent-changes"
+                        moments={ledger.recent ?? []}
+                        opener={openMoment}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 {showingSubscriptions ? (
                   subscriptions.data ? (
                     <SubscriptionsList
@@ -754,13 +772,11 @@ function Ledger({
                       onSelect={selectSubscription}
                     />
                   ) : subscriptions.isError ? (
-                    <p className="mx-5 mt-4 text-sm text-muted-foreground">
-                      Couldn't load subscriptions: {subscriptions.error.message}
+                    <p className="mx-5 mt-4 type-body text-text-2">
+                      Your subscriptions didn't load. {subscriptions.error.message}
                     </p>
                   ) : (
-                    <p className="mx-5 mt-4 text-sm text-muted-foreground">
-                      Finding subscriptions…
-                    </p>
+                    <p className="mx-5 mt-4 type-body text-text-2">Loading your subscriptions…</p>
                   )
                 ) : null}
                 {showingSubscriptions ? null : (
@@ -773,8 +789,8 @@ function Ledger({
                     data-testid="issuer-page"
                     className="mx-5 mt-3"
                   >
-                    <h2 className="text-md font-semibold">{ledger.issuer.name}</h2>
-                    <p className="text-xs text-muted-foreground">
+                    <h2 className="type-heading text-text-1">{ledger.issuer.name}</h2>
+                    <p className="type-meta text-text-2">
                       {plural(ledger.issuer.count, "record")}
                       {ledger.issuer.totals.length > 0
                         ? ` · ${ledger.issuer.totals.map((total) => total.display).join(" + ")}`
@@ -784,10 +800,7 @@ function Ledger({
                 ) : null}
 
                 {!showingSubscriptions && ledger.empty_state && ledger.matching === 0 ? (
-                  <p
-                    data-testid="records-empty"
-                    className="mx-5 mt-4 text-sm text-muted-foreground"
-                  >
+                  <p data-testid="records-empty" className="mx-5 mt-4 type-body text-text-2">
                     {ledger.empty_state}
                   </p>
                 ) : null}
@@ -822,6 +835,7 @@ function Ledger({
                         <LedgerRow
                           key={record.id}
                           record={record}
+                          verbs={!singlePane}
                           index={rowIndex}
                           lit={!onAnswer && rowIndex === index}
                           via={via.current}
@@ -837,7 +851,7 @@ function Ledger({
                         <Fragment key={record.id}>
                           {row}
                           <li className="mx-5">
-                            <AnchoredHint hint={recordHint.hint} onDismiss={recordHint.dismiss} />
+                            <PageHint hint={recordHint.hint} onDismiss={recordHint.dismiss} />
                           </li>
                         </Fragment>
                       );
@@ -910,6 +924,48 @@ function Ledger({
   );
 }
 
+function Moments({
+  title,
+  testId,
+  moments,
+  opener,
+}: {
+  title: string;
+  testId: string;
+  moments: readonly RecordMoment[];
+  opener: (moment: RecordMoment) => (() => void) | undefined;
+}) {
+  if (moments.length === 0) return null;
+  return (
+    <section aria-label={title} data-testid={testId} className="mt-3 min-w-0">
+      <SectionHeading>{title}</SectionHeading>
+      <ul className="type-body text-text-1">
+        {moments.map((moment) => {
+          const open = opener(moment);
+          return (
+            <li
+              key={`${moment.kind}-${moment.group_id ?? ""}-${moment.record_id}`}
+              className="flex min-h-8 items-center"
+            >
+              {open ? (
+                <button
+                  type="button"
+                  className="min-h-8 text-left underline decoration-rule underline-offset-4 hover:decoration-text-1"
+                  onClick={open}
+                >
+                  {moment.label}
+                </button>
+              ) : (
+                moment.label
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function ActiveFilters({
   filter,
   setFilter,
@@ -940,7 +996,7 @@ function ActiveFilters({
     });
   if (parts.length === 0) return null;
   return (
-    <p className="mx-5 mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+    <p className="mx-5 mt-2 flex flex-wrap items-center gap-1.5 type-meta text-text-2">
       <span>{plural(ledger.matching, "record")}:</span>
       {parts.map((part) => (
         <button

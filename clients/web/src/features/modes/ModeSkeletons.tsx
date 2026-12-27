@@ -34,7 +34,7 @@ function Summary({ headline = false }: { headline?: boolean }) {
 export function NowSkeleton({ shown }: { shown: boolean }) {
   return (
     <Skeleton shown={shown} label="Loading Now" className="min-h-0 flex-1 overflow-hidden pb-6">
-      <ModeFrame width="wide">
+      <ModeFrame width="focus">
         <Summary headline />
         <div
           data-testid="now-arrivals-placeholder"

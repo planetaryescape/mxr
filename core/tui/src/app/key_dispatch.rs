@@ -112,8 +112,13 @@ impl App {
             }
             return DefinedKey::Unbound;
         }
-        if let Some(hit) = self.bound_key(context, &chord) {
-            return hit;
+        let modes = &self.keybindings.modes;
+        let starts_own_sequence =
+            modes.lookup(context, &chord).is_none() && modes.starts_sequence(context, &chord);
+        if !starts_own_sequence {
+            if let Some(hit) = self.bound_key(context, &chord) {
+                return hit;
+            }
         }
         let mut chars = chord.chars();
         if let (Some(first), None) = (chars.next(), chars.next()) {

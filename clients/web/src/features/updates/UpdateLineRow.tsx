@@ -23,9 +23,10 @@ import { fetchThread } from "@/features/mailbox/api";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 import { safeWebUrl } from "@/lib/safeUrl";
-import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 
 import type { UpdateLine } from "./api";
 import {
@@ -133,6 +134,10 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       ? stored
       : undefined;
   const trailing = trailingItem(line, gist?.about ?? line.fact);
+  const note =
+    trailing && trailing.kind !== "todo_suggestion" && trailing.kind !== "in_todo"
+      ? trailing.text
+      : null;
   const canToDo = !line.in_todo && Boolean(line.todo_suggestion || line.latest_message_id);
   const fact = trackStands ? track : (gist?.about ?? line.fact);
   const landIds = useMemo(
@@ -156,7 +161,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       unreadLabel="Unseen"
       leaving={leaving}
       land={landIds}
-      tabIndex={-1}
+      tabIndex={lit ? 0 : -1}
       onClick={(event) => {
         const target = event.target;
         if (target instanceof Element && target.closest(NOT_ROW_BODY)) return;
@@ -166,9 +171,19 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       onFocusCapture={() => onSelect(line)}
       onAnimationEnd={leaving ? () => hide([line.id]) : undefined}
       lead={<SourceMark name={name} />}
+      wrap="phone"
+      verbsKeepPlace
       primary={
-        <>
-          <span data-testid="update-source" title={line.source_name}>
+        <span
+          className={
+            note ? "max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-2" : undefined
+          }
+        >
+          <span
+            data-testid="update-source"
+            title={line.source_name}
+            className={note ? "max-sm:max-w-full max-sm:shrink-0 max-sm:truncate" : undefined}
+          >
             {name}
             {host ? (
               <span data-testid="update-host" className="type-meta ml-1 text-text-3 max-sm:hidden">
@@ -182,7 +197,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
                 type="button"
                 data-testid="update-code"
                 aria-label={`Copy code ${line.code}`}
-                className="type-meta ml-3 rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
+                className="type-meta ml-3 rounded border border-border px-1.5 tabular-nums tracking-wider text-text-1 hover:bg-muted"
                 onClick={(event) => {
                   event.stopPropagation();
                   if (line.code) copyCode(line.code, lineSender(name, line.sender_email));
@@ -192,37 +207,43 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               </button>
             </Tip>
           ) : null}
+          {note ? (
+            <span className="type-meta min-w-0 truncate text-text-3 sm:hidden">{note}</span>
+          ) : null}
+        </span>
+      }
+      secondary={
+        <>
           <span
             data-testid="update-fact"
             data-gist={gist ? "true" : undefined}
             title={line.fact}
-            className={cn("ml-3 text-text-2", delivered && "text-text-3")}
+            className={delivered ? "text-text-2" : "text-text-1"}
           >
             {fact}
             {track && !trackStands ? (
               <span className="type-meta ml-2 text-text-3">{track}</span>
             ) : null}
           </span>
+          {line.source_filed_at ? (
+            <span className="type-meta ml-2 text-text-3 max-sm:hidden">
+              <SourceFiled value={line.source_filed_at} />
+            </span>
+          ) : null}
         </>
       }
-      secondary={
-        line.source_filed_at ? (
-          <span className="hidden sm:inline">
-            <SourceFiled value={line.source_filed_at} />
-          </span>
-        ) : undefined
-      }
-      secondaryDesktopOnly
       trail={
         trailing || otherModes(modes, "updates").length > 0 ? (
           <span className="inline-flex items-center gap-2">
             <ModeMarks modes={otherModes(modes, "updates")} />
             {trailing ? (
-              <TrailingValue
-                item={trailing}
-                todoTitle={line.todo_title}
-                onNeedsMe={() => onNeedsMe(line)}
-              />
+              <span className="max-sm:hidden">
+                <TrailingValue
+                  item={trailing}
+                  todoTitle={line.todo_title}
+                  onNeedsMe={() => onNeedsMe(line)}
+                />
+              </span>
             ) : null}
           </span>
         ) : null
@@ -244,7 +265,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             <RowVerb
               keys={shownShortcut("updates.let-go-source")}
               label="let go"
-              short="let go"
+              className={PHONE_HIDDEN}
               onClick={() => onLetGo(line)}
             />
           ) : null}
@@ -279,6 +300,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               <Button
                 variant="ghost"
                 size="icon-xs"
+                className="pointer-coarse:size-11"
                 aria-label={`More actions for ${name}`}
                 data-testid="update-more"
                 onClick={(event) => event.stopPropagation()}
@@ -390,7 +412,7 @@ function SourceMark({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="type-meta grid size-7 shrink-0 place-items-center bg-ink-lamp text-text-2"
+      className="type-meta grid size-7 shrink-0 place-items-center rounded-md bg-muted text-text-2"
     >
       {initials(name)}
     </span>
@@ -415,12 +437,13 @@ function TrailingValue({
           data-testid="update-todo-suggestion"
           size="xs"
           variant="ghost"
+          tabIndex={-1}
           aria-label={`Add to Todos: ${todoTitle}`}
           onClick={(event) => {
             event.stopPropagation();
             onNeedsMe();
           }}
-          className="text-text-2 hover:text-text-1"
+          className={cn(PHONE_HIDDEN, "text-text-2 hover:text-text-1 pointer-coarse:h-11")}
         >
           Add to Todos?
         </Button>
@@ -467,7 +490,12 @@ function Peek({
   const parcelItems = (tracker?.items ?? []).filter((item) => item.name.trim());
   const trackingNumber = tracker?.tracking_number?.trim() || undefined;
   const orderNumber = tracker?.order_number?.trim() || undefined;
-  const status = [trackerStatus(line), tracker?.detail].filter(Boolean).join(" · ");
+  const status = [
+    trackerStatus(line),
+    tracker?.detail ? inReaderClock(tracker.detail, line.clock_times) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const numbers = line.numbers ?? [];
   return (
     <div
@@ -489,7 +517,7 @@ function Peek({
         </>
       ) : null}
       <EmailPreview line={line} />
-      <p data-testid="update-why">{line.why}</p>
+      <p data-testid="update-why">{inReaderClock(line.why, line.clock_times)}</p>
       {line.auto_todo ? <p data-testid="update-auto-todo">{line.auto_todo.reason_text}</p> : null}
       {numbers.length > 0 ? (
         <p data-testid="update-numbers">
@@ -519,7 +547,7 @@ function Peek({
           {orderNumber ? `Order reference: ${orderNumber}` : null}
         </p>
       ) : null}
-      {line.time_label ? <p>At {line.time_label}</p> : null}
+      {line.time_label ? <p>At {inReaderClock(line.time_label, line.clock_times)}</p> : null}
       {gist ? (
         <p data-testid="update-gist-source">
           <EmailSource gist={gist} />

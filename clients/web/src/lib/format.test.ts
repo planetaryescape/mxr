@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 
-import { formatReceived, formatTime, formatTimeIn, formatWhen } from "./format";
+import {
+  formatCalendarDay,
+  formatClock,
+  formatDate,
+  formatDay,
+  formatDayTime,
+  formatReceived,
+  formatTime,
+  formatTimeIn,
+  formatWhen,
+} from "./format";
 
 process.env.TZ = "Europe/London";
 
@@ -66,6 +76,12 @@ const receivedDayYear = (date: Date) =>
   }).format(date);
 
 describe("formatReceived: when an open email arrived, always in plain sight", () => {
+  test("an email that has arrived is never in the future", () => {
+    const soon = new Date(NOW.getTime() + 20_000);
+    expect(formatReceived(soon, NOW)).toBe(`Today, ${formatTime(soon)} · just now`);
+    const wrongClock = new Date(NOW.getTime() + 2 * 3_600_000);
+    expect(formatReceived(wrongClock, NOW)).toBe(`Today, ${formatTime(wrongClock)}`);
+  });
   test("today shows the time and how long ago", () => {
     const earlier = at(2026, 8, 26, 12, 2);
     expect(formatReceived(earlier, NOW)).toBe(`Today, ${formatTime(earlier)} · 3 hours ago`);
@@ -122,5 +138,37 @@ describe("formatTime: hours padded in 24-hour locales, bare in 12-hour ones", ()
   test("en-US is 12-hour: 12:08 AM and 1:08 PM", () => {
     expect(formatTimeIn("en-US", eight)).toMatch(/^12:08\sAM$/);
     expect(formatTimeIn("en-US", afternoon)).toMatch(/^1:08\sPM$/);
+  });
+});
+
+describe("dates on pages", () => {
+  test("a day shows its year only when it isn't this year", () => {
+    const thisYear = at(2026, 2, 3, 9);
+    const lastYear = at(2025, 2, 3, 9);
+    expect(formatDay(thisYear, NOW)).not.toContain("2026");
+    expect(formatDay(lastYear, NOW)).toContain("2025");
+    expect(formatDate(thisYear)).toBe(fullDate(thisYear));
+  });
+
+  test("a day and time uses the same clock as every other time", () => {
+    const evening = at(2026, 2, 3, 21, 5);
+    expect(formatDayTime(evening, NOW)).toBe(`${formatDay(evening, NOW)}, ${formatTime(evening)}`);
+  });
+
+  test("a missing or broken date shows nothing", () => {
+    expect([formatDate(null), formatDay("soon"), formatDayTime(undefined)]).toEqual(["", "", ""]);
+  });
+
+  test("a clock time names the weekday only on another day", () => {
+    const today = at(2026, 8, 26, 9, 30);
+    const tomorrow = at(2026, 8, 27, 9, 30);
+    expect(formatClock(today, NOW)).toBe(formatTime(today));
+    expect(formatClock(tomorrow, NOW)).toBe(`${weekday(tomorrow)} ${formatTime(tomorrow)}`);
+  });
+
+  test("a calendar day gains its year outside this year", () => {
+    const lastYear = at(2025, 2, 3);
+    expect(formatCalendarDay(at(2026, 2, 3), NOW)).toBe(dayMonth(at(2026, 2, 3)));
+    expect(formatCalendarDay(lastYear, NOW)).toBe(fullDate(lastYear));
   });
 });

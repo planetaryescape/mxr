@@ -288,7 +288,7 @@ draws them. Done here previews with `dry_run: true` and returns one
 | `POST` | `/mail/people/merge` | Merge addresses into one person by hand (`dry_run` previews) |
 | `POST` | `/mail/people/split` | Take an address back out of its person (`dry_run` previews) |
 | `GET` | `/mail/people/merge-suggestions` | Merges mxr suggests: same name, written to both |
-| `GET` | `/mail/rail` | Now, the five modes and Inbox with keys, counts and early-version notes (Messages also carries `quiet`), plus More |
+| `GET` | `/mail/rail` | Now, the five modes and Inbox with keys, counts and early-version notes (Messages also carries `quiet`), plus More. The Screener link carries the `count` of new senders and the `account_id` they wait in. `waiting_threads` lists the threads on the desk's Waiting lane |
 | `POST` | `/mail/threads/previews` | Subject, latest sender, date, snippet, message and unread counts and an attachment flag for up to 100 threads, with no bodies (`{thread_ids}`; unknown ids are left out) |
 | `GET` | `/mail/modes/membership` | Which modes hold one thread and why (`?thread_id=` or `?message_id=`). `limit` keeps per-message asks and assessments to the newest N messages; the reader asks for `0`, while no `limit` keeps the CLI's full evidence |
 | `POST` | `/mail/modes/membership` | The same for up to 100 threads (`{thread_ids, limit?}`) |
@@ -408,7 +408,7 @@ if the cut changed since.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `GET` | `/mail/updates` | The digest at the latest cut (`?account=`, `?cut=` RFC3339, `?mark_seen=true`, `?expired=true`) |
-| `POST` | `/mail/updates/let-go` | Let go of the cut, or one source in it (`{account_id?, cut?, source_key?, selection_token?, dry_run}`); returns the line, the threads and the undo `mutation_id` |
+| `POST` | `/mail/updates/let-go` | Let go of the cut, one source in it, or one line of that source (`{account_id?, cut?, source_key?, line_id?, selection_token?, dry_run}`); returns the line, the threads and the undo `mutation_id` |
 | `GET` | `/mail/codes` | One-time codes from the last day's mail, newest first, each current or expired (`?account=`, `?limit=` default 10, at most 50) |
 | `POST` | `/mail/updates/sources` | Tune a source (`{account_id?, source, setting, dry_run}`, `setting` one of `every_digest`, `changes_only`, `muted`, `breakthrough`); returns the prior setting |
 
@@ -745,7 +745,7 @@ The daemon owns OAuth flows so the renderer never sees a refresh token.
 | `GET` | `/platform/llm/config` | The editable part of `[llm]`, without secrets; `fallback`, `gist_concurrency` and `background_request_timeout_secs` are config-file only |
 | `POST` | `/platform/llm/config` | Update the editable part of `[llm]` and reload the provider; keys it doesn't carry are kept |
 | `GET` | `/platform/keymap` | Every key in every client with `keys.toml` applied, the single-key switch and what in the file is ignored (`Keymap`) |
-| `POST` | `/platform/keymap` | Change `keys.toml`: `{change: {kind: "set_action", id, keys} \| {kind: "reset_action", id} \| {kind: "single_keys", on}, dry_run}`; nothing is written on a dry run or a conflict (`KeysUpdate`) |
+| `POST` | `/platform/keymap` | Change `keys.toml`: `{change: {kind: "set_action", id, keys} \| {kind: "reset_action", id} \| {kind: "actions", keys: {<id>: [<key>] or null}} \| {kind: "single_keys", on}, dry_run}`; nothing is written on a dry run or a conflict (`KeysUpdate`) |
 | `GET` | `/platform/notifications/chimes` | The shared chime setting (`NotificationChimes`) |
 | `POST` | `/platform/notifications/chimes` | Change fields of the chime setting: the body is a `NotificationChimesPatchData` (only the fields to change), applied by the daemon to the current setting |
 | `GET` | `/platform/llm/status` | Runtime provider + model status and process-local typed outcomes by feature route; status does not probe the endpoint |
@@ -814,7 +814,8 @@ and you'll receive a JSON event per daemon update. The TypeScript shapes are in
 `sdks/typescript/src/events.ts` (`DaemonEvent`) and `sdks/typescript/src/generated.ts`. Common ones:
 
 - `ImportantBreakthrough` — a recent unread email broke through the cross-mode importance watch (`account_id`, `message_id`, `thread_id`, `sender_name`, `sender_email`, `subject`, `level`, `reason`)
-- `NewMessages` — new mail synced into an account
+- `NewMessages` — new mail synced into an account, before it is sorted
+- `PeopleAndTodosArrived` — unread mail from the last 24 hours that is from a person or became a to-do, sent once it is sorted (`account_id`, `items`); listen to this one to notify only for people and to-dos
 - `SyncCompleted` / `SyncError` — an account sync finished or failed
 - `ModesChanged` — mode views or breakthroughs changed and should refresh
 - `OperationStarted` / `OperationProgress` / `OperationCompleted` / `OperationFailed` / `OperationCancelled` — background operation lifecycle updates

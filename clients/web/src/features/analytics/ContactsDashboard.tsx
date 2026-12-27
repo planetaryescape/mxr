@@ -4,14 +4,7 @@ import { useState } from "react";
 import { fetchContactAsymmetry, fetchContactDecay } from "./api";
 import { useDrillToSearch } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
-import {
-  PageEmpty,
-  PageError,
-  PageNote,
-  PageSkeleton,
-  RuledList,
-  RuledRow,
-} from "@/components/PageParts";
+import { PageEmpty, PageError, PageSkeleton, RuledList, RuledRow } from "@/components/PageParts";
 import { Input } from "@/components/ui/input";
 import { formatWhen, plural } from "@/lib/format";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -31,32 +24,28 @@ export function ContactsDashboard() {
   const decayHeld = useHeldPending(decay.isPending);
 
   return (
-    <div className="grid gap-x-10 lg:grid-cols-2">
-      <PageSection
-        title="Asymmetry"
-        description="Contacts who write far more than you reply, or the reverse."
-      >
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 lg:grid-cols-2">
+      <PageSection title="One-sided" description="One of you writes far more than the other.">
         {asymmetry.isPending || asymmetryHeld ? (
-          <PageSkeleton label="Loading asymmetry" />
+          <PageSkeleton label="Loading people" />
         ) : asymmetry.isError ? (
           <PageError
-            title="Asymmetry unavailable"
+            title="Couldn't load these people"
             error={asymmetry.error}
             onRetry={() => void asymmetry.refetch()}
           />
         ) : asymmetry.data.rows.length === 0 ? (
           <PageEmpty
-            title="No contact data yet"
-            body="Refresh contacts from the command palette after a sync."
+            title="Nobody yet"
+            body="People appear here after you have written to each other a few times."
           />
         ) : (
-          <RuledList label="Asymmetric contacts">
+          <RuledList label="One-sided contacts">
             {asymmetry.data.rows.map((row) => (
               <RuledRow
                 key={row.email}
                 title={row.display_name || row.email}
-                meta={`${row.email} · ${row.total_inbound} in, ${row.total_outbound} out`}
-                aside={`${Math.round(row.asymmetry * 100)}%`}
+                meta={`${row.email} · ${row.total_inbound.toLocaleString()} from them, ${row.total_outbound.toLocaleString()} from you`}
                 onOpen={() => drill(`from:${row.email}`)}
                 openLabel={`Search mail from ${row.email}`}
               />
@@ -65,35 +54,34 @@ export function ContactsDashboard() {
         )}
       </PageSection>
       <PageSection
-        title="Decay"
-        description="Contacts who have gone quiet."
+        title="Gone quiet"
+        description={`Nothing from them for ${plural(thresholdDays, "day")} or more.`}
         actions={
-          <label className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <label className="flex items-center gap-2 type-meta text-text-2">
             <Input
               aria-label="Quiet for at least, in days"
               type="number"
               min={1}
               value={thresholdDays}
               onChange={(event) => setThresholdDays(Math.max(1, Number(event.target.value) || 1))}
-              className="h-7 w-16 text-xs"
+              className="h-8 w-16 text-sm"
             />
-            days quiet
+            days
           </label>
         }
       >
-        <PageNote>No inbound mail for at least {plural(thresholdDays, "day")}.</PageNote>
         {decay.isPending || decayHeld ? (
-          <PageSkeleton label="Loading decay" />
+          <PageSkeleton label="Loading people who have gone quiet" />
         ) : decay.isError ? (
           <PageError
-            title="Decay unavailable"
+            title="Couldn't load these people"
             error={decay.error}
             onRetry={() => void decay.refetch()}
           />
         ) : decay.data.rows.length === 0 ? (
           <PageEmpty
             title="Nobody has gone quiet"
-            body="Lower the threshold to see contacts fading sooner."
+            body="People appear here when they stop writing. Choose fewer days to see them sooner."
           />
         ) : (
           <RuledList label="Quiet contacts">

@@ -477,14 +477,9 @@ fn runway_body(view: &TodoView<'_>, width: usize, theme: &crate::theme::Theme) -
     }
     if runway.catchup_count > 0 {
         body.push(Line::from(""));
-        let things = if runway.catchup_count == 1 {
-            "thing"
-        } else {
-            "things"
-        };
         body.text(
             format!(
-                "Catch up: {} {things} from before mxr sorted your mail might still need you \u{b7} {} go through them",
+                "Older to-dos \u{b7} {} \u{b7} {} go through them",
                 runway.catchup_count,
                 mxr_keymap::guide_key("todo.catchup").unwrap_or_default()
             ),
@@ -974,6 +969,7 @@ pub(crate) mod tests {
     pub(crate) fn todo(id: &str, title: &str) -> TodoData {
         let now = Utc::now();
         TodoData {
+            clock_times: Vec::new(),
             id: id.into(),
             account_id: AccountId::new(),
             kind: "other".into(),
@@ -991,7 +987,7 @@ pub(crate) mod tests {
             state: TodoStateData::Open,
             catchup: None,
             origin: "rule".into(),
-            why: "Here because: \"payment due 9 October\" (rule).".into(),
+            why: "Here because: \"payment due 9 October\".".into(),
             next: None,
             when_label: "no date".into(),
             overdue: false,
@@ -1005,6 +1001,7 @@ pub(crate) mod tests {
             source_message_id: Some(MessageId::new()),
             source_date: None,
             source_filed_at: None,
+            source_subject: None,
             unread: None,
             seen_revision: None,
             surfaced_at: None,

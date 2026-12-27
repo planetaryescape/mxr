@@ -10,8 +10,8 @@ use async_trait::async_trait;
 use futures::stream::{self, StreamExt};
 use mxr_core::{
     AccountId, Address, Draft, Label, LabelChange, LabelId, LabelKind, MailSendProvider,
-    MailSyncProvider, MutateCaps, MxrError, PushCaps, Role, SearchCaps, SendReceipt, SyncBatch,
-    SyncCapabilities, SyncCaps, SyncCursor,
+    MailSyncProvider, MutateCaps, MutationFailure, MxrError, PushCaps, Role, SearchCaps,
+    SendReceipt, SyncBatch, SyncCapabilities, SyncCaps, SyncCursor,
 };
 use tracing::{debug, warn};
 
@@ -27,6 +27,9 @@ use mxr_core::types::SyncedMessage;
 
 const GMAIL_PARSE_FANOUT_THRESHOLD: usize = 64;
 const GMAIL_PARSE_FANOUT_MAX_CONCURRENCY: usize = 8;
+/// The most ids Gmail's `messages.batchModify` takes in one request.
+const BATCH_MODIFY_LIMIT: usize = 1000;
+const SINGLE_MODIFY_CONCURRENCY: usize = 4;
 
 fn not_submitted(phase: mxr_core::SendSubmissionPhase, error: GmailError) -> mxr_core::SendFailure {
     let retry_after_secs = match &error {
@@ -652,6 +655,42 @@ impl GmailProvider {
         }
     }
 
+    /// Gmail answers a whole batch with one error, so when it refuses the
+    /// request each message is asked for alone and gets its own answer.
+    async fn modify_one_by_one(
+        &self,
+        ids: &[String],
+        add: &[&str],
+        remove: &[&str],
+    ) -> Vec<std::result::Result<(), MutationFailure>> {
+        let calls: Vec<_> = ids
+            .iter()
+            .map(|id| self.modify_alone(id, add, remove))
+            .collect();
+        stream::iter(calls)
+            .buffered(SINGLE_MODIFY_CONCURRENCY)
+            .collect()
+            .await
+    }
+
+    async fn modify_alone(
+        &self,
+        id: &str,
+        add: &[&str],
+        remove: &[&str],
+    ) -> std::result::Result<(), MutationFailure> {
+        self.client
+            .modify_message(id, add, remove)
+            .await
+            .map_err(|error| {
+                if proves_no_effect(&error) {
+                    MutationFailure::NotAccepted(error.into())
+                } else {
+                    MutationFailure::Unknown(error.into())
+                }
+            })
+    }
+
     async fn apply_set_starred(
         &self,
         provider_message_id: &str,
@@ -669,6 +708,32 @@ impl GmailProvider {
                 .map_err(MxrError::from)
         }
     }
+}
+
+fn same_error(error: &MxrError) -> MxrError {
+    match error {
+        MxrError::RateLimited {
+            retry_after_secs,
+            detail,
+        } => MxrError::RateLimited {
+            retry_after_secs: *retry_after_secs,
+            detail: detail.clone(),
+        },
+        MxrError::ProviderAuth(reason) => MxrError::ProviderAuth(reason.clone()),
+        MxrError::Provider(reason) => MxrError::Provider(reason.clone()),
+        other => MxrError::Provider(other.to_string()),
+    }
+}
+
+fn proves_no_effect(error: &GmailError) -> bool {
+    matches!(
+        error,
+        GmailError::NotSubmitted { .. }
+            | GmailError::RateLimited { .. }
+            | GmailError::AuthExpired
+            | GmailError::Auth(_)
+            | GmailError::Api { status: 403, .. }
+    ) || error.is_final()
 }
 
 struct IndexedSyncedMessage {
@@ -849,6 +914,44 @@ impl MailSyncProvider for GmailProvider {
                     .to_string(),
             )),
         }
+    }
+
+    fn label_group_limit(&self) -> usize {
+        BATCH_MODIFY_LIMIT
+    }
+
+    async fn modify_labels_together(
+        &self,
+        _mutation_id: &str,
+        provider_message_ids: &[String],
+        add: &[String],
+        remove: &[String],
+    ) -> Vec<std::result::Result<(), MutationFailure>> {
+        let add: Vec<&str> = add.iter().map(String::as_str).collect();
+        let remove: Vec<&str> = remove.iter().map(String::as_str).collect();
+        let mut outcomes = Vec::with_capacity(provider_message_ids.len());
+        for ids in provider_message_ids.chunks(BATCH_MODIFY_LIMIT) {
+            let answer = self.client.batch_modify_messages(ids, &add, &remove).await;
+            match answer {
+                Ok(()) => outcomes.extend(ids.iter().map(|_| Ok(()))),
+                Err(error) if error.is_final() => {
+                    outcomes.extend(self.modify_one_by_one(ids, &add, &remove).await);
+                }
+                Err(error) => {
+                    let refused = proves_no_effect(&error);
+                    let error = MxrError::from(error);
+                    outcomes.extend(ids.iter().map(|_| {
+                        let error = same_error(&error);
+                        Err(if refused {
+                            MutationFailure::NotAccepted(error)
+                        } else {
+                            MutationFailure::Unknown(error)
+                        })
+                    }));
+                }
+            }
+        }
+        outcomes
     }
 
     async fn create_label(
@@ -1290,6 +1393,9 @@ mod tests {
         messages: HashMap<String, GmailMessage>,
         labels: Vec<GmailLabel>,
         modified: Mutex<Vec<String>>,
+        refuses: Mutex<Option<String>>,
+        batches: Arc<Mutex<Vec<Vec<String>>>>,
+        batch_failure: Mutex<Option<GmailError>>,
         drafts: Mutex<HashMap<String, mxr_core::ServerDraftSnapshot>>,
         stale_history: bool,
         /// Every `list_messages` query string, so tests can assert on (or
@@ -1747,8 +1853,28 @@ mod tests {
             _add_labels: &[&str],
             _remove_labels: &[&str],
         ) -> Result<(), GmailError> {
+            if self.refuses.lock().unwrap().as_deref() == Some(message_id) {
+                return Err(GmailError::Api {
+                    status: 400,
+                    body: "Invalid id value".into(),
+                });
+            }
             self.modified.lock().unwrap().push(message_id.to_string());
             Ok(())
+        }
+
+        async fn batch_modify_messages(
+            &self,
+            message_ids: &[String],
+            _add_labels: &[&str],
+            _remove_labels: &[&str],
+        ) -> Result<(), GmailError> {
+            self.batches.lock().unwrap().push(message_ids.to_vec());
+            self.batch_failure
+                .lock()
+                .unwrap()
+                .take()
+                .map_or(Ok(()), Err)
         }
 
         async fn trash_message(&self, message_id: &str) -> Result<(), GmailError> {
@@ -1973,6 +2099,9 @@ mod tests {
                 },
             ],
             modified: Mutex::new(Vec::new()),
+            batches: Arc::default(),
+            batch_failure: Mutex::new(None),
+            refuses: Mutex::new(None),
             drafts: Mutex::new(HashMap::new()),
             stale_history,
             list_queries: Arc::default(),
@@ -2167,6 +2296,15 @@ END:VCALENDAR\r\n";
             unreachable!("modify is not used in initial sync fan-out test")
         }
 
+        async fn batch_modify_messages(
+            &self,
+            _message_ids: &[String],
+            _add_labels: &[&str],
+            _remove_labels: &[&str],
+        ) -> Result<(), GmailError> {
+            unreachable!("batch modify is not used in initial sync fan-out test")
+        }
+
         async fn trash_message(&self, _message_id: &str) -> Result<(), GmailError> {
             unreachable!("trash is not used in initial sync fan-out test")
         }
@@ -2237,6 +2375,99 @@ END:VCALENDAR\r\n";
 
         async fn delete_label(&self, _label_id: &str) -> Result<(), GmailError> {
             unreachable!("labels are not used in initial sync fan-out test")
+        }
+    }
+
+    fn batch_provider(
+        failure: Option<GmailError>,
+    ) -> (GmailProvider, Arc<Mutex<Vec<Vec<String>>>>) {
+        let api = mock_api(false);
+        *api.batch_failure.lock().unwrap() = failure;
+        let batches = Arc::clone(&api.batches);
+        (
+            GmailProvider::with_api(AccountId::new(), Box::new(api)),
+            batches,
+        )
+    }
+
+    #[tokio::test]
+    async fn grouped_label_change_sends_one_request_for_each_thousand_messages() {
+        let (provider, batches) = batch_provider(None);
+        let ids: Vec<String> = (0..1001).map(|n| format!("msg-{n}")).collect();
+
+        let outcomes = provider
+            .modify_labels_together("mutation", &ids, &[], &["INBOX".into()])
+            .await;
+
+        assert_eq!(outcomes.len(), ids.len());
+        assert!(outcomes.iter().all(Result::is_ok));
+        let batches = batches.lock().unwrap();
+        assert_eq!(
+            batches.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![1000, 1]
+        );
+        assert_eq!(batches.concat(), ids);
+    }
+
+    #[tokio::test]
+    async fn grouped_label_change_is_refused_only_when_gmail_proves_it() {
+        let ids = ["msg-1".to_string(), "msg-3".to_string()];
+        let refused = GmailError::RateLimited {
+            retry_after_secs: 30,
+            detail: None,
+        };
+        let (provider, _) = batch_provider(Some(refused));
+        let outcomes = provider
+            .modify_labels_together("mutation", &ids, &[], &["INBOX".into()])
+            .await;
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes.iter().all(|outcome| matches!(
+            outcome,
+            Err(MutationFailure::NotAccepted(MxrError::RateLimited {
+                retry_after_secs: 30,
+                ..
+            }))
+        )));
+
+        let unclear = GmailError::Api {
+            status: 503,
+            body: "backend error".into(),
+        };
+        let (provider, _) = batch_provider(Some(unclear));
+        let outcomes = provider
+            .modify_labels_together("mutation", &ids, &[], &["INBOX".into()])
+            .await;
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Err(MutationFailure::Unknown(_)))));
+    }
+
+    #[tokio::test]
+    async fn one_message_gmail_refuses_does_not_leave_its_whole_batch_unknown() {
+        let api = mock_api(false);
+        *api.batch_failure.lock().unwrap() = Some(GmailError::Api {
+            status: 400,
+            body: "Invalid id value".into(),
+        });
+        *api.refuses.lock().unwrap() = Some("msg-2".into());
+        let provider = GmailProvider::with_api(AccountId::new(), Box::new(api));
+        let ids: Vec<String> = (0..50).map(|n| format!("msg-{n}")).collect();
+
+        let outcomes = provider
+            .modify_labels_together("mutation", &ids, &[], &["INBOX".into()])
+            .await;
+
+        assert_eq!(outcomes.len(), ids.len());
+        for (id, outcome) in ids.iter().zip(&outcomes) {
+            if id == "msg-2" {
+                assert!(
+                    matches!(outcome, Err(MutationFailure::NotAccepted(_))),
+                    "{outcome:?}"
+                );
+            } else {
+                assert!(outcome.is_ok(), "{id}: {outcome:?}");
+            }
         }
     }
 

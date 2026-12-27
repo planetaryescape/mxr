@@ -305,7 +305,9 @@ impl App {
             (KeyCode::Char('U'), modifiers) if plain_or_shift(modifiers) => {
                 Some(Action::MarkUnread)
             }
-            (KeyCode::Char('l'), KeyModifiers::NONE) => Some(Action::ApplyLabel),
+            (KeyCode::Char('T'), modifiers) if plain_or_shift(modifiers) => {
+                Some(Action::ApplyLabel)
+            }
             (KeyCode::Char('v'), KeyModifiers::NONE) => Some(Action::MoveToLabel),
             (KeyCode::Char('D'), modifiers) if plain_or_shift(modifiers) => {
                 Some(Action::Unsubscribe)
@@ -1387,8 +1389,8 @@ impl App {
             match self.modals.export.stage {
                 crate::app::ExportStage::Format => match (key.code, key.modifiers) {
                     (KeyCode::Esc, _) => self.modals.export.close(),
-                    (KeyCode::Up, _) => self.export_modal_move(false),
-                    (KeyCode::Down, _) => self.export_modal_move(true),
+                    (KeyCode::Char('k') | KeyCode::Up, _) => self.export_modal_move(false),
+                    (KeyCode::Char('j') | KeyCode::Down, _) => self.export_modal_move(true),
                     (KeyCode::Enter, _) => {
                         let format = crate::export_output::FORMAT_CHOICES
                             .get(self.modals.export.selected)
@@ -1797,7 +1799,9 @@ impl App {
                     self.mailbox.active_pane = ActivePane::Sidebar;
                     None
                 }
-                (KeyCode::Right, KeyModifiers::NONE) => Some(Action::OpenSelected),
+                (KeyCode::Char('l') | KeyCode::Right, KeyModifiers::NONE) => {
+                    Some(Action::OpenSelected)
+                }
                 (KeyCode::Char('X'), modifiers) if plain_or_shift(modifiers) => {
                     Some(Action::OpenMoveMenu)
                 }
@@ -2198,9 +2202,8 @@ impl App {
                     self.sync_search_cursor_after_move();
                     None
                 }
-                (KeyCode::Right, KeyModifiers::NONE) | (KeyCode::Enter | KeyCode::Char('o'), _) => {
-                    Some(Action::OpenSelected)
-                }
+                (KeyCode::Char('l') | KeyCode::Right, KeyModifiers::NONE)
+                | (KeyCode::Enter | KeyCode::Char('o'), _) => Some(Action::OpenSelected),
                 _ if self.mail_action_key(key).is_some() => self.mail_action_key(key),
                 (KeyCode::Esc, _) => Some(Action::OpenMailboxScreen),
                 _ => self.contextual_input_action(key),

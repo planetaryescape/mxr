@@ -11,7 +11,7 @@ In the web app the panel reads like a page from a copy desk. Your messages are q
 
 ## Open it
 
-In the web app, press `@`, `⌘.` (`Ctrl+.` on Linux and Windows; it works from a text field too) or the assistant button next to Search. It opens on the right, beside whatever page you're on, and stays as you move between pages. Drag its edge to resize it. Below 1024px wide it opens as a drawer over the page instead. Clicking the button slides the panel in over a fraction of a second; the keyboard shortcut opens it at once, and with reduced motion it only fades. It is closed until you open it, and it remembers whether you left it open.
+In the web app, press `@`, `⌘.` (`Ctrl+.` on Linux and Windows; it works from a text field too) or the assistant button at the bottom of the sidebar. It opens on the right, beside whatever page you're on, and stays as you move between pages. Drag its edge to resize it. Below 1024px wide it opens as a drawer over the page instead. Clicking the button slides the panel in over a fraction of a second; the keyboard shortcut opens it at once, and with reduced motion it only fades. It is closed until you open it, and it remembers whether you left it open.
 
 In the TUI, press `@`; see [In the terminal](#in-the-terminal).
 
@@ -57,7 +57,7 @@ When the assistant wants to change something, the turn pauses and a proof appear
 - **Can't be undone**, in red above the button (in the TUI, in red above the keys), for sending, trash, spam, deleting and rules. mxr itself words it, so the web app, the terminal and `mxr assistant show` say the same thing.
 - **Exact call**, under `x`: the tool and arguments that run if you approve.
 
-**Apply** (`y` in the web app) submits exactly the stored call; a repeated approval for a call that is no longer waiting is refused. The proof folds into a line such as "Archived 14 emails" with **Undo** where mxr can undo it; the rows it changed in the page beside the assistant wear a thin cyan underline that fades. **Send back with a note** (`n`) runs nothing and tells the assistant why, or what to do instead. If you write a new message instead of answering, whatever was waiting is declined and nothing runs.
+**Apply** (`y` in the web app) submits exactly the stored call; a repeated approval for a call that is no longer waiting is refused. The proof folds into a line such as "Archived 14 emails" with **Undo** where mxr can undo it; the rows it changed in the page beside the assistant get a thin underline that fades. **Send back with a note** (`n`) runs nothing and tells the assistant why, or what to do instead. If you write a new message instead of answering, whatever was waiting is declined and nothing runs.
 
 The keys work while the proof has the keyboard and never while you are typing, so a `y` in the message box or the note can't apply anything. Press `Esc` in the message box to hand the keyboard to a waiting proof, or click it. A question takes `1` to `9` for its options, `o` for the "Something else" row in the same list, `Enter` to answer and `s` to skip it. `Esc` or `q` hands the keyboard back without answering, and the question keeps waiting. An answer shows in the conversation as your own quoted reply.
 

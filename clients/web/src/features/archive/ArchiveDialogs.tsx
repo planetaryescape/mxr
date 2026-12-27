@@ -24,6 +24,7 @@ import {
   previewExport,
   previewFile,
 } from "./archiveVerbs";
+import { recordTitle } from "./ledger";
 import { Provenance } from "./RecordParts";
 
 function useDebouncedValue(value: string, ms: number): string {
@@ -138,12 +139,12 @@ export function RecordEditDialog({ record, onClose }: { record: RecordData; onCl
             />
           </label>
           {changed && after ? (
-            <p data-testid="record-edit-preview" className="text-xs text-muted-foreground">
-              Saves as <span className="font-mono text-foreground">{after.value}</span>, from you,
-              checked.
+            <p data-testid="record-edit-preview" className="type-meta text-text-2">
+              Saves as <span className="tabular-nums text-foreground">{after.value}</span>, from
+              you, checked.
             </p>
           ) : changed && preview.isError ? (
-            <p className="text-xs text-destructive">{preview.error.message}</p>
+            <p className="type-meta text-destructive">{preview.error.message}</p>
           ) : existing ? (
             <Provenance field={existing} />
           ) : null}
@@ -229,32 +230,32 @@ export function ExportDialog({
         {preview.isLoading ? (
           <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
         ) : preview.isError ? (
-          <p className="text-sm text-destructive">Preview failed: {preview.error.message}</p>
+          <p className="type-body text-destructive">Preview failed: {preview.error.message}</p>
         ) : data ? (
           <div className="grid gap-2 text-sm" data-testid="export-preview">
             <p className="text-foreground">{data.summary}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-muted-foreground">
               <dt>Rows</dt>
-              <dd data-testid="export-rows" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-rows" className="tabular-nums text-foreground">
                 {data.rows}
               </dd>
               <dt>Unchecked</dt>
-              <dd data-testid="export-unchecked" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-unchecked" className="tabular-nums text-foreground">
                 {data.unchecked}
               </dd>
               <dt>No PDF</dt>
-              <dd data-testid="export-missing" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-missing" className="tabular-nums text-foreground">
                 {data.missing_pdfs}
               </dd>
               {data.totals.map((total) => (
                 <div key={total.currency} className="contents">
                   <dt>Total {total.currency}</dt>
-                  <dd className="font-mono tabular-nums text-foreground">{total.display}</dd>
+                  <dd className="tabular-nums text-foreground">{total.display}</dd>
                 </div>
               ))}
             </dl>
             {data.unchecked > 0 ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="type-meta text-text-2">
                 Rows with an unchecked amount or date say so in the CSV's checked column.
               </p>
             ) : null}
@@ -313,24 +314,22 @@ export function PassToModeDialog({
         {preview.isLoading ? (
           <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
         ) : preview.isError ? (
-          <p className="text-sm text-destructive">Preview failed: {preview.error.message}</p>
+          <p className="type-body text-destructive">Preview failed: {preview.error.message}</p>
         ) : record ? (
           <div
             className="grid gap-1 border-l-2 border-primary pl-3 text-sm"
             data-testid="file-preview"
           >
             <p className="font-medium">
-              {record.kind_label}: {[record.issuer, record.title].filter(Boolean).join(", ")}
+              {record.kind_label}: {[record.issuer, recordTitle(record)].filter(Boolean).join(", ")}
             </p>
-            {record.amount ? (
-              <p className="font-mono tabular-nums">{record.amount.display}</p>
-            ) : null}
+            {record.amount ? <p className="tabular-nums">{record.amount.display}</p> : null}
             {record.reference ? (
-              <p className="font-mono">
+              <p className="tabular-nums">
                 {record.reference_label} {record.reference}
               </p>
             ) : null}
-            <p className="text-xs text-muted-foreground">{preview.data?.message}</p>
+            <p className="type-meta text-text-2">{preview.data?.message}</p>
           </div>
         ) : null}
         <DialogFooter>

@@ -11,6 +11,7 @@ import { useModals } from "@/state/modalStore";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
+  params: {} as { threadId?: string },
 }));
 
 const api = vi.hoisted(() => ({
@@ -19,6 +20,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => router.navigate,
+  useParams: ({ select }: { select: (params: { threadId?: string }) => unknown }) =>
+    select(router.params),
 }));
 
 vi.mock("@/features/search/api", () => ({
@@ -64,13 +67,57 @@ describe("SearchPalette", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-    useModals.setState({ searchPaletteOpen: false });
+    useModals.setState({ searchPaletteOpen: false, searchPaletteText: null });
+    router.params = {};
+  });
+
+  test("a search for selected text leaves out the email it was selected in", async () => {
+    router.params = { threadId: "thread-1" };
+    useModals.getState().openSearchPalette("invoice");
+    renderWithQueryClient(<SearchPalette />);
+
+    expect(await screen.findByRole("option", { name: /Subject 2/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Subject 1/ })).toBeNull();
+  });
+
+  test("a typed search still lists the email that is open", async () => {
+    router.params = { threadId: "thread-1" };
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+
+    expect(await screen.findByRole("option", { name: /Subject 1/ })).toBeTruthy();
+  });
+
+  test("a mouse that rests where the results appear does not choose one", async () => {
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+    const first = await screen.findByRole("option", { name: /Subject 1/ });
+
+    fireEvent.mouseMove(first, { screenX: 300, screenY: 300 });
+    fireEvent.mouseMove(first, { screenX: 300, screenY: 300 });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: "/search" }),
+    );
+  });
+
+  test("a mouse that moves over a result chooses it", async () => {
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+    const second = await screen.findByRole("option", { name: /Subject 2/ });
+
+    fireEvent.mouseMove(second, { screenX: 300, screenY: 300 });
+    fireEvent.mouseMove(second, { screenX: 304, screenY: 301 });
+    expect(second).toHaveAttribute("aria-selected", "true");
   });
 
   test("opens the selected modal result with arrow keys", async () => {
     renderWithQueryClient(<SearchPalette />);
 
-    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
     fireEvent.change(input, { target: { value: "invoice" } });
 
     expect(await screen.findByText("Subject 1")).toBeVisible();

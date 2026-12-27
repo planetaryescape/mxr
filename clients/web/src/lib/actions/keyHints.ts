@@ -8,6 +8,7 @@ import { isSwitchedOff } from "@/state/keymapStore";
 import { chordsOf, getRegistry, onActionInvoked, scopesOf } from "./registry";
 import type { Action, ActionScope } from "./types";
 
+export const KEY_HINT_ID = "key-hint";
 export const HINT_GAP_MS = 5 * 60_000;
 
 export interface KeyHint {
@@ -57,15 +58,15 @@ const nextTime = createNextTime({
   ask: postNextTimeSeen,
   show: (hint) =>
     toast(hint.text, {
-      id: "key-hint",
+      id: KEY_HINT_ID,
       duration: 8000,
       className: "key-hint",
-      position: "bottom-center",
+      position: document.querySelector("[data-compose-surface]") ? "top-center" : "bottom-center",
     }),
   now: () => Date.now(),
 });
 
-function hasKeyboard(): boolean {
+export function hasKeyboard(): boolean {
   return !window.matchMedia("(pointer: coarse)").matches;
 }
 
@@ -94,6 +95,6 @@ export function runPointerCommand(scope: ActionScope, command: string): boolean 
 
 export function installKeyHints(): () => void {
   return onActionInvoked((action, source) => {
-    if (source !== "key" && hasKeyboard()) void nextTime.offer(action);
+    if (source !== "key" && source !== "menu" && hasKeyboard()) void nextTime.offer(action);
   });
 }

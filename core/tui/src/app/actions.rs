@@ -129,6 +129,7 @@ impl App {
             | Action::TodoPrimary
             | Action::TodoDone
             | Action::TodoSchedule
+            | Action::TodoLater(_)
             | Action::TodoEdit
             | Action::TodoDismiss
             | Action::TodoMightNeedYou
@@ -518,6 +519,7 @@ fn required_remote_capabilities(action: &Action) -> &'static [mxr_core::RemoteCa
         | Action::SetSenderKind(_)
         | Action::TodoDone
         | Action::TodoSchedule
+        | Action::TodoLater(_)
         | Action::TodoEdit
         | Action::TodoDismiss
         | Action::TodoMightNeedYou

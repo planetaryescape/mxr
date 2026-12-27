@@ -8,11 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/Tip";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
+import { TAKE_CURSOR, typesOutsideLetter } from "@/lib/keys/letterFocus";
 
 import { ForwardedOriginal, KeepsOriginal, Letter, NO_LINE_AFTER } from "./forwardedOriginal";
 import { LetterLink } from "./LetterLink";
 import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
 import { PASTED_RULES, TYPED_RULES, TypedFormatting } from "./typedFormatting";
+
+let left = { text: "", caret: 0 };
 
 interface TiptapComposeEditorProps {
   value: string;
@@ -26,6 +29,9 @@ interface TiptapComposeEditorProps {
   focusNonce?: number;
   readOnly?: boolean;
 }
+
+const EDGE = 5;
+const SEND_IN_VIEW = { top: 5, right: 5, bottom: 170, left: 5 };
 
 export function TiptapComposeEditor({
   value,
@@ -60,13 +66,22 @@ export function TiptapComposeEditor({
     content: letterDoc(value, forwards),
     editable: !readOnly,
     editorProps: {
+      scrollMargin: inline ? SEND_IN_VIEW : EDGE,
+      scrollThreshold: inline ? SEND_IN_VIEW : 0,
       attributes: {
         class:
           "assistant-prose type-reading h-full min-h-full w-full max-w-[var(--reading-measure)] px-5 py-6 pb-14 text-text-1 outline-none",
         role: "textbox",
         "aria-label": "Message body",
       },
-      handleDOMEvents: { keydown: (_view, event) => event.key === "Escape" && !event.isComposing },
+      handleDOMEvents: {
+        keydown: (_view, event) => event.key === "Escape" && !event.isComposing,
+        [TAKE_CURSOR]: (view, event) => {
+          event.preventDefault();
+          view.focus();
+          return true;
+        },
+      },
       handleKeyDown: (_view, event) => {
         const command = composeCommandOf(event);
         if (!command) return false;
@@ -96,6 +111,15 @@ export function TiptapComposeEditor({
   });
 
   useEffect(() => {
+    if (!editor) return;
+    if (left.caret > 1 && letterSource(editor.getJSON()) === left.text)
+      editor.commands.setTextSelection(left.caret);
+    return () => {
+      left = { text: letterSource(editor.getJSON()), caret: editor.state.selection.from };
+    };
+  }, [editor]);
+
+  useEffect(() => {
     if (!editor || editor.isDestroyed || echoes.isEcho(value)) return;
     if (letterSource(editor.getJSON()) !== value) {
       editor.commands.setContent(letterDoc(value, forwards), { emitUpdate: false });
@@ -108,8 +132,9 @@ export function TiptapComposeEditor({
   }, [autoFocus, editor]);
 
   useEffect(() => {
-    if (!editor || editor.isDestroyed || focusNonce === 0) return;
-    editor.commands.focus("end");
+    if (!editor || editor.isDestroyed || focusNonce === 0 || typesOutsideLetter()) return;
+    const caretIsPlaced = editor.state.selection.from > 1;
+    editor.commands.focus(caretIsPlaced ? null : "end");
   }, [editor, focusNonce]);
 
   useLayoutEffect(() => {

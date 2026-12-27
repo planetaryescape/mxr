@@ -20,6 +20,10 @@ pub(crate) enum HandlerError {
         expected: Option<i64>,
         current: Option<i64>,
     },
+    #[error("Draft not found: {0}")]
+    DraftNotFound(mxr_core::DraftId),
+    #[error("This message was already sent")]
+    DraftSent,
     #[error("{message}")]
     Archive {
         message: String,
@@ -65,12 +69,21 @@ impl HandlerError {
                 message: self.to_string(), kind: IpcErrorKind::InvalidRequest,
                 code: "classification_pending".into(), retryable: true, details: None,
             },
+            Self::DraftNotFound(_) => Response::Error {
+                message: self.to_string(), kind: IpcErrorKind::NotFound,
+                code: "draft_not_found".into(), retryable: false, details: None,
+            },
+            Self::DraftSent => Response::Error {
+                message: self.to_string(), kind: IpcErrorKind::NotFound,
+                code: "draft_sent".into(), retryable: false, details: None,
+            },
             Self::ScheduledSendStarted => {
                 Response::error_kinded(self.to_string(), IpcErrorKind::InvalidRequest)
             }
-            Self::SendNotScheduled => {
-                Response::error_kinded(self.to_string(), IpcErrorKind::NotFound)
-            }
+            Self::SendNotScheduled => Response::Error {
+                message: self.to_string(), kind: IpcErrorKind::NotFound,
+                code: "send_not_scheduled".into(), retryable: false, details: None,
+            },
             Self::RemoteResponse(response) => *response,
             Self::PortableDraft => Response::Error {
                 message: self.to_string(), kind: IpcErrorKind::InvalidRequest,

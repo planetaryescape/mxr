@@ -93,7 +93,8 @@ estimate is labelled "Expected from"; a latest-arrival estimate is labelled
 references and the reason for the update; From email opens its source message.
 Pickup and delivery problems are named in the status. A parcel that moved
 since the last digest is under Changed; one that didn't is routine. A
-delivered parcel shows for a day, then leaves on its own. A delivery problem,
+delivered parcel shows for a day, then leaves on its own. `e` does not let go of
+a parcel. To end one now, dismiss it on the Deliveries page. A delivery problem,
 a failed attempt or a return goes under Needs a look for a week. The line
 explains when mxr cannot verify the receiver's sender verdict; `t` adds the
 suggested to-do. Current live adapters hold automatic alert creation.
@@ -158,7 +159,7 @@ mxr records list --kind order
 ## In the apps
 
 - **TUI:** press `g` then `P` for the **Deliveries** tab. `j`/`k` to move, `o`/`Enter` to open the source email inline in a split preview (`Ctrl-d`/`Ctrl-u` scroll it, `Esc` closes it), `r` to resolve, `d` to dismiss, `u` to undo the last of those, `D` to cycle the active/delivered/all filter, `R` to refresh. Opening the source email is handy for inspecting a false positive — e.g. a phishing "DHL" mail misread as a shipment — before dismissing it. See [keybindings](/reference/keybindings/).
-- **Web:** the **Deliveries** page in the sidebar shows the same list with resolve/dismiss buttons and a link to each delivery's thread. The row leaves at once; `u` or **Undo** brings it back. See [Web app](/guides/web-app/).
+- **Web:** the **Deliveries** page in the sidebar shows the same list with **Delivered**, **Dismiss** and **Open email** on each row. The row leaves at once; `u` or **Undo** brings it back. See [Web app](/guides/web-app/).
 
 ## See also
 

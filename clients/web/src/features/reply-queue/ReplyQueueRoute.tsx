@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Reply, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { fetchReplyQueue, setReplyLater, type ReplyQueueMessage } from "./api";
@@ -7,17 +7,18 @@ import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import { PageEmpty } from "@/components/PageParts";
+import { GoToInbox, PageEmpty } from "@/components/PageParts";
 import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { shownShortcut } from "@/lib/actions/definition";
+import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import { plural } from "@/lib/format";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 function howToAdd(): string {
   const key = shownShortcut("mail.snooze");
-  return `${key ? `Press ${formatChord(key)} on` : "Snooze"} a conversation and choose Later to add it here.`;
+  return `${key && hasKeyboard() ? `Press ${formatChord(key)} on` : "Snooze"} a conversation and choose Reply later to add it here.`;
 }
 
 function toRow(message: ReplyQueueMessage): MessageRowView {
@@ -91,7 +92,13 @@ export function ReplyQueueRoute() {
             {howToAdd()}
           </SweptClear>
         ) : (
-          <PageEmpty framed title="Nothing waiting on a reply" body={howToAdd()} />
+          <PageEmpty
+            framed
+            icon={Reply}
+            title="Nothing waiting on a reply"
+            body={howToAdd()}
+            action={<GoToInbox />}
+          />
         )
       }
     />

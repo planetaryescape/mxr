@@ -1,21 +1,24 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlarmClockOff } from "lucide-react";
+import { AlarmClock, AlarmClockOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { fetchSnoozed, unsnoozeMessage, type SnoozedEntry } from "@/features/mailbox/api";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import { PageEmpty } from "@/components/PageParts";
+import { GoToInbox, PageEmpty } from "@/components/PageParts";
 import { shownShortcut } from "@/lib/actions/definition";
+import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { formatLongDate, formatRelative, plural } from "@/lib/format";
 import { useKeymapVersion } from "@/state/keymapStore";
 
+import { SnoozedTodos, useSnoozedTodos } from "./SnoozedTodos";
+
 export function snoozedEmptyBody(): string {
   const key = shownShortcut("mail.snooze");
-  return `${key ? `Press ${formatChord(key)} on` : "Snooze"} a conversation to send it away until later.`;
+  return `${key && hasKeyboard() ? `Press ${formatChord(key)} on` : "Snooze"} a conversation to send it away until later.`;
 }
 
 function toRows(entries: SnoozedEntry[]): MessageRowView[] {
@@ -37,10 +40,10 @@ function toRows(entries: SnoozedEntry[]): MessageRowView[] {
         provider_id: "",
         sender: first.sender ?? "",
         subject: first.subject ?? "(no subject)",
-        snippet: `Back ${formatRelative(first.wake_at)} (${formatLongDate(first.wake_at)})`,
+        snippet: `Back ${formatRelative(first.wake_at)}`,
         date: first.wake_at,
         date_label: "",
-        date_full: first.wake_at,
+        date_full: formatLongDate(first.wake_at),
         date_relative: "",
         unread: sorted.some((entry) => entry.unread),
         starred: false,
@@ -55,6 +58,7 @@ const LENS = { kind: "other" } as const;
 export function SnoozedRoute() {
   useKeymapVersion();
   const snoozed = useQuery({ queryKey: ["snoozed"], queryFn: fetchSnoozed });
+  const todos = useSnoozedTodos();
   const rows = toRows(snoozed.data?.snoozed ?? []);
   const groups = useProjectedGroups(
     rows.length > 0 ? [{ id: "snoozed", label: "Waking soonest first", rows }] : [],
@@ -72,7 +76,8 @@ export function SnoozedRoute() {
     <ListWithReader
       basePath="/snoozed"
       title="Snoozed"
-      purpose="Mail you sent away until later."
+      purpose="Mail and to-dos you sent away until later."
+      toolbar={todos.length > 0 ? <SnoozedTodos todos={todos} /> : undefined}
       meta={rows.length > 0 ? plural(rows.length, "conversation") : null}
       groups={groups}
       scopeKey="snoozed"
@@ -83,7 +88,15 @@ export function SnoozedRoute() {
         describe: (row) => `Wake ${row.subject} now`,
         run: (row) => wake.mutate(row.message_ids?.length ? row.message_ids : [row.id]),
       }}
-      empty={<PageEmpty framed title="Nothing snoozed" body={snoozedEmptyBody()} />}
+      empty={
+        <PageEmpty
+          framed
+          icon={AlarmClock}
+          title={todos.length > 0 ? "No snoozed mail" : "Nothing snoozed"}
+          body={snoozedEmptyBody()}
+          action={<GoToInbox />}
+        />
+      }
     />
   );
 }

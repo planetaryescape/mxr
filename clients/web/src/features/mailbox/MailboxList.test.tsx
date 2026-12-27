@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { MailboxList, type MailboxListProps } from "./MailboxList";
@@ -13,7 +13,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useSelection } from "@/state/selectionStore";
 
 // jsdom has no layout, so the real virtualizer renders nothing. Render every
-// item; scrolling isn't what these tests are about.
+// item, and only record where the list would scroll.
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: (options: { count: number; getItemKey: (index: number) => string | number }) => ({
     getVirtualItems: () =>
@@ -28,9 +28,11 @@ vi.mock("@tanstack/react-virtual", () => ({
     getTotalSize: () => options.count * 40,
     measure: () => undefined,
     measureElement: () => undefined,
-    scrollToIndex: () => undefined,
+    scrollToIndex: scrolled,
   }),
 }));
+
+const scrolled = vi.hoisted(() => vi.fn<(index: number) => void>());
 
 vi.mock("./BulkActionBar", () => ({ BulkActionBar: () => null }));
 
@@ -44,6 +46,7 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
 }));
 vi.mock("@/features/mail-actions/archiveRecovery", () => ({
   archiveMessagesRecoverably: api.archiveMessagesRecoverably,
+  retainedArchive: () => undefined,
 }));
 
 function row(n: number, overrides: Partial<MessageRowView> = {}): MessageRowView {
@@ -70,12 +73,8 @@ function row(n: number, overrides: Partial<MessageRowView> = {}): MessageRowView
 const rows = [row(1), row(2, { unread: true }), row(3), row(4, { unread: true })];
 const groups: MessageGroupView[] = [{ id: "today", label: "Today", rows }];
 
-type InboxProps = Omit<MailboxListProps, "scopeKey" | "empty" | "label" | "groups"> & {
-  groups: MessageGroupView[];
-};
-
-function Inbox(props: InboxProps) {
-  const projected = useProjectedGroups(props.groups, { kind: "inbox" });
+function Inbox(props: Omit<MailboxListProps, "scopeKey" | "empty" | "label">) {
+  const projected = useProjectedGroups([...props.groups], { kind: "inbox" });
   return (
     <MailboxList
       {...props}
@@ -91,13 +90,13 @@ let onOpenRow: ReturnType<typeof vi.fn<MailboxListProps["onOpenRow"]>>;
 let onCloseThread: ReturnType<typeof vi.fn<() => void>>;
 let uninstall: () => void;
 
-function renderList(props: Partial<InboxProps> = {}) {
+function renderList(props: Partial<MailboxListProps> = {}) {
   const view = render(
     <Inbox groups={groups} onOpenRow={onOpenRow} onCloseThread={onCloseThread} {...props} />,
   );
   return {
     ...view,
-    rerenderList: (next: Partial<InboxProps>) =>
+    rerenderList: (next: Partial<MailboxListProps>) =>
       view.rerender(
         <Inbox
           groups={groups}
@@ -205,6 +204,20 @@ describe("MailboxList keyboard", () => {
 });
 
 describe("MailboxList readOnly", () => {
+  test.each([
+    ["beside the email when that email is open", "thread-1", "inline"],
+    ["in its own window when no email is open", undefined, "overlay"],
+  ])("a reply opens %s", (_, activeThreadId, surface) => {
+    renderList({ activeThreadId });
+    act(() => useMailboxPane.setState({ activePane: "mailbox" }));
+    type({ key: "r" });
+    expect(useComposeUi.getState()).toMatchObject({
+      intent: { kind: "reply", messageId: "msg-1" },
+      surface,
+    });
+    act(() => useComposeUi.getState().closeCompose());
+  });
+
   test("navigates but ignores selection and mutation keys", () => {
     renderList({ readOnly: true });
 
@@ -265,6 +278,16 @@ describe("an open email that is not in the loaded list", () => {
     expect(cursor()).toBeNull();
     everyVerb();
     nothingHappened();
+  });
+
+  test("the list does not jump to it when a scroll loads its row", () => {
+    scrolled.mockClear();
+    const { rerenderList } = renderList({ activeThreadId: "thread-400" });
+    const longer = [{ id: "today", label: "Today", rows: [...rows, row(400)] }];
+    rerenderList({ groups: longer });
+    expect(scrolled).not.toHaveBeenCalled();
+    rerenderList({ groups: longer, activeThreadId: "thread-3" });
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(3, { align: "auto" });
   });
 
   test("no neighbour takes its place when its row leaves a reloaded list", () => {

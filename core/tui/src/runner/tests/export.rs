@@ -57,12 +57,12 @@ fn esc_at_each_step_writes_nothing_and_queues_nothing() {
     assert!(!app.modals.export.visible);
 
     export(&mut app);
-    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Esc);
     assert!(!app.modals.export.visible);
 
     export(&mut app);
-    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Char('s'));
     press(&mut app, KeyCode::Esc);
     assert!(!app.modals.export.visible);

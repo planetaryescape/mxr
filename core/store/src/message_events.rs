@@ -21,35 +21,43 @@ pub(crate) const EXTERNAL_FILING: &str = "e.event_type IN ('unlabeled', 'archive
         WHERE ml.message_id=e.message_id AND ml.label_id=l.id
     )";
 
-impl super::Store {
-    /// Append a state-transition event for a message. Callers must have
-    /// already detected a real transition; this method writes unconditionally.
-    pub async fn insert_message_event(&self, event: &MessageEvent) -> Result<(), sqlx::Error> {
-        let message_id = event.message_id.as_str();
-        let account_id = event.account_id.as_str();
-        let event_type = event.event_type.as_db_str();
-        let source = event.source.as_db_str();
-        let label_id = event.label_id.as_ref().map(|l| l.as_str().clone());
-        let occurred_at = event.occurred_at;
-        let metadata_json = event.metadata_json.as_deref();
-        sqlx::query!(
-            r#"
+pub(crate) async fn insert_message_event_on(
+    conn: &mut sqlx::SqliteConnection,
+    event: &MessageEvent,
+) -> Result<(), sqlx::Error> {
+    let message_id = event.message_id.as_str();
+    let account_id = event.account_id.as_str();
+    let event_type = event.event_type.as_db_str();
+    let source = event.source.as_db_str();
+    let label_id = event.label_id.as_ref().map(|l| l.as_str().clone());
+    let occurred_at = event.occurred_at;
+    let metadata_json = event.metadata_json.as_deref();
+    sqlx::query!(
+        r#"
             INSERT INTO message_events (
                 message_id, account_id, event_type, source,
                 label_id, occurred_at, metadata_json
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             "#,
-            message_id,
-            account_id,
-            event_type,
-            source,
-            label_id,
-            occurred_at,
-            metadata_json,
-        )
-        .execute(self.writer())
-        .await?;
-        Ok(())
+        message_id,
+        account_id,
+        event_type,
+        source,
+        label_id,
+        occurred_at,
+        metadata_json,
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+impl super::Store {
+    /// Append a state-transition event for a message. Callers must have
+    /// already detected a real transition; this method writes unconditionally.
+    pub async fn insert_message_event(&self, event: &MessageEvent) -> Result<(), sqlx::Error> {
+        let mut conn = self.writer().acquire().await?;
+        insert_message_event_on(&mut conn, event).await
     }
 
     /// List all events for a message, ordered by occurrence ascending.

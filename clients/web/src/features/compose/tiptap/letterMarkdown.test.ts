@@ -224,8 +224,8 @@ test("a list that starts at 0 keeps its numbers", () => {
   expect(reopened("0. zero\n1. one")).toBe("0. zero\n1. one");
 });
 
-test("a very long word is written at once", () => {
-  const words = `${"a".repeat(60_000)} <Name>`;
+test.each(["a", "<"])("a very long run of %s is written at once", (sign) => {
+  const words = `${sign.repeat(60_000)} <Name>`;
   const from = performance.now();
   letterSource({ type: "doc", content: [block("paragraph", text(words))] });
   expect(performance.now() - from).toBeLessThan(1500);

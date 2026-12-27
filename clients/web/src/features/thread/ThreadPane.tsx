@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 
 import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
 import { useThreadModes } from "@/features/modes/membership";
-import { fetchThread } from "@/features/mailbox/api";
+import { threadPageQuery } from "@/features/mailbox/api";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import { PageError } from "@/components/PageParts";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useOpenThread } from "@/state/openThreadStore";
 
 import { threadContextQuery, threadGistQuery } from "./context/api";
@@ -29,10 +30,7 @@ export function ThreadPane(props: ThreadPaneProps) {
 
 function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPaneProps) {
   const nav = useReaderNav();
-  const query = useQuery({
-    queryKey: ["thread", threadId, "page", focusMessageId ?? ""],
-    queryFn: () => fetchThread(threadId, focusMessageId ? { focus: focusMessageId } : {}),
-  });
+  const query = useQuery(threadPageQuery(threadId, focusMessageId));
   const context = useQuery(threadContextQuery(threadId));
   useThreadModes(threadId);
   const llm = useLlmStatus();
@@ -51,6 +49,7 @@ function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPa
     const timer = setTimeout(() => setGraceExpired(true), CONTEXT_GRACE_MS);
     return () => clearTimeout(timer);
   }, [waitingForContext]);
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
   const setOpenThread = useOpenThread((s) => s.setThreadId);
   useEffect(() => {
     setOpenThread(threadId);
@@ -62,6 +61,7 @@ function ThreadPaneContent({ threadId, focusMessageId, linkHighlight }: ThreadPa
       <div className="flex min-w-0 flex-1 flex-col">
         <PageError
           framed
+          as={singlePane ? "h1" : "h2"}
           title="Couldn't open this conversation"
           subject="this conversation"
           error={query.error}

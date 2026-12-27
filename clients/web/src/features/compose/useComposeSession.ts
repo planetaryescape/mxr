@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { mxr } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import {
   discardComposeSession,
+  isSendHeld,
   setComposeAudience,
   type ComposeFrontmatter,
   type ComposeSessionResponse,
@@ -16,6 +17,7 @@ import {
   forgetActiveDraft,
   loadInitialComposeSession,
   UnownedPrivateDraftError,
+  readActiveDraft,
   rememberActiveDraft,
 } from "./session/activeDrafts";
 import {
@@ -27,20 +29,34 @@ import {
   errorMessage,
   expandSnippet,
   localComposeIssues,
-  isMalformedAddressIssue,
+  unfinishedAddressIssues,
+  allRecipients,
+  isUntouchedReply,
+  OTHER_TEXT_SAVED,
   splitAddresses,
   type ComposeDraftState,
   type ComposeIntent,
 } from "./session/composeDraft";
 import { addToOwnText } from "./assist/textRegion";
+import { forgetNotSent } from "./session/notSent";
+import { forgetUnfinished, withUnfinished } from "./session/unfinishedRecipients";
 import type { ComposeController } from "./session/composeController";
 import { handleComposeShortcut } from "./session/composeShortcuts";
 import { useCollaboratorSuggestions } from "./session/useCollaboratorSuggestions";
 import { useComposeAttachments } from "./session/useComposeAttachments";
 import { useComposeAutofocus } from "./session/useComposeAutofocus";
+import {
+  discardDraftOrItsTrace,
+  replaceGoneDraft,
+  savedDraftIsGone,
+  SentElsewhereError,
+} from "./session/goneDraft";
 import { useComposeAutosave } from "./session/useComposeAutosave";
 import { useComposeSend, type ComposeSessionOptions } from "./session/useComposeSend";
 import { useDraftAssist } from "./session/useDraftAssist";
+import { useOpenElsewhere } from "./session/useOpenElsewhere";
+import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { leavingAs, notLeaving, type Leaving } from "@/state/waitingSendsStore";
 import { mapModelSpans, NO_SPANS } from "./assist/modelSpans";
 import { useDraftSaveActions } from "./session/useDraftSaveActions";
 import { useSenderAccounts } from "./session/useSenderAccounts";
@@ -77,8 +93,9 @@ export function useComposeSession(
   const canonicalReopenRef = useRef(false);
   const audienceOperationRef = useRef(0);
   const audienceOperationLockedRef = useRef(false);
+  const [opening] = useState(() => crypto.randomUUID());
   const sessionQuery = useQuery({
-    queryKey: ["compose-session", intent.key],
+    queryKey: ["compose-session", intent.key, opening],
     queryFn: () => loadInitialComposeSession(intent, canonicalReopenRef.current),
     retry: false,
     staleTime: Infinity,
@@ -86,6 +103,23 @@ export function useComposeSession(
     meta: { keepThroughGaps: true },
   });
 
+  const sayLeaving = useEffectEvent((draftId: string, how: Leaving) =>
+    options.onLeaving?.(draftId, how),
+  );
+  const [checks, setChecks] = useState(0);
+  const openUnlessHeld = useEffectEvent(
+    async (draftId: string, binding: WorkspaceBinding | undefined, isCurrent: () => boolean) => {
+      const held = await isSendHeld(draftId, binding).catch(() => true);
+      if (!isCurrent()) return;
+      if (held) {
+        sayLeaving(draftId, "handed");
+        return;
+      }
+      notLeaving(draftId);
+      const opened = await sessionQuery.refetch();
+      if (!opened.isError) setChecks((count) => count + 1);
+    },
+  );
   const [draft, setDraft] = useState<ComposeDraftState | null>(null);
   const draftRef = useRef<ComposeDraftState | null>(null);
   draftRef.current = draft;
@@ -112,19 +146,40 @@ export function useComposeSession(
   const ccInputRef = useRef<HTMLInputElement>(null);
   const bccInputRef = useRef<HTMLInputElement>(null);
 
+  const discardSession = useMutation({
+    mutationFn: async (opened: ComposeDraftState) => {
+      await requestCoordinator.settleCompose(
+        composeQueueKey(opened.draftPath, opened.recoverySourcePath),
+      );
+      await discardDraftOrItsTrace(draftRef.current ?? opened);
+    },
+  });
+
+  const uploadsRef = useRef<Promise<void> | null>(null);
+  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty, uploadsRef });
   const autosave = useComposeAutosave({
     intentKey: intent.key,
     queryClient,
     draft,
     draftRef,
     operationLockRef: audienceOperationLockedRef,
-    operationPaused: changingAudience,
+    operationPaused: changingAudience || discardSession.isPending || attachments.uploading > 0,
+    uploadsRef,
     setDraft,
     dirty,
     setDirty,
+    dropUntouched: () => {
+      const current = draftRef.current;
+      if (!current || !nothingToKeep()) return false;
+      dropUntouched(current);
+      return true;
+    },
+    replaceGone: (current, evenIfSent) => replaceGoneDraft(current, intent, evenIfSent),
   });
+  const openElsewhere = useOpenElsewhere(draft?.draftId);
   const {
     saveCurrentDraft,
+    carryOnIfGone,
     isCurrentDraftSaved,
     lastSavedFingerprintRef,
     lastSavedAt,
@@ -140,6 +195,7 @@ export function useComposeSession(
     draftRef,
     setDraft,
     saveCurrentDraft,
+    carryOnIfGone,
     isCurrentDraftSaved,
     markSessionFinished: autosave.markSessionFinished,
     markSendAttempted: () => setSendAttempted(true),
@@ -147,8 +203,8 @@ export function useComposeSession(
       const current = draftRef.current;
       if (current && !current.frontmatter.to.trim()) toInputRef.current?.focus();
     },
+    uploadsRef,
   });
-  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty });
   const assist = useDraftAssist({ intent, draftRef, setDraft, setDirty });
 
   const { handleSaveClick, handleServerSaveClick, handleRefreshClick, handleRecoveryClick } =
@@ -158,31 +214,35 @@ export function useComposeSession(
       setDraft,
       setDirty,
       saveCurrentDraft,
+      carryOnIfGone,
       isCurrentDraftSaved,
       lastSavedFingerprintRef,
       setSaveError,
       setLastSavedAt,
+      focusEditor: assist.focusEditor,
     });
-  const discardSession = useMutation({
-    mutationFn: ({ draftPath, revision }: { draftPath: string; revision?: number | null }) =>
-      discardComposeSession(draftPath, revision),
-  });
-
   useEffect(() => {
     const session = sessionQuery.data?.session;
     if (!session) return;
-    const baseDraft = draftFromSession(session);
+    const leaving = leavingAs(session.draftId);
+    if (session.draftId && leaving === "handed") {
+      let current = true;
+      void openUnlessHeld(session.draftId, session.binding, () => current);
+      return () => {
+        current = false;
+      };
+    }
+    if (session.draftId && leaving) {
+      sayLeaving(session.draftId, leaving);
+      return;
+    }
+    if (session.draftId) forgetNotSent(session.draftId);
+    const baseDraft = withUnfinished(draftFromSession(session));
     const { draft: loaded, changed } = applyPrefill(baseDraft, intent);
     const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };
     setDraft(next);
     setDirty(changed || Boolean(sessionQuery.data?.retainedSnapshot));
-    setSaveError(
-      next.recoverySourcePath
-        ? "These edits are preserved locally. Use Retry or Open saved draft to continue."
-        : next.preservedRecoveryPath
-          ? `Your rejected edits remain in ${next.preservedRecoveryPath}`
-          : null,
-    );
+    setSaveError(next.recoverySourcePath ? OTHER_TEXT_SAVED : null);
     setLastSavedAt(null);
     lastSavedFingerprintRef.current =
       sessionQuery.data?.retainedSnapshot || next.recoverySourcePath
@@ -195,6 +255,7 @@ export function useComposeSession(
     rememberActiveDraft(intent.key, next);
   }, [
     intent,
+    checks,
     sessionQuery.data?.session,
     sessionQuery.data?.retainedSnapshot,
     sessionQuery.data?.preservedRecoveryPath,
@@ -210,7 +271,8 @@ export function useComposeSession(
       );
   }, [draft, intent.key, setSaveError]);
 
-  const hasUnsavedWork = dirty || autosave.saving || send.pendingSends > 0;
+  const hasUnsavedWork =
+    dirty || autosave.saving || send.pendingSends > 0 || attachments.uploading > 0;
   useEffect(() => {
     if (!hasUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -222,7 +284,7 @@ export function useComposeSession(
 
   useComposeAutofocus(draft?.draftPath, draftRef, toInputRef);
 
-  const collaboratorSuggestions = useCollaboratorSuggestions(draft);
+  const collaboratorSuggestions = useCollaboratorSuggestions(draft, dirty || autosave.saving);
   const { runtimeAccounts, selectedAccount, accountAddresses } = useSenderAccounts(draft);
   const saveStatus = saveStatusLabel({
     saving: autosave.saving,
@@ -233,22 +295,18 @@ export function useComposeSession(
   const visibleIssues = !draft
     ? []
     : sendAttempted
-      ? dirty
+      ? dirty || unfinishedAddressIssues(draft).length > 0
         ? localComposeIssues(draft)
         : draft.issues
       : recipientsTouched
-        ? localComposeIssues(draft).filter(isMalformedAddressIssue)
+        ? unfinishedAddressIssues(draft)
         : [];
   const recipientCount = draft ? countRecipients(draft.frontmatter) : 0;
   const canServerSave =
     !draft?.recoverySourcePath && Boolean(selectedAccount?.capabilities?.supports_server_drafts);
-  const busy =
-    autosave.saving ||
-    changingAudience ||
-    send.sendLocked ||
-    send.sendPending ||
-    discardSession.isPending ||
-    attachments.uploading > 0;
+  const locked =
+    changingAudience || send.sendLocked || send.sendPending || discardSession.isPending;
+  const busy = locked || attachments.uploading > 0;
 
   useEffect(() => {
     audienceOperationRef.current += 1;
@@ -380,7 +438,11 @@ export function useComposeSession(
         latest.draftId !== saved.draftId
       )
         return;
-      const next = { ...draftFromSession(applied.session), modelSpans: latest.modelSpans };
+      const next = {
+        ...draftFromSession(applied.session),
+        bodyMarkdown: latest.bodyMarkdown,
+        modelSpans: latest.modelSpans,
+      };
       draftRef.current = next;
       setDraft(next);
       setDirty(false);
@@ -460,6 +522,7 @@ export function useComposeSession(
   function handleComposeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     handleComposeShortcut(event, {
       busy,
+      locked,
       canServerSave,
       revealCc,
       revealBcc,
@@ -481,9 +544,7 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    const everyone = splitAddresses(
-      `${current.frontmatter.to},${current.frontmatter.cc},${current.frontmatter.bcc}`,
-    );
+    const everyone = allRecipients(current.frontmatter);
     if (everyone.some((chip) => chip.toLowerCase().includes(email.toLowerCase()))) return;
     updateFrontmatter("cc", [...splitAddresses(current.frontmatter.cc), email].join(", "));
     setShowCc(true);
@@ -515,8 +576,36 @@ export function useComposeSession(
     window.setTimeout(() => bccInputRef.current?.focus(), 0);
   }
 
+  function nothingToKeep(): boolean {
+    const current = draftRef.current;
+    if (!current || dirty || lastSavedAt || current.recoverySourcePath || send.isSending())
+      return false;
+    return current.revision == null || isUntouchedReply(intent, current);
+  }
+
+  function dropUntouched(untouched: ComposeDraftState) {
+    if (openElsewhere()) return;
+    forgetActiveDraft(intent.key, untouched.binding);
+    void discardComposeSession(untouched.draftPath, untouched.revision)
+      .then(() => queryClient.invalidateQueries({ queryKey: ["drafts"] }))
+      .catch(() => undefined);
+  }
+
+  const dropOnLeave = useRef<() => void>(() => undefined);
+  dropOnLeave.current = () => {
+    const current = draftRef.current;
+    if (current && nothingToKeep()) dropUntouched(current);
+  };
+  useEffect(() => {
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) dropOnLeave.current();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, []);
+
   function requestDiscard() {
-    if (dirty || draftRef.current?.revision != null || draftRef.current?.recoverySourcePath) {
+    if (!nothingToKeep()) {
       setDiscardConfirmOpen(true);
       return;
     }
@@ -526,17 +615,18 @@ export function useComposeSession(
   async function discardDraft() {
     const current = draftRef.current;
     if (!current) return;
+    audienceOperationLockedRef.current = true;
+    send.takeNotSentAway();
     try {
-      await discardSession.mutateAsync({
-        draftPath: current.draftPath,
-        revision: current.revision,
-      });
+      await discardSession.mutateAsync(current);
     } catch (error) {
+      audienceOperationLockedRef.current = false;
       toast.error("Discard failed", { description: errorMessage(error) });
       return;
     }
     autosave.markSessionFinished();
     forgetActiveDraft(intent.key, current.binding);
+    forgetUnfinished(current.draftId);
     setDiscardConfirmOpen(false);
     toast.success("Draft discarded");
     if (options.onDiscarded) {
@@ -549,6 +639,7 @@ export function useComposeSession(
   async function closeDeletedDraft() {
     const current = draftRef.current;
     autosave.markSessionFinished();
+    send.takeNotSentAway();
     if (current) {
       forgetActiveDraft(intent.key, current.binding);
     }
@@ -562,20 +653,83 @@ export function useComposeSession(
     }
   }
 
+  function closeLetter() {
+    send.takeNotSentAway();
+    options.onClose?.();
+  }
+
   async function requestClose() {
-    try {
-      await saveCurrentDraft();
-    } catch (error) {
-      toast.error("Draft not saved, composer kept open", {
-        description: errorMessage(error),
-      });
+    const preparing = send.prepared();
+    if (preparing) {
+      await preparing;
       return;
     }
-    options.onClose?.();
+    const current = draftRef.current;
+    if (current && nothingToKeep()) {
+      autosave.markSessionFinished();
+      closeLetter();
+      dropUntouched(current);
+      return;
+    }
+    const alreadyApart = Boolean(current?.recoverySourcePath);
+    if (uploadsRef.current)
+      toast.info("This closes when your files are attached", { id: "closes-after-upload" });
+    try {
+      const saved = await saveCurrentDraft();
+      const latest = draftRef.current;
+      if (latest && !saved && !alreadyApart && !latest.recoverySourcePath) {
+        closeLetter();
+        await tellHowItWasLeft(latest);
+        return;
+      }
+      const gone = latest && alreadyApart && (await savedDraftIsGone(latest));
+      if (gone && latest.recoverySourcePath) await keepAndTell();
+      else if (latest?.recoverySourcePath) {
+        if (!alreadyApart) return;
+        toast.info("Your text is kept, but the saved draft has other text", {
+          description: "Open the draft to choose which one to keep.",
+        });
+      } else if (current) saySaved(current);
+    } catch (error) {
+      const kept =
+        error instanceof SentElsewhereError &&
+        (await keepAndTell().then(
+          () => true,
+          () => false,
+        ));
+      if (!kept) {
+        toast.error("Draft not saved, composer kept open", { description: errorMessage(error) });
+        return;
+      }
+    }
+    closeLetter();
+  }
+
+  async function tellHowItWasLeft(unchanged: ComposeDraftState) {
+    if (!(await savedDraftIsGone(unchanged))) saySaved(unchanged);
+    else if (readActiveDraft(intent.key)?.snapshot?.draftId === unchanged.draftId)
+      forgetActiveDraft(intent.key, unchanged.binding);
+  }
+
+  async function keepAndTell() {
+    await autosave.keepAsNewDraft();
+    toast.success("Your text is in a new draft", {
+      description: "The draft it came from is gone.",
+    });
+  }
+
+  function keepAsNewDraft() {
+    keepAndTell().catch((error: unknown) =>
+      toast.error("Save failed", { description: errorMessage(error) }),
+    );
   }
 
   function retrySave() {
     void handleSaveClick();
+  }
+
+  function keepThisText() {
+    void handleSaveClick(true);
   }
 
   function removeAttachment(path: string) {
@@ -616,6 +770,7 @@ export function useComposeSession(
     accountAddresses,
     canServerSave,
     busy,
+    sendLocked: send.sendLocked,
     uploading: attachments.uploading,
     sending: send.sendPending || autosave.saving,
     discarding: discardSession.isPending,
@@ -685,12 +840,24 @@ export function useComposeSession(
     closeDeletedDraft,
     requestClose,
     retrySave,
+    keepThisText,
+    sentElsewhere: autosave.sentElsewhere,
+    keepAsNewDraft,
     addFiles: attachments.addFiles,
     uploadProgress: attachments.uploadProgress,
     removeAttachment,
 
     ...assist,
   };
+}
+
+function saySaved(draft: ComposeDraftState) {
+  const [issue] = unfinishedAddressIssues(draft);
+  if (issue)
+    toast.success("Saved as draft", {
+      description: `${issue.message}. Only this computer keeps it with the draft.`,
+    });
+  else toast.success("Saved as draft");
 }
 
 export function saveStatusLabel({
@@ -704,9 +871,9 @@ export function saveStatusLabel({
   lastSavedAt: Date | null;
   recovery?: boolean;
 }): string {
-  if (saving) return recovery ? "Preserving…" : "Saving…";
+  if (saving) return recovery ? "Keeping your text…" : "Saving…";
   if (dirty) return "Unsaved changes";
-  if (recovery) return "Edits preserved locally";
+  if (recovery) return "Your text is kept";
   return lastSavedAt ? savedLabel(lastSavedAt) : "";
 }
 

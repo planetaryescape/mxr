@@ -91,7 +91,7 @@ pub(crate) fn line_row(
         UpdateSectionData::Changed => ("\u{25c6} ", Style::default().fg(theme.accent)),
         UpdateSectionData::Routine => ("  ", Style::default()),
     };
-    let count = if line.section == UpdateSectionData::Routine && line.count > 1 {
+    let count = if line.count > 1 {
         format!(" {}", line.count)
     } else {
         String::new()
@@ -177,7 +177,7 @@ fn body_for(
         "{} \u{b7} {} \u{b7} {} from {}",
         one_line(&digest.cut.title),
         digest.cut.label,
-        plural(digest.message_count, "update", "updates"),
+        plural(digest.message_count, "notice", "notices"),
         plural(digest.source_count, "source", "sources")
     );
     let let_go_hint = format!(
@@ -292,7 +292,7 @@ fn body_for(
                 let text = format!(
                     "> {} \u{b7} {}",
                     plural(*more as u32, "quieter source", "quieter sources"),
-                    plural(folded, "update", "updates")
+                    plural(folded, "notice", "notices")
                 );
                 body.select_styled(
                     Line::from(vec![
@@ -433,8 +433,8 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &UpdatesView<'_>, theme: &crate
     );
 
     if let Some(preview) = &view.page.let_go_preview {
-        let title = if view.page.let_go_source.is_some() {
-            " Let go of this source "
+        let title = if view.page.let_go_line.is_some() {
+            " Let go of this row "
         } else {
             " Let go of this digest "
         };
@@ -475,6 +475,12 @@ pub(crate) fn draw_let_go_preview(
         one_line(&preview.line),
         Style::default().fg(theme.text_primary),
     ))];
+    if let Some(detail) = &preview.detail {
+        lines.push(Line::from(Span::styled(
+            one_line(detail),
+            Style::default().fg(theme.text_secondary),
+        )));
+    }
     if archived > 0 {
         lines.push(Line::from(Span::styled(
             format!(
@@ -556,6 +562,7 @@ pub(crate) mod tests {
         count: u32,
     ) -> UpdateLineData {
         UpdateLineData {
+            clock_times: Vec::new(),
             id: format!("{source}|{fact}"),
             section,
             account_id: AccountId::new(),
@@ -591,7 +598,7 @@ pub(crate) mod tests {
             todo_suggestion: None,
             auto_todo: None,
             todo_title: format!("Check {source}: {fact}"),
-            why: "Here because: automated sender (rule). In the 08:00 digest.".into(),
+            why: "Here because: automated sender. In the 08:00 digest.".into(),
             setting: UpdateSourceSettingData::EveryDigest,
             suggestion: None,
             provenance: Vec::new(),
@@ -626,9 +633,8 @@ pub(crate) mod tests {
             "Payout of R 4,210.00 failed: bank declined",
             1,
         );
-        stripe.todo_suggestion = Some(
-            "Suggested to-do: failed payment from Stripe (stripe.com) (rule). t adds it.".into(),
-        );
+        stripe.todo_suggestion =
+            Some("Suggested to-do: failed payment from Stripe (stripe.com). t adds it.".into());
         let mut parcel = line(
             UpdateSectionData::Changed,
             "Bookshop",
@@ -684,6 +690,7 @@ pub(crate) mod tests {
         .map(|(source, fact, count)| line(UpdateSectionData::Routine, source, fact, count))
         .collect();
         UpdatesDigestData {
+            clock_times: Vec::new(),
             generated_at: Utc.with_ymd_and_hms(2026, 10, 7, 10, 0, 0).unwrap(),
             header: mxr_sdk::types::updates_copy::HEADER.into(),
             cut: cut(),
@@ -702,12 +709,14 @@ pub(crate) mod tests {
                     line(UpdateSectionData::Routine, "GitHub", "Run passed", 2),
                 ],
             },
-            hidden_line: Some("4 updates from muted sources not shown.".into()),
+            hidden_line: Some("4 more notices are hidden: from sources you muted.".into()),
             expired_line: Some("1 expired since you last looked.".into()),
             expired_count: 1,
             expired: Vec::new(),
-            let_go_line: Some(
-                "Let go of 30 updates from 12 sources; 1 also in Todos stays there.".into(),
+            let_go_line: Some("Let go of 26 notices from 10 sources.".into()),
+            let_go_detail: Some(
+                "It also clears 4 that this page does not show. 1 is in Todos too and stays there."
+                    .into(),
             ),
             selection_token: "token".into(),
             empty_state: None,

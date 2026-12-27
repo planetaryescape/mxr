@@ -52,13 +52,12 @@ export function useSplitPane(id: string, size: SidePaneSize, { active }: { activ
     }
   }, [active, panelRef, size.defaultSize, size.maxSize, size.minSize]);
 
-  const mounted = useRef(false);
+  const fitted = useRef(false);
   useLayoutEffect(() => {
-    const firstRun = !mounted.current;
-    mounted.current = true;
     const group = groupRef.current;
     if (!group || !active) return;
-    if (firstRun) fit();
+    if (!fitted.current) fit();
+    fitted.current = true;
     const idle = whenIdle(fit);
     let frame = 0;
     let initial = true;

@@ -354,6 +354,7 @@ async fn portable_upload_sends_bounded_bytes_and_preserves_selected_send_identit
                 draft: saved,
                 send_identity: Some(identity),
                 override_safety_token: None,
+                only_if_held: false,
             },
             &workspace(),
         )

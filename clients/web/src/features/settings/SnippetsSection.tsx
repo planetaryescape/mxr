@@ -1,11 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { ConfirmDelete, Field } from "./settingsParts";
+import {
+  ConfirmDelete,
+  Field,
+  SettingGroup,
+  SettingItem,
+  SettingItems,
+  SettingNote,
+} from "./settingsParts";
 import { mxr } from "@/api/client";
-import { PageError, PageSkeleton, RuledList } from "@/components/PageParts";
+import { PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,68 +57,77 @@ export function SnippetsSection() {
   const rows = snippets.data?.snippets ?? [];
 
   return (
-    <div className="space-y-8">
-      <form onSubmit={submit} className="grid max-w-xl gap-3">
-        <Field label="Name" htmlFor="snippet-name">
-          <Input
-            id="snippet-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="thanks"
-            className="h-8 font-mono text-xs"
-          />
-        </Field>
-        <Field label="Text" htmlFor="snippet-body">
-          <Textarea
-            id="snippet-body"
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            className="min-h-24 text-sm"
-            placeholder="Thanks for the quick reply."
-          />
-        </Field>
-        <div>
-          <Button type="submit" size="sm" disabled={!name.trim() || !body.trim() || save.isPending}>
-            <Plus className="size-3" />
-            Save snippet
-          </Button>
-        </div>
-      </form>
-      {snippets.isPending || snippetsHeld ? (
-        <PageSkeleton rows={3} label="Loading snippets" />
-      ) : snippets.isError ? (
-        <PageError
-          title="Snippets unavailable"
-          error={snippets.error}
-          onRetry={() => void snippets.refetch()}
-        />
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No snippets yet. Type ;name in compose to expand one.
-        </p>
-      ) : (
-        <RuledList label="Snippets" className="border-t border-border/60">
-          {rows.map((snippet) => (
-            <li
-              key={snippet.name}
-              className="flex items-start justify-between gap-3 border-b border-border/60 py-3"
-            >
-              <div className="min-w-0">
-                <div className="font-mono text-xs text-primary">;{snippet.name}</div>
-                <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">
-                  {snippet.body}
-                </p>
-              </div>
-              <ConfirmDelete
-                what={`;${snippet.name}`}
-                description="The snippet is removed for the web, CLI and TUI."
-                disabled={remove.isPending}
-                onConfirm={() => remove.mutate(snippet.name)}
+    <>
+      <SettingGroup label="Your snippets">
+        {snippets.isPending || snippetsHeld ? (
+          <PageSkeleton rows={3} label="Loading snippets" />
+        ) : snippets.isError ? (
+          <div className="py-3">
+            <PageError
+              title="Couldn't load your snippets"
+              error={snippets.error}
+              onRetry={() => void snippets.refetch()}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <SettingNote className="py-3">
+            Text you save below appears here, with the name you type to insert it.
+          </SettingNote>
+        ) : (
+          <SettingItems label="Snippets">
+            {rows.map((snippet) => (
+              <SettingItem
+                key={snippet.name}
+                title={`;${snippet.name}`}
+                meta={<span className="whitespace-pre-wrap">{snippet.body}</span>}
+                actions={
+                  <ConfirmDelete
+                    what={`;${snippet.name}`}
+                    description="It goes away everywhere you use mxr."
+                    disabled={remove.isPending}
+                    onConfirm={() => remove.mutate(snippet.name)}
+                  />
+                }
               />
-            </li>
-          ))}
-        </RuledList>
-      )}
-    </div>
+            ))}
+          </SettingItems>
+        )}
+      </SettingGroup>
+      <SettingGroup label="Add a snippet">
+        <form onSubmit={submit} className="grid gap-4 py-3">
+          <Field label="Name" htmlFor="snippet-name" hint="Type ;thanks in a message to insert it.">
+            <Input
+              id="snippet-name"
+              name="snippet-name"
+              autoComplete="off"
+              autoCapitalize="none"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="thanks"
+              className="h-8 max-w-60 text-sm"
+            />
+          </Field>
+          <Field label="Text" htmlFor="snippet-body">
+            <Textarea
+              id="snippet-body"
+              name="snippet-body"
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              className="min-h-24 text-sm"
+              placeholder="Thanks for the quick reply."
+            />
+          </Field>
+          <div>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!name.trim() || !body.trim() || save.isPending}
+            >
+              Save snippet
+            </Button>
+          </div>
+        </form>
+      </SettingGroup>
+    </>
   );
 }

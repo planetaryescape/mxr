@@ -671,10 +671,7 @@ pub(crate) async fn load_mailbox_selection(
                 account_id,
                 limit,
                 offset,
-                account_id
-                    .is_none()
-                    .then(|| Role::AllMail.system_mailbox_wire_name().map(str::to_string))
-                    .flatten(),
+                Role::AllMail.system_mailbox_wire_name().map(str::to_string),
             )
             .await?;
             let counts = all_mail_counts(chrome);

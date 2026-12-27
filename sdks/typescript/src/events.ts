@@ -32,6 +32,7 @@ const KNOWN_DAEMON_EVENT_TYPES = new Set<string>([
   "SyncCompleted",
   "SyncError",
   "NewMessages",
+  "PeopleAndTodosArrived",
   "MessageUnsnoozed",
   "ReminderTriggered",
   "LabelCountsUpdated",

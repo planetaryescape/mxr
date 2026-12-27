@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState, type ReactElement } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { MailboxList, SELECT_ALL_LIMIT, type LoadedPage } from "./MailboxList";
+import { MailboxList, SELECT_ALL_LIMIT } from "./MailboxList";
 import { rowKey } from "./rowKey";
+import type { LoadedPage } from "./useMailboxQuery";
 import type { MessageRowView } from "./types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/features/mail-actions/dialogs/ConfirmDialog";
@@ -12,15 +13,30 @@ import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { useSelection } from "@/state/selectionStore";
 import { useUndo } from "@/state/undoStore";
 
-vi.mock("@tanstack/react-virtual", () => ({
-  useVirtualizer: () => ({
-    getVirtualItems: () => [],
-    getTotalSize: () => 0,
-    measure: () => undefined,
-    measureElement: () => undefined,
-    scrollToIndex: () => undefined,
-  }),
-}));
+vi.mock("@tanstack/react-virtual", async () => {
+  const react = await import("react");
+  return {
+    useVirtualizer: ({ count }: { count: number }) => {
+      const [top, setTop] = react.useState(0);
+      const drawn = Math.max(0, Math.min(20, count - top));
+      return {
+        getVirtualItems: () =>
+          Array.from({ length: drawn }, (_, at) => ({
+            index: top + at,
+            key: top + at,
+            start: (top + at) * 44,
+            end: (top + at + 1) * 44,
+            size: 44,
+            lane: 0,
+          })),
+        getTotalSize: () => count * 44,
+        measure: () => undefined,
+        measureElement: () => undefined,
+        scrollToIndex: (index: number) => setTop(index),
+      };
+    },
+  };
+});
 
 const mutations = vi.hoisted(() => ({
   performMailAction: vi.fn<(action: string, ids: string[]) => Promise<{ ok: boolean }>>(),
@@ -258,7 +274,11 @@ test("Archive takes exactly the mail it named, whatever arrives or leaves in bet
   const dialog = useMailDialogs.getState().dialog;
   if (dialog) throw new Error("three conversations need no question");
   const named = ["msg-1", "reply-1", "msg-2", "reply-2", "msg-3", "reply-3"];
-  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith("archive", named);
+  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith(
+    "archive",
+    named,
+    expect.anything(),
+  );
 });
 
 test("what the question names is what changes, even if the list moves while it is open", () => {
@@ -273,7 +293,11 @@ test("what the question names is what changes, even if the list moves while it i
 
   view.rerender(<List rows={[row(99), { ...row(0), message_ids: ["msg-0", "late"] }]} />);
   act(() => dialog.onConfirm());
-  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith("archive", named);
+  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith(
+    "archive",
+    named,
+    expect.anything(),
+  );
 });
 
 test("one search result with several messages changes all of them, and the question counts them", () => {
@@ -295,5 +319,9 @@ test("one search result with several messages changes all of them, and the quest
   expect(screen.getByRole("alertdialog").textContent).toContain("Archive 1 conversation?");
   expect(screen.getByRole("alertdialog").textContent).toContain("It has 21 messages");
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith("archive", messages);
+  expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith(
+    "archive",
+    messages,
+    expect.anything(),
+  );
 });

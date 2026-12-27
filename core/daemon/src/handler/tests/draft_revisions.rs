@@ -474,7 +474,8 @@ async fn legacy_sent_without_receipt_is_owned_unknown_and_cannot_resend() {
             Request::SendDraft {
                 draft: stored.clone(),
                 send_identity: Some(mxr_core::SendIdentity::for_draft(&stored)),
-                override_safety_token: None
+                override_safety_token: None,
+                only_if_held: false,
             }
         )
         .await,

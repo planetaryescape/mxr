@@ -1,5 +1,5 @@
 use crate::action::{Action, PatternKind};
-use crate::app::AnalyticsView;
+use crate::app::{AnalyticsView, SnoozePreset};
 use mxr_core::types::SemanticProfile;
 use mxr_sdk::types::CalendarInviteActionData as Invite;
 use mxr_sdk::types::{ModeKindData as Mode, SenderKindData as Kind};
@@ -180,6 +180,10 @@ pub(crate) fn action_named(name: &str) -> Option<Action> {
         "TodoRestore" => Action::TodoRestore,
         "TodoReviewResolution" => Action::TodoReviewResolution,
         "TodoSchedule" => Action::TodoSchedule,
+        "TodoLater(Tonight)" => Action::TodoLater(SnoozePreset::Tonight),
+        "TodoLater(TomorrowMorning)" => Action::TodoLater(SnoozePreset::TomorrowMorning),
+        "TodoLater(InThreeDays)" => Action::TodoLater(SnoozePreset::InThreeDays),
+        "TodoLater(NextMonday)" => Action::TodoLater(SnoozePreset::NextMonday),
         "TodoShowRunway" => Action::TodoShowRunway,
         "ToggleAssistant" => Action::ToggleAssistant,
         "ToggleFullscreen" => Action::ToggleFullscreen,

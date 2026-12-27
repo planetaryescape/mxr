@@ -88,6 +88,7 @@ function setup(unsaved = false) {
         draftRef,
         setDraft,
         setDirty,
+        focusEditor: () => {},
         ...autosave,
       });
       return { ...autosave, ...saves, draft, dirty, setDraft };

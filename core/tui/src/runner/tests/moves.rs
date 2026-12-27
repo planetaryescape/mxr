@@ -65,6 +65,7 @@ fn question(subject: &str) -> NotSureData {
 pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
     let now = Utc::now();
     ArrivalsData {
+        clock_times: Vec::new(),
         classification_report: None,
         generated_at: now,
         since: now - chrono::Duration::hours(3),
@@ -100,7 +101,7 @@ pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
         }],
         line: "Since 08:12: 50 arrived. 8 Messages · 10 Notices · 31 Newsletters · 1 spam. Also 2 in Todos."
             .into(),
-        clear_line: Some("Clear. All 50 emails since 08:12 are accounted for.".into()),
+        clear_line: Some("All 50 emails since 08:12 are accounted for.".into()),
         latest_at: Some(now),
         not_sure_line: (!not_sure.is_empty())
             .then(|| format!("{} emails I wasn't sure about. Where should these go?", not_sure.len())),

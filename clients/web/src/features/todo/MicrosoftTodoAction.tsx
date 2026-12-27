@@ -48,7 +48,9 @@ export function MicrosoftTodoAction({ todo }: { todo: Todo }) {
         if (!previewSync)
           await Promise.all([
             client.invalidateQueries({ queryKey: TODO_KEY }),
-            client.invalidateQueries({ queryKey: ["microsoft-todo", "link", todo.id] }),
+            client.invalidateQueries({
+              queryKey: ["microsoft-todo", "link", todo.id],
+            }),
           ]);
       }
     } catch (cause) {
@@ -57,7 +59,9 @@ export function MicrosoftTodoAction({ todo }: { todo: Todo }) {
           ? cause.message
           : "Could not reach Microsoft To Do. Refresh the link status before trying again.",
       );
-      await client.invalidateQueries({ queryKey: ["microsoft-todo", "link", todo.id] });
+      await client.invalidateQueries({
+        queryKey: ["microsoft-todo", "link", todo.id],
+      });
     } finally {
       inFlight.current = false;
       setBusy(false);

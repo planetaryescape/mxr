@@ -6,7 +6,7 @@ use super::mode_rules::{
 };
 use super::modes::{inbox_modes, place_threads, InboxModes};
 use super::places::Placed;
-use super::todo_view::{bands, day_label, start_of_week};
+use super::todo_view::{bands, day_label, start_of_week, Waiting};
 use super::turn_units::TurnUnits;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
@@ -14,8 +14,8 @@ use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
 use mxr_core::id::{AccountId, ThreadId};
 use mxr_core::MessageFlags;
 use mxr_protocol::{
-    now_copy, DeskLaneKind, DeskRowData, ModeKindData, NowBreakthroughData, NowData, NowDueData,
-    NowPeopleData, NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData,
+    now_copy, ClockTimeData, DeskLaneKind, DeskRowData, ModeKindData, NowBreakthroughData, NowData,
+    NowDueData, NowPeopleData, NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData,
     NowUpdatesCardData, ResponseData, ScreenerQuestionData, TodoData, TodoNextData,
     UnaccountedInboxData, UpdatesDigestData, NOW_SECTION_CAP,
 };
@@ -26,8 +26,13 @@ pub(super) struct NowSnapshot {
     pub turn: TurnUnits,
     pub due_now: Vec<TodoData>,
     pub next_surface: Option<TodoNextData>,
+    pub undated: usize,
     pub inbox: InboxModes,
     pub digest: UpdatesDigestData,
+    pub screener: u32,
+    pub screener_account: Option<AccountId>,
+    pub waiting_threads: Vec<ThreadId>,
+    pub quiet: u32,
 }
 
 impl NowSnapshot {
@@ -41,35 +46,6 @@ impl NowSnapshot {
 }
 
 pub(super) async fn snapshot<Tz: TimeZone>(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    accounts: &[AccountId],
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Result<Arc<NowSnapshot>, HandlerError>
-where
-    Tz::Offset: std::fmt::Display,
-{
-    snapshot_inner(state, account_id, accounts, now, tz).await
-}
-
-pub(super) async fn rail_snapshot<Tz: TimeZone>(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    accounts: &[AccountId],
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Result<(Arc<NowSnapshot>, u32), HandlerError>
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let snapshot = snapshot_inner(state, account_id, accounts, now, tz).await?;
-    let quiet =
-        super::modes::quiet_count(state, snapshot.inbox.people_threads.clone(), now).await?;
-    Ok((snapshot, quiet))
-}
-
-async fn snapshot_inner<Tz: TimeZone>(
     state: &AppState,
     account_id: Option<&AccountId>,
     accounts: &[AccountId],
@@ -125,6 +101,7 @@ where
         todo_records,
         inbox_and_digest,
     )?;
+    let quiet = super::modes::quiet_count(state, &inbox, &desk.lane_threads, now).await?;
     let records = records
         .into_iter()
         .filter(|record| record.relevant_until.is_none_or(|until| until >= now))
@@ -135,12 +112,23 @@ where
         let deadline = todo.act_by_at.or(todo.due_at);
         (!todo.overdue, deadline.is_none(), deadline)
     });
+    let waiting_threads = desk
+        .rows
+        .iter()
+        .filter(|row| row.lane == DeskLaneKind::Waiting)
+        .map(|row| row.thread_id.clone())
+        .collect();
     let snapshot = Arc::new(NowSnapshot {
         turn: desk.turn_units(),
         due_now,
         next_surface: bands.next_surface,
+        undated: bands.whenever.len(),
         inbox,
         digest,
+        screener: desk.elsewhere.screener,
+        screener_account: desk.elsewhere.screener_account,
+        waiting_threads,
+        quiet,
     });
     state.mode_cache.remember_snapshot(
         account_id,
@@ -286,21 +274,25 @@ where
             + usize::from(reading.is_some()),
     );
     let next_at = snapshot.next_surface.as_ref().map(|next| next.at);
-    let empty_state = (item_count == 0).then(|| {
-        if !first_run.complete {
-            now_copy::NEVER_HAD_ANY.to_string()
-        } else {
-            match &snapshot.next_surface {
-                Some(next) => format!(
-                    "{} The next to-do surfaces {} {}.",
-                    now_copy::CLEAR,
-                    day_label(next.at, tz),
-                    next.at.with_timezone(tz).format("%H:%M")
-                ),
-                None => now_copy::CLEAR.to_string(),
-            }
-        }
-    });
+    let empty_state = if item_count > 0 {
+        None
+    } else if !first_run.complete {
+        Some(now_copy::NEVER_HAD_ANY.to_string())
+    } else {
+        let lead = Waiting::load(state, account_id, snapshot.undated)
+            .await?
+            .line()
+            .unwrap_or_else(|| now_copy::CLEAR.to_string());
+        Some(match &snapshot.next_surface {
+            Some(next) => format!(
+                "{lead} The next to-do shows up {} {}.",
+                day_label(next.at, tz),
+                next.at.with_timezone(tz).format("%H:%M")
+            ),
+            None => lead,
+        })
+    };
+    let clock_times = ClockTimeData::list(next_at.filter(|_| empty_state.is_some()), tz);
     let headline = now_headline(
         &day_part(now, tz),
         snapshot.your_turn_total(),
@@ -330,6 +322,7 @@ where
         breakthroughs,
         breakthrough_total,
         unaccounted,
+        clock_times,
     })
 }
 
@@ -522,6 +515,7 @@ fn updates_card(digest: &UpdatesDigestData) -> Option<NowUpdatesCardData> {
         more_line,
         selection_token: digest.selection_token.clone(),
         let_go_line: digest.let_go_line.clone(),
+        let_go_detail: digest.let_go_detail.clone(),
     })
 }
 

@@ -4,7 +4,7 @@ import type { MutationResponse } from "@/features/mailbox/types";
 import type { ReportProgress } from "./bulkProgress";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
-export const JOB_THRESHOLD = 200;
+export const JOB_THRESHOLD = 50;
 
 type JobMutationCommand = components["schemas"]["MutationCommand"];
 type Job = components["schemas"]["JobData"];
@@ -55,10 +55,12 @@ export function jobCommand(
 export async function runAsJob(
   command: JobMutationCommand,
   report?: ReportProgress,
+  onStarted?: (jobId: string) => void,
 ): Promise<MutationResponse> {
   const started = await mxr().post("/api/v1/mail/mutation-jobs", {
     body: command,
   });
+  onStarted?.(started.job_id);
   return awaitJob(started.job_id, report);
 }
 
@@ -86,7 +88,7 @@ export async function awaitJob(jobId: string, report?: ReportProgress): Promise<
     const job = await fetchJob(jobId);
     const { completed, total } = job.progress;
     if (job.status === "queued" || job.status === "running") {
-      report?.(completed, total);
+      if (job.status === "running") report?.(completed, total);
       continue;
     }
     const result = {

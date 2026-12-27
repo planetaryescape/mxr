@@ -8,12 +8,13 @@
 
 use axum::{
     extract::Request,
-    http::{header, HeaderValue, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::get,
     Router,
 };
 use include_dir::{include_dir, Dir};
+use std::path::Path;
 
 #[cfg(has_spa_dist)]
 static SPA_DIST: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../clients/web/dist");
@@ -40,7 +41,7 @@ pub fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
 }
 
 async fn index_handler() -> Response {
-    serve_path("index.html").unwrap_or_else(missing_dist_response)
+    serve_path("index.html", false).unwrap_or_else(missing_dist_response)
 }
 
 async fn fallback_handler(req: Request) -> Response {
@@ -48,13 +49,13 @@ async fn fallback_handler(req: Request) -> Response {
     if path.is_empty() {
         return index_handler().await;
     }
-    if let Some(resp) = serve_path(path) {
+    if let Some(resp) = serve_path(path, accepts_brotli(req.headers())) {
         return resp;
     }
     if !is_app_route(path) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    serve_path("index.html").unwrap_or_else(missing_dist_response)
+    serve_path("index.html", false).unwrap_or_else(missing_dist_response)
 }
 
 /// Client-side routes get the app shell. An unknown API path or a missing
@@ -64,12 +65,40 @@ fn is_app_route(path: &str) -> bool {
     !(path == "api" || path == "assets" || path.starts_with("api/") || path.starts_with("assets/"))
 }
 
-fn serve_path(path: &str) -> Option<Response> {
-    if path.ends_with(".map") {
+fn accepts_brotli(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|coding| {
+            let mut parts = coding.split(';').map(str::trim);
+            let is_brotli = parts
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("br"));
+            let refused = parts
+                .filter_map(|part| part.strip_prefix("q="))
+                .any(|weight| weight.parse::<f32>().is_ok_and(|weight| weight <= 0.0));
+            is_brotli && !refused
+        })
+}
+
+/// The web build writes a `.br` file beside each script and stylesheet, made
+/// at the highest quality. That is too slow to do for each request, and it is
+/// about a fifth smaller than what the compression layer makes.
+fn serve_path(path: &str, brotli: bool) -> Option<Response> {
+    if Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "map" || extension == "br")
+    {
         return None;
     }
     let entry = SPA_DIST.get_file(path)?;
-    let content = entry.contents();
+    let compressed = SPA_DIST.get_file(format!("{path}.br"));
+    let content = match compressed {
+        Some(file) if brotli => file.contents(),
+        _ => entry.contents(),
+    };
     let mime = mime_guess::from_path(path)
         .first_or_octet_stream()
         .to_string();
@@ -78,6 +107,11 @@ fn serve_path(path: &str) -> Option<Response> {
         .header(header::CONTENT_TYPE, mime.clone());
     if is_html(path, &mime) {
         response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
+    }
+    if compressed.is_some() && brotli {
+        response = response
+            .header(header::CONTENT_ENCODING, "br")
+            .header(header::VARY, "accept-encoding");
     }
     if let Some(cache) = cache_control(path, &mime) {
         response = response.header(header::CACHE_CONTROL, cache);
@@ -153,6 +187,39 @@ mod tests {
     }
 
     #[test]
+    fn brotli_is_sent_only_to_clients_that_take_it() {
+        let accepts = |value: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static(value));
+            accepts_brotli(&headers)
+        };
+        assert!(accepts("gzip, deflate, br, zstd"));
+        assert!(accepts("br;q=0.5"));
+        assert!(!accepts("gzip, br;q=0"));
+        assert!(!accepts("gzip"));
+        assert!(!accepts_brotli(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn a_compressed_asset_names_its_encoding() {
+        let Some(assets) = SPA_DIST.get_dir("assets") else {
+            return;
+        };
+        for file in assets.files() {
+            let Some(path) = file.path().to_str() else {
+                continue;
+            };
+            if SPA_DIST.get_file(format!("{path}.br")).is_none() {
+                continue;
+            }
+            let small = serve_path(path, true).unwrap();
+            assert_eq!(small.headers()[header::CONTENT_ENCODING], "br", "{path}");
+            let plain = serve_path(path, false).unwrap();
+            assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+        }
+    }
+
+    #[test]
     fn hashed_assets_are_immutable_and_html_is_revalidated() {
         assert_eq!(
             cache_control("assets/index-CR_4FzMq.js", "text/javascript"),
@@ -164,7 +231,8 @@ mod tests {
 
     #[test]
     fn source_maps_are_never_served_and_csp_allows_https_images_only_without_wildcard_ws() {
-        assert!(serve_path("assets/index.js.map").is_none());
+        assert!(serve_path("assets/index.js.map", false).is_none());
+        assert!(serve_path("assets/index.js.br", true).is_none());
         assert!(CSP.contains("img-src 'self' data: blob: https:;"));
         assert!(!CSP.contains("wss:;"));
         assert!(!CSP.contains("ws:;"));

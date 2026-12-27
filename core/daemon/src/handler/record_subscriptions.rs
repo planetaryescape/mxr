@@ -415,14 +415,19 @@ fn signal_data(found: &[Subscription], today: NaiveDate) -> Vec<RecordSubscripti
         .collect()
 }
 
+pub(super) struct SignalMoments {
+    pub coming_up: Vec<RecordMomentData>,
+    pub recent: Vec<RecordMomentData>,
+}
+
 pub(super) async fn signal_moments(
     state: &AppState,
     accounts: &[AccountId],
     now: DateTime<Utc>,
-) -> Result<Vec<RecordMomentData>, HandlerError> {
+) -> Result<SignalMoments, HandlerError> {
     let loaded = load(state, accounts, now).await?;
     let today = subscriptions::local_day(now, &Local);
-    Ok(signal_data(&loaded.detection.subscriptions, today)
+    let (coming_up, recent) = signal_data(&loaded.detection.subscriptions, today)
         .into_iter()
         .map(|signal| RecordMomentData {
             kind: signal.kind,
@@ -431,5 +436,6 @@ pub(super) async fn signal_moments(
             at: signal.at,
             label: signal.label,
         })
-        .collect())
+        .partition(|moment| moment.at.date_naive() >= today);
+    Ok(SignalMoments { coming_up, recent })
 }

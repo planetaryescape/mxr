@@ -4,7 +4,9 @@ use crate::handler::updates::{self, LetGo};
 use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{MessageId, ThreadId};
 use mxr_core::types::{Envelope, MessageDirection};
-use mxr_protocol::{UpdateSectionData, UpdatesDigestData, UpdatesLetGoData};
+use mxr_protocol::{
+    UpdateSectionData, UpdateSourceSettingData, UpdatesDigestData, UpdatesLetGoData,
+};
 use mxr_updates::Cuts;
 
 fn utc() -> chrono::Local {
@@ -73,6 +75,7 @@ async fn let_go(
             account_id: None,
             cut: None,
             source_key: None,
+            line_id: None,
             selection_token: token,
             dry_run,
         },
@@ -167,7 +170,137 @@ async fn the_cut_splits_the_digest_from_since_and_sources_fold_by_signal() {
     assert_eq!(digest.since.message_count, 1);
     assert!(digest.since.lines[0].message_ids.contains(&after.id));
     assert!(digest.since.label.starts_with("arriving for "));
+    let total = format!(
+        "{} notices from {} sources in all.",
+        digest.message_count, digest.source_count
+    );
     assert!(digest.headline.contains("changed"), "{}", digest.headline);
+    assert!(digest.headline.ends_with(&total), "{}", digest.headline);
+    let cut_time = mxr_protocol::ClockTimeData {
+        text: digest.cut.label.clone(),
+        at: cut,
+    };
+    assert!(digest.clock_times.contains(&cut_time));
+    assert!(vercel.why.contains(&cut_time.text), "{}", vercel.why);
+    assert!(vercel.clock_times.contains(&cut_time));
+}
+
+#[tokio::test]
+async fn the_page_and_its_let_go_preview_give_one_count_and_explain_what_is_hidden() {
+    let fx = Fixture::new().await;
+    let (cut, now) = clock();
+    for (from, subject, hours) in [
+        ("notifications@vercel.com", "Deployment succeeded", 1),
+        ("notifications@vercel.com", "Deployment succeeded", 2),
+        (
+            "no-reply@strava.com",
+            "Your week in running: 21.3 km over 3 runs",
+            3,
+        ),
+        ("notifications@github.com", "Run succeeded: CI", 4),
+    ] {
+        update(
+            &fx,
+            &ThreadId::new(),
+            from,
+            subject,
+            cut - Duration::hours(hours),
+        )
+        .await;
+    }
+    let before = digest(&fx, now).await;
+    assert_eq!((before.message_count, before.source_count), (4, 3));
+    assert!(before.hidden_line.is_none());
+
+    request(
+        &fx,
+        Request::SetUpdateSource {
+            account_id: None,
+            source: "strava.com".into(),
+            setting: UpdateSourceSettingData::Muted,
+            dry_run: false,
+        },
+    )
+    .await;
+    let page = digest(&fx, now).await;
+    let preview = let_go(&fx, now, None, true).await.unwrap();
+    assert_eq!((page.message_count, page.source_count), (3, 2));
+    assert_eq!(
+        (
+            preview.message_count,
+            preview.source_count,
+            preview.hidden_count
+        ),
+        (4, 2, 1)
+    );
+    assert_eq!(preview.message_ids.len(), 4);
+    assert_eq!(preview.line, "Let go of 3 notices from 2 sources.");
+    assert_eq!(page.let_go_line.as_deref(), Some(preview.line.as_str()));
+    assert_eq!(
+        preview.detail.as_deref(),
+        Some("It also clears 1 that this page does not show.")
+    );
+    assert_eq!(page.let_go_detail, preview.detail);
+    assert_eq!(
+        page.hidden_line.as_deref(),
+        Some("1 more notice is hidden: from sources you muted. Letting go of the digest clears it too.")
+    );
+}
+
+#[tokio::test]
+async fn letting_go_of_a_line_leaves_the_other_lines_of_its_source() {
+    let fx = Fixture::new().await;
+    let (cut, now) = clock();
+    let failed = "[acme/api] Run failed: CI - main (9f8e7d6)";
+    let mention = "[acme/api] You were mentioned in #412";
+    for (subject, hours) in [(failed, 1), (failed, 2), (mention, 3)] {
+        update(
+            &fx,
+            &ThreadId::new(),
+            "notifications@github.com",
+            subject,
+            cut - Duration::hours(hours),
+        )
+        .await;
+    }
+    let before = digest(&fx, now).await;
+    let lines = all_lines(&before);
+    let [chosen, other] = lines.as_slice() else {
+        panic!("one source on two lines: {lines:?}");
+    };
+    assert_eq!(chosen.source_key, other.source_key);
+    let of_line = |token: Option<String>| {
+        let fx = &fx;
+        async move {
+            let request = LetGo {
+                account_id: Some(&chosen.account_id),
+                cut: Some(before.cut.at),
+                source_key: Some(&chosen.source_key),
+                line_id: Some(&chosen.id),
+                selection_token: token.as_deref(),
+                dry_run: token.is_none(),
+            };
+            updates::let_go_at(&fx.state, &request, now, &utc())
+                .await
+                .unwrap()
+        }
+    };
+
+    let preview = of_line(None).await;
+    let sorted = |ids: &[MessageId]| {
+        let mut ids: Vec<String> = ids.iter().map(MessageId::as_str).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(sorted(&preview.message_ids), sorted(&chosen.message_ids));
+    of_line(Some(preview.selection_token)).await;
+
+    let after = digest(&fx, now).await;
+    let left: Vec<&str> = all_lines(&after)
+        .iter()
+        .map(|line| line.id.as_str())
+        .collect();
+    assert_eq!(left, [other.id.as_str()]);
 }
 
 #[tokio::test]
@@ -207,13 +340,8 @@ async fn let_go_acts_on_exactly_the_previewed_cut() {
     let mut expected = vec![in_cut.id.clone(), other.id.clone()];
     expected.sort_by_key(MessageId::as_str);
     assert_eq!(previewed, expected);
-    assert!(
-        preview
-            .line
-            .starts_with("Let go of 2 updates from 2 sources"),
-        "{}",
-        preview.line
-    );
+    assert_eq!(preview.line, "Let go of 2 notices from 2 sources.");
+    assert_eq!(preview.detail, None);
     assert_eq!(
         digest(&fx, now).await.selection_token,
         preview.selection_token
@@ -264,6 +392,80 @@ async fn let_go_acts_on_exactly_the_previewed_cut() {
         .find(|item| item.thread_id == other.thread_id)
         .unwrap();
     assert_eq!(other_outcome.archived, 1, "{}", other_outcome.copy);
+}
+
+#[tokio::test]
+async fn the_sentence_counts_the_page_and_the_detail_names_what_it_leaves_out() {
+    let fx = Fixture::new().await;
+    let (cut, now) = clock();
+    for (from, hours) in [
+        ("notifications@vercel.com", 3),
+        ("notifications@vercel.com", 2),
+        ("no-reply@strava.com", 1),
+    ] {
+        update(
+            &fx,
+            &ThreadId::new(),
+            from,
+            "Your weekly summary",
+            cut - Duration::hours(hours),
+        )
+        .await;
+    }
+    let first = digest(&fx, now).await;
+    let muted = all_lines(&first)
+        .into_iter()
+        .find(|line| line.source_name.contains("Strava"))
+        .expect("the source to mute")
+        .source_key
+        .clone();
+    request(
+        &fx,
+        Request::SetUpdateSource {
+            account_id: Some(fx.account.clone()),
+            source: muted,
+            setting: mxr_protocol::UpdateSourceSettingData::Muted,
+            dry_run: false,
+        },
+    )
+    .await;
+
+    let page = digest(&fx, now).await;
+    assert_eq!((page.message_count, page.source_count), (2, 1));
+    let preview = let_go(&fx, now, None, true).await.unwrap();
+    assert_eq!(preview.message_ids.len(), 3);
+    assert_eq!(preview.line, "Let go of 2 notices from 1 source.");
+    assert_eq!(
+        preview.detail.as_deref(),
+        Some("It also clears 1 that this page does not show.")
+    );
+    assert_eq!(page.let_go_line, Some(preview.line));
+    assert_eq!(page.let_go_detail, preview.detail);
+}
+
+#[tokio::test]
+async fn the_next_digest_says_its_day_when_it_is_not_today() {
+    let fx = Fixture::new().await;
+    let today = chrono::Local::now().date_naive();
+    let at = |hour: u32| {
+        today
+            .and_hms_opt(hour, 0, 0)
+            .unwrap()
+            .and_local_timezone(chrono::Local)
+            .earliest()
+            .unwrap()
+            .to_utc()
+    };
+    let mut days = std::collections::BTreeSet::new();
+    for hour in 0..24 {
+        let now = at(hour);
+        let next = Cuts::default().window(now, &utc()).next;
+        let label = digest(&fx, now).await.cut.next_label;
+        let next_day = next.with_timezone(&utc()).date_naive() != today;
+        assert_eq!(label.ends_with(" tomorrow"), next_day, "{label} at {hour}");
+        days.insert(next_day);
+    }
+    assert_eq!(days.len(), 2, "a day has digests today and tomorrow");
 }
 
 #[tokio::test]
@@ -335,7 +537,10 @@ async fn a_sign_in_alert_leads_needs_a_look_as_a_suggestion_and_t_makes_the_to_d
     assert_eq!(line.in_todo.as_deref(), Some("already in Todos"));
     assert!(line.todo_suggestion.is_none());
     let preview = let_go(&fx, now, None, true).await.unwrap();
-    assert!(preview.line.contains("also in Todos"), "{}", preview.line);
+    assert_eq!(
+        preview.detail.as_deref(),
+        Some("1 is in Todos too and stays there.")
+    );
 }
 
 #[tokio::test]

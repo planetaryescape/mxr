@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { SINGLE_PANE_QUERY } from "@/hooks/useMediaQuery";
+
 export type OpenVia = "pointer" | "key";
 
 interface AssistantUiState {
@@ -46,6 +48,9 @@ export const useAssistantUi = create<AssistantUiState>()(
       name: "mxr:assistant",
       storage: createJSONStorage(() => localStorage),
       partialize: ({ open, conversationId }) => ({ open, conversationId }),
+      onRehydrateStorage: () => (state) => {
+        if (state?.open && window.matchMedia(SINGLE_PANE_QUERY).matches) state.setOpen(false);
+      },
     },
   ),
 );

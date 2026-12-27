@@ -18,6 +18,13 @@ pub struct UpdatesTuneMenu {
     pub current: UpdateSourceSettingData,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LetGoLine {
+    pub account_id: mxr_core::AccountId,
+    pub source_key: String,
+    pub line_id: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct UpdatesPageState {
     pub digest: Option<UpdatesDigestData>,
@@ -25,7 +32,7 @@ pub struct UpdatesPageState {
     pub pending_refresh: bool,
     pub routine_open: bool,
     pub pending_let_go_preview: bool,
-    pub let_go_source: Option<(mxr_core::id::AccountId, String)>,
+    pub let_go_line: Option<LetGoLine>,
     pub let_go_preview: Option<UpdatesLetGoData>,
     pub tune: Option<UpdatesTuneMenu>,
     pub last_copied: Option<String>,
@@ -60,14 +67,14 @@ impl UpdatesPageState {
         self.rows().len()
     }
 
-    pub fn remove_source(&mut self, source_key: &str) {
+    pub fn remove_line(&mut self, line_id: &str) {
         if let Some(digest) = self.digest.as_mut() {
             for section in [
                 &mut digest.needs_a_look,
                 &mut digest.changed,
                 &mut digest.routine,
             ] {
-                section.retain(|line| line.source_key != source_key);
+                section.retain(|line| line.id != line_id);
             }
         }
     }

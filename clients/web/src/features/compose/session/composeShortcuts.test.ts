@@ -10,6 +10,7 @@ import {
 function handlers(): ComposeShortcutHandlers {
   return {
     busy: false,
+    locked: false,
     canServerSave: true,
     revealCc: vi.fn<() => void>(),
     revealBcc: vi.fn<() => void>(),
@@ -52,6 +53,16 @@ describe("compose shortcuts", () => {
     handleComposeShortcut(keyEvent({ repeat: true }).event, bag);
     expect(bag.requestSend).toHaveBeenCalledTimes(1);
     expect(repeat.preventDefault).toHaveBeenCalled();
+  });
+
+  it("a send key pressed during an upload reaches the send, which says why it waits", () => {
+    const bag = { ...handlers(), busy: true };
+    handleComposeShortcut(keyEvent({}).event, bag);
+    handleComposeShortcut(keyEvent({ key: "s" }).event, bag);
+    expect(bag.requestSend).toHaveBeenCalledOnce();
+    expect(bag.handleSaveClick).not.toHaveBeenCalled();
+    handleComposeShortcut(keyEvent({}).event, { ...bag, locked: true });
+    expect(bag.requestSend).toHaveBeenCalledOnce();
   });
 
   it("⌘⇧⌫ is a discard chord everywhere, so its repeats are swallowed too", () => {

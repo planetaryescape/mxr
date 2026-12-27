@@ -14,23 +14,23 @@ export function SyntaxHelp() {
           variant="ghost"
           size="icon"
           className="size-10"
-          aria-label="Search operators"
+          aria-label="Search tips"
         >
           <HelpCircle className="size-4" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
-        <div className="mb-2 text-sm font-semibold">Operators</div>
+        <p className="type-heading mb-2">Narrow a search</p>
         <div className="grid gap-1">
           {searchSyntaxRows.map(([operator, description]) => (
-            <div key={operator} className="flex items-center justify-between gap-3 text-xs">
-              <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono">{operator}</code>
-              <span className="text-muted-foreground">{description}</span>
+            <div key={operator} className="flex items-center justify-between type-meta gap-3">
+              <span className="text-text-1">{operator}</span>
+              <span className="text-text-2">{description}</span>
             </div>
           ))}
         </div>
-        <p className="mt-3 text-2xs text-muted-foreground">
-          Press <ActionKey id="shell.search-palette" /> anywhere for quick search.
+        <p className="mt-3 type-meta text-text-2">
+          Press <ActionKey id="shell.search-palette" /> anywhere to search.
         </p>
       </PopoverContent>
     </Popover>

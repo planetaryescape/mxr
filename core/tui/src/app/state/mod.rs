@@ -91,4 +91,4 @@ pub use toasts::{Toast, ToastQueue, ToastSeverity, TOAST_DEFAULT_TTL, TOAST_MAX_
 pub use todo::{
     TodoListFetch, TodoOpen, TodoPageState, TodoPanel, TodoPromptKind, TodoPromptState,
 };
-pub use updates::{UpdatesPageState, UpdatesRow, UpdatesTuneMenu, ROUTINE_SHOWN};
+pub use updates::{LetGoLine, UpdatesPageState, UpdatesRow, UpdatesTuneMenu, ROUTINE_SHOWN};

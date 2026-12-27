@@ -14,7 +14,7 @@ mxr records ask "lisbon booking ref"
 Booking ref  K7QX2M
 TAP Air Portugal · LHR -> LIS TP1357 · 8 Aug 2026
 Part of trip "Lisbon, October 2026" (3)
-from schema.org markup · checked
+from data the sender put in the email · checked
 PDF: e-ticket-K7QX2M.pdf
 Record rec_810960585d424fdf92aeefce6680819a
 Also matching: Lisbon, 3 nights (88213), Lisbon Oceanario (OC-55120)
@@ -79,7 +79,7 @@ How a message becomes a record decides how far its fields are trusted:
 
 | Source | What it reads | Money and dates |
 |---|---|---|
-| schema.org markup | `Order`, `ParcelDelivery`, `Invoice`, `FlightReservation`, `LodgingReservation`, `EventReservation` and the other reservations the sender put in the email | Checked |
+| Data the sender put in the email for apps to read ([schema.org](https://schema.org) markup) | `Order`, `ParcelDelivery`, `Invoice`, `FlightReservation`, `LodgingReservation`, `EventReservation` and the other reservations the sender put in the email | Checked |
 | A rule | A subject that names a kind ("receipt", "your order", "booking confirmation", "your bill is ready") plus a labelled reference or total in the email | Unchecked until you confirm them |
 | You | Your corrections and confirmations | Checked, and they win over every re-read |
 
@@ -103,9 +103,9 @@ mxr records show rec_20ea0e4ebcf849b1b52cb044eb3cb7d7
 Dell · Order
 XPS 14 laptop
 
-  Paid         £1,249.00                (schema.org markup: "1249.00")
-  Date         28 Aug 2026              (schema.org markup: "2026-08-28")
-  Order        402-118                  (schema.org markup)
+  Paid         £1,249.00                (data the sender put in the email: "1249.00")
+  Date         28 Aug 2026              (data the sender put in the email: "2026-08-28")
+  Order        402-118                  (data the sender put in the email)
 ○ Return by    1 Oct 2026               (a pattern in the email: "Return by 1 October 2026")
 ○ Warranty to  1 Sep 2028               (a pattern in the email: "2-year limited warranty")
 
@@ -119,11 +119,11 @@ From 3 emails
   30 Aug  shipped      Your order 402-118 has shipped  dad26bb7-b9cd-5583-903d-d03037b6b5d1
   01 Sep  delivered    Delivered: your Dell parcel  81e16f76-ffe2-54b5-9d47-34632569e09a
 
-Here because: order confirmation with schema.org markup (unchecked).
+Here because: order confirmation. Still to check: Return by, Warranty to.
 ```
 
 A record is checked only when every amount and date on it came from
-schema.org or from you. When the markup gives no transaction date, the
+that data or from you. "Still to check" names the fields that are not. When the markup gives no transaction date, the
 email's date stands in and says so, unchecked.
 
 ## Ask, then browse
@@ -207,7 +207,9 @@ series.
 
 **Coming up** lists records with a moment: a trip starting in the next 72
 hours, a ticket in the next day, a return window closing in three days and
-a warranty ending within 30 days. Records never turns them into to-dos on
+a warranty ending within 30 days. It never lists something that has already
+happened: a new price or a missed charge sits under **Recent changes**.
+Records never turns them into to-dos on
 its own, because most return windows pass on purpose; press `t` on the
 record when one needs doing.
 
@@ -230,10 +232,10 @@ mxr records subscriptions
 A subscription is active while its charges keep coming, overdue once the
 expected charge is a grace period late (a week for monthly), and ended
 after two missed charges or a cancellation email from the same sender. A
-price change on the newest charge, a missed charge, and a yearly
-subscription two weeks from renewing each show as a suggestion in
-Records' Coming up strip and on Now, worked out from the charge dates
-alone. With Todos enabled, an annual renewal within fourteen days also
+yearly subscription two weeks from renewing shows as a suggestion in
+Records' Coming up strip and on Now. A price change on the newest charge and
+a missed charge show under Recent changes in Records. All are worked out from
+the charge dates alone. With Todos enabled, an annual renewal within fourteen days also
 creates a task such as "Review Admiral renewal". Its date and amount are
 estimates from the charge history, with source mail and unchecked field
 provenance. A yearly plan seen twice can qualify; it is still unconfirmed.

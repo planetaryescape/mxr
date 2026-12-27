@@ -126,7 +126,7 @@ fn with_note(mut row: ReadingHighlightRow, note: Option<&str>) -> ReadingHighlig
 }
 
 fn gone(id: &str) -> HandlerError {
-    HandlerError::Message(format!("No highlight {id}; it may already be removed"))
+    HandlerError::NotFound(format!("No highlight {id}; it may already be removed"))
 }
 
 fn read_only(origin: &str) -> HandlerError {

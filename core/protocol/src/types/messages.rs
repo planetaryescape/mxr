@@ -63,7 +63,7 @@ pub mod messages_copy {
             parts.push("Unread");
         }
         if filter.past_pace {
-            parts.push("Past your pace");
+            parts.push("Later than usual");
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
@@ -313,7 +313,7 @@ pub struct MessagesRowData {
     pub pinned: bool,
     pub unread: bool,
     /// "Here because: Samir asked you a question, and you write to him
-    /// often (rule)."
+    /// often."
     pub why: String,
 }
 

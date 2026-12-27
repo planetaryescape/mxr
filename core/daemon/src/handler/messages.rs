@@ -49,6 +49,7 @@ pub(super) struct Gathered {
     pub names: HashMap<String, String>,
     pub pinned: HashSet<String>,
     pub outbound: HashSet<MessageId>,
+    pub uncounted: HashSet<String>,
 }
 
 impl Gathered {
@@ -59,6 +60,7 @@ impl Gathered {
             facts: &self.facts,
             names: &self.names,
             pinned: &self.pinned,
+            uncounted: &self.uncounted,
             now,
         }
     }
@@ -332,12 +334,20 @@ async fn gather(
         .into_iter()
         .collect();
     wanted.sort_unstable();
-    let facts = store
+    let facts: HashMap<String, PersonFacts> = store
         .people_facts(account_id, &wanted)
         .await?
         .into_iter()
         .map(|facts| (facts.email.clone(), facts))
         .collect();
+    let never_written: Vec<String> = facts
+        .values()
+        .filter(|facts| facts.total_outbound == 0)
+        .map(|facts| facts.email.clone())
+        .collect();
+    let uncounted = store
+        .addresses_written_to(account_id, &never_written)
+        .await?;
 
     Ok(Gathered {
         account_id: account_id.clone(),
@@ -348,6 +358,7 @@ async fn gather(
         names: names.into_iter().map(|(k, (_, name))| (k, name)).collect(),
         pinned,
         outbound,
+        uncounted,
     })
 }
 
@@ -515,7 +526,7 @@ fn account_rows(
                 overdue: false,
                 pinned: true,
                 unread: false,
-                why: "Here because: you pinned them (you).".to_string(),
+                why: "Here because: you pinned them.".to_string(),
             },
             None,
         ));
@@ -1000,7 +1011,7 @@ async fn person_page(
         .collect();
     Ok(Some(PersonPageData {
         relationship_line: relationship_line(facts.as_ref(), row.person.as_ref(), now),
-        header_line: header_line(row.closeness, row.pace_label.as_deref()),
+        header_line: header_line(facts.map(|_| row.closeness), row.pace_label.as_deref()),
         row,
         topics,
         conversation,
@@ -1046,7 +1057,13 @@ async fn group_page(
     let names: Vec<String> = row.members.iter().map(|m| m.label().to_string()).collect();
     Ok(Some(PersonPageData {
         relationship_line: format!("A conversation with {}.", join_names(&names)),
-        header_line: header_line(row.closeness, None),
+        header_line: header_line(
+            row.members
+                .iter()
+                .any(|member| ctx.merged_facts(&member.id).is_some())
+                .then_some(row.closeness),
+            None,
+        ),
         topics: vec![topic.data],
         conversation,
         merge_suggestions: Vec::new(),
@@ -1189,10 +1206,10 @@ fn relationship_line(
     person: Option<&PersonRefData>,
     now: DateTime<Utc>,
 ) -> String {
-    let first = person.map_or_else(|| "them".to_string(), PersonRefData::first_name);
     let Some(facts) = facts else {
-        return format!("You and {first} are new to each other.");
+        return String::new();
     };
+    let first = person.map_or_else(|| "them".to_string(), PersonRefData::first_name);
     let since = facts.first_seen_at.with_timezone(&Local).format("%Y");
     if facts.total_outbound == 0 {
         return format!(
@@ -1219,11 +1236,12 @@ fn times(n: u32) -> String {
     }
 }
 
-fn header_line(closeness: ClosenessData, pace: Option<&str>) -> String {
-    match pace {
-        Some(pace) => format!("{} · {pace}", closeness.label()),
-        None => closeness.label().to_string(),
-    }
+fn header_line(closeness: Option<ClosenessData>, pace: Option<&str>) -> String {
+    [closeness.map(ClosenessData::label), pace]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn clean_address(address: &str) -> Result<String, HandlerError> {

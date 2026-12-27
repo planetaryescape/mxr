@@ -21,7 +21,7 @@ export function Segmented({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("inline-flex border border-rule bg-transparent", className)}
+      className={cn("inline-flex gap-0.5 rounded-md bg-muted p-0.5", className)}
     >
       {options.map(([id, text]) => (
         <button
@@ -46,10 +46,10 @@ export function Segmented({
             group?.querySelectorAll<HTMLElement>('[role="radio"]')[options.indexOf(next)]?.focus();
           }}
           className={cn(
-            "type-body h-7 whitespace-nowrap px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-signal",
+            "type-body h-7 whitespace-nowrap rounded-sm px-2.5 outline-none focus-visible:ring-2 focus-visible:ring-signal",
             value === id
-              ? "bg-signal-soft text-text-1"
-              : "text-text-2 hover:bg-ink-lamp hover:text-text-1",
+              ? "bg-background font-medium text-text-1 dark:bg-border"
+              : "text-text-2 hover:text-text-1",
           )}
         >
           {text}

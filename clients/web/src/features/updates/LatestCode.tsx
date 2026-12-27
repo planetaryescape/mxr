@@ -25,7 +25,7 @@ export function LatestCode({ code }: { code: OneTimeCode }) {
         <button
           type="button"
           aria-label={`Copy code ${code.code} from ${from}`}
-          className="rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
+          className="rounded border border-border px-1.5 tabular-nums tracking-wider text-text-1 hover:bg-muted"
           onClick={() => copyCode(code.code, from)}
         >
           {code.code}

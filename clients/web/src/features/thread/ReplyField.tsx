@@ -20,11 +20,10 @@ export function ReplyField({
   if (composing) return null;
   return (
     <div className="px-5 pt-6" data-testid="reply-field">
-      <div className="flex items-center gap-2 rounded-none border border-border bg-surface/60 pr-2 hover:border-border-strong focus-within:border-primary/60">
+      <div className="flex items-center gap-2 rounded-xl border border-border bg-surface/60 pr-2 hover:border-border-strong focus-within:border-primary/60">
         <button
           type="button"
           onClick={run("reply")}
-          onFocus={run("reply")}
           className="min-w-0 flex-1 truncate px-4 py-3 text-left text-sm text-muted-foreground outline-none"
         >
           {name ? `Reply to ${name}…` : "Reply…"}

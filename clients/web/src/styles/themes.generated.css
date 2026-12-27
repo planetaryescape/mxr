@@ -5,30 +5,30 @@
  */
 
 /*
- * Midnight (default dark). Navy ink, never #000; cyan signal on focus,
- * selection and primary actions; yellow only for stars and small status
- * cues.
+ * Midnight (default dark). Neutral near-black surfaces, one quiet blue for
+ * selection and links, a deeper blue for the one main button; amber only for
+ * money, stars and warnings.
  */
 :root,
 [data-theme="dark"],
 [data-theme="midnight"] {
   color-scheme: dark;
 
-  --ink-room: #070f18;
-  --ink-desk: #0d161f;
-  --ink-lamp: #161f29;
-  --ink-overlay: #1f2933;
-  --scrim: rgb(4 9 15 / 0.55);
-  --text-1: #e3e9f0;
-  --text-2: #a6b2bf;
-  --text-3: #7f8f9f;
-  --signal: #5cd5fc;
-  --signal-soft: #013b4a;
-  --cue: #f8ca65;
-  --danger: #fd8a8b;
-  --ok: #69d7a1;
-  --rule-soft: #1f2a35;
-  --rule: #2b3743;
+  --ink-room: #151518;
+  --ink-desk: #0c0c0e;
+  --ink-lamp: #151517;
+  --ink-overlay: #1e1e20;
+  --scrim: rgb(3 3 3 / 0.55);
+  --text-1: #eeeeef;
+  --text-2: #a3a3a6;
+  --text-3: #8e8e92;
+  --signal: #4d9bff;
+  --signal-soft: #082a52;
+  --cue: #f1b651;
+  --danger: #fb756e;
+  --ok: #5dcf8e;
+  --rule-soft: #1f1f21;
+  --rule: #2b2b2e;
 
   --background: var(--ink-desk);
   --foreground: var(--text-1);
@@ -40,34 +40,36 @@
   --popover: var(--ink-overlay);
   --popover-foreground: var(--text-1);
 
-  --muted: #1b2632;
+  --muted: #1b1b1e;
   --muted-foreground: var(--text-2);
-  --subtle: #242f3b;
+  --subtle: #232326;
   --subtle-foreground: var(--text-3);
   --faint: var(--text-3);
 
-  --border: #2b3743;
-  --border-strong: #434f5b;
-  --input-border: #6b7885;
-  --input: #1b2632;
-  --ring: #5cdcfd;
+  --border: #2b2b2e;
+  --border-strong: #424245;
+  --input-border: #6a6a6d;
+  --input: #1b1b1e;
+  --ring: #47a4ff;
 
   --primary: var(--signal);
-  --primary-foreground: #001a22;
+  --primary-foreground: #091628;
   --primary-muted: var(--signal-soft);
-  --secondary: #242f3b;
-  --secondary-foreground: #d4dce5;
-  --accent: #1b2632;
+  --action: #0560bf;
+  --action-foreground: #f8fafd;
+  --secondary: #232326;
+  --secondary-foreground: #e0e0e2;
+  --accent: #1b1b1e;
   --accent-foreground: var(--text-1);
 
   --destructive: var(--danger);
-  --destructive-foreground: #1c0506;
+  --destructive-foreground: #1c0505;
   --success: var(--ok);
-  --success-foreground: #04170d;
+  --success-foreground: #05170c;
   --warning: var(--cue);
-  --warning-foreground: #1e1400;
+  --warning-foreground: #201300;
   --vip: var(--cue);
-  --vip-foreground: #1e1400;
+  --vip-foreground: #201300;
   --pending: #baaaf8;
   --pending-foreground: #14092b;
 
@@ -77,13 +79,13 @@
   --ask-mark: rgb(248 202 101 / 0.18);
   --ask-mark-rule: rgb(248 202 101 / 0.85);
   --thread-line: var(--border-strong);
-  --selection: #1d2d39;
+  --selection: #17263d;
 
   --sidebar: var(--ink-room);
   --sidebar-foreground: var(--text-2);
   --sidebar-primary: var(--signal);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #151f2a;
+  --sidebar-accent: #151517;
   --sidebar-accent-foreground: var(--text-1);
   --sidebar-border: var(--rule-soft);
   --sidebar-ring: var(--signal);
@@ -113,27 +115,27 @@
 }
 
 /*
- * Light. Pale blue paper, deep navy text, darker cyan. The lamp is a tint,
- * not a lift: lit rows keep their height.
+ * Light. White page, light grey sidebar, near-black text and the same blue
+ * made darker.
  */
 [data-theme="light"] {
   color-scheme: light;
 
-  --ink-room: #e9f0f5;
-  --ink-desk: #f4f9fc;
-  --ink-lamp: #e6f0f6;
-  --ink-overlay: #fdfeff;
-  --scrim: rgb(16 38 59 / 0.18);
-  --text-1: #10263b;
-  --text-2: #40566b;
-  --text-3: #5b6d80;
-  --signal: #006f93;
-  --signal-soft: #d9edf7;
-  --cue: #7a5400;
-  --danger: #b4242f;
-  --ok: #1f7a4d;
-  --rule-soft: #d8e5ed;
-  --rule: #c0cdd4;
+  --ink-room: #f5f5f7;
+  --ink-desk: #ffffff;
+  --ink-lamp: #f2f2f5;
+  --ink-overlay: #ffffff;
+  --scrim: rgb(29 29 32 / 0.18);
+  --text-1: #1d1d20;
+  --text-2: #525259;
+  --text-3: #63636a;
+  --signal: #0a62dc;
+  --signal-soft: #e7f1ff;
+  --cue: #975800;
+  --danger: #cb131c;
+  --ok: #1f7942;
+  --rule-soft: #e9e9e9;
+  --rule: #d1d1d1;
 
   --background: var(--ink-desk);
   --foreground: var(--text-1);
@@ -145,34 +147,36 @@
   --popover: var(--ink-overlay);
   --popover-foreground: var(--text-1);
 
-  --muted: #e3f0f8;
+  --muted: #f5f5f5;
   --muted-foreground: var(--text-2);
-  --subtle: #d9e6ee;
+  --subtle: #ebebeb;
   --subtle-foreground: var(--text-3);
   --faint: var(--text-3);
 
-  --border: #d8e5ed;
-  --border-strong: #c0cdd4;
-  --input-border: #7c888f;
-  --input: #e3f0f8;
+  --border: #e9e9e9;
+  --border-strong: #d1d1d1;
+  --input-border: #8c8c8c;
+  --input: #f5f5f5;
   --ring: var(--signal);
 
   --primary: var(--signal);
-  --primary-foreground: #f4f9fc;
+  --primary-foreground: #ffffff;
   --primary-muted: var(--signal-soft);
-  --secondary: #e3f0f8;
-  --secondary-foreground: #10263b;
-  --accent: #e6f3fb;
+  --action: #005ad1;
+  --action-foreground: #f8fafd;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #1d1d20;
+  --accent: #f8f8f8;
   --accent-foreground: var(--text-1);
 
   --destructive: var(--danger);
   --destructive-foreground: #fff5f4;
   --success: var(--ok);
-  --success-foreground: #f2faf5;
+  --success-foreground: #f2faf4;
   --warning: var(--cue);
-  --warning-foreground: #fcf7ef;
+  --warning-foreground: #fef6f0;
   --vip: var(--cue);
-  --vip-foreground: #fcf7ef;
+  --vip-foreground: #fef6f0;
   --pending: #5b45c4;
   --pending-foreground: #f7f7ff;
 
@@ -182,13 +186,13 @@
   --ask-mark: #fff0b3;
   --ask-mark-rule: #d9a402;
   --thread-line: var(--border-strong);
-  --selection: #d9edf7;
+  --selection: #e4eefd;
 
   --sidebar: var(--ink-room);
   --sidebar-foreground: var(--text-2);
   --sidebar-primary: var(--signal);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #deebf2;
+  --sidebar-accent: #efefef;
   --sidebar-accent-foreground: var(--text-1);
   --sidebar-border: var(--rule-soft);
   --sidebar-ring: var(--signal);
@@ -235,9 +239,9 @@
   --text-3: #85858e;
   --signal: #ed9ee5;
   --signal-soft: #391a37;
-  --cue: #f8ca65;
-  --danger: #fd8a8b;
-  --ok: #69d7a1;
+  --cue: #f1b651;
+  --danger: #fb756e;
+  --ok: #5dcf8e;
   --rule-soft: #1c1c22;
   --rule: #29282e;
 
@@ -266,19 +270,21 @@
   --primary: var(--signal);
   --primary-foreground: #200f1f;
   --primary-muted: var(--signal-soft);
+  --action: #8b4486;
+  --action-foreground: #fcf9fb;
   --secondary: #212127;
   --secondary-foreground: #cdcdd2;
   --accent: #19181e;
   --accent-foreground: var(--text-1);
 
   --destructive: var(--danger);
-  --destructive-foreground: #1c0506;
+  --destructive-foreground: #1c0505;
   --success: var(--ok);
-  --success-foreground: #04170d;
+  --success-foreground: #05170c;
   --warning: var(--cue);
-  --warning-foreground: #1e1400;
+  --warning-foreground: #201300;
   --vip: var(--cue);
-  --vip-foreground: #1e1400;
+  --vip-foreground: #201300;
   --pending: #baaaf8;
   --pending-foreground: #14092b;
 
@@ -336,12 +342,12 @@
   --scrim: rgb(40 34 26 / 0.18);
   --text-1: #28221a;
   --text-2: #585147;
-  --text-3: #70695f;
+  --text-3: #6b645a;
   --signal: #aa3a18;
   --signal-soft: #fae0d9;
-  --cue: #7a5400;
-  --danger: #b4242f;
-  --ok: #1f7a4d;
+  --cue: #975800;
+  --danger: #cb131c;
+  --ok: #1f7942;
   --rule-soft: #e6dfd6;
   --rule: #cec7be;
 
@@ -370,6 +376,8 @@
   --primary: var(--signal);
   --primary-foreground: #f8f5f2;
   --primary-muted: var(--signal-soft);
+  --action: #a83916;
+  --action-foreground: #fdf9f8;
   --secondary: #f1ebe1;
   --secondary-foreground: #28221a;
   --accent: #f4eee4;
@@ -378,11 +386,11 @@
   --destructive: var(--danger);
   --destructive-foreground: #fff5f4;
   --success: var(--ok);
-  --success-foreground: #f2faf5;
+  --success-foreground: #f2faf4;
   --warning: var(--cue);
-  --warning-foreground: #fcf7ef;
+  --warning-foreground: #fef6f0;
   --vip: var(--cue);
-  --vip-foreground: #fcf7ef;
+  --vip-foreground: #fef6f0;
   --pending: #5b45c4;
   --pending-foreground: #f7f7ff;
 
@@ -431,28 +439,28 @@
  * resolved state: stronger text and control boundaries on each theme's own
  * surfaces and accent family. */
 [data-contrast="increased"][data-theme="midnight"] {
-  --muted-foreground: #c1cedb;
-  --subtle-foreground: #b2bfcb;
+  --muted-foreground: #c5c5c8;
+  --subtle-foreground: #b6b6b9;
 
-  --border: #53616e;
-  --border-strong: #73818f;
-  --input-border: #73818f;
-  --input: #212d39;
-  --ring: #94e8ff;
+  --border: #535356;
+  --border-strong: #737376;
+  --input-border: #737376;
+  --input: #212124;
+  --ring: #6bb4ff;
 }
 
 [data-contrast="increased"][data-theme="light"] {
-  --muted-foreground: #364b60;
-  --subtle-foreground: #394b5c;
+  --muted-foreground: #4c4c53;
+  --subtle-foreground: #4c4c53;
 
-  --border: #92aab8;
-  --border-strong: #768d9a;
-  --input-border: #677e8b;
-  --input: #dcf2ff;
-  --ring: #005a78;
+  --border: #acacac;
+  --border-strong: #8f8f8f;
+  --input-border: #808080;
+  --input: #f5f5f5;
+  --ring: #004fb9;
 
-  --primary: #006182;
-  --sidebar-primary: #006182;
+  --primary: #0057cb;
+  --sidebar-primary: #0057cb;
 }
 
 [data-contrast="increased"][data-theme="eclipse"] {

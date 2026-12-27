@@ -94,7 +94,7 @@ gateway is healthy.
    after two consecutive unopened WebSocket `1006` closes, so local use never
    asks for a token.
 3. Otherwise `#token=…` in the URL is stored and scrubbed from history, and
-   `/settings/token` offers a paste field. **Save and connect** checks the
+   `/settings/token` offers a field for the access key. **Save and connect** checks the
    candidate against the bridge before storing it, then opens Now on a fresh
    page. A rejected token, connection failure, or blocked browser storage stays
    on the form with its own error; an invalid candidate preserves the saved token.
@@ -110,30 +110,48 @@ The socket starts before the handshake finishes on a first visit, so
 ## Desktop shell
 
 `clients/desktop/` is a Tauri 2 shell for macOS. It is a window around this app,
-not a second app: it bundles no frontend and no daemon, and it has no updater.
+not a second app: it bundles no frontend and no daemon.
 It is outside the root Cargo workspace (own `[workspace]`, `Cargo.lock` and
 target dir) so workspace CI never builds tauri.
 
-- Launch: runs `mxr web --print-url --no-open`, finds `mxr` on `PATH` plus
+- Launch: runs `mxr web --session-json --no-open`, finds `mxr` on `PATH` plus
   `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin` and `~/.local/bin`,
   and loads the one URL it prints (never logged). No `mxr`, a failure or 15s
   without a URL shows `ui/down.html`, a single inline-CSS page with the
   command to start the daemon and a Try again link.
-- Shortcut: Control+Option+Command+M (override with `MXR_DESKTOP_SHORTCUT`)
-  focuses the window and navigates it to `/compose/new`, the deep link above,
+- Shortcut: Control+Option+Command+M by default. A choice made in Settings > Keyboard
+  (`window.mxrDesktop.setShortcut`) wins over `MXR_DESKTOP_SHORTCUT`, which wins
+  over the default. It focuses the window and navigates it to `/compose/new`, the deep link above,
   so it opens the same composer as `c`. Do not rename or break that route; the
   shell depends on it (`e2e/compose-send.spec.ts`).
 - One instance (`tauri-plugin-single-instance`), window size and position
   restored (`tauri-plugin-window-state`). Closing hides the window; Command+Q
   quits.
 - Trust boundary: no capabilities and no `invoke` handler, so no page gets
-  Tauri IPC. `on_navigation` allows only the bridge origin it was given and
+  Tauri IPC. `src-tauri/src/page/bridge.js` runs in the main frame before the
+  app and defines `window.mxrDesktop`. It asks the shell for a fixed list of
+  things through a navigation that the shell refuses and reads. Each request
+  carries a token that changes at every launch. `on_navigation` allows only the bridge origin it was given and
   the down page; other `http(s)` and `mailto:` links open in the default
   browser through the opener plugin, and `target=_blank` never opens a window.
   Try again is a navigation the shell intercepts, not a command. The opener
   plugin is not registered, only its `open_url` function is used: the plugin
   injects a script that turns `target=_blank` clicks into IPC calls, which the
   shell denies, so links would do nothing.
+- Title bar: the shell sets `data-desktop="macos"` on `<html>` and
+  `data-desktop-fullscreen="true"` in full screen. The web CSS answers with
+  `--desktop-titlebar: overlay`. Without that answer, as with an older remote
+  bridge, the shell shows the standard title bar and removes the attribute.
+- Dock badge: the `now` badge from `mxr modes rail --format json`, read every
+  minute, on focus and after `window.mxrDesktop.refreshBadge()`.
+- Start: when mxr stops under an open page, the strip offers **Start mxr**
+  (`window.mxrDesktop.startMxr()`). The shell runs the same launch and answers
+  with a problem or nothing; one launch serves every request made meanwhile. At
+  the same address, the page stays and recovers by itself. At a new address, the
+  shell opens the same route there, but only after a warning if the page has
+  unsaved work. With a paired remote host there is no button.
+- Updates: the shell installs an update but restarts only after **Restart
+  now**, and only when the page has no unsaved work.
 - Attachments: the page saves them with a blob and `<a download>`, which
   WKWebView only follows with a download handler. `on_download` accepts
   downloads that came from the bridge origin and writes them to `~/Downloads`
@@ -335,7 +353,7 @@ its keystrokes to the dispatcher.
   help, a mail dialog or an overlay composer is open the dispatcher stands down.
 - Bindings follow the TUI's live handler (not its help text, which drifted).
   Deliberate differences carry a `tuiNote`, shown in help and the docs.
-- The palette, help (`?`), status hints, Settings → Keybindings and
+- The palette, help (`?`), status hints, Settings → Keyboard and
   `site/.../reference/keybindings.md` all read the registry. A unit test fails
   if the published table drifts; `UPDATE_KEY_DOCS=1 npm test` rewrites it.
 
@@ -371,7 +389,7 @@ for motion), implement the command in the view's controller, done.
   unfiltered list. After a full batch of 1,000 it remembers the last row taken,
   and the next Select all starts after it. Clearing the selection forgets that
   row, unless a mail action ran since.
-- Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
+- Batches of 50 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
   again; two batches share the toast. All except Archive, Route and Snooze run
   as daemon mutation jobs;
@@ -451,7 +469,7 @@ for motion), implement the command in the view's controller, done.
   (`marksForView`), because each view and Marginalia number paragraphs
   differently; any other highlight marks its first match.
 - The article is fetched only on `L` or the Article tab, or on `M` for a digest link whose article isn't saved (Marginalia needs it first), after the toast
-  names the site; Later in `b`'s Not-now picker saves a link and then fetches
+  names the site; Read later in `b`'s Snooze picker saves a link and then fetches
   it so it reads offline.
 - Scopes `reading` and `reading-reader` in `lib/actions`; swipe right is
   Later and left is let go on phones.
@@ -495,7 +513,7 @@ the user workflow.
 ## Messages loading and filter continuity
 
 Press `f` to cycle Needs attention, All conversations, Your turn and Waiting
-on them; Unread and Past your pace remain set. `g f` focuses the filter bar.
+on them; Unread and Later than usual remain set. `g f` focuses the filter bar.
 The `messages-filters` shortcut scope belongs to `MessagesRoute`, outside its
 result branches, so cycling remains available while loading, empty or failed.
 Do not move it into the populated list controller.
@@ -513,7 +531,7 @@ History must never appear to be an attention answer while a request waits.
 Counts and empty wording wait for the selected filter's answer.
 
 A turn change or a first load shows the shared row skeleton in the existing list
-column. An Unread or Past your pace toggle on the same turn keeps the previous
+column. An Unread or Later than usual toggle on the same turn keeps the previous
 rows until the answer arrives, so no skeleton shows. The filter status line
 reserves its height. Messages passes a zero minimum hold to
 `useDelayedPending`, so ready data is not delayed to finish an animation.
@@ -538,17 +556,17 @@ and layout continuity are separate checks; use
   a `script-src 'none'` CSP. No `allow-scripts`, ever. `allow-same-origin` is
   there to size the frame and forward keystrokes to the app, since the frame
   runs no script of its own.
-- In Settings → Reader, set **HTML mail canvas** to Auto, Dark or Original. In a
-  light scheme, Auto shows the sanitized original. In a dark scheme, it adapts
-  simple mail and uses a paper canvas for designed mail. Dark uses a dark
-  canvas; Original keeps the sanitized sender colors on a light canvas. New or
-  missing preferences use Auto, while saved Dark and Original choices remain
-  unchanged.
+- In Settings → Reading, set **Designed mail in dark themes** to Automatic,
+  Always dark or Original colours. In a light scheme, Automatic shows the
+  sanitized original. In a dark scheme, it adapts simple mail and uses a paper
+  canvas for designed mail. Always dark uses a dark canvas. Original colours
+  keeps the sanitized sender colors on a light canvas. New or missing
+  preferences use Automatic. Saved choices remain unchanged.
 - Use **Appearance** above a formatted message to choose Auto, Dark or Original
   for that message. **Use sender/default** clears the message choice and returns
   to the sender preference or global setting. To keep Dark or Original for a
   sender, choose **Always use Dark** or **Always show Original**. Reset that
-  sender in the same menu or under Settings → Reader → HTML mail preferences by
+  sender in the same menu or under Settings → Reading → Colours you chose for a
   sender. These preferences live in browser UI prefs, not daemon state.
 - Remote images are blocked by default; `M` loads them for the thread and
   "Always from <sender>" remembers the sender in UI prefs.

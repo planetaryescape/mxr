@@ -109,7 +109,7 @@ describe("proof", () => {
     expect(apply).toHaveAttribute("data-slot", "button");
     const filled = screen
       .getAllByRole("button")
-      .filter((button) => button.className.includes("bg-primary"));
+      .filter((button) => button.className.includes("bg-action"));
     expect(filled).toEqual([apply]);
     fireEvent.click(apply);
     expect(onDecide).toHaveBeenCalledWith({ call_id: "c1", decision: "approve" });

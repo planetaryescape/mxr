@@ -22,7 +22,7 @@ fn field(name: &str, label: &str, value: &str, source: &str, checked: bool) -> R
         copy: value.into(),
         source: source.into(),
         source_label: match source {
-            "schema" => "schema.org markup".into(),
+            "schema" => "data the sender put in the email".into(),
             "user" => "you".into(),
             _ => "a pattern in the email".into(),
         },
@@ -64,6 +64,7 @@ pub(crate) fn record(
         fields.push(field("reference", "Order", reference, "schema", true));
     }
     RecordData {
+        clock_times: Vec::new(),
         id: id.into(),
         account_id: AccountId::new(),
         kind,
@@ -89,7 +90,7 @@ pub(crate) fn record(
         document_count: 0,
         source_count: 1,
         group: None,
-        why: "Here because: order confirmation with schema.org markup (checked).".into(),
+        why: "Here because: order confirmation.".into(),
         origin: "schema".into(),
         thread_id: None,
         message_id: Some(MessageId::new()),
@@ -199,6 +200,7 @@ pub(crate) fn ledger(records: Vec<RecordData>) -> RecordLedgerData {
             ],
             ..RecordFacetsData::default()
         },
+        recent: Vec::new(),
         coming_up: vec![RecordMomentData {
             kind: "trip".into(),
             record_id: "rec_tap".into(),

@@ -7,6 +7,13 @@ Open Todos to act on what an email asks you to do. Rows show an action title,
 who asked or what you promised, the source quote, and any extracted amount
 or dates. Calendar requests identify the invite as their source.
 
+A title reads on its own. "Please sign and send it back by 26 December" in an
+email about "Lease renewal" becomes "Sign and send back Lease renewal", with the
+date in its own place. mxr takes the missing thing from the subject and
+keeps the sender's exact words as the source quote. When a new version of mxr
+writes better titles, open tasks you have not edited, scheduled or linked to
+Microsoft To Do get them too.
+
 ```bash
 mxr todos
 mxr todos --format json
@@ -81,11 +88,10 @@ field, or `Enter` for the selected row's primary action (the email with its
 link marked, or a reply to a promise). Check extracted details against that
 source before relying on them.
 
-On the web, the peek shows the reason and next step above the field sources.
-Expand **Field sources** to check each field's source and any unchecked
-values. Repeated evidence appears once. Raw assessment fingerprints and
-policy/unit identifiers are under **Diagnostics**; the TUI's peek leaves them
-out, and they remain available in `mxr todos why TODO_ID --format json`.
+On the web, a to-do opens beside the list with its facts: who sent it, when it
+is due and why it is here. Expand **How this to-do was made** to check the source
+of each field and any unchecked values. For the raw assessment fingerprints and
+policy and unit identifiers, run `mxr todos why TODO_ID --format json`.
 
 Bills, failed payments, sign or verification requests, promises and annual
 renewal reviews can become tasks automatically. Newsletters, promotional and
@@ -193,7 +199,10 @@ mxr todos catchup --let-go TODO_ID
 ```
 
 The first run offers older undated tasks in a bounded catch-up rather than
-putting every historical task on your runway. Todos' tabs are digits in
+putting every historical task on your runway. While any of them wait, Todos and
+Now say so ("Nothing is due now. 4 older to-dos and 9 emails might need you.")
+instead of "Nothing needs you". The 9 emails are in **Might need you**. An email
+whose to-do is open, done or dismissed is not listed there. Todos' tabs are digits in
 both clients: `1` the runway, `2` the catch-up, `3` the Expired list. Keep the ones that still
 matter, or let them go to the Expired list without archiving their email.
 Use `--undecide TODO_ID` to return a decision to this review, previewing it
@@ -227,8 +236,18 @@ mxr todos snooze TODO_ID "in 3d"
 ```
 
 Scheduling changes when the task appears; it leaves the due date intact.
-In the TUI and on the web, press `b` (Not now) and pick a time to schedule
-the selected task. Use
+In the TUI and on the web, press `b` (Snooze) and pick a time to snooze
+the selected task. The common times take one key:
+
+| Key | The task comes back |
+|---|---|
+| `v` | This evening, or tomorrow evening if this evening has started |
+| `m` | Tomorrow morning |
+| `d` | In 3 days, in the morning |
+| `w` | Next Monday morning |
+
+The hours are your [snooze settings](/reference/config/#snooze). Press `u` to put
+the earlier date back. Use
 `mxr todos snooze TODO_ID --clear --dry-run` to preview returning to the date
 mxr calculated, then repeat without `--dry-run` to apply it.
 

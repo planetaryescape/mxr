@@ -1,4 +1,5 @@
-import { formatTime } from "@/lib/format";
+import { formatClock } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 
 import type { ArrivalBucket, ArrivalCount, Arrivals } from "./types";
 
@@ -33,7 +34,12 @@ export function countLink(arrivals: Arrivals, count: ArrivalCount): CountLink {
 }
 
 export function shownLine(arrivals: Arrivals, nowWaiting: boolean): string {
-  return !nowWaiting && arrivals.clear_line ? arrivals.clear_line : arrivals.line;
+  const line = !nowWaiting && arrivals.clear_line ? arrivals.clear_line : arrivals.line;
+  return inReaderClock(line, arrivals.clock_times);
+}
+
+export function sinceLine(arrivals: Arrivals): string {
+  return `since ${inReaderClock(arrivals.since_label, arrivals.clock_times)}`;
 }
 
 const BUCKET_NAMES = {
@@ -59,14 +65,10 @@ export function listTitle(
 ): string {
   const emails = total === 1 ? "1 email" : `${total} emails`;
   const where = bucket ? ` in ${bucketName(bucket)}` : "";
-  const when = since ? ` since ${clock(since)}` : "";
-  return `${emails}${where}${when}`;
+  return since ? `${emails}${where} reached mxr since ${clock(since)}` : `${emails}${where}`;
 }
 
 function clock(iso: string): string {
   const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  const sameDay = at.toDateString() === new Date().toDateString();
-  const day = sameDay ? "" : `${at.toLocaleDateString(undefined, { weekday: "short" })} `;
-  return `${day}${formatTime(at)}`;
+  return Number.isNaN(at.getTime()) ? iso : formatClock(at);
 }

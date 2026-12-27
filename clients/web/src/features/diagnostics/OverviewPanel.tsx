@@ -1,30 +1,27 @@
 import type { UseQueryResult } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { DiagnosticValue } from "./DiagnosticValue";
+import {
+  featureName,
+  FEATURES,
+  featureState,
+  syncRows,
+  type FeatureHealth,
+  type SyncStatusRow,
+} from "./health";
+import { Details } from "@/components/Details";
 import { PageSection } from "@/components/Page";
 import { FactList, PageError, RuledList, RuledRow } from "@/components/PageParts";
 import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
-import { formatRelative, plural } from "@/lib/format";
-import { formatBytes } from "@/lib/utils";
 import { useHeldPending } from "@/hooks/useDelayedPending";
-
-interface SyncStatusRow {
-  account_id: string;
-  account_name?: string;
-  healthy?: boolean;
-  sync_in_progress?: boolean;
-  last_success_at?: string | null;
-  last_error?: string | null;
-  consecutive_failures?: number;
-  backoff_until?: string | null;
-}
-
-interface FeatureHealth {
-  status?: string;
-  reason?: string;
-}
+import { formatRelative, plural } from "@/lib/format";
+import { cn, formatBytes } from "@/lib/utils";
 
 type Record_ = Record<string, unknown>;
+
+const BLANK = "\u00a0";
 
 function str(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -35,36 +32,25 @@ function num(value: unknown): number | undefined {
 }
 
 function formatUptime(seconds: number | undefined): string {
-  if (seconds === undefined) return "n/a";
+  if (seconds === undefined) return "Unknown";
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
-  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
 }
 
-function healthTone(status: string | undefined): string {
-  if (status === "healthy") return "text-success";
-  if (status === "degraded") return "text-warning";
-  if (status === "failed" || status === "unhealthy") return "text-destructive";
-  return "text-muted-foreground";
+function syncLine(row: SyncStatusRow): string {
+  if (row.sync_in_progress) return "Checking for mail now";
+  const last = row.last_success_at
+    ? `Last checked ${formatRelative(row.last_success_at)}`
+    : "Not checked yet";
+  const failures = row.consecutive_failures ?? 0;
+  return failures > 0 ? `${last} · failed ${plural(failures, "time")} since` : last;
 }
 
-const FEATURES = [
-  "commitments",
-  "draft assist",
-  "humanizer",
-  "relationship profile",
-  "search",
-  "semantic",
-  "summarize",
-  "voice match",
-];
-const DAEMON_FACTS = ["Version", "Uptime", "Messages", "Protocol", "Health", "PID"];
-const DOCTOR_FACTS = ["Result", "Findings", "Database", "Index"];
-
-function FactsPending({ label, names }: { label: string; names: readonly string[] }) {
+function PendingRows({ label, names }: { label: string; names: readonly string[] }) {
   return (
     <div role="status" aria-busy="true" aria-label={label}>
-      <FactList facts={names.map((name) => [name, "\u00a0"])} />
+      <FactList columns={1} facts={names.map((name) => [name, BLANK])} />
     </div>
   );
 }
@@ -72,155 +58,163 @@ function FactsPending({ label, names }: { label: string; names: readonly string[
 export function OverviewPanel({
   status,
   doctor,
+  meaning,
+  meaningDetails,
 }: {
   status: UseQueryResult<Record_>;
   doctor: UseQueryResult<{ report: Record_ }>;
+  meaning: ReactNode;
+  meaningDetails: ReactNode;
 }) {
   const accounts = useAccountIdentities();
-  const known = [...accounts.accountsById].map(([id, account]) => [id, account.name] as const);
-  const pendingAccounts = known.length > 0 ? known : [["unknown", "\u00a0"] as const];
+  const known = [...accounts.accountsById.values()].map((account) => account.name);
   const data = status.data;
-  const syncRows = Array.isArray(data?.sync_statuses)
-    ? (data.sync_statuses as SyncStatusRow[])
-    : [];
-  const features = (data?.feature_health ?? doctor.data?.report.feature_health) as
+  const rows = syncRows(data);
+  const report = doctor.data?.report;
+  const features = (data?.feature_health ?? report?.feature_health) as
     | Record<string, FeatureHealth>
     | undefined;
-  const report = doctor.data?.report;
   const statusHeld = useHeldPending(status.isPending);
   const doctorHeld = useHeldPending(doctor.isPending);
   const findings = Array.isArray(report?.findings) ? (report.findings as unknown[]) : [];
+  const needsModel = Object.values(features ?? {}).some((health) =>
+    health.reason?.startsWith("LLM disabled"),
+  );
 
   return (
-    <div className="grid gap-x-10 xl:grid-cols-2">
-      <PageSection title="Daemon">
-        {statusHeld ? (
-          <FactsPending label="Loading daemon status" names={DAEMON_FACTS} />
-        ) : status.isError ? (
+    <div className="max-w-[44rem]">
+      {status.isError ? (
+        <div className="mb-8">
           <PageError
-            title="Daemon status unavailable"
+            title="Couldn't check mxr"
             error={status.error}
             onRetry={() => void status.refetch()}
           />
+        </div>
+      ) : null}
+      {findings.length > 0 ? (
+        <PageSection title="Problems found">
+          <DiagnosticValue value={findings} />
+        </PageSection>
+      ) : null}
+
+      <PageSection title="Accounts">
+        {statusHeld ? (
+          <PendingRows label="Loading accounts" names={known.length > 0 ? known : [BLANK]} />
+        ) : rows.length === 0 ? (
+          <p className="type-body text-text-2">No account is connected.</p>
         ) : (
+          <RuledList label="Mail by account" className="divide-y divide-rule-soft">
+            {rows.map((row) => (
+              <li
+                key={row.account_id}
+                className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2"
+              >
+                <span className="type-body text-text-1">{row.account_name ?? row.account_id}</span>
+                <span
+                  className={cn(
+                    "type-meta",
+                    row.healthy === false ? "text-destructive" : "text-text-2",
+                  )}
+                >
+                  {syncLine(row)}
+                </span>
+                {row.last_error ? (
+                  <span className="type-meta w-full break-words text-text-2">{row.last_error}</span>
+                ) : null}
+              </li>
+            ))}
+          </RuledList>
+        )}
+      </PageSection>
+
+      <PageSection
+        title="Features"
+        description={
+          needsModel ? (
+            <>
+              Some of these need a model to do everything.{" "}
+              <Link
+                to="/settings/$section"
+                params={{ section: "llm" }}
+                className="text-text-1 underline underline-offset-4"
+              >
+                Choose a model
+              </Link>
+            </>
+          ) : undefined
+        }
+      >
+        {features ? (
           <FactList
+            columns={1}
+            facts={Object.entries(features).map(([id, health]) => [
+              featureName(id),
+              <span
+                key={id}
+                className={
+                  health.status === "failed" || health.status === "unhealthy"
+                    ? "text-destructive"
+                    : undefined
+                }
+              >
+                {featureState(health.status)}
+              </span>,
+            ])}
+          />
+        ) : statusHeld || doctorHeld ? (
+          <PendingRows label="Loading features" names={FEATURES} />
+        ) : (
+          <p className="type-body text-text-2">mxr didn't report on its features.</p>
+        )}
+      </PageSection>
+
+      {meaning}
+
+      <Details className="mt-2">
+        <div className="space-y-8">
+          <FactList
+            columns={1}
             facts={[
-              ["Version", str(data?.daemon_version) ?? "n/a"],
-              ["Uptime", formatUptime(num(data?.uptime_secs))],
-              ["Messages", (num(data?.total_messages) ?? 0).toLocaleString()],
-              ["Protocol", String(num(data?.protocol_version) ?? "n/a")],
-              [
-                "Health",
-                <span key="health" className={data?.degraded ? "text-warning" : "text-success"}>
-                  {data?.repair_required
-                    ? "repair required"
-                    : data?.degraded
-                      ? "degraded"
-                      : "healthy"}
-                </span>,
-              ],
-              ["PID", String(num(data?.daemon_pid) ?? "n/a")],
+              ["Version", str(data?.daemon_version) ?? "Unknown"],
+              ["Running for", formatUptime(num(data?.uptime_secs))],
+              ["Emails", (num(data?.total_messages) ?? 0).toLocaleString()],
+              ["Protocol", String(num(data?.protocol_version) ?? "Unknown")],
+              ["Process", String(num(data?.daemon_pid) ?? "Unknown")],
+              ["Self-check", str(report?.health_class) ?? "Unknown"],
+              ["Database", formatBytes(num(report?.database_size_bytes) ?? 0)],
+              ["Search index", report?.index_exists ? "Present" : "Missing"],
             ]}
           />
-        )}
-      </PageSection>
-
-      <PageSection title="Sync">
-        {statusHeld ? (
-          <div role="status" aria-busy="true" aria-label="Loading sync status">
-            <RuledList label="Sync status by account">
-              {pendingAccounts.map(([id, name]) => (
-                <RuledRow key={id} title={name} meta={"\u00a0"} />
-              ))}
+          {features ? (
+            <RuledList label="What each feature reports">
+              {Object.entries(features)
+                .filter(([, health]) => health.reason)
+                .map(([id, health]) => (
+                  <RuledRow
+                    key={id}
+                    className="px-0"
+                    title={featureName(id)}
+                    meta={<span className="whitespace-normal">{health.reason}</span>}
+                  />
+                ))}
             </RuledList>
-          </div>
-        ) : syncRows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No accounts are syncing.</p>
-        ) : (
-          <RuledList label="Sync status by account">
-            {syncRows.map((row) => (
-              <RuledRow
-                key={row.account_id}
-                title={row.account_name ?? row.account_id}
-                meta={
-                  row.last_error
-                    ? row.last_error
-                    : `last synced ${row.last_success_at ? formatRelative(row.last_success_at) : "never"}${row.consecutive_failures ? ` · ${plural(row.consecutive_failures, "failure")} in a row` : ""}`
-                }
-                aside={
-                  <span className={row.healthy ? "text-success" : "text-destructive"}>
-                    {row.sync_in_progress ? "syncing" : row.healthy ? "healthy" : "failing"}
-                  </span>
-                }
-              />
-            ))}
-          </RuledList>
-        )}
-      </PageSection>
-
-      <PageSection title="Features">
-        {features ? (
-          <RuledList label="Feature health">
-            {Object.entries(features).map(([name, health]) => (
-              <RuledRow
-                key={name}
-                title={name.replace(/_/g, " ")}
-                meta={health.reason ?? "\u00a0"}
-                aside={
-                  <span className={healthTone(health.status)}>{health.status ?? "unknown"}</span>
-                }
-              />
-            ))}
-          </RuledList>
-        ) : statusHeld || doctorHeld ? (
-          <div role="status" aria-busy="true" aria-label="Loading feature health">
-            <RuledList label="Feature health">
-              {FEATURES.map((name) => (
-                <RuledRow key={name} title={name} meta={"\u00a0"} />
-              ))}
-            </RuledList>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">No feature health reported.</p>
-        )}
-      </PageSection>
-
-      <PageSection title="Doctor">
-        {doctorHeld ? (
-          <FactsPending label="Loading doctor report" names={DOCTOR_FACTS} />
-        ) : doctor.isError ? (
-          <PageError
-            title="Doctor report unavailable"
-            error={doctor.error}
-            onRetry={() => void doctor.refetch()}
-          />
-        ) : report ? (
-          <div className="space-y-4">
-            <FactList
-              facts={[
-                [
-                  "Result",
-                  <span key="result" className={healthTone(str(report.health_class))}>
-                    {str(report.health_class) ?? (report.healthy ? "healthy" : "unhealthy")}
-                  </span>,
-                ],
-                ["Findings", findings.length === 0 ? "none" : plural(findings.length, "finding")],
-                ["Database", formatBytes(num(report.database_size_bytes) ?? 0)],
-                ["Index", report.index_exists ? "present" : "missing"],
-              ]}
+          ) : null}
+          {meaningDetails}
+          {doctor.isError ? (
+            <PageError
+              title="Couldn't load the self-check"
+              error={doctor.error}
+              onRetry={() => void doctor.refetch()}
             />
-            {findings.length > 0 ? <DiagnosticValue value={findings} /> : null}
-            <details>
-              <summary className="cursor-pointer font-mono text-2xs text-muted-foreground hover:text-foreground">
-                Full report
-              </summary>
-              <div className="mt-2">
-                <DiagnosticValue value={report} />
-              </div>
-            </details>
-          </div>
-        ) : null}
-      </PageSection>
+          ) : report ? (
+            <section>
+              <h3 className="type-body mb-2 font-medium text-text-1">Full self-check</h3>
+              <DiagnosticValue value={report} />
+            </section>
+          ) : null}
+        </div>
+      </Details>
     </div>
   );
 }

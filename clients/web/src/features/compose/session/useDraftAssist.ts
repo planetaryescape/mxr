@@ -291,6 +291,7 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
 
   function closeHelp() {
     setHelpOpen(false);
+    focusEditor();
   }
 
   function again(note?: string) {
@@ -364,12 +365,16 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
     setDraft((draft) => (draft ? { ...draft, bodyMarkdown: body, modelSpans } : draft));
     setDirty(true);
     setProof(EMPTY_PROOF);
+    focusEditor();
+  }
+
+  function focusEditor() {
     setEditorFocusNonce((nonce) => nonce + 1);
   }
 
   function keepMine() {
     setProof(EMPTY_PROOF);
-    setEditorFocusNonce((nonce) => nonce + 1);
+    focusEditor();
   }
 
   function undoAccept(): boolean {
@@ -397,6 +402,7 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
     closeHelp,
     focusNonce,
     editorFocusNonce,
+    focusEditor,
     instruction,
     setInstruction,
     adjust,

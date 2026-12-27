@@ -76,7 +76,7 @@ export function AskArchivePanel() {
       ) : answer ? (
         <div className="space-y-4">
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{answer.text}</p>
-          <p className="font-mono text-2xs text-muted-foreground">
+          <p className="text-xs tabular-nums text-muted-foreground">
             {plural(answer.retrieval.candidate_count, "message")} considered,{" "}
             {answer.retrieval.executed_mode} search
           </p>
@@ -102,7 +102,7 @@ export function AskArchivePanel() {
                         <span className="min-w-0 flex-1 truncate text-xs font-medium">
                           {citation.subject.trim() || "(no subject)"}
                         </span>
-                        <span className="shrink-0 font-mono text-2xs text-muted-foreground">
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                           {formatWhen(citation.date)}
                         </span>
                       </div>

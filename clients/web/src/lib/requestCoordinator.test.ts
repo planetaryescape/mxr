@@ -21,6 +21,20 @@ describe("WebRequestCoordinator", () => {
   });
 });
 
+test("a change that waits for something else lets the next one go first", async () => {
+  const coordinator = new WebRequestCoordinator();
+  const order: string[] = [];
+  let answered!: () => void;
+  const undo = new Promise<void>((resolve) => (answered = resolve));
+  const same = coordinator.enqueueMutation(async () => void order.push("same mail"), undo);
+  await coordinator.enqueueMutation(async () => void order.push("other mail"));
+  expect(leavingIsHeld()).toBe(true);
+  answered();
+  await same;
+  expect(order).toEqual(["other mail", "same mail"]);
+  expect(leavingIsHeld()).toBe(false);
+});
+
 function leavingIsHeld(): boolean {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);

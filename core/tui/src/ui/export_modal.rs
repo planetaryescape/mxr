@@ -72,7 +72,7 @@ fn format_stage(
             style,
         ));
     }
-    (lines, "m j x l pick · ↑↓ Enter choose · Esc cancel")
+    (lines, "m s x c pick · j k move · Enter choose · Esc cancel")
 }
 
 fn destination_stage(

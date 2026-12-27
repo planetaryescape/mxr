@@ -1,3 +1,6 @@
+import { formatWhen } from "@/lib/format";
+import type { UndoNotice } from "@/features/mail-actions/undoNotice";
+import { findQuote } from "@/features/thread/context/askQuote";
 import { nextAfterRemoval } from "@/lib/listAdvance";
 
 import type { ConversationMessage, MessagesData, MessagesRow, MessagesTopic } from "./api";
@@ -34,6 +37,36 @@ export function cursorRows(data: MessagesData, quietOpen: boolean): MessagesRow[
   return [...data.your_turn, ...data.recent, ...(quietOpen ? data.quiet : [])];
 }
 
+export type ListedPerson = {
+  id: string;
+  threadIds: readonly string[];
+  band: Band;
+  row: MessagesRow;
+};
+
+export function listedPeople(data: MessagesData): ListedPerson[] {
+  return (["your_turn", "pinned", "recent", "quiet"] as const).flatMap((band) =>
+    data[band].map((row) => ({
+      id: row.id,
+      threadIds: row.topics.map((topic) => topic.thread_id),
+      band,
+      row,
+    })),
+  );
+}
+
+export function withListed(data: MessagesData, people: readonly ListedPerson[]): MessagesData {
+  const rowsIn = (band: Band) =>
+    people.flatMap((person) => (person.band === band ? [person.row] : []));
+  return {
+    ...data,
+    your_turn: rowsIn("your_turn"),
+    pinned: rowsIn("pinned"),
+    recent: rowsIn("recent"),
+    quiet: rowsIn("quiet"),
+  };
+}
+
 export function rowGone(row: MessagesRow, hidden: ReadonlySet<string>): boolean {
   return (
     row.topics.some((topic) => hidden.has(topic.thread_id)) &&
@@ -55,27 +88,10 @@ export function waitLabel(since: string, now: Date = new Date()): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-
-export function dayLabel(at: string, now: Date = new Date()): string {
-  const date = new Date(at);
-  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days <= 0) {
-    return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  }
-  if (days === 1) return "Yesterday";
-  if (days < 7) return date.toLocaleDateString(undefined, { weekday: "short" });
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
 export function rowTime(row: MessagesRow, now: Date = new Date()): string {
   return row.your_turn && row.turn_since
     ? waitLabel(row.turn_since, now)
-    : dayLabel(row.last_at, now);
+    : formatWhen(row.last_at, now);
 }
 
 export function topicLabel(topic: MessagesTopic): string {
@@ -132,7 +148,7 @@ export function letterLead(message: ConversationMessage) {
     return { lead: message.text, hidden: 0 };
   }
   const ask = message.ask_quote;
-  const asked = ask ? blocks.findIndex((block) => block.includes(ask)) : -1;
+  const asked = ask ? blocks.findIndex((block) => findQuote(block, ask) !== null) : -1;
   if (asked >= 0) return { lead: blocks[asked] ?? "", hidden: blocks.length - 1 };
   const first = blocks[0] ?? "";
   const greeting = first.length <= GREETING_MAX_CHARS && first.endsWith(",") && blocks.length > 1;
@@ -150,12 +166,12 @@ export interface TextPart {
 
 export function splitAsk(text: string, ask: string | null | undefined): TextPart[] {
   if (!ask) return [{ at: 0, text, ask: false }];
-  const at = text.indexOf(ask);
-  if (at < 0) return [{ at: 0, text, ask: false }];
+  const range = findQuote(text, ask);
+  if (!range) return [{ at: 0, text, ask: false }];
   return [
-    { at: 0, text: text.slice(0, at), ask: false },
-    { at, text: ask, ask: true },
-    { at: at + ask.length, text: text.slice(at + ask.length), ask: false },
+    { at: 0, text: text.slice(0, range.start), ask: false },
+    { at: range.start, text: text.slice(range.start, range.end), ask: true },
+    { at: range.end, text: text.slice(range.end), ask: false },
   ].filter((part) => part.text.length > 0);
 }
 
@@ -231,21 +247,15 @@ export function afterDone({
   return row ? { kind: "person", row } : { kind: "none" };
 }
 
-export function doneLine(
-  done: { subject: string } | { person: string },
-  daemonCopy: string,
-  next: DoneNext,
-): string {
-  const head = "subject" in done ? `Done: ${done.subject}.` : `Done with ${done.person}.`;
-  const handoff = daemonCopy
-    .split(/(?<=\.)\s+/)
-    .slice(1)
-    .join(" ");
-  const tail =
+export function withNext(notice: UndoNotice, next: DoneNext): UndoNotice {
+  const following =
     next.kind === "topic"
       ? `Next: ${topicLabel(next.topic)}.`
       : next.kind === "person"
         ? `Next: ${next.row.title}.`
         : "";
-  return [head, tail, handoff].filter(Boolean).join(" ");
+  return {
+    title: notice.title,
+    detail: [notice.detail, following].filter(Boolean).join(" ") || undefined,
+  };
 }

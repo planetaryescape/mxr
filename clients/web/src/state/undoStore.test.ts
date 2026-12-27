@@ -9,8 +9,7 @@ beforeEach(() => {
     lastUndo: null,
     lastUndoAt: 0,
     lastMutationId: null,
-    pendingSendCancel: null,
-    pendingSendAt: 0,
+    pendingSends: [],
   });
 });
 

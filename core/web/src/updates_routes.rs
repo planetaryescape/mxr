@@ -60,6 +60,9 @@ pub(crate) struct UpdatesLetGoBody {
     /// One source only.
     #[serde(default)]
     source_key: Option<String>,
+    /// One line of that source only: the `id` of a line in the digest.
+    #[serde(default)]
+    line_id: Option<String>,
     /// From the digest or the dry run: the run refuses if the cut changed.
     #[serde(default)]
     selection_token: Option<String>,
@@ -81,6 +84,7 @@ async fn let_go(
             account_id: body.account_id,
             cut: body.cut,
             source_key: body.source_key,
+            line_id: body.line_id,
             selection_token: body.selection_token,
             dry_run: body.dry_run,
         },

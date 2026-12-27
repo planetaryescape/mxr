@@ -23,7 +23,10 @@ pub fn event_matches_type(event: &DaemonEvent, event_type: Option<&str>) -> bool
                 | DaemonEvent::SyncError { .. }
                 | DaemonEvent::DraftSyncUpdated { .. }
         ),
-        "message" => matches!(event, DaemonEvent::NewMessages { .. }),
+        "message" => matches!(
+            event,
+            DaemonEvent::NewMessages { .. } | DaemonEvent::PeopleAndTodosArrived { .. }
+        ),
         "snooze" => matches!(event, DaemonEvent::MessageUnsnoozed { .. }),
         "operation" => matches!(
             event,
@@ -73,6 +76,9 @@ pub fn render_event(event: &DaemonEvent, format: OutputFormat) -> anyhow::Result
                     (*total).max(envelopes.len()),
                     envelopes.len()
                 )
+            }
+            DaemonEvent::PeopleAndTodosArrived { account_id, items } => {
+                format!("message people_and_todos={} account={account_id}", items.len())
             }
             DaemonEvent::MessageUnsnoozed { message_id } => {
                 format!("snooze message_unsnoozed={message_id}")

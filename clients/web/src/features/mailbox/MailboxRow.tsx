@@ -1,6 +1,17 @@
-import { Check, ClipboardList, Link2, Paperclip, Star, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  Check,
+  ClipboardList,
+  Clock,
+  Link2,
+  Paperclip,
+  Star,
+  StarOff,
+  type LucideIcon,
+} from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
+import { isInInbox } from "./inboxLabel";
 import type { MessageRowView } from "./types";
 import { Chip } from "@/components/Chip";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
@@ -18,10 +29,15 @@ import { useKeymapVersion } from "@/state/keymapStore";
 
 export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" | "snooze";
 
-const QUICK_VERBS: readonly { action: RowQuickAction; id: string; label: string }[] = [
-  { action: "archive", id: "mail.archive", label: "archive" },
-  { action: "snooze", id: "mail.snooze", label: "not now" },
-  { action: "toggleStar", id: "mail.star", label: "star" },
+const QUICK_VERBS: readonly {
+  action: RowQuickAction;
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+}[] = [
+  { action: "archive", id: "mail.archive", label: "archive", Icon: Archive },
+  { action: "snooze", id: "mail.snooze", label: "snooze", Icon: Clock },
+  { action: "toggleStar", id: "mail.star", label: "star", Icon: Star },
 ];
 
 interface MailboxRowProps {
@@ -38,6 +54,7 @@ interface MailboxRowProps {
   onToggleSelection: (row: MessageRowView, shift: boolean) => void;
   onQuickAction: (row: MessageRowView, action: RowQuickAction) => void;
   rowAction?: RowAction;
+  inboxMark?: boolean;
 }
 
 export const MailboxRow = memo(function MailboxRow({
@@ -54,6 +71,7 @@ export const MailboxRow = memo(function MailboxRow({
   onToggleSelection,
   onQuickAction,
   rowAction,
+  inboxMark = false,
 }: MailboxRowProps) {
   useKeymapVersion();
   const count =
@@ -66,6 +84,7 @@ export const MailboxRow = memo(function MailboxRow({
   const gist = useRowGist(row.thread_id);
   const when = useWhen(row.date);
   const mark = useRowAccountMark(row.account_id);
+  const inInbox = inboxMark && isInInbox(row);
   const userLabels = (row.labels ?? []).filter((label) => label.kind === "user").slice(0, 2);
 
   const stop = (handler: () => void) => (event: MouseEvent) => {
@@ -81,7 +100,7 @@ export const MailboxRow = memo(function MailboxRow({
       aria-selected={selected}
       aria-posinset={position}
       aria-setsize={setSize}
-      aria-label={rowLabel(row, who, count, gist, when, mark?.name)}
+      aria-label={rowLabel(row, who, count, gist, when, mark?.name, inInbox)}
       data-focused={lit ? "true" : undefined}
       lit={lit}
       via={via}
@@ -168,7 +187,7 @@ export const MailboxRow = memo(function MailboxRow({
           {commitments ? (
             <span
               title={plural(commitments, "open commitment")}
-              className="flex items-center gap-0.5 text-cue"
+              className="flex items-center gap-0.5 text-text-2"
             >
               <ClipboardList className="size-3.5" aria-hidden />
               {commitments}
@@ -176,9 +195,10 @@ export const MailboxRow = memo(function MailboxRow({
           ) : null}
           {row.link_density === "heavy" ? <Link2 className="size-3.5" aria-hidden /> : null}
           {row.has_attachments ? <Paperclip className="size-3.5" aria-hidden /> : null}
-          {row.starred ? <Star className="size-3.5 fill-star text-star" aria-hidden /> : null}
+          {row.starred ? <Star className="size-3.5 fill-text-2 text-text-2" aria-hidden /> : null}
           {/* Where it went (Inbox only; elsewhere no chip scope is mounted). */}
           <ModeChip messageId={row.id} />
+          {inInbox ? <span className="type-meta text-text-3">Inbox</span> : null}
         </>
       }
       time={
@@ -186,13 +206,15 @@ export const MailboxRow = memo(function MailboxRow({
           {when || row.date_label}
         </time>
       }
+      verbsOnTouch={Boolean(rowAction)}
       verbs={
         rowAction || !readOnly ? (
           <>
             {rowAction ? (
               <RowVerb
                 plain
-                nameFrom="list"
+                nameFrom="list-or-touch"
+                Icon={rowAction.icon}
                 keys={shownShortcut("list.row-action")}
                 label={rowAction.label}
                 title={rowAction.describe(row)}
@@ -208,7 +230,9 @@ export const MailboxRow = memo(function MailboxRow({
                   <RowVerb
                     plain
                     nameFrom="list"
+                    className="pointer-coarse:@max-xl/list:hidden"
                     key={verb.action}
+                    Icon={verb.action === "toggleStar" && row.starred ? StarOff : verb.Icon}
                     keys={shownShortcut(verb.id)}
                     label={verb.action === "toggleStar" && row.starred ? "unstar" : verb.label}
                     onClick={() => onQuickAction(row, verb.action)}
@@ -251,6 +275,7 @@ function rowLabel(
   gist: RowGist | undefined,
   when: string,
   account: string | undefined,
+  inInbox: boolean,
 ): string {
   return [
     row.unread ? "Unread." : null,
@@ -261,6 +286,7 @@ function rowLabel(
     gist ? gistText(gist) : null,
     count ? `${plural(count, "message")} in conversation` : null,
     row.has_attachments ? "Has attachments" : null,
+    inInbox ? "In Inbox" : null,
     when,
   ]
     .filter(Boolean)
@@ -275,7 +301,7 @@ function TriageChip({ verdict, reason }: { verdict: string; reason?: string | nu
   const normalized = verdict.toUpperCase();
   if (normalized === "FYI") {
     return (
-      <Chip title={reason ?? "Triage: FYI"} className="font-mono">
+      <Chip title={reason ?? "Triage: FYI"} className="tabular-nums">
         {normalized}
       </Chip>
     );
@@ -284,8 +310,8 @@ function TriageChip({ verdict, reason }: { verdict: string; reason?: string | nu
     <span
       title={reason ?? `Triage: ${normalized}`}
       className={cn(
-        "shrink-0 rounded-sm px-1 font-mono text-2xs font-semibold leading-4",
-        normalized === "ACTION" && "bg-destructive/15 text-destructive",
+        "shrink-0 rounded-sm px-1 text-xs font-semibold leading-4",
+        normalized === "ACTION" && "bg-destructive/15 text-danger-ink",
         normalized === "ROUTINE" && "bg-muted text-muted-foreground",
       )}
     >

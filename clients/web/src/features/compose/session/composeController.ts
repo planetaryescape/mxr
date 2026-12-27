@@ -39,6 +39,7 @@ export interface ComposeController extends DraftAssistController {
   accountAddresses: string[];
   canServerSave: boolean;
   busy: boolean;
+  sendLocked: boolean;
   uploading: number;
   sending: boolean;
   discarding: boolean;
@@ -70,6 +71,7 @@ export interface ComposeController extends DraftAssistController {
     value: ComposeFrontmatter[K],
   ) => void;
   updateBody: (value: string) => void;
+  focusEditor: () => void;
   updateAccount: (accountId: string) => void;
   handleSaveClick: () => Promise<void>;
   handleServerSaveClick: () => Promise<void>;
@@ -108,7 +110,10 @@ export interface ComposeController extends DraftAssistController {
   closeDeletedDraft: () => Promise<void>;
   requestClose: () => Promise<void>;
   retrySave: () => void;
-  addFiles: (files: FileList | File[]) => Promise<void>;
+  keepThisText: () => void;
+  sentElsewhere: boolean;
+  keepAsNewDraft: () => void;
+  addFiles: (files: FileList | File[], folders?: readonly string[]) => Promise<void>;
   uploadProgress: ComposeUploadProgress[];
   removeAttachment: (path: string) => void;
 }

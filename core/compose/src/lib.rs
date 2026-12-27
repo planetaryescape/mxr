@@ -536,7 +536,7 @@ impl std::fmt::Display for ComposeValidation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingRecipients => {
-                write!(f, "Error: No recipients (to: field is empty)")
+                write!(f, "Error: Add at least one recipient")
             }
             Self::Error(msg) => write!(f, "Error: {msg}"),
             Self::Warning(msg) => write!(f, "Warning: {msg}"),
@@ -657,7 +657,7 @@ mod tests {
         let issues = validate_draft(&fm, "body");
         assert_eq!(
             issue_messages(&issues),
-            vec!["Error: No recipients (to: field is empty)"]
+            vec!["Error: Add at least one recipient"]
         );
     }
 

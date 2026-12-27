@@ -436,6 +436,7 @@ pub(super) fn alert_record(
         source_date: handled_at,
         source_filed_at: None,
         source_unread: Some(true),
+        source_subject: Some(message.subject.trim().to_string()).filter(|s| !s.is_empty()),
         kind: kind.as_str().to_string(),
         verb: title
             .split_whitespace()

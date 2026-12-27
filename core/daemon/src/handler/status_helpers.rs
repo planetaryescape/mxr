@@ -195,6 +195,15 @@ pub(super) async fn collect_doctor_report(
         address_cache_stale: state.account_addresses.is_stale(),
         data_stats: &data_stats,
     });
+    let stuck = state
+        .store
+        .stuck_pushes()
+        .await
+        .map_err(|e| e.to_string())?;
+    let findings: Vec<_> = findings
+        .into_iter()
+        .chain(stuck.map(stuck_changes_finding))
+        .collect();
 
     #[cfg(feature = "langfuse")]
     let findings: Vec<_> = findings
@@ -388,6 +397,22 @@ pub fn no_error_findings(findings: &[mxr_protocol::DoctorFinding]) -> bool {
     findings
         .iter()
         .all(|finding| finding.severity != mxr_protocol::DoctorFindingSeverity::Error)
+}
+
+fn stuck_changes_finding(stuck: mxr_store::StuckPushes) -> mxr_protocol::DoctorFinding {
+    mxr_protocol::DoctorFinding {
+        category: mxr_protocol::DoctorFindingCategory::Sync,
+        severity: mxr_protocol::DoctorFindingSeverity::Warning,
+        message: format!(
+            "{} change(s) made here have not reached the mail server since {}: {}",
+            stuck.count,
+            stuck
+                .oldest
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            stuck.last_error
+        ),
+        remediation: Vec::new(),
+    }
 }
 
 pub fn build_doctor_findings(inputs: DoctorFindingInputs<'_>) -> Vec<mxr_protocol::DoctorFinding> {

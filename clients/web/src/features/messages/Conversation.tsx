@@ -5,7 +5,8 @@ import { useId, useState } from "react";
 
 import { Received } from "@/components/When";
 import { fetchThread } from "@/features/mailbox/api";
-import { MessageBody } from "@/features/thread/MessageBody";
+import { HtmlMessage } from "@/features/thread/HtmlMessage";
+import { joinWrappedLines } from "@/features/thread/wrappedLines";
 import { emailHtmlThemeForSender, useUiPrefs } from "@/state/uiPrefsStore";
 
 import { AddressDisclosure } from "./AddressDisclosure";
@@ -68,9 +69,10 @@ function MessageItem({
 }) {
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
   const bodyId = useId();
-  const { lead, hidden } = letterLead(message);
+  const text = joinWrappedLines(message.text);
+  const { lead, hidden } = letterLead({ ...message, text });
   const expanded = expandedOverride ?? latest;
-  const shown = expanded || hidden === 0 ? message.text : lead;
+  const shown = expanded || hidden === 0 ? text : lead;
   const mine = message.from_me;
   return (
     <li
@@ -209,14 +211,17 @@ function AsSent({
       </p>
     );
   }
+  const plain = (
+    <pre className="whitespace-pre-wrap p-3 font-sans text-sm leading-6">
+      {body.text_plain ?? body.reader_text ?? ""}
+    </pre>
+  );
   return (
     <div data-testid="as-sent" className="w-full rounded-md border border-border">
       {body.text_html ? (
-        <MessageBody html={body.text_html} theme={theme} />
+        <HtmlMessage html={body.text_html} theme={theme} textInstead={plain} />
       ) : (
-        <pre className="whitespace-pre-wrap p-3 font-sans text-sm leading-6">
-          {body.text_plain ?? ""}
-        </pre>
+        plain
       )}
     </div>
   );

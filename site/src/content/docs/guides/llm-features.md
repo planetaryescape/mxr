@@ -146,7 +146,7 @@ is out it says `(no route available; a command you run tries openrouter
 once)`: background work waits, and a command makes one attempt on the route
 that comes back soonest. A feature privacy settings keep from its model shows
 `[blocked: <reason>]`. `--format json` carries the same under `features`, and
-the web app's **Settings > Language model** shows the chain read-only. The web app cannot take a key;
+the web app's **Settings > Assistant and summaries** shows the chain read-only. The web app cannot take a key;
 keys go in only through the CLI.
 
 Claude 5 models reject temperature and similar settings, so mxr sends none.

@@ -44,8 +44,8 @@ overlay ink over a scrim) with Notices, Records, Inbox and the rail's four
 groups, so every destination is reachable. The lit tab always matches the page:
 Notices, Records, Inbox, a conversation in the inbox, every tool page and
 Settings light More. The sheet traps focus, closes on Esc and on any
-navigation, and the page's keys stay under it while it is open. The top bar's
-search is the only search field.
+navigation, and the page's keys stay under it while it is open. The Search
+button at the top of the page is the only search field.
 
 ## Page states
 
@@ -57,8 +57,8 @@ beyond the one action it names.
 |---|---|---|
 | Empty | Top-aligned in the content column: a heading for what isn't here, one line naming the next useful place ("Next: 3 in Todos"). A mode may use its 24px glyph; no other icon. | The action that fills the page, if there is one (Check for mail). |
 | Loading | The page's own `Row`s with placeholder bars, drawn only after 150 ms. | None. |
-| Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command (mxr isn't running), Copy update command (protocol mismatch), Open token settings (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
-| Offline | Cached content stays. One banner under the top bar: "mxr isn't running. Showing what was loaded at 21:04." The rail keeps every item. | Copy start command (`mxr restart`). |
+| Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command, or Start mxr in the Mac app (mxr isn't running), Copy update command (protocol mismatch), Reconnect this browser (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
+| Offline | Cached content stays. One strip above the page: "mxr isn't running. Showing mail as of 21:04." It takes its own row (D209). The sidebar keeps every item. | Copy start command (`mxr restart`). In the Mac app: Start mxr, then Starting mxr…, then Try again if it fails. |
 
 `e2e/daemon-stopped.spec.ts` holds the offline state.
 
@@ -116,7 +116,7 @@ and acted on with the same keys as a list.
 | Close | Frequency: every thread is closed. Shows Esc. |
 | Previous / next conversation | Frequency: moving through the queue. Shows N / n. |
 | Archive | Frequency: the most common verb. Shows e. |
-| Not now | Deferral is a first-class verb (A5): Later or a time, one picker (D173). Shows b. |
+| Snooze | Deferral is a first-class verb (A5): Reply later or a time, one picker (D173). Shows b. |
 | Formatted / Reader / Plain | Discoverability: which view is on. The shared segmented control. |
 | More | Everything else, each with its key. |
 | Per message: star, reply to this message, more | Replying to an earlier message and starring one message need a target the thread-level keys don't give. |
@@ -137,7 +137,7 @@ The gist, the AI overview and AI drafts carry the model mark (`gemma4 · local`)
 | Control | Reason |
 |---|---|
 | Popout, fullscreen, close | The sheet's surfaces; popout and fullscreen sit over a scrim. |
-| Rich text / Markdown | The shared segmented control; the vim mode line shows only in Markdown. |
+| Plain text, Rich text, Vim keys | A choice in Writing options (`⋯`), for this draft only; the vim mode line shows only with Vim keys. |
 | Search: Exact / Hybrid / Meaning | Discoverability: the mode that is on. |
 | Search: Filters | Everything else (Show, Sort, Account, narrow-by chips), behind `g f`, so one result does not sit under a dozen controls. |
 
@@ -162,7 +162,7 @@ Let go of all, Notices' Let go of all); the hover key hints on unlit Notices
 and Newsletters rows; Todos' bordered "Open email" button, its runway bar and its
 provenance chip (the lit row's `o email`, the window in words and one
 "unchecked" word replace them); Notices' headline and cut line (one count,
-"31 updates from 12 sources"); Records's round kind pills and its `[` `]` year
+"31 notices from 12 sources"); Records's round kind pills and its `[` `]` year
 chips; Newsletters' card and its unsubscribe sentence. **Moved:** Records's kind
 filter is a segmented control; the Newsletters reader's toolbar is quiet buttons
 with their keys in tooltips; Notices' more actions stay in a ⋯ menu on the lit
@@ -170,16 +170,18 @@ row. Per-sender Sweep, Move sender and Unsubscribe show next to what they act on
 
 ## Toasts
 
-D140: a toast confirms what happened and offers Undo; it is not a place for
+D208: a toast confirms what happened and offers Undo; it is not a place for
 decisions. Rules the app holds:
 
 - One at a time. A new toast replaces the one before; the activity log keeps
   them all.
-- Bottom right, above the status bar or the phone's tab bar; top right in
-  Focus, where the composer sits at the bottom. When the lit row is under the
-  toast's corner it takes the other corner, so it never covers the lit row.
-- One line saying what happened ("Ticked off: Fix payment"), with an `Undo u`
-  button when the change can be undone. No "Press u to undo" second line.
+- Bottom left of the page, over the list and above the status bar or the
+  phone's tab bar; top right in Focus, where the composer sits at the bottom.
+  When the lit row is under it, the toast takes another corner. When it would
+  cover the buttons of an open letter, it moves up above them.
+- It shows when you act, before the daemon replies, and names the item ("Done:
+  Fix payment"). A second line says what else happened. An `Undo u` button and
+  a bar for the time left show when the change can be undone.
 - Gone after 5 seconds, or 8 with Undo. Hovering or tabbing into it pauses the
   timer. `u` still undoes after the toast is gone, for as long as the undo
   lives.

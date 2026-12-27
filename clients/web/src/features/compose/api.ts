@@ -51,6 +51,7 @@ export async function startComposeSession(
   messageId?: string,
   inviteAction?: InviteReplyAction,
 ): Promise<ComposeSessionResponse> {
+  await Promise.allSettled(discards);
   return withCurrentOwner((binding) =>
     ownedSession(binding, (workspace) =>
       mxr().post("/api/v1/mail/compose/session", {
@@ -161,6 +162,7 @@ export function sendComposeSession(
   overrideSafetyToken?: string,
   expectedRevision?: number | null,
   operationId?: string,
+  onlyIfHeld = false,
 ): Promise<ComposeSendResponse> {
   return mxr().post("/api/v1/mail/compose/session/send", {
     workspace: composeOwner(draftPath),
@@ -169,6 +171,7 @@ export function sendComposeSession(
       draft_path: draftPath,
       account_id: accountId,
       expected_revision: expectedRevision,
+      only_if_held: onlyIfHeld,
       ...(overrideSafetyToken ? { override_safety_token: overrideSafetyToken } : {}),
     },
   });
@@ -274,10 +277,20 @@ export function holdSend(input: {
   });
 }
 
+export async function isSendHeld(draftId: string, binding?: WorkspaceBinding): Promise<boolean> {
+  const response = await mxr().get("/api/v1/mail/scheduled-sends", {
+    workspace: binding && ownerOf(binding),
+  });
+  return (response.sends ?? []).some((send) => send.draft_id === draftId);
+}
+
+const RELEASE_ANSWER_MS = 20_000;
+
 export function releaseHeldSend(draftId: string, binding?: WorkspaceBinding): Promise<unknown> {
   return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
     params: { path: { draft_id: draftId }, query: { undo_window: true } },
     workspace: binding && ownerOf(binding),
+    timeoutMs: RELEASE_ANSWER_MS,
   });
 }
 
@@ -299,14 +312,25 @@ export function saveComposeSession(
   });
 }
 
-export function discardComposeSession(
+const discards = new Set<Promise<unknown>>();
+
+const DISCARD_ANSWER_MS = 20_000;
+
+export async function discardComposeSession(
   draftPath: string,
   expectedRevision?: number | null,
 ): Promise<{ ok: boolean }> {
-  return mxr().post("/api/v1/mail/compose/session/discard", {
+  const request = mxr().post("/api/v1/mail/compose/session/discard", {
     workspace: composeOwner(draftPath),
+    timeoutMs: DISCARD_ANSWER_MS,
     body: { draft_path: draftPath, expected_revision: expectedRevision },
   });
+  discards.add(request);
+  try {
+    return await request;
+  } finally {
+    discards.delete(request);
+  }
 }
 
 export async function supportsDraftAttachmentUpload(): Promise<boolean> {
@@ -347,6 +371,9 @@ type ComposeAttachmentRequest =
   | ComposeAttachmentFinalizeRequest;
 type ComposeAttachmentOwnerResponse = components["schemas"]["ComposeAttachmentOwnerResponse"];
 type ComposeAttachmentChunkResponse = components["schemas"]["ComposeAttachmentChunkResponse"];
+
+const UPLOAD_ANSWER_MS = 120_000;
+
 export function uploadComposeAttachment(
   input: ComposeAttachmentBeginRequest,
 ): Promise<ComposeAttachmentOwnerResponse>;
@@ -380,6 +407,7 @@ export function uploadComposeAttachment(
             expected_revision: input.expectedRevision,
           };
   return mxr().post("/api/v1/mail/compose/session/attachment", {
+    timeoutMs: UPLOAD_ANSWER_MS,
     workspace: composeOwner(input.draftPath),
     body: { ...body, ...declaration },
   });

@@ -382,7 +382,7 @@ Auto-format detection: TTY → table, piped → json. Override with explicit `--
 | `s` | Star | `mxr star/unstar MESSAGE_ID` |
 | `I` | Mark read | `mxr read MESSAGE_ID` |
 | `U` | Mark unread | `mxr unread MESSAGE_ID` |
-| `l` | Apply label | `mxr label MESSAGE_ID "name"` |
+| `T` | Apply label | `mxr label MESSAGE_ID "name"` |
 | `v` | Move to label | `mxr move MESSAGE_ID "label"` |
 | `D` | Unsubscribe | `mxr unsubscribe MESSAGE_ID` |
 | `Z` | Snooze | `mxr snooze MESSAGE_ID --until ...` |

@@ -1,21 +1,29 @@
 import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { toast } from "sonner";
 
 import { PageError } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { overlayMotion, scrimMotion, sheetMotion } from "@/components/ui/motion";
 import { refreshMessages } from "@/features/messages/api";
+import { KEY_HINT_ID } from "@/lib/actions/keyHints";
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { leaveLetter } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
+import { useModals } from "@/state/modalStore";
 import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
+import { showStillSending } from "./SendCountdown";
 import { isComposeActionChord } from "./session/composeShortcuts";
 import { useTypedWhileOpening } from "./typedWhileOpening";
-import { useComposeSession, type ComposeIntent } from "./useComposeSession";
+import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
+
+const SETTLE_MS = 5_000;
+const EDITING_KEYS: ReadonlySet<string> = new Set(["Enter", "Backspace", "Delete"]);
 
 export function ComposeHost() {
   const intent = useComposeUi((s) => s.intent);
@@ -31,6 +39,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const setSurface = useComposeUi((s) => s.setSurface);
   const closeCompose = useComposeUi((s) => s.closeCompose);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [leftConversation, setLeftConversation] = useState(false);
 
   const closeThisSession = () => {
     if (useComposeUi.getState().intent?.key === intent.key) closeCompose();
@@ -38,19 +47,33 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     focusPaneIfNothingHasIt();
   };
   const controller = useComposeSession(intent, {
+    onLeaving: (draftId, how) => {
+      const typed = useTypedWhileOpening.getState().typed !== "";
+      closeThisSession();
+      const mayUndo = how === "sending" && showStillSending(draftId);
+      useComposeUi.getState().loseExpected({ typed: typed || !mayUndo, mayUndo });
+      if (mayUndo) return;
+      toast.info(how === "sent" ? "That message was sent" : "That message is still sending", {
+        id: "message-leaving",
+        description: how === "handed" ? "To change it, cancel the send in Drafts." : undefined,
+      });
+    },
     onSent: closeThisSession,
     onQueued: closeThisSession,
     onCancelled: () => {
       const ui = useComposeUi.getState();
-      if (!ui.intent) ui.reopenCompose(intent, surface);
+      if (ui.intent) return;
+      useModals.getState().closeBoxes();
+      ui.reopenCompose(intent, surface);
     },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,
   });
-  const inlineAvailable = intent.kind !== "new" && slot !== null;
+  const inlineAvailable = intent.kind !== "new" && slot !== null && !leftConversation;
   const inThread = surface === "inline" && inlineAvailable;
   const visibleSurface = inThread ? "inline" : surface === "fullscreen" ? "fullscreen" : "overlay";
 
+  const letterRef = useLockedLetter(controller.sendLocked);
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
   const typed = useTypedWhileOpening((s) => s.typed);
@@ -69,7 +92,6 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     };
   }, [intent.key, sessionReady]);
 
-  const [leftConversation, setLeftConversation] = useState(false);
   useEffect(() => {
     if (surface !== "inline") {
       setSlot(null);
@@ -82,7 +104,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
         : "inline-composer-slot";
       const next = document.getElementById(slotId);
       if (next !== current) {
-        if (current && !next) setLeftConversation(true);
+        if (current && (!next || next.dataset.threadId !== current.dataset.threadId))
+          setLeftConversation(true);
         current = next;
         setSlot(next);
       }
@@ -99,12 +122,16 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     void controllerRef.current.requestClose().then(() => {
       if (!current) return;
       setLeftConversation(false);
-      if (useComposeUi.getState().intent?.key === intent.key) setSurface("overlay");
+      if (useComposeUi.getState().intent?.key !== intent.key) return;
+      setSurface("overlay");
+      controllerRef.current.focusEditor();
     });
     return () => {
       current = false;
     };
   }, [intent.key, leftConversation, setSurface]);
+
+  useEffect(() => void toast.dismiss(KEY_HINT_ID), []);
 
   const sessionLoading = controller.sessionLoading;
   const failed = controller.sessionError !== null;
@@ -115,8 +142,21 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   }, [failed, sessionLoading]);
   useEffect(() => {
     if (!slot) return;
-    const frame = requestAnimationFrame(() => slot.scrollIntoView({ block: "nearest" }));
-    return () => cancelAnimationFrame(frame);
+    const show = () => slot.scrollIntoView({ block: "nearest" });
+    const frame = requestAnimationFrame(show);
+    const growth = new ResizeObserver(show);
+    growth.observe(slot);
+    const stop = () => growth.disconnect();
+    const settled = setTimeout(stop, SETTLE_MS);
+    const own = new AbortController();
+    for (const move of ["wheel", "touchmove", "pointerdown"])
+      window.addEventListener(move, stop, { passive: true, signal: own.signal });
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+      own.abort();
+      clearTimeout(settled);
+    };
   }, [slot, sessionLoading]);
 
   const htmlDraft = htmlDraftRefusal(controller.sessionError);
@@ -147,20 +187,46 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     <ComposeEditorPanel controller={controller} inline={inThread} />
   ) : null;
 
+  function changeSurface(next: ComposeSurface) {
+    setSurface(next);
+    const editorStays = (next === "inline" && inlineAvailable) === inThread;
+    if (!editorStays || document.activeElement?.matches("button")) controller.focusEditor();
+  }
+
+  function closeInline(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || !(event.target instanceof Node)) return;
+    if (!event.currentTarget.contains(event.target)) return;
+    event.stopPropagation();
+    if (event.defaultPrevented || escapeStaysInside(event.target, controller)) return;
+    event.preventDefault();
+    if (intent.staysOnEscape) {
+      leaveLetter();
+      if (event.target instanceof HTMLElement) event.target.blur();
+      focusPaneIfNothingHasIt();
+      return;
+    }
+    void controller.requestClose().then(focusPaneIfNothingHasIt);
+  }
+
   const chrome = (
     <div
       data-compose-surface
+      data-stays-on-escape={intent.staysOnEscape ? "" : undefined}
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border border-rule",
-        inThread ? "min-h-[320px] bg-background" : "h-full bg-ink-overlay shadow-2xl",
+        inThread
+          ? "rounded-xl bg-background sm:min-h-[320px]"
+          : "h-full bg-ink-overlay shadow-2xl sm:rounded-2xl",
       )}
       onKeyDown={(event) => {
         if (isComposeActionChord(event, "compose.fullscreen")) {
           event.preventDefault();
-          setSurface(
+          changeSurface(
             surface === "fullscreen" ? (inlineAvailable ? "inline" : "overlay") : "fullscreen",
           );
+          return;
         }
+        if (inThread && event.key === "Escape") closeInline(event);
       }}
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-rule px-5">
@@ -170,20 +236,20 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
             <SurfaceButton
               label="Inline"
               active={visibleSurface === "inline"}
-              onClick={() => setSurface("inline")}
+              onClick={() => changeSurface("inline")}
               icon={<Minimize2 className="size-3.5" />}
             />
           ) : null}
           <SurfaceButton
             label="Sheet"
             active={visibleSurface === "overlay"}
-            onClick={() => setSurface("overlay")}
+            onClick={() => changeSurface("overlay")}
             icon={<PictureInPicture2 className="size-3.5" />}
           />
           <SurfaceButton
             label="Fullscreen (⇧⌘F)"
             active={surface === "fullscreen"}
-            onClick={() => setSurface("fullscreen")}
+            onClick={() => changeSurface("fullscreen")}
             icon={<Maximize2 className="size-3.5" />}
           />
           <Tip label="Close composer (saves draft)">
@@ -199,7 +265,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           </Tip>
         </span>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
+      <div ref={letterRef} className="flex min-h-0 flex-1 flex-col">
+        {body}
+      </div>
     </div>
   );
 
@@ -235,22 +303,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           }}
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest(".cm-editor, [aria-expanded='true']")) {
-              event.preventDefault();
-              return;
-            }
-            // Esc never destroys: on a proof it keeps the user's text, on the help
-            // line it closes the line. Radix runs this in capture, before either
-            // sees the key, so it has to be handled here.
-            if (controller.proofOpen) {
-              event.preventDefault();
-              controller.keepMine();
-            } else if (controller.helpOpen) {
-              event.preventDefault();
-              controller.closeHelp();
-            }
+            if (escapeStaysInside(event.target, controller)) event.preventDefault();
           }}
+          data-window-size={fullscreen ? "" : undefined}
           className={cn(
             "fixed z-40 flex flex-col outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
             overlayMotion,
@@ -269,6 +324,48 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+const CHANGES = ["keydown", "beforeinput", "paste", "cut", "drop", "click"] as const;
+
+function useLockedLetter(locked: boolean) {
+  const letterRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const letter = letterRef.current;
+    if (!locked || !letter) return;
+    const keepOut = (event: Event) => {
+      if (event instanceof KeyboardEvent && !changesText(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const lock = new AbortController();
+    for (const change of CHANGES)
+      letter.addEventListener(change, keepOut, { capture: true, signal: lock.signal });
+    return () => lock.abort();
+  }, [locked]);
+  return letterRef;
+}
+
+function changesText(event: KeyboardEvent): boolean {
+  return event.key.length === 1 || EDITING_KEYS.has(event.key);
+}
+
+function escapeStaysInside(origin: EventTarget | null, controller: ComposeController): boolean {
+  const target = origin instanceof Element ? origin : null;
+  if (
+    target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true'], [data-signatures-open]") ||
+    target?.closest(".cm-editor")?.querySelector(".cm-tooltip, .cm-panel")
+  )
+    return true;
+  if (controller.proofOpen) {
+    controller.keepMine();
+    return true;
+  }
+  if (controller.helpOpen) {
+    controller.closeHelp();
+    return true;
+  }
+  return false;
 }
 
 function focusPaneIfNothingHasIt() {

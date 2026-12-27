@@ -3,7 +3,13 @@ import { firstName } from "@/features/thread/context/contextFormat";
 import type { Todo, TodoField, TodoRunway } from "./api";
 
 export type PrimaryAction =
-  | { kind: "email"; label: string; url: string; domain?: string; messageId?: string }
+  | {
+      kind: "email";
+      label: string;
+      url: string;
+      domain?: string;
+      messageId?: string;
+    }
   | { kind: "reply"; label: string; messageId: string }
   | { kind: "open"; label: string };
 
@@ -29,62 +35,27 @@ export function primaryAction(todo: Todo): PrimaryAction | null {
     };
   }
   if (!todo.thread_id) return null;
-  return { kind: "open", label: todo.kind === "rsvp" ? "Open the invite" : "Open email" };
+  return {
+    kind: "open",
+    label: todo.kind === "rsvp" ? "Open the invite" : "Open email",
+  };
 }
 
 export function rowParty(todo: Todo): string | null {
-  return todo.person_label ?? todo.counterparty ?? null;
+  if (todo.kind === "promise") return todo.person_label ?? todo.counterparty ?? null;
+  return todo.counterparty ?? todo.person_label ?? null;
 }
 
-const SHORT_DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-const SHORT_DATE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
-const SHORT_DATE_YEAR = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const midnight = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-export function arrivedDay(arrived: Date, now: Date): string {
-  const days = Math.round((midnight(now).getTime() - midnight(arrived).getTime()) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  if (days < 7) return SHORT_DAY.format(arrived);
-  return arrived.getFullYear() === now.getFullYear()
-    ? SHORT_DATE.format(arrived)
-    : SHORT_DATE_YEAR.format(arrived);
-}
-
-export function rowSecondary(todo: Todo, now: Date): string | null {
+export function rowSecondary(todo: Todo): string | null {
   const who = rowParty(todo);
-  const arrival =
-    todo.kind === "promise"
-      ? "from you"
-      : todo.source_date
-        ? `arrived ${arrivedDay(new Date(todo.source_date), now)}`
-        : null;
-  const filed = todo.source_filed_at
-    ? `left the inbox ${arrivedDay(new Date(todo.source_filed_at), now)}`
-    : null;
   const notice =
     todo.resolution?.status === "pending"
-      ? "a later email may change this"
+      ? "A later email may change this"
       : todo.looks_done
-        ? `looks done: ${todo.looks_done.reason}`
+        ? `Looks done: ${todo.looks_done.reason}`
         : null;
-  return [who, arrival, filed, notice].filter(Boolean).join(" · ") || null;
-}
-
-export function dueByToday(todo: Todo, now: Date): boolean {
-  if (todo.overdue) return true;
-  const times = [todo.due_at, todo.act_by_at]
-    .filter((value): value is string => Boolean(value))
-    .map((value) => new Date(value).getTime());
-  if (times.length === 0) return false;
-  const tomorrow = new Date(now);
-  tomorrow.setHours(24, 0, 0, 0);
-  return Math.min(...times) < tomorrow.getTime();
+  const quote = todo.fields.find((field) => field.field === "quote")?.evidence;
+  return [notice, who, quote].filter(Boolean).join(" · ") || null;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -116,31 +87,6 @@ export function orderedFields(fields: readonly TodoField[]): TodoField[] {
   };
   return fields.toSorted((a, b) => rank(a.field) - rank(b.field));
 }
-
-export function provenanceSummary(fields: readonly TodoField[]): {
-  source: string;
-  unchecked: number;
-} {
-  const counts = new Map<string, number>();
-  for (const field of fields) {
-    if (field.source === "table") continue;
-    counts.set(field.source, (counts.get(field.source) ?? 0) + 1);
-  }
-  const main = [...counts.entries()].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? "table";
-  return {
-    source: SOURCE_SHORT[main] ?? main,
-    unchecked: fields.filter((field) => !field.checked).length,
-  };
-}
-
-const SOURCE_SHORT: Record<string, string> = {
-  schema: "schema.org",
-  ics: "the invite",
-  rule: "a rule",
-  table: "the lead-time table",
-  model: "a model",
-  user: "you",
-};
 
 export type Band = "now" | "coming" | "whenever" | "done";
 

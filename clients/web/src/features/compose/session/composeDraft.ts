@@ -44,6 +44,7 @@ export interface ComposeIntent {
   openAssist?: boolean;
   opensItself?: boolean;
   quiet?: boolean;
+  staysOnEscape?: boolean;
 }
 
 export interface ComposeSaveSnapshot {
@@ -87,6 +88,20 @@ export function applyPrefill(
     changed = true;
   }
   return { draft: { ...draft, frontmatter }, changed };
+}
+
+const FIRST_REVISION = 1;
+
+export const OTHER_TEXT_SAVED = "The saved draft has other text. Your text here is kept.";
+
+export function isUntouchedReply(intent: ComposeIntent, draft: ComposeDraftState): boolean {
+  return (
+    (intent.kind === "reply" || intent.kind === "reply_all") &&
+    !intent.draftId &&
+    draft.revision === FIRST_REVISION &&
+    draft.bodyMarkdown.trim() === "" &&
+    draft.frontmatter.attach.length === 0
+  );
 }
 
 export function draftFromSession(
@@ -149,22 +164,60 @@ export function draftFingerprint(draft: ComposeDraftState): string {
   });
 }
 
-const MALFORMED_ADDRESS_PREFIX = "Invalid email address: ";
+const FINISHED_ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 
-export function isMalformedAddressIssue(issue: ComposeIssue): boolean {
-  return issue.message.startsWith(MALFORMED_ADDRESS_PREFIX);
+function isFinishedAddress(entry: string): boolean {
+  const named = entry.match(/^(.*)<([^<>]*)>$/);
+  if (!named) return FINISHED_ADDRESS.test(entry);
+  const quotes = named[1]?.replace(/\\./g, "").split('"').length ?? 1;
+  return quotes % 2 === 1 && FINISHED_ADDRESS.test((named[2] ?? "").trim());
+}
+
+export const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
+
+type Recipients = Pick<ComposeFrontmatter, (typeof RECIPIENT_FIELDS)[number]>;
+
+export function allRecipients(frontmatter: Recipients): string[] {
+  return RECIPIENT_FIELDS.flatMap((field) => splitAddresses(frontmatter[field]));
+}
+
+export function unfinishedAddressIssues({
+  frontmatter,
+}: Pick<ComposeDraftState, "frontmatter">): ComposeIssue[] {
+  return allRecipients(frontmatter)
+    .filter((entry) => !isFinishedAddress(entry))
+    .map((entry) => ({
+      severity: "error",
+      message: entry.includes("@")
+        ? `“${entry}” is not a whole email address`
+        : `“${entry}” has no email address`,
+    }));
+}
+
+export function withFinishedAddresses(frontmatter: ComposeFrontmatter): ComposeFrontmatter {
+  const next = { ...frontmatter };
+  for (const field of RECIPIENT_FIELDS) {
+    const entries = splitAddresses(frontmatter[field]);
+    if (!entries.every(isFinishedAddress))
+      next[field] = entries.filter(isFinishedAddress).join(", ");
+  }
+  return next;
+}
+
+export function keepTyped(saved: ComposeDraftState, typed: ComposeDraftState): ComposeDraftState {
+  return {
+    ...saved,
+    bodyMarkdown: typed.bodyMarkdown,
+    modelSpans: typed.modelSpans,
+    frontmatter: { ...typed.frontmatter, attach: saved.frontmatter.attach },
+  };
 }
 
 export function localComposeIssues(draft: ComposeDraftState): ComposeIssue[] {
   const issues: ComposeIssue[] = [];
   if (!draft.frontmatter.to.trim())
-    issues.push({ severity: "error", message: "No recipients (to: field is empty)" });
-  for (const address of splitAddresses(
-    `${draft.frontmatter.to},${draft.frontmatter.cc},${draft.frontmatter.bcc}`,
-  )) {
-    if (!address.includes("@"))
-      issues.push({ severity: "error", message: `${MALFORMED_ADDRESS_PREFIX}${address}` });
-  }
+    issues.push({ severity: "error", message: "Add at least one recipient" });
+  issues.push(...unfinishedAddressIssues(draft));
   if (!draft.frontmatter.subject.trim())
     issues.push({ severity: "warning", message: "Subject is empty" });
   if (!draft.bodyMarkdown.trim())
@@ -215,7 +268,7 @@ export function firstAddress(value: string): string | undefined {
 }
 
 export function countRecipients(frontmatter: ComposeFrontmatter): number {
-  return splitAddresses(`${frontmatter.to},${frontmatter.cc},${frontmatter.bcc}`).length;
+  return allRecipients(frontmatter).length;
 }
 
 export function expandSnippet(value: string, snippets: Snippet[]): string {
@@ -224,6 +277,10 @@ export function expandSnippet(value: string, snippets: Snippet[]): string {
   const snippet = snippets.find((item) => item.name === match[2]);
   if (!snippet) return value;
   return `${value.slice(0, match.index)}${match[1] ?? ""}${snippet.body}`;
+}
+
+export function asSentence(text: string): string {
+  return /[.!?]$/.test(text.trimEnd()) ? text.trimEnd() : `${text.trimEnd()}.`;
 }
 
 export function errorMessage(error: unknown): string {

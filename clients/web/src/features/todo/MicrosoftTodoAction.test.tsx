@@ -50,7 +50,13 @@ function setup(installed: boolean, unknown = false, statusFails = false, linkFai
         kind: "MicrosoftTodoSync",
         sync: {
           dry_run: false,
-          results: [{ todo_id: "todo_bill", state: "synced", summary: "Both tasks agree." }],
+          results: [
+            {
+              todo_id: "todo_bill",
+              state: "synced",
+              summary: "Both tasks agree.",
+            },
+          ],
         },
       });
     }
@@ -97,7 +103,9 @@ function setup(installed: boolean, unknown = false, statusFails = false, linkFai
 test("linking requires a visible exact preview and sends its fingerprint once", async () => {
   const { commits } = setup(true);
   fireEvent.click(await screen.findByRole("button", { name: "Microsoft To Do" }));
-  const confirm = await screen.findByRole("button", { name: "Link and sync both ways" });
+  const confirm = await screen.findByRole("button", {
+    name: "Link and sync both ways",
+  });
   expect(screen.getByText("Pay council tax")).toBeVisible();
   expect(screen.getByText("2026-11-05")).toBeVisible();
   expect(screen.getByText(/Email bodies and attachments are not sent/)).toBeVisible();
@@ -106,7 +114,11 @@ test("linking requires a visible exact preview and sends its fingerprint once", 
   fireEvent.click(confirm);
   await waitFor(() =>
     expect(commits).toEqual([
-      { account_id: todoFixture().account_id, dry_run: false, fingerprint: "preview-fingerprint" },
+      {
+        account_id: todoFixture().account_id,
+        dry_run: false,
+        fingerprint: "preview-fingerprint",
+      },
     ]),
   );
   expect(await screen.findByRole("button", { name: "Sync now" })).toBeVisible();

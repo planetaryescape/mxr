@@ -391,7 +391,10 @@ async fn stored_thread_lookup_names_the_row_whose_thread_id_is_bad() {
         .unwrap();
 
     let error = store
-        .thread_ids_by_provider_id(&account.id, &[env.provider_id.as_str()])
+        .thread_ids_by_provider_id(
+            &account.id,
+            &[(env.provider_id.as_str(), env.message_id_header.as_deref())],
+        )
         .await
         .unwrap_err()
         .to_string();
@@ -1319,6 +1322,9 @@ async fn take_undo_entry_claims_an_id_once() {
             prior_flags_bits: MessageFlags::READ.bits(),
             prior_label_provider_ids: vec!["INBOX".into()],
             uncertain: false,
+            flags_named_as_labels: 0,
+            was_going_to_inbox: false,
+            waiting: None,
         }],
         desk: None,
         applied_at: 1_700_000_000,
@@ -1865,4 +1871,126 @@ async fn rule_fire_stats_count_successful_runs_and_keep_the_newest_success() {
     );
     assert_eq!(stats["rule-b"].fire_count, 1);
     assert!(!stats.contains_key("rule-c"));
+}
+
+#[tokio::test]
+async fn a_folder_address_names_the_same_message_only_when_everything_else_agrees() {
+    let account = test_account();
+    let received = chrono::Utc::now();
+    let mail = || {
+        let mut envelope = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        envelope.provider_id = "INBOX:1".into();
+        envelope.id =
+            MessageId::from_scoped_provider_id(&account.id, "imap", &envelope.provider_id);
+        envelope.message_id_header = None;
+        envelope.date = received;
+        envelope.subject = "Invoice".into();
+        envelope.from.email = "maya@example.com".into();
+        envelope.size_bytes = 100;
+        envelope
+    };
+    let changed = |change: fn(&mut Envelope)| {
+        let mut envelope = mail();
+        change(&mut envelope);
+        envelope
+    };
+    for (what, incoming, messages) in [
+        ("nothing", mail(), 1),
+        ("the flags", changed(|m| m.flags = MessageFlags::READ), 1),
+        (
+            "the case of the sender",
+            changed(|m| m.from.email = "Maya@example.com".into()),
+            1,
+        ),
+        (
+            "the date",
+            changed(|m| m.date += chrono::Duration::seconds(1)),
+            2,
+        ),
+        (
+            "the sender",
+            changed(|m| m.from.email = "sam@example.com".into()),
+            2,
+        ),
+        ("the subject", changed(|m| m.subject = "Holiday".into()), 2),
+        ("the size", changed(|m| m.size_bytes = 101), 2),
+        (
+            "a Message-ID on one side only, and the subject",
+            changed(|m| {
+                m.id = MessageId::new();
+                m.message_id_header = Some("<other@example.com>".into());
+                m.subject = "Holiday".into();
+            }),
+            2,
+        ),
+    ] {
+        let store = Store::in_memory().await.unwrap();
+        store.insert_account(&account).await.unwrap();
+        let first = store.upsert_envelope(&mail()).await.unwrap();
+        let second = store.upsert_envelope(&incoming).await.unwrap();
+        assert_eq!(first == second, messages == 1, "changed: {what}");
+        let stored = store
+            .list_envelopes_by_account(&account.id, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(stored.len(), messages, "changed: {what}");
+    }
+}
+
+#[tokio::test]
+async fn an_issue_opened_in_newsletters_counts_as_opened_and_a_personal_email_is_not_an_issue() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let mail = |provider_id: &str, unsubscribe: UnsubscribeMethod| {
+        let mut env = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::empty())
+            .build();
+        env.from.email = "news@lettings.example".into();
+        env.provider_id = provider_id.into();
+        env.unsubscribe = unsubscribe;
+        env
+    };
+    let link = UnsubscribeMethod::HttpLink {
+        url: "https://example.com/unsub".into(),
+    };
+    let issue = mail("issue", link.clone());
+    let older = mail("older", link);
+    let personal = mail("personal", UnsubscribeMethod::None);
+    for env in [&issue, &older, &personal] {
+        store.upsert_envelope(env).await.unwrap();
+    }
+    store
+        .record_reading_engagement(
+            &account.id,
+            &issue.id,
+            0,
+            crate::ReadingEngagementReport {
+                opened: true,
+                dwell_ms: 0,
+                progress: 0.0,
+            },
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+
+    let subs = store.list_subscriptions(None, 10).await.unwrap();
+    assert_eq!((subs[0].message_count, subs[0].opened_count), (2, 1));
+
+    let sender = ["news@lettings.example".to_string()];
+    let issues = store
+        .reading_source_issues(&account.id, &sender, 10)
+        .await
+        .unwrap();
+    assert_eq!(issues.len(), 2);
+    assert!(issues.iter().all(|found| found.message_id != personal.id));
+    let totals = store
+        .reading_source_totals(&account.id, &sender)
+        .await
+        .unwrap();
+    assert_eq!(totals[&sender[0]], 2);
 }

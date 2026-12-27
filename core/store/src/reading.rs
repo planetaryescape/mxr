@@ -4,9 +4,10 @@
 //!
 //! The daemon decides everything; these are reads and writes only.
 
-use crate::{decode_id, decode_optional_timestamp, decode_timestamp};
+use crate::{decode_id, decode_optional_timestamp, decode_timestamp, encode_json};
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, MessageId};
+use mxr_core::types::UnsubscribeMethod;
 use sqlx::Row;
 use std::collections::HashMap;
 
@@ -178,6 +179,24 @@ fn numbered(first: usize, n: usize) -> String {
         .map(|i| format!("?{i}"))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The mail of `n` senders bound from `?first`, in the account bound at `?1`.
+/// `none_at` binds the method that means "can't unsubscribe". A person can
+/// write from a newsletter's address: rows where `is_listed` equals
+/// `sends_a_list` are the newsletter's, or all of them when it names no way
+/// to unsubscribe.
+fn sender_mail(none_at: usize, first: usize, n: usize) -> String {
+    format!(
+        "SELECT from_email, id, date, is_listed,
+                MAX(is_listed) OVER (PARTITION BY from_email) AS sends_a_list
+         FROM (SELECT from_email, id, date,
+                      (unsubscribe_method IS NOT NULL AND unsubscribe_method != ?{none_at})
+                          AS is_listed
+               FROM messages
+               WHERE account_id = ?1 AND from_email IN ({}))",
+        numbered(first, n)
+    )
 }
 
 fn item_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<ReadingItemRow, sqlx::Error> {
@@ -490,6 +509,7 @@ impl super::Store {
         senders: &[String],
         per_sender: u32,
     ) -> Result<Vec<SourceIssue>, sqlx::Error> {
+        let none_unsubscribe = encode_json(&UnsubscribeMethod::None)?;
         let mut out = Vec::new();
         for chunk in senders.chunks(400) {
             let sql = format!(
@@ -499,17 +519,18 @@ impl super::Store {
                  FROM (
                      SELECT m.from_email, m.id, m.date,
                             ROW_NUMBER() OVER (PARTITION BY m.from_email ORDER BY m.date DESC) AS rn
-                     FROM messages m
-                     WHERE m.account_id = ?1 AND m.from_email IN ({})
+                     FROM ({}) m
+                     WHERE m.is_listed = m.sends_a_list
                  ) ranked
                  LEFT JOIN reading_state rs ON rs.message_id = ranked.id AND rs.idx = 0
                  WHERE ranked.rn <= ?2
                  ORDER BY ranked.from_email, ranked.date DESC",
-                numbered(3, chunk.len())
+                sender_mail(3, 4, chunk.len())
             );
             let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .bind(account_id.as_str())
-                .bind(i64::from(per_sender));
+                .bind(i64::from(per_sender))
+                .bind(&none_unsubscribe);
             for sender in chunk {
                 query = query.bind(sender);
             }
@@ -532,14 +553,17 @@ impl super::Store {
         account_id: &AccountId,
         senders: &[String],
     ) -> Result<HashMap<String, u32>, sqlx::Error> {
+        let none_unsubscribe = encode_json(&UnsubscribeMethod::None)?;
         let mut out = HashMap::new();
         for chunk in senders.chunks(400) {
             let sql = format!(
-                "SELECT from_email, COUNT(*) AS n FROM messages
-                 WHERE account_id = ?1 AND from_email IN ({}) GROUP BY from_email",
-                numbered(2, chunk.len())
+                "SELECT from_email, COUNT(*) AS n FROM ({})
+                 WHERE is_listed = sends_a_list GROUP BY from_email",
+                sender_mail(2, 3, chunk.len())
             );
-            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(account_id.as_str());
+            let mut query = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(account_id.as_str())
+                .bind(&none_unsubscribe);
             for sender in chunk {
                 query = query.bind(sender);
             }

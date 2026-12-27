@@ -17,9 +17,9 @@ describe("saveStatusLabel", () => {
   test("a recovery timestamp never claims canonical persistence", () => {
     expect(
       saveStatusLabel({ saving: false, dirty: false, lastSavedAt: new Date(), recovery: true }),
-    ).toBe("Edits preserved locally");
+    ).toBe("Your text is kept");
     expect(saveStatusLabel({ saving: true, dirty: true, lastSavedAt: null, recovery: true })).toBe(
-      "Preserving…",
+      "Keeping your text…",
     );
     expect(saveStatusLabel({ saving: false, dirty: true, lastSavedAt: null, recovery: true })).toBe(
       "Unsaved changes",

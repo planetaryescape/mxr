@@ -156,7 +156,7 @@ fn report_update(
                         .unwrap_or_default()
                 },
             }),
-        KeysChangeData::SingleKeys { .. } => None,
+        KeysChangeData::Actions { .. } | KeysChangeData::SingleKeys { .. } => None,
     };
     let report = UpdateReport {
         saved: update.saved,

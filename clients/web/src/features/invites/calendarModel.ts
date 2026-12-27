@@ -1,10 +1,6 @@
 import { parseCalendarDate } from "@/lib/format";
 import type { CalendarPartstatView } from "@/features/mailbox/types";
-import type {
-  CalDavEventData,
-  CalendarEventData,
-  CalendarInviteData,
-} from "./api";
+import type { CalDavEventData, CalendarEventData, CalendarInviteData } from "./api";
 
 export type CalendarSource = "caldav" | "invite" | "detected";
 
@@ -105,7 +101,11 @@ export function shiftDayKey(dayKey: string, deltaDays: number): string {
   return utcDayKey(d);
 }
 
-export function shiftMonth(year: number, month: number, deltaMonths: number): { year: number; month: number } {
+export function shiftMonth(
+  year: number,
+  month: number,
+  deltaMonths: number,
+): { year: number; month: number } {
   const d = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
 }
@@ -197,9 +197,7 @@ function resolveEventSpan(params: {
       ? new Date(startUtcSeconds * 1000)
       : parseCalendarDate(startRaw);
   const endDate =
-    typeof endUtcSeconds === "number"
-      ? new Date(endUtcSeconds * 1000)
-      : parseCalendarDate(endRaw);
+    typeof endUtcSeconds === "number" ? new Date(endUtcSeconds * 1000) : parseCalendarDate(endRaw);
 
   if (!startDate) {
     const fallbackDay = extractPlainDateKey(startRaw);
@@ -242,7 +240,10 @@ function normalizeUid(uid: string | null | undefined): string | null {
   return trimmed ? trimmed.toLowerCase() : null;
 }
 
-function inviteStatusLabel(partstat: CalendarPartstatView | null, cancelled: boolean): string | null {
+function inviteStatusLabel(
+  partstat: CalendarPartstatView | null,
+  cancelled: boolean,
+): string | null {
   if (cancelled) return "Cancelled";
   switch (partstat) {
     case "accepted":
@@ -541,7 +542,8 @@ export function groupAgendaItems(
     }
     const endKey = item.endDayKey ?? item.startDayKey;
     if (!includePast && endKey < todayKey) continue;
-    const bucketKey = item.startDayKey < todayKey && endKey >= todayKey ? todayKey : item.startDayKey;
+    const bucketKey =
+      item.startDayKey < todayKey && endKey >= todayKey ? todayKey : item.startDayKey;
     const list = byDay.get(bucketKey) ?? [];
     list.push(item);
     byDay.set(bucketKey, list);
@@ -567,7 +569,10 @@ export function groupAgendaItems(
   return groups;
 }
 
-export function caldavWindowForAnchor(year: number, month: number): {
+export function caldavWindowForAnchor(
+  year: number,
+  month: number,
+): {
   startUtc: number;
   endUtc: number;
 } {

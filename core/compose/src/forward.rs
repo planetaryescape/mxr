@@ -1,6 +1,7 @@
 //! Forward assembly shared by the CLI, TUI and web compose-file clients.
+use crate::body_regions::FORWARD_HEADER;
 use crate::frontmatter::{ComposeError, ComposeFrontmatter};
-use mxr_core::{Draft, DraftContent, ForwardSource};
+use mxr_core::{Draft, DraftContent, DraftIntent, ForwardSource, MessageId};
 use mxr_outbound::render::render_fragment;
 
 /// Separate authored text from the original without interpreting the original
@@ -89,6 +90,43 @@ pub fn content(source: &ForwardSource, body: &str) -> Result<DraftContent, Compo
     })
 }
 
+/// Recover the source of a stored forward. `None` unless composing the result
+/// again gives exactly the stored content. The original message is not stored,
+/// so `message_id` is nil.
+pub fn stored_source(draft: &Draft) -> Option<ForwardSource> {
+    let DraftContent::Html {
+        html,
+        text: Some(text),
+    } = &draft.content
+    else {
+        return None;
+    };
+    if draft.intent != DraftIntent::Forward {
+        return None;
+    }
+    text.match_indices(FORWARD_HEADER)
+        .map(|(start, _)| text.split_at(start))
+        .filter(|(before, _)| before.is_empty() || before.ends_with("\n\n"))
+        .take(32)
+        .filter_map(|(before, original)| {
+            let intro = before.trim_end();
+            let original_html = if intro.is_empty() {
+                html.clone()
+            } else {
+                remove_prefix(html, &render_fragment(intro))?
+            };
+            let source = ForwardSource {
+                draft_id: draft.id.clone(),
+                account_id: draft.account_id.clone(),
+                message_id: MessageId::from_uuid(uuid::Uuid::nil()),
+                content: DraftContent::html(original_html, Some(original.to_owned())),
+                attachments: draft.managed_attachments.clone().unwrap_or_default(),
+            };
+            (content(&source, text).ok()? == draft.content).then_some(source)
+        })
+        .last()
+}
+
 pub fn resource_references(source: &ForwardSource) -> Vec<String> {
     source
         .attachments
@@ -100,28 +138,44 @@ pub fn resource_references(source: &ForwardSource) -> Vec<String> {
 /// Insert a forwarding prefix into the existing document, without parsing and
 /// serializing away the sender's styles, tables or conditional comments.
 pub fn prepend_html(original: &str, prefix: &str) -> String {
-    let lower = original.to_ascii_lowercase();
-    if let Some(start) = lower.find("<body").filter(|start| {
+    match body_start(original) {
+        Some(split) => format!("{}{prefix}{}", &original[..split], &original[split..]),
+        None => format!("{prefix}\n{original}"),
+    }
+}
+
+fn remove_prefix(html: &str, prefix: &str) -> Option<String> {
+    match body_start(html) {
+        Some(split) => Some(format!(
+            "{}{}",
+            &html[..split],
+            html[split..].strip_prefix(prefix)?
+        )),
+        None => Some(html.strip_prefix(prefix)?.strip_prefix('\n')?.to_owned()),
+    }
+}
+
+fn body_start(html: &str) -> Option<usize> {
+    let lower = html.to_ascii_lowercase();
+    let start = lower.find("<body").filter(|start| {
         lower
             .as_bytes()
             .get(start + 5)
             .is_some_and(|ch| ch.is_ascii_whitespace() || *ch == b'>')
-    }) {
-        let mut quote = None;
-        for (offset, ch) in original[start..].char_indices() {
-            if let Some(open) = quote {
-                if ch == open {
-                    quote = None;
-                }
-            } else if matches!(ch, '\'' | '"') {
-                quote = Some(ch);
-            } else if ch == '>' {
-                let split = start + offset + 1;
-                return format!("{}{prefix}{}", &original[..split], &original[split..]);
+    })?;
+    let mut quote = None;
+    for (offset, ch) in html[start..].char_indices() {
+        if let Some(open) = quote {
+            if ch == open {
+                quote = None;
             }
+        } else if matches!(ch, '\'' | '"') {
+            quote = Some(ch);
+        } else if ch == '>' {
+            return Some(start + offset + 1);
         }
     }
-    format!("{prefix}\n{original}")
+    None
 }
 
 #[cfg(test)]
@@ -191,6 +245,66 @@ mod tests {
             "{html}"
         );
         assert!(html.contains("<td>Original &amp; literal **text**</td>"));
+    }
+
+    fn forwarded(html: &str, text: &str, note: &str) -> (ForwardSource, Draft) {
+        let mut source = source();
+        source.content = DraftContent::html(html, Some(text.into()));
+        let content = content(&source, &format!("{note}\n\n{text}")).unwrap();
+        let draft = Draft {
+            revision: Some(1),
+            id: source.draft_id.clone(),
+            account_id: source.account_id.clone(),
+            from: None,
+            intent: mxr_core::DraftIntent::Forward,
+            reply_headers: None,
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Fwd: Report".into(),
+            content,
+            attachments: vec![],
+            managed_attachments: Some(vec![]),
+            inline_assets: vec![],
+            inline_calendar_reply: None,
+            created_at: chrono::DateTime::UNIX_EPOCH,
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+        };
+        (source, draft)
+    }
+
+    #[test]
+    fn a_stored_forward_gives_back_its_original_exactly() {
+        let inner = "---------- Forwarded message ----------\nFrom: b\n\nOld\n";
+        let text = format!("---------- Forwarded message ----------\nFrom: a\n\nHello\n\n{inner}");
+        for html in [
+            "<!DOCTYPE html><HTML><BODY title='a > b'><p>Hello</p></BODY></HTML>",
+            "<pre>Hello</pre>",
+        ] {
+            for note in [
+                "",
+                "FYI",
+                "Hi **Pat** <Jones>,\n\n- one\n- two\n\n<body>",
+                "See:\n\n---------- Forwarded message ----------\nmine",
+            ] {
+                let (source, draft) = forwarded(html, &text, note);
+                let found = stored_source(&draft).unwrap();
+                assert_eq!(found.draft_id, source.draft_id);
+                assert_eq!(found.content, source.content, "{html} {note}");
+            }
+        }
+    }
+
+    #[test]
+    fn other_html_drafts_have_no_forward_source() {
+        let text = "---------- Forwarded message ----------\nFrom: a\n\nHello";
+        let (_, mut draft) = forwarded("<p>Hello</p>", text, "FYI");
+        draft.content = DraftContent::html("<p>Changed</p>", Some(format!("FYI\n\n{text}")));
+        assert!(stored_source(&draft).is_none());
+        draft.content = DraftContent::html("<p>Hello</p>", Some(text.into()));
+        assert!(stored_source(&draft).is_some());
+        draft.intent = mxr_core::DraftIntent::New;
+        assert!(stored_source(&draft).is_none());
     }
 
     #[test]

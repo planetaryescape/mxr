@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 
 import { RecipientField } from "./RecipientField";
@@ -46,5 +46,35 @@ describe("RecipientField", () => {
     expect(screen.getByText("Jane Doe")).toBeVisible();
     expect(screen.getByText("bob@example.com")).toBeVisible();
     expect(screen.queryByTitle(/invalid address/i)).not.toBeInTheDocument();
+  });
+
+  test("the send key takes the address that is still being typed, then sends", () => {
+    const send = vi.fn<(to: string) => void>();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    api.fetchContactsAutocomplete.mockResolvedValue([]);
+    function Composer() {
+      const [value, setValue] = useState("");
+      const latest = useRef(value);
+      latest.current = value;
+      return (
+        <div
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && event.metaKey && !event.defaultPrevented)
+              send(latest.current);
+          }}
+        >
+          <RecipientField label="To" value={value} onChange={setValue} />
+        </div>
+      );
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Composer />
+      </QueryClientProvider>,
+    );
+    const input = screen.getByRole("combobox", { name: "To" });
+    fireEvent.change(input, { target: { value: "bob@example.com" } });
+    fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+    expect(send).toHaveBeenCalledExactlyOnceWith("bob@example.com");
   });
 });

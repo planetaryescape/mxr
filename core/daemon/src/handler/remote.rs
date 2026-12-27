@@ -958,6 +958,7 @@ pub(super) async fn read_owned_as(
         draft,
         send_identity,
         override_safety_token,
+        only_if_held,
     } = request
     {
         return sanitize_result(
@@ -966,6 +967,7 @@ pub(super) async fn read_owned_as(
                 draft,
                 send_identity.as_ref(),
                 override_safety_token.as_deref(),
+                *only_if_held,
             )
             .await,
         );
@@ -1210,6 +1212,7 @@ fn sanitize_error(response: mxr_protocol::Response) -> super::HandlerError {
                 | "draft_revision_conflict"
                 | "send_outcome_unknown"
                 | "send_not_accepted"
+                | "send_not_scheduled"
                 | "commitment_not_found"
                 | "commitment_not_resolved"
         ) {

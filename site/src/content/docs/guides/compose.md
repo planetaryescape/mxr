@@ -145,7 +145,7 @@ mxr drafts delete DRAFT_ID
 In `mxr web`, **Drafts** in the sidebar opens this same local list, shows sync
 state badges, and offers retry actions, conflict resolution (`Keep local`
 applies immediately; `Keep remote` and `Discard local` open a confirmation
-dialog), preview-confirmed deletion, and **Save to server draft** for an
+dialog), preview-confirmed deletion, and **Save to your mail service** for an
 immediate push.
 
 In the TUI, open the command palette (`:`) and choose **Drafts**.
@@ -679,5 +679,9 @@ behind stop answering until you close it (the draft is saved). An inline reply
 stays attached to its source conversation. If you leave that conversation, the
 same reply moves into its sheet with what you typed and names its source
 subject; returning to the source conversation puts it back inline. It never moves into another
-conversation's reply slot. **Rich text** and **Markdown** are one switch. The
-Markdown editor is the vim one and shows its mode line; Rich text has none.
+conversation's reply slot.
+
+A new message opens in **Plain text**, where you can type Markdown. The editor
+menu in the message also has **Rich text** and **Vim keys**. To use one of them
+for every message, set **Editor** in **Settings > Compose**. Rich text shows your
+formatting as you write. Formatting stays when you change the editor.

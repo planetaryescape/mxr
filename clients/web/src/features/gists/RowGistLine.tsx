@@ -17,7 +17,7 @@ export function gistTitle(gist: RowGist): string {
 export function GistAsk({ ask }: { ask: string }) {
   return (
     <>
-      <span className="font-medium text-warning">Asks:</span>{" "}
+      <span className="font-medium text-text-1">Asks:</span>{" "}
       <span className="text-foreground/85">{ask}</span>
     </>
   );

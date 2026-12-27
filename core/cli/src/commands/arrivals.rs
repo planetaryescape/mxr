@@ -412,6 +412,7 @@ mod tests {
     fn line() -> ArrivalsData {
         let now = chrono::Utc::now();
         ArrivalsData {
+            clock_times: Vec::new(),
             classification_report: None,
             generated_at: now,
             since: now,

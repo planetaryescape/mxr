@@ -32,7 +32,6 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-variation-settings: var(--rec-ui);
     text-size-adjust: 100%;
     scrollbar-color: var(--border-strong) transparent;
   }
@@ -63,6 +62,29 @@
 
   /* iOS zooms small editable text on focus. Keep touch fields readable while
    * preserving the person's ability to pinch-zoom the page. */
+  @media (pointer: coarse) {
+    :where(button, a[href], [role="button"], [role="checkbox"], [role="radio"], [role="tab"]) {
+      position: relative;
+    }
+
+    :where(
+      button,
+      a[href],
+      [role="button"],
+      [role="checkbox"],
+      [role="radio"],
+      [role="tab"]
+    )::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
   @media (any-pointer: coarse), (max-width: 767px) {
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
     textarea,
@@ -106,19 +128,12 @@
     text-wrap: pretty;
   }
 
-  /* Mono for IDs, ages, technical strings. Recursive draws its monospace
- * from the MONO axis of the same family, so every mono context sets it. */
   .mono {
     font-family: var(--font-mono);
   }
 
-  .mono,
-  .font-mono,
-  code,
-  kbd,
-  pre,
-  samp {
-    font-variation-settings: var(--rec-mono);
+  kbd {
+    font-family: var(--font-sans);
   }
 
   /* Visually hidden but accessible to screen readers */
@@ -214,11 +229,13 @@
 
   ::-webkit-scrollbar-thumb {
     background: var(--border-strong);
-    border-radius: 0;
-    border: 2px solid var(--background);
+    border-radius: 5px;
+    border: 3px solid transparent;
+    background-clip: content-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
     background: var(--muted-foreground);
+    background-clip: content-box;
   }
 }

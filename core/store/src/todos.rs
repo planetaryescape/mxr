@@ -92,6 +92,7 @@ pub struct TodoRecord {
     pub source_filed_at: Option<DateTime<Utc>>,
     /// The source email is unread; `None` when the row has no source email.
     pub source_unread: Option<bool>,
+    pub source_subject: Option<String>,
     pub kind: String,
     pub verb: String,
     pub doc_type: Option<String>,
@@ -208,7 +209,10 @@ pub(crate) const SELECT_COLUMNS: &str = "id, account_id, thread_id, source_messa
     ) AS source_filed_at,
     (SELECT CASE WHEN (m.flags & 1) = 0 THEN 1 ELSE 0 END
        FROM messages m
-      WHERE m.id = todos.source_message_id) AS source_unread";
+      WHERE m.id = todos.source_message_id) AS source_unread,
+    (SELECT NULLIF(TRIM(m.subject), '')
+       FROM messages m
+      WHERE m.id = todos.source_message_id) AS source_subject";
 
 /// Open rows the sweep may expire: detected, untouched, and not a bill or
 /// promise, which stay "was due" until the user acts (D117).
@@ -248,6 +252,7 @@ pub(crate) fn row_to_todo(row: &SqliteRow) -> Result<TodoRecord, sqlx::Error> {
             .try_get::<Option<i64>, _>("source_unread")
             .unwrap_or(None)
             .map(|flags| flags != 0),
+        source_subject: row.try_get("source_subject").unwrap_or(None),
         kind: row.try_get("kind")?,
         verb: row.try_get("verb")?,
         doc_type: row.try_get("doc_type")?,
@@ -1162,6 +1167,64 @@ impl super::Store {
         .bind(now.timestamp())
         .fetch_all(self.writer())
         .await
+    }
+
+    pub async fn retitle_detected_todo(
+        &self,
+        before: &TodoRecord,
+        title: &str,
+        seen: (&str, &str),
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let sql = format!(
+            "UPDATE todos SET title = ?2
+             WHERE id = ?1 AND title = ?3 AND field_sources = ?4 AND state = 'open'
+               AND scheduled_for IS NULL AND {UNTOUCHED_EXISTING}
+               AND NOT EXISTS (SELECT 1 FROM todo_microsoft_exports e WHERE e.todo_id = todos.id)
+               AND NOT EXISTS (SELECT 1 FROM todo_resolution_suggestions s
+                                WHERE s.todo_id = todos.id AND s.status = 'accepted')"
+        );
+        let changed = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(&before.id)
+            .bind(title)
+            .bind(&before.title)
+            .bind(&before.field_sources)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1;
+        if !changed {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        let after = TodoRecord {
+            title: title.to_string(),
+            ..before.clone()
+        };
+        sqlx::query(
+            "UPDATE todo_resolution_suggestions SET task_fingerprint = ?3
+             WHERE todo_id = ?1 AND status = 'pending' AND task_fingerprint = ?2",
+        )
+        .bind(&before.id)
+        .bind(crate::todo_resolution_fingerprint(before))
+        .bind(crate::todo_resolution_fingerprint(&after))
+        .execute(&mut *tx)
+        .await?;
+        let (old_revision, new_revision) = seen;
+        sqlx::query(
+            "INSERT INTO mode_row_seen (account_id, mode, row_id, revision, seen_at)
+             SELECT account_id, mode, row_id, ?4, seen_at FROM mode_row_seen
+              WHERE account_id = ?1 AND mode = 'todo' AND row_id = ?2 AND revision = ?3
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(before.account_id.as_str())
+        .bind(&before.id)
+        .bind(old_revision)
+        .bind(new_revision)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn schedule_todo(

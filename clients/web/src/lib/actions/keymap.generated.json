@@ -16,7 +16,7 @@
         "Ctrl+p"
       ],
       "hide_in_palette": true,
-      "note": "Ctrl+P works on macOS only, where it is not the browser's Print; the TUI's Mod+K is Ctrl+k",
+      "note": "Ctrl+P works on a Mac only. Elsewhere it is the browser's Print.",
       "tui": [
         {
           "name": "OpenCommandPalette",
@@ -159,7 +159,7 @@
         "u",
         "z"
       ],
-      "note": "z also undoes, for Gmail muscle memory",
+      "note": "z also undoes, as in Gmail",
       "tui": [
         {
           "name": "UndoLastMutation",
@@ -187,6 +187,22 @@
         }
       ],
       "raycast_key": "Cmd+z"
+    },
+    {
+      "id": "mail.undo-chord",
+      "label": "Undo last action",
+      "group": "Mail",
+      "scopes": [
+        "global"
+      ],
+      "keys": [
+        "Mod+z"
+      ],
+      "hide_in_palette": true,
+      "note": "While you write, it takes back your typing.",
+      "clients": [
+        "web"
+      ]
     },
     {
       "id": "nav.now",
@@ -349,7 +365,6 @@
       "keys": [
         "g w"
       ],
-      "note": "Waiting on lives in Messages in the TUI, so g w opens that",
       "tui": [
         {
           "name": "OpenMessages",
@@ -508,7 +523,6 @@
       "keys": [
         "g d"
       ],
-      "note": "One page here; in the TUI g d is the Drafts mailbox, and its local drafts are in the palette",
       "tui": [
         {
           "name": "GoToDrafts",
@@ -672,7 +686,7 @@
     },
     {
       "id": "nav.logs",
-      "label": "Daemon logs",
+      "label": "Logs",
       "group": "Diagnostics",
       "scopes": [
         "global"
@@ -714,7 +728,6 @@
       "keys": [
         "g C"
       ],
-      "note": "The TUI opens its Accounts screen, where its settings live; Edit config is in its palette",
       "tui": [
         {
           "name": "OpenTab4",
@@ -1530,8 +1543,8 @@
     },
     {
       "id": "settings.voice",
-      "label": "Voice settings",
-      "description": "Inspect local voice profile",
+      "label": "Writing style settings",
+      "description": "See what mxr learned from the mail you sent",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1540,8 +1553,8 @@
     },
     {
       "id": "settings.llm",
-      "label": "LLM settings",
-      "description": "Configure summaries and draft assist",
+      "label": "Assistant and summaries settings",
+      "description": "Choose what writes summaries and drafts",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1560,8 +1573,8 @@
     },
     {
       "id": "settings.token",
-      "label": "Bridge token",
-      "description": "Paste or inspect the bridge token",
+      "label": "Connection settings",
+      "description": "See or change how this browser connects to mxr",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1590,8 +1603,8 @@
     },
     {
       "id": "compose.show-commitments",
-      "label": "Show commitments...",
-      "description": "Open unresolved relationship commitments",
+      "label": "Show promises...",
+      "description": "See the promises that are still open",
       "group": "Compose",
       "scopes": [
         "global"
@@ -1675,7 +1688,7 @@
     },
     {
       "id": "compose.refresh",
-      "label": "Refresh from daemon",
+      "label": "Load the saved draft again",
       "group": "Compose",
       "scopes": [
         "compose"
@@ -1847,7 +1860,7 @@
       "keys": [
         "m"
       ],
-      "note": "Same as the TUI; read/unread are I and U",
+      "note": "I marks as read and U marks as unread",
       "tui": [
         {
           "name": "MarkReadAndArchive",
@@ -2006,13 +2019,13 @@
         "reader"
       ],
       "keys": [
-        "l"
+        "T"
       ],
       "tui": [
         {
           "name": "ApplyLabel",
           "keys": [
-            "l"
+            "T"
           ],
           "contexts": [
             "list",
@@ -2020,6 +2033,16 @@
             "search",
             "search-preview"
           ]
+        }
+      ],
+      "moved": [
+        {
+          "key": "l",
+          "contexts": [
+            "reader",
+            "search-preview"
+          ],
+          "until": "0.6.424"
         }
       ]
     },
@@ -2051,8 +2074,8 @@
     },
     {
       "id": "mail.snooze",
-      "label": "Not now…",
-      "short_label": "Not now",
+      "label": "Snooze…",
+      "short_label": "Snooze",
       "description": "Later with no time, or snooze until a time",
       "group": "Mail",
       "scopes": [
@@ -2918,7 +2941,7 @@
     },
     {
       "id": "list.top",
-      "label": "First conversation",
+      "label": "First in the list",
       "short_label": "First",
       "group": "Move",
       "scopes": [
@@ -2961,7 +2984,7 @@
     },
     {
       "id": "list.bottom",
-      "label": "Last conversation",
+      "label": "Last in the list",
       "short_label": "Last",
       "group": "Move",
       "scopes": [
@@ -3155,6 +3178,7 @@
       "keys": [
         "Enter",
         "o",
+        "l",
         "ArrowRight"
       ],
       "hide_in_palette": true,
@@ -3163,6 +3187,7 @@
           "name": "OpenSelected",
           "keys": [
             "ArrowRight",
+            "l",
             "o",
             "Enter"
           ],
@@ -3329,7 +3354,7 @@
         "Mod+a"
       ],
       "hide_in_palette": true,
-      "note": "Only in the mail list: in the reader and the sidebar ⌘A / Ctrl+A stays the browser's select-all, and a terminal can't send Ctrl+A",
+      "note": "Works in the mail list only. In an email it selects the text.",
       "clients": [
         "web"
       ]
@@ -3483,7 +3508,7 @@
       "mac_keys": [
         "Ctrl+f"
       ],
-      "note": "Ctrl+F works on macOS only, where it is not the browser's Find",
+      "note": "Ctrl+F works on a Mac only. Elsewhere it is the browser's Find.",
       "tui": [
         {
           "name": "OpenMailboxFilter",
@@ -3922,7 +3947,7 @@
       "id": "reader.view-reader",
       "label": "Reader view, or back to plain",
       "short_label": "Reader view",
-      "description": "Cleaned text with quotes folded; press again for plain text, as in the TUI",
+      "description": "Cleaned text with quotes folded; press again for plain text",
       "group": "View",
       "scopes": [
         "reader",
@@ -3950,7 +3975,7 @@
     {
       "id": "reader.view-html",
       "label": "Formatted (HTML) view, or back to plain",
-      "description": "Press again for plain text, as in the TUI",
+      "description": "Press again for plain text",
       "group": "View",
       "scopes": [
         "reader"
@@ -4061,8 +4086,7 @@
       "scopes": [
         "reader"
       ],
-      "palette_only": true,
-      "note": "CLI `mxr cat --view headers`; not in the TUI"
+      "palette_only": true
     },
     {
       "id": "reader.open-original",
@@ -4330,18 +4354,27 @@
         "focus"
       ],
       "keys": [
-        "j"
+        "n"
       ],
       "note": "Goes to the end of the queue",
       "tui": [
         {
           "name": "FocusSkip",
           "keys": [
-            "j"
+            "n"
           ],
           "contexts": [
             "focus"
           ]
+        }
+      ],
+      "moved": [
+        {
+          "key": "j",
+          "contexts": [
+            "focus"
+          ],
+          "until": "0.6.424"
         }
       ]
     },
@@ -4369,8 +4402,8 @@
     },
     {
       "id": "focus.snooze",
-      "label": "Not now…",
-      "short_label": "Not now",
+      "label": "Snooze…",
+      "short_label": "Snooze",
       "group": "Compose",
       "scopes": [
         "focus"
@@ -4588,7 +4621,7 @@
       "keys": [
         "Enter"
       ],
-      "note": "The TUI opens the source email; the web opens it or a reply for a promise. Links stay in the email.",
+      "note": "Links stay in the email",
       "tui": [
         {
           "name": "TodoPrimary",
@@ -4626,8 +4659,8 @@
     },
     {
       "id": "todo.schedule",
-      "label": "Not now: schedule…",
-      "short_label": "Schedule",
+      "label": "Snooze…",
+      "short_label": "Snooze",
       "group": "Triage",
       "scopes": [
         "todo"
@@ -4640,6 +4673,102 @@
           "name": "TodoSchedule",
           "keys": [
             "b"
+          ],
+          "contexts": [
+            "todo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "todo.later-evening",
+      "label": "Snooze: this evening",
+      "short_label": "This evening",
+      "group": "Triage",
+      "scopes": [
+        "todo"
+      ],
+      "keys": [
+        "v"
+      ],
+      "note": "In mail, v is Move to label",
+      "tui": [
+        {
+          "name": "TodoLater(Tonight)",
+          "keys": [
+            "v"
+          ],
+          "contexts": [
+            "todo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "todo.later-tomorrow",
+      "label": "Snooze: tomorrow",
+      "short_label": "Tomorrow",
+      "group": "Triage",
+      "scopes": [
+        "todo"
+      ],
+      "keys": [
+        "m"
+      ],
+      "note": "In mail, m is Mark read and archive",
+      "tui": [
+        {
+          "name": "TodoLater(TomorrowMorning)",
+          "keys": [
+            "m"
+          ],
+          "contexts": [
+            "todo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "todo.later-days",
+      "label": "Snooze: in 3 days",
+      "short_label": "In 3 days",
+      "group": "Triage",
+      "scopes": [
+        "todo"
+      ],
+      "keys": [
+        "d"
+      ],
+      "note": "In mail, d is Draft in your voice",
+      "tui": [
+        {
+          "name": "TodoLater(InThreeDays)",
+          "keys": [
+            "d"
+          ],
+          "contexts": [
+            "todo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "todo.later-week",
+      "label": "Snooze: next week",
+      "short_label": "Next week",
+      "group": "Triage",
+      "scopes": [
+        "todo"
+      ],
+      "keys": [
+        "w"
+      ],
+      "note": "In mail, w is Wake",
+      "tui": [
+        {
+          "name": "TodoLater(NextMonday)",
+          "keys": [
+            "w"
           ],
           "contexts": [
             "todo"
@@ -4698,7 +4827,6 @@
       "label": "Review what might need you",
       "group": "Triage",
       "palette_only": true,
-      "note": "The web app lists these under the runway, with no key",
       "clients": [
         "tui"
       ],
@@ -4762,8 +4890,8 @@
     },
     {
       "id": "todo.runway",
-      "label": "Runway",
-      "short_label": "Runway",
+      "label": "To-dos by date",
+      "short_label": "By date",
       "group": "Triage",
       "scopes": [
         "todo",
@@ -4789,7 +4917,7 @@
     },
     {
       "id": "todo.expired",
-      "label": "Expired list",
+      "label": "Expired to-dos",
       "short_label": "Expired",
       "group": "Triage",
       "scopes": [
@@ -4816,8 +4944,8 @@
     },
     {
       "id": "todo.catchup",
-      "label": "Catch-up",
-      "short_label": "Catch-up",
+      "label": "Older to-dos",
+      "short_label": "Older",
       "group": "Triage",
       "scopes": [
         "todo",
@@ -4971,7 +5099,7 @@
       "keys": [
         "E"
       ],
-      "note": "Previews the daemon's dry run first; undo afterwards",
+      "note": "Shows what will change first. You can undo it.",
       "tui": [
         {
           "name": "CatchupLetGoAll",
@@ -5459,7 +5587,6 @@
       "keys": [
         "g f"
       ],
-      "note": "The TUI steps to the next kind; the web's filters also take issuer, year, amount, PDF and checked",
       "tui": [
         {
           "name": "RecordsNextKind",
@@ -5596,8 +5723,8 @@
     },
     {
       "id": "reading.later",
-      "label": "Not now: later or snooze…",
-      "short_label": "Later",
+      "label": "Snooze or read later…",
+      "short_label": "Snooze",
       "group": "Read",
       "scopes": [
         "reading"
@@ -5653,7 +5780,7 @@
       "keys": [
         "D"
       ],
-      "note": "Shows the evidence and the method first; nothing is sent until you confirm",
+      "note": "Shows how it will unsubscribe first. Nothing is sent until you confirm.",
       "tui": [
         {
           "name": "ReadingUnsubscribe",
@@ -5702,7 +5829,7 @@
       "keys": [
         "E"
       ],
-      "note": "Previews the daemon's dry run first; undo afterwards",
+      "note": "Shows what will change first. You can undo it.",
       "tui": [
         {
           "name": "ReadingLetGoAll",
@@ -5791,8 +5918,8 @@
     },
     {
       "id": "reading.later-shelf",
-      "label": "Later",
-      "short_label": "Later",
+      "label": "Read later",
+      "short_label": "Read later",
       "description": "What you kept with b; Later never fades",
       "group": "Read",
       "scopes": [
@@ -5939,8 +6066,8 @@
     },
     {
       "id": "reading.reader-later",
-      "label": "Not now: later or snooze…",
-      "short_label": "Later",
+      "label": "Snooze or read later…",
+      "short_label": "Snooze",
       "group": "Read",
       "scopes": [
         "reading-reader"
@@ -6293,7 +6420,7 @@
       "keys": [
         "E"
       ],
-      "note": "Previews the daemon's dry run first; undo afterwards",
+      "note": "Shows what will change first. You can undo it.",
       "tui": [
         {
           "name": "NowLetGoDigest",
@@ -6500,7 +6627,7 @@
       "keys": [
         "."
       ],
-      "note": "Shows the exact text and counts down; u cancels before it sends",
+      "note": "Shows the exact text and counts down. u cancels before it sends.",
       "tui": [
         {
           "name": "MessagesAck",
@@ -6561,8 +6688,8 @@
     },
     {
       "id": "messages.reply-later",
-      "label": "Not now: reply later…",
-      "short_label": "Not now",
+      "label": "Snooze or reply later…",
+      "short_label": "Snooze",
       "group": "Triage",
       "scopes": [
         "messages"
@@ -6744,7 +6871,7 @@
       "keys": [
         "f"
       ],
-      "note": "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Past your pace",
+      "note": "Goes through Needs attention, All conversations, Your turn and Waiting on them",
       "clients": [
         "web",
         "tui"
@@ -6763,7 +6890,7 @@
     },
     {
       "id": "messages.filter",
-      "label": "Filter the people list: turn, unread, past your pace",
+      "label": "Filter the people list: turn, unread, later than usual",
       "short_label": "Filter",
       "group": "View",
       "scopes": [
@@ -6775,7 +6902,7 @@
       "mac_keys": [
         "Ctrl+f"
       ],
-      "note": "Ctrl+F works on macOS only, where it is not the browser's Find",
+      "note": "Ctrl+F works on a Mac only. Elsewhere it is the browser's Find.",
       "tui": [
         {
           "name": "MessagesFilter",
@@ -6949,7 +7076,7 @@
       "keys": [
         "E"
       ],
-      "note": "Previews the daemon's dry run first; undo afterwards",
+      "note": "Shows what will change first. You can undo it.",
       "tui": [
         {
           "name": "UpdatesLetGoAll",
@@ -6964,7 +7091,7 @@
     },
     {
       "id": "updates.let-go-source",
-      "label": "Let go of this source",
+      "label": "Let go of this row",
       "short_label": "Let go",
       "group": "Triage",
       "scopes": [
@@ -7157,7 +7284,7 @@
         "updates"
       ],
       "palette_only": true,
-      "note": "Previews the daemon's dry run first; undo afterwards",
+      "note": "Shows what will change first. You can undo it.",
       "tui": [
         {
           "name": "UpdatesSweep",
@@ -7413,7 +7540,7 @@
         "o"
       ],
       "hide_in_palette": true,
-      "note": "Not on Invites, whose rows answer the invite with their own buttons",
+      "note": "Not in Invites, where each row has its own answer buttons",
       "clients": [
         "web"
       ]
@@ -7523,7 +7650,7 @@
     {
       "id": "analytics.refresh-contacts",
       "label": "Refresh contacts",
-      "description": "Rebuild relationship + contact analytics",
+      "description": "Count again how often you write to each person, and who answers",
       "group": "Analytics",
       "scopes": [
         "global"
@@ -7570,7 +7697,7 @@
         "@",
         "Mod+."
       ],
-      "note": "Mod+. also works from a text field; terminals don't pass it through",
+      "note": "The second shortcut also works while you type",
       "tui": [
         {
           "name": "ToggleAssistant",
@@ -7615,7 +7742,6 @@
       "id": "tui.pattern-select-thread",
       "label": "Pattern select thread",
       "group": "TUI",
-      "note": "The web lists conversations, not their messages, so it has no thread pattern",
       "clients": [
         "tui"
       ],
@@ -7646,7 +7772,6 @@
       "id": "tui.switch-pane",
       "label": "Switch pane",
       "group": "TUI",
-      "note": "A browser keeps Tab for focus order; h and l move between panes in both clients",
       "clients": [
         "tui"
       ],
@@ -7668,7 +7793,6 @@
       "id": "tui.quit-view",
       "label": "Quit view",
       "group": "TUI",
-      "note": "q closes the innermost layer and quits at the TUI's root; a browser tab has nothing to quit",
       "clients": [
         "tui"
       ],
@@ -7731,7 +7855,6 @@
       "id": "tui.open-saved-search-form-new",
       "label": "New saved search",
       "group": "TUI",
-      "note": "c makes what a place holds: a saved search from the TUI sidebar; the web saves searches from the Search page, so its c composes",
       "clients": [
         "tui"
       ],
@@ -7751,7 +7874,6 @@
       "id": "tui.close-screener-modal",
       "label": "Close screener modal",
       "group": "TUI",
-      "note": "The TUI's screener is a modal; the web's is a page",
       "clients": [
         "tui"
       ],
@@ -7772,7 +7894,6 @@
       "id": "tui.records-open-card",
       "label": "Records open card",
       "group": "TUI",
-      "note": "The web shows the card beside the ledger; the TUI opens it to the right",
       "clients": [
         "tui"
       ],
@@ -10549,6 +10670,7 @@
           "keys": [
             "Enter",
             "o",
+            "l",
             "ArrowRight"
           ],
           "contexts": [
@@ -10827,7 +10949,6 @@
       "label": "Command palette",
       "group": "Navigate",
       "hide_in_palette": true,
-      "note": "The web's assistant history is a list in the page, so its palette key works as it does everywhere",
       "clients": [
         "tui"
       ],
@@ -11348,7 +11469,6 @@
       "label": "Next question",
       "group": "Assistant",
       "hide_in_palette": true,
-      "note": "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered",
       "clients": [
         "tui"
       ],
@@ -11369,7 +11489,6 @@
       "label": "Previous question",
       "group": "Assistant",
       "hide_in_palette": true,
-      "note": "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered",
       "clients": [
         "tui"
       ],
@@ -11851,7 +11970,6 @@
       "keys": [
         "Escape"
       ],
-      "note": "The TUI has no popovers: its panels are overlays or panes, which close with Esc or q",
       "clients": [
         "web"
       ]
@@ -11860,7 +11978,6 @@
       "id": "overlay.back",
       "label": "Back",
       "group": "Navigate",
-      "note": "The web's time field sits in the picker itself, so there is no step to go back from",
       "clients": [
         "tui"
       ],
@@ -12115,7 +12232,6 @@
       "id": "tui.overlay.down-letter",
       "label": "Move down",
       "group": "Navigate",
-      "note": "The web's Not-now picker types a time as soon as you type, so j there is a letter; the TUI types it in its Custom row",
       "clients": [
         "tui"
       ],
@@ -12135,7 +12251,6 @@
       "id": "tui.overlay.up-letter",
       "label": "Move up",
       "group": "Navigate",
-      "note": "The web's Not-now picker types a time as soon as you type, so k there is a letter; the TUI types it in its Custom row",
       "clients": [
         "tui"
       ],
@@ -12155,7 +12270,6 @@
       "id": "overlay.page-down",
       "label": "Page down",
       "group": "Navigate",
-      "note": "The web's dialogs scroll with the browser's own keys",
       "clients": [
         "tui"
       ],
@@ -12194,7 +12308,6 @@
       "id": "overlay.page-up",
       "label": "Page up",
       "group": "Navigate",
-      "note": "The web's dialogs scroll with the browser's own keys",
       "clients": [
         "tui"
       ],
@@ -12465,7 +12578,6 @@
       "id": "tui.confirm.switch",
       "label": "Light the other option",
       "group": "Navigate",
-      "note": "The web's two buttons move with Tab, as a browser's do",
       "clients": [
         "tui"
       ],
@@ -12493,7 +12605,6 @@
       "id": "overlay.other-reading",
       "label": "Use the other reading of the time",
       "group": "Navigate",
-      "note": "The web lists every reading of the time under its field to click",
       "clients": [
         "tui"
       ],
@@ -12541,7 +12652,6 @@
       "id": "tui.help.next-place",
       "label": "Show the next place's keys first",
       "group": "Navigate",
-      "note": "The web's help lists every place at once",
       "clients": [
         "tui"
       ],
@@ -13129,7 +13239,7 @@
     {
       "id": "not-now.preset",
       "label": "Pick that time",
-      "description": "The digit printed beside each of the four presets.",
+      "description": "The digit printed beside each of the five presets.",
       "group": "Mail",
       "scopes": [
         "not-now"
@@ -13138,7 +13248,8 @@
         "1",
         "2",
         "3",
-        "4"
+        "4",
+        "5"
       ],
       "tui": [
         {
@@ -13147,7 +13258,8 @@
             "1",
             "2",
             "3",
-            "4"
+            "4",
+            "5"
           ],
           "contexts": [
             "not-now"
@@ -13301,7 +13413,6 @@
       "keys": [
         "Mod+Enter"
       ],
-      "note": "The web's label picker ticks several labels with Enter, then applies them; the TUI's picks one",
       "clients": [
         "web"
       ]
@@ -13341,7 +13452,6 @@
         "ArrowDown",
         "Ctrl+j"
       ],
-      "note": "The TUI searches on its Search screen",
       "clients": [
         "web"
       ]
@@ -13357,7 +13467,6 @@
         "ArrowUp",
         "Ctrl+k"
       ],
-      "note": "The TUI searches on its Search screen",
       "clients": [
         "web"
       ]
@@ -13372,7 +13481,6 @@
       "keys": [
         "Enter"
       ],
-      "note": "The TUI searches on its Search screen",
       "clients": [
         "web"
       ]
@@ -13390,7 +13498,6 @@
       "mac_keys": [
         "Ctrl+Enter"
       ],
-      "note": "The TUI searches on its Search screen",
       "clients": [
         "web"
       ]
@@ -13399,7 +13506,6 @@
       "id": "send-review.send",
       "label": "Send",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13419,7 +13525,6 @@
       "id": "send-review.later",
       "label": "Send later",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13439,7 +13544,6 @@
       "id": "send-review.remind",
       "label": "Send, and remind me if nobody replies",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13459,7 +13563,6 @@
       "id": "send-review.save",
       "label": "Save as a draft on the server",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13480,7 +13583,6 @@
       "label": "Edit again",
       "description": "Esc goes back to the draft too; it never throws it away.",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13501,7 +13603,6 @@
       "id": "send-review.refine",
       "label": "Refine with the assistant",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13521,7 +13622,6 @@
       "id": "send-review.discard",
       "label": "Discard draft",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13541,7 +13641,6 @@
       "id": "send-review.add-cc",
       "label": "Add the suggested person to Cc",
       "group": "Compose",
-      "note": "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page",
       "clients": [
         "tui"
       ],
@@ -13561,7 +13660,6 @@
       "id": "welcome.start",
       "label": "Start setting up",
       "group": "Accounts",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13582,7 +13680,6 @@
       "id": "welcome.demo",
       "label": "Try the demo",
       "group": "Accounts",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13602,7 +13699,6 @@
       "id": "welcome.gmail",
       "label": "Add Gmail",
       "group": "Accounts",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13622,7 +13718,6 @@
       "id": "welcome.imap",
       "label": "Add IMAP and SMTP",
       "group": "Accounts",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13642,7 +13737,6 @@
       "id": "welcome.dismiss",
       "label": "Not now",
       "group": "Accounts",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13662,7 +13756,6 @@
       "id": "welcome.quit",
       "label": "Quit",
       "group": "Navigate",
-      "note": "The web app's first run is a page",
       "clients": [
         "tui"
       ],
@@ -13682,7 +13775,6 @@
       "id": "sender-profile.overview",
       "label": "Overview",
       "group": "View",
-      "note": "The web shows a sender on the person page",
       "clients": [
         "tui"
       ],
@@ -13702,7 +13794,6 @@
       "id": "sender-profile.relationship",
       "label": "Relationship",
       "group": "View",
-      "note": "The web shows a sender on the person page",
       "clients": [
         "tui"
       ],
@@ -13722,7 +13813,6 @@
       "id": "sender-profile.messages",
       "label": "Their emails",
       "group": "View",
-      "note": "The web shows a sender on the person page",
       "clients": [
         "tui"
       ],
@@ -13742,7 +13832,6 @@
       "id": "sender-profile.open",
       "label": "Open the email",
       "group": "Read",
-      "note": "The web shows a sender on the person page",
       "clients": [
         "tui"
       ],
@@ -13763,7 +13852,6 @@
       "id": "sender-profile.whois",
       "label": "Who is this?",
       "group": "Read",
-      "note": "The web shows a sender on the person page",
       "clients": [
         "tui"
       ],
@@ -13783,7 +13871,6 @@
       "id": "reply-queue.reply",
       "label": "Reply",
       "group": "Mail",
-      "note": "The web's reply queue is the Focus page",
       "clients": [
         "tui"
       ],
@@ -13804,7 +13891,6 @@
       "id": "reply-queue.focus",
       "label": "Focus and reply, one at a time",
       "group": "Mail",
-      "note": "The web's reply queue is the Focus page",
       "clients": [
         "tui"
       ],
@@ -13824,7 +13910,6 @@
       "id": "drafts.edit",
       "label": "Edit the draft",
       "group": "Compose",
-      "note": "The web's drafts are a page",
       "clients": [
         "tui"
       ],
@@ -13844,7 +13929,6 @@
       "id": "drafts.delete",
       "label": "Delete the draft",
       "group": "Compose",
-      "note": "The web's drafts are a page",
       "clients": [
         "tui"
       ],
@@ -13864,7 +13948,6 @@
       "id": "drafts.cancel-schedule",
       "label": "Cancel the scheduled send",
       "group": "Compose",
-      "note": "The web's drafts are a page",
       "clients": [
         "tui"
       ],
@@ -13884,7 +13967,6 @@
       "id": "drafts.push",
       "label": "Sync the draft to the server",
       "group": "Compose",
-      "note": "The web's drafts are a page",
       "clients": [
         "tui"
       ],
@@ -13904,7 +13986,6 @@
       "id": "compose-picker.next",
       "label": "Next field: the subject",
       "group": "Compose",
-      "note": "The web composer has its own fields",
       "clients": [
         "tui"
       ],
@@ -13924,7 +14005,6 @@
       "id": "compose-picker.add",
       "label": "Add the highlighted person",
       "group": "Compose",
-      "note": "The web composer has its own fields",
       "clients": [
         "tui"
       ],
@@ -13944,7 +14024,6 @@
       "id": "attachments.open",
       "label": "Open the attachment",
       "group": "Read",
-      "note": "The web reader lists attachments in the email",
       "clients": [
         "tui"
       ],
@@ -13965,7 +14044,6 @@
       "id": "attachments.save",
       "label": "Save it somewhere",
       "group": "Read",
-      "note": "The web reader lists attachments in the email",
       "clients": [
         "tui"
       ],
@@ -13985,7 +14063,6 @@
       "id": "save-attachment.preset",
       "label": "Downloads, Desktop or here",
       "group": "Read",
-      "note": "The browser saves downloads itself",
       "clients": [
         "tui"
       ],
@@ -14007,7 +14084,6 @@
       "id": "export.format-down",
       "label": "Move down",
       "group": "Navigate",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14015,6 +14091,7 @@
         {
           "name": "inline:down",
           "keys": [
+            "j",
             "ArrowDown"
           ],
           "contexts": [
@@ -14027,7 +14104,6 @@
       "id": "export.format-up",
       "label": "Move up",
       "group": "Navigate",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14035,6 +14111,7 @@
         {
           "name": "inline:up",
           "keys": [
+            "k",
             "ArrowUp"
           ],
           "contexts": [
@@ -14047,7 +14124,6 @@
       "id": "export.markdown",
       "label": "Markdown",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14067,7 +14143,6 @@
       "id": "export.json",
       "label": "JSON",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14075,7 +14150,7 @@
         {
           "name": "inline:format",
           "keys": [
-            "j"
+            "s"
           ],
           "contexts": [
             "export"
@@ -14087,7 +14162,6 @@
       "id": "export.mbox",
       "label": "Mbox",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14107,7 +14181,6 @@
       "id": "export.llm-context",
       "label": "LLM context",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14115,7 +14188,7 @@
         {
           "name": "inline:format",
           "keys": [
-            "l"
+            "c"
           ],
           "contexts": [
             "export"
@@ -14127,7 +14200,6 @@
       "id": "export.clipboard",
       "label": "Copy to the clipboard",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14147,7 +14219,6 @@
       "id": "export.save",
       "label": "Save to a file",
       "group": "Mail",
-      "note": "The web exports from the palette straight to a file",
       "clients": [
         "tui"
       ],
@@ -14167,7 +14238,6 @@
       "id": "filter-bar.mode",
       "label": "Next search mode",
       "group": "Search",
-      "note": "The web's list filter is a field above the list",
       "clients": [
         "tui"
       ],
@@ -14187,7 +14257,6 @@
       "id": "tui.form.next",
       "label": "Next field",
       "group": "Navigate",
-      "note": "The web's forms are pages, where Tab moves between fields as a browser's does",
       "clients": [
         "tui"
       ],
@@ -14208,7 +14277,6 @@
       "id": "tui.form.previous",
       "label": "Previous field",
       "group": "Navigate",
-      "note": "The web's forms are pages, where Tab moves between fields as a browser's does",
       "clients": [
         "tui"
       ],
@@ -14229,7 +14297,6 @@
       "id": "analytics-filter.cycle",
       "label": "Next or previous choice",
       "group": "Analytics",
-      "note": "The web's filters are page controls",
       "clients": [
         "tui"
       ],
@@ -14250,7 +14317,6 @@
       "id": "saved-search-form.mode",
       "label": "Next search mode",
       "group": "Search",
-      "note": "The web's saved-search form is a page",
       "clients": [
         "tui"
       ],
@@ -14270,7 +14336,6 @@
       "id": "messages-filter.pick",
       "label": "Pick it",
       "group": "View",
-      "note": "The web's Messages filters are a row of buttons",
       "clients": [
         "tui"
       ],
@@ -14290,7 +14355,6 @@
       "id": "draft-options.next",
       "label": "Next field",
       "group": "Compose",
-      "note": "The web's draft options sit beside the composer",
       "clients": [
         "tui"
       ],
@@ -14314,7 +14378,6 @@
       "id": "draft-options.cycle",
       "label": "Next or previous choice",
       "group": "Compose",
-      "note": "The web's draft options sit beside the composer",
       "clients": [
         "tui"
       ],
@@ -14337,7 +14400,6 @@
       "id": "pass-menu.file",
       "label": "See what filing would make",
       "group": "Mail",
-      "note": "The web files from the Records page's own button",
       "clients": [
         "tui"
       ],
@@ -14357,7 +14419,6 @@
       "id": "promise-prompt.keep",
       "label": "Yes, remind me",
       "group": "Mail",
-      "note": "The web asks about a promise on the sent email's row",
       "clients": [
         "tui"
       ],
@@ -14377,7 +14438,6 @@
       "id": "promise-prompt.let-go",
       "label": "No, let it go",
       "group": "Mail",
-      "note": "The web asks about a promise on the sent email's row",
       "clients": [
         "tui"
       ],
@@ -14398,7 +14458,6 @@
       "id": "arrivals-list.next-bucket",
       "label": "Next kind of arrival",
       "group": "View",
-      "note": "The web's arrivals page lists every kind at once",
       "clients": [
         "tui"
       ],
@@ -14418,7 +14477,6 @@
       "id": "resume-draft.resume",
       "label": "Resume the form",
       "group": "Accounts",
-      "note": "The web's account form keeps its fields in the page",
       "clients": [
         "tui"
       ],
@@ -14438,7 +14496,6 @@
       "id": "identity-editor.next",
       "label": "Other field",
       "group": "Accounts",
-      "note": "The web edits colour and tag in the account's page",
       "clients": [
         "tui"
       ],
@@ -14461,7 +14518,6 @@
       "id": "identity-editor.colour",
       "label": "Next or previous colour",
       "group": "Accounts",
-      "note": "The web edits colour and tag in the account's page",
       "clients": [
         "tui"
       ],
@@ -14483,7 +14539,6 @@
       "id": "categories.explain",
       "label": "Why is this here?",
       "group": "Mail",
-      "note": "The web's Categories dialog is a filter list: letters type and Enter picks",
       "clients": [
         "tui"
       ],
@@ -14503,7 +14558,6 @@
       "id": "categories.filter",
       "label": "Filter",
       "group": "Mail",
-      "note": "The web's Categories dialog is a filter list: letters type and Enter picks",
       "clients": [
         "tui"
       ],
@@ -14523,7 +14577,6 @@
       "id": "categories.create",
       "label": "New category",
       "group": "Mail",
-      "note": "The web's Categories dialog is a filter list: letters type and Enter picks",
       "clients": [
         "tui"
       ],
@@ -14543,7 +14596,6 @@
       "id": "categories.rename",
       "label": "Rename",
       "group": "Mail",
-      "note": "The web's Categories dialog is a filter list: letters type and Enter picks",
       "clients": [
         "tui"
       ],
@@ -14563,7 +14615,6 @@
       "id": "categories.delete",
       "label": "Delete the category",
       "group": "Mail",
-      "note": "The web's Categories dialog is a filter list: letters type and Enter picks",
       "clients": [
         "tui"
       ],
@@ -14694,13 +14745,6 @@
         "focus.done",
         "focus.snooze",
         "focus.draft",
-        "focus.leave"
-      ]
-    },
-    {
-      "id": "focus.page",
-      "actions": [
-        "focus.reply",
         "focus.leave"
       ]
     },

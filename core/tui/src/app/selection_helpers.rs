@@ -129,6 +129,7 @@ impl App {
                 | MutationEffect::FocusRestore { .. }
                 | MutationEffect::SenderMoved(_)
                 | MutationEffect::Todo(_)
+                | MutationEffect::TodoScheduled { .. }
                 | MutationEffect::Records(_)
                 | MutationEffect::ModeDone(_)
                 | MutationEffect::Messages(_)

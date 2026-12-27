@@ -27,9 +27,9 @@ pub fn format_label(format: &ExportFormat) -> &'static str {
 pub fn format_key(format: &ExportFormat) -> char {
     match format {
         ExportFormat::Markdown => 'm',
-        ExportFormat::Json => 'j',
+        ExportFormat::Json => 's',
         ExportFormat::Mbox => 'x',
-        ExportFormat::LlmContext => 'l',
+        ExportFormat::LlmContext => 'c',
     }
 }
 

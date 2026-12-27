@@ -1557,8 +1557,26 @@ pub(crate) struct ContactsAutocompleteResponse {
     pub contacts: Vec<ContactSuggestion>,
 }
 
+/// A whole word first, then the start of a word, then any other match: "sam"
+/// is Sam before it is Samir.
+fn match_rank(contact: &ContactSuggestion, q: &str) -> u8 {
+    let mailbox = contact.email.split('@').next().unwrap_or_default();
+    let known_as = format!("{} {mailbox}", contact.name.as_deref().unwrap_or_default());
+    known_as
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|word| match word {
+            word if word == q => 0,
+            word if word.starts_with(q) => 1,
+            _ => 2,
+        })
+        .min()
+        .unwrap_or(2)
+}
+
 /// Filtered prefix-search over the user's known senders. Returns up to `limit`
-/// candidates whose email or display name contain the query (case-insensitive).
+/// candidates whose email or display name contain the query (case-insensitive),
+/// closest match first and the busiest sender first among equals.
 async fn contacts_autocomplete(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1600,15 +1618,14 @@ async fn contacts_autocomplete(
             }
             continue;
         }
-        if contacts.len() >= limit {
-            continue;
-        }
         index_by_email.insert(key, contacts.len());
         contacts.push(ContactSuggestion {
             name,
             email: sender.sender_email,
         });
     }
+    contacts.sort_by_key(|contact| match_rank(contact, &q));
+    contacts.truncate(limit);
     Ok(Json(ContactsAutocompleteResponse { contacts }))
 }
 
@@ -3520,4 +3537,27 @@ pub fn extend_platform(router: Router<AppState>) -> Router<AppState> {
         .route("/semantic/profiles/use", post(semantic_use_profile))
         .route("/voice", get(get_user_voice))
         .route("/voice/rebuild", post(rebuild_user_voice))
+}
+
+#[cfg(test)]
+mod contact_ranking {
+    use super::{match_rank, ContactSuggestion};
+
+    #[test]
+    fn a_whole_name_comes_before_a_longer_one_and_a_match_inside_a_word() {
+        let rank = |name: Option<&str>, email: &str| {
+            match_rank(
+                &ContactSuggestion {
+                    name: name.map(str::to_string),
+                    email: email.into(),
+                },
+                "sam",
+            )
+        };
+        assert_eq!(rank(Some("Sam Okafor"), "s.okafor@example.com"), 0);
+        assert_eq!(rank(None, "sam@example.com"), 0);
+        assert_eq!(rank(Some("Samir Patel"), "sp@example.com"), 1);
+        assert_eq!(rank(Some("Balsam Shop"), "hello@example.com"), 2);
+        assert_eq!(rank(Some("Ann Lee"), "ann@sample.com"), 2);
+    }
 }

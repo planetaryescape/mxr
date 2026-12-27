@@ -26,7 +26,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const { useHint } = await import("./useHint");
-const { useHintSlot } = await import("./hintSlot");
+const { PRESS_SETTLES_MS, useHintSlot } = await import("./hintSlot");
 
 function hint(id: string, seen = false): Hint {
   return { id, anchor: id, text: `About ${id}.`, key: { key: "e", verb: "done here" }, seen };
@@ -66,7 +66,7 @@ beforeEach(() => {
   qc = new QueryClient();
   setActiveQueryClient(qc);
   qc.setQueryData(modeGuideKey("todo"), guide("todo", [hint("todo.runway"), hint("todo.catchup")]));
-  useHintSlot.setState({ active: null, interactedOn: null, epoch: 0 });
+  useHintSlot.setState({ active: null, interactedOn: null, epoch: 0, pressed: false });
   apiFetch.mockResolvedValue({ kind: "ModeGuides", guides: [] });
 });
 
@@ -82,5 +82,46 @@ describe("useHint", () => {
     expect(result.current.hint).toBeUndefined();
     press();
     expect(result.current.hint?.id).toBe("todo.runway");
+  });
+
+  describe("with a pointer", () => {
+    const pointer = (type: string) => act(() => void window.dispatchEvent(new Event(type)));
+    const settle = () => act(() => void vi.advanceTimersByTime(PRESS_SETTLES_MS));
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+      settle();
+      vi.useRealTimers();
+    });
+
+    test("nothing moves until the click has done its work", () => {
+      window.history.replaceState(null, "", pathname);
+      const { result } = renderHook(() => useHint("todo", "todo.runway", { ready: true }), {
+        wrapper,
+      });
+      pointer("pointerdown");
+      expect(result.current.hint).toBeUndefined();
+      pointer("pointerup");
+      pointer("click");
+      expect(result.current.hint).toBeUndefined();
+      settle();
+      expect(result.current.hint?.id).toBe("todo.runway");
+    });
+
+    test("a tip on the page stays where it is while the button is down", () => {
+      const { result, rerender } = renderHook(
+        ({ ready, at }: { ready: boolean; at: string }) =>
+          useHint("todo", "todo.runway", { ready, at }),
+        { wrapper, initialProps: { ready: true, at: "first" } },
+      );
+      press();
+      expect(result.current).toMatchObject({ hint: { id: "todo.runway" }, at: "first" });
+      pointer("pointerdown");
+      rerender({ ready: false, at: "second" });
+      expect(result.current).toMatchObject({ hint: { id: "todo.runway" }, at: "first" });
+      pointer("pointerup");
+      settle();
+      expect(result.current.hint).toBeUndefined();
+    });
   });
 });

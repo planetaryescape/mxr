@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 const SSE_CHANNEL_CAPACITY: usize = 256;
+const SSE_PING: Bytes = Bytes::from_static(b": ping\n\n");
 const REPLAY_PAGE_LIMIT: u32 = 256;
 const MAX_REPLAY_PAGES: usize = 16;
 const REMOTE_AUTH_CHECK_INTERVAL: Duration = Duration::from_secs(2);
@@ -116,6 +117,9 @@ async fn run_sse_stream(
     heartbeat_interval: Duration,
     tx: mpsc::Sender<Bytes>,
 ) {
+    if tx.send(SSE_PING).await.is_err() {
+        return;
+    }
     let mut poll_connection = remote_browser::connect(&socket_path, ClientKind::Web)
         .await
         .ok();
@@ -155,7 +159,7 @@ async fn run_sse_stream(
                 }
             }
             _ = heartbeat.tick() => {
-                if tx.send(Bytes::from_static(b": ping\n\n")).await.is_err() {
+                if tx.send(SSE_PING).await.is_err() {
                     break;
                 }
             }
@@ -347,6 +351,7 @@ fn format_reset_sse_frame(cursor: &str, reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_stream::read_stream_until;
     use futures::{SinkExt, StreamExt};
     use mxr_core::AccountId;
     use mxr_protocol::{
@@ -655,7 +660,9 @@ mod tests {
                     });
                     let _ = live_tx.send(live_event);
                 }
-                if collected.contains("id: boot-sse:3") && collected.contains(": ping\n\n") {
+                if collected.contains("id: boot-sse:3")
+                    && collected.matches(": ping\n\n").count() > 1
+                {
                     break;
                 }
             }
@@ -664,11 +671,70 @@ mod tests {
         assert!(collected.contains("id: boot-sse:2\nevent: daemon\n"));
         assert_eq!(collected.matches("id: boot-sse:2").count(), 1);
         assert!(collected.contains("id: boot-sse:3\nevent: daemon\n"));
-        assert!(collected.contains(": ping\n\n"));
+        assert!(collected.matches(": ping\n\n").count() > 1);
         assert_eq!(
             seen_since.lock().unwrap().first(),
             Some(&Some("boot-sse:1".to_owned()))
         );
+
+        web_task.abort();
+        daemon_task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_stream_reader_waits_past_the_first_ping() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let app = axum::Router::new().route(
+                "/",
+                axum::routing::get(|| async {
+                    Body::from_stream(futures::stream::unfold(0, |step| async move {
+                        let frame = match step {
+                            0 => ": ping\n\n",
+                            1 => {
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                "event: reset\ndata: 1"
+                            }
+                            2 => {
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                "2\n\n"
+                            }
+                            _ => return None,
+                        };
+                        Some((Ok::<_, Infallible>(Bytes::from(frame)), step + 1))
+                    }))
+                }),
+            );
+            axum::serve(listener, app).await.unwrap();
+        });
+        let mut resp = reqwest::get(url).await.unwrap();
+
+        let text = read_stream_until(&mut resp, "event: reset\n").await;
+
+        assert!(text.contains("data: 12\n"), "{text:?}");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn sse_stream_answers_as_soon_as_it_opens() {
+        let (live_tx, _) = broadcast::channel(16);
+        let (_dir, socket, _, _, daemon_task) =
+            spawn_mock_changes_daemon("boot-open", vec![], live_tx, None).await;
+        let (base, web_task) = serve_app(socket, "secret-token", Duration::from_secs(3600)).await;
+        let mut resp = reqwest::Client::new()
+            .get(format!("{base}/api/v1/events/stream"))
+            .bearer_auth("secret-token")
+            .send()
+            .await
+            .unwrap();
+
+        let first = tokio::time::timeout(Duration::from_secs(10), resp.chunk())
+            .await
+            .expect("a quiet stream still sends its first frame")
+            .unwrap()
+            .unwrap();
+        assert_eq!(&first[..], b": ping\n\n");
 
         web_task.abort();
         daemon_task.abort();
@@ -691,13 +757,7 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK);
 
-        let chunk = tokio::time::timeout(Duration::from_secs(2), resp.chunk())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let text = String::from_utf8_lossy(&chunk);
-        assert!(text.contains("event: reset\n"));
+        let text = read_stream_until(&mut resp, "event: reset\n").await;
         assert!(text.contains("id: boot-fresh:0\n"));
         assert!(text.contains("\"reason\":\"cannot_calculate_changes\""));
         assert!(text.contains("\"cursor\":\"boot-fresh:0\""));

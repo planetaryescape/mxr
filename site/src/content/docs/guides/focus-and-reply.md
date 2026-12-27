@@ -49,7 +49,7 @@ actions, step out of the reply first: press `Tab`, or `Esc` in the rich-text
 editor. In the Markdown editor with vim keys, `Esc` belongs to vim. Nothing
 is drafted for you unless you ask.
 
-The header shows where you are ("2 of 5") and a bar fills as you go. A reply
+The header shows how many are left ("3 left") and a bar fills as you go. A reply
 counts once its send countdown starts.
 
 About **Done, no reply needed**:
@@ -88,7 +88,8 @@ Change it under **Settings > Compose > Undo send window** to 5, 10 or 30
 seconds, or **Send immediately**, which sends at once with no undo.
 
 The toast counts the seconds down. **Undo** stops the send and keeps the
-draft. If the tab closes before then, mxr's daemon sends the message within about
+draft. If mxr does not answer, keep the page open until it says **Send
+cancelled**. If the tab closes before then, mxr's daemon sends the message within about
 two and a half minutes. It waits in **Drafts** until then, where **Cancel
 send** stops it. **Send immediately** has no window, so nothing waits. In focus mode, undo also brings the conversation back to the front of
 the queue with your reply as you left it. With reduced motion on, the bar is
@@ -203,10 +204,10 @@ reply is written in `$EDITOR`, so a few things work differently:
 - `d` opens the reply. When you save and quit, you pick a writing model and
   mxr drafts the reply in your voice, as **Refine with the assistant** in
   the review does.
-- `j`, `e` and `b` work as in the web app. After `e`, `u` or `z` puts the
+- `n`, `e` and `b` work as in the web app. After `e`, `u` or `z` puts the
   conversation back at the front of the queue.
 - At the end, the TUI says what you handled, how many more are waiting and
-  who is in Messages. `j` brings back the ones you skipped, and `g F` starts
+  who is in Messages. `n` brings back the ones you skipped, and `g F` starts
   a new session, which also retries a queue that failed to load. There is no
   next-promise line.
 

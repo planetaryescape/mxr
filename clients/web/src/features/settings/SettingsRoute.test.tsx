@@ -90,46 +90,42 @@ describe("LlmSettingsSection", () => {
     vi.clearAllMocks();
   });
 
-  test("loads the daemon LLM config and saves only an API-key environment variable", async () => {
+  const configPosts = () =>
+    api.fetch.mock.calls
+      .filter(([path, opts]) => path === "/api/v1/platform/llm/config" && opts)
+      .map(([, opts]) => (opts as { body: Record<string, unknown> }).body);
+
+  test("a switch saves at once and leaves an unsaved model alone", async () => {
     renderWithQueryClient(<LlmSettingsSection />);
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "gpt-5-mini" } });
 
-    expect(await screen.findByDisplayValue("http://localhost:11434/v1")).toBeVisible();
-    expect(screen.getByText(/provider: noop/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("switch", { name: "Summaries and writing help" }));
 
-    fireEvent.click(screen.getByRole("switch", { name: /enable llm features/i }));
-    fireEvent.change(screen.getByLabelText(/^base url$/i), {
-      target: { value: "https://api.openai.com/v1" },
-    });
-    fireEvent.change(screen.getByLabelText(/^model$/i), {
-      target: { value: "gpt-5-mini" },
-    });
-    fireEvent.change(screen.getByLabelText(/api key environment variable/i), {
-      target: { value: "OPENAI_API_KEY" },
-    });
-    fireEvent.change(screen.getByLabelText(/context window/i), {
-      target: { value: "16384" },
-    });
-    fireEvent.change(screen.getByLabelText(/request timeout/i), {
-      target: { value: "45" },
-    });
-    fireEvent.click(screen.getByRole("switch", { name: /allow relationship data/i }));
-    fireEvent.click(screen.getByRole("button", { name: /save llm config/i }));
+    await waitFor(() => expect(configPosts()).toHaveLength(1));
+    expect(configPosts()[0]).toMatchObject({ enabled: true, model: "qwen2.5:3b-instruct" });
+    expect(screen.getByLabelText("Name")).toHaveValue("gpt-5-mini");
+  });
 
-    await waitFor(() => {
-      expect(api.fetch).toHaveBeenCalledWith("/api/v1/platform/llm/config", {
-        method: "POST",
-        body: {
-          enabled: true,
-          base_url: "https://api.openai.com/v1",
-          model: "gpt-5-mini",
-          api_key_env: "OPENAI_API_KEY",
-          context_window: 16384,
-          request_timeout_secs: 45,
-          allow_cloud_relationship_data: true,
-          models: [],
-          overrides: expect.any(Object),
-        },
-      });
+  test("saves the model with the name of the key variable, never a key", async () => {
+    renderWithQueryClient(<LlmSettingsSection />);
+    const fill = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    await screen.findByLabelText("Name");
+    fill("Name", "gpt-5-mini");
+    fill("Address", "https://api.openai.com/v1");
+    fill("API key variable", "OPENAI_API_KEY");
+    fill("Context window", "16384");
+    fill("Give up after (seconds)", "45");
+    fireEvent.click(screen.getByRole("button", { name: "Save model" }));
+
+    await waitFor(() => expect(configPosts()).toHaveLength(1));
+    expect(configPosts()[0]).toMatchObject({
+      base_url: "https://api.openai.com/v1",
+      model: "gpt-5-mini",
+      api_key_env: "OPENAI_API_KEY",
+      context_window: 16384,
+      request_timeout_secs: 45,
     });
     expect(screen.queryByLabelText(/^api key$/i)).not.toBeInTheDocument();
   });

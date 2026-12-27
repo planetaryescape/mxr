@@ -29,30 +29,31 @@ fn update_at(path: &Path, change: &KeysChangeData, dry_run: bool) -> HandlerResu
         HandlerError::Message(format!("can't lock {}: {error}", path.display()))
     })?;
     let before = read(path)?;
-    let edit = match change {
-        KeysChangeData::SetAction { id, keys } => KeysEdit::SetAction {
-            id: id.clone(),
-            keys: keys.clone(),
-        },
-        KeysChangeData::ResetAction { id } => KeysEdit::ResetAction { id: id.clone() },
-        KeysChangeData::SingleKeys { on } => KeysEdit::SingleKeys(*on),
-    };
-    let after = mxr_keymap::edit_keys_toml(&before, &edit).map_err(|error| {
-        HandlerError::InvalidRequest(format!(
-            "{error}; fix {} first (`mxr keys check` names the problem)",
-            path.display()
-        ))
-    })?;
+    let edits = edits_of(change);
+    let after = edits
+        .iter()
+        .try_fold(before.clone(), |text, edit| {
+            mxr_keymap::edit_keys_toml(&text, edit)
+        })
+        .map_err(|error| {
+            HandlerError::InvalidRequest(format!(
+                "{error}; fix {} first (`mxr keys check` names the problem)",
+                path.display()
+            ))
+        })?;
     let (_, already) = effective(&before);
     let (keymap, found) = effective(&after);
     let mut problems: Vec<String> = found
         .into_iter()
         .filter(|problem| !already.contains(problem))
         .collect();
-    if let KeysChangeData::SetAction { id, .. } = change {
-        if problems.is_empty() && !keymap.remapped.contains(id) {
-            problems.push(format!("{id}: the change didn't apply"));
-        }
+    if problems.is_empty() {
+        problems.extend(edits.iter().filter_map(|edit| match edit {
+            KeysEdit::SetAction { id, .. } if !keymap.remapped.contains(id) => {
+                Some(format!("{id}: the change didn't apply"))
+            }
+            _ => None,
+        }));
     }
     let saved = !dry_run && problems.is_empty() && after != before;
     if saved {
@@ -66,6 +67,25 @@ fn update_at(path: &Path, change: &KeysChangeData, dry_run: bool) -> HandlerResu
             keymap,
         },
     })
+}
+
+fn edits_of(change: &KeysChangeData) -> Vec<KeysEdit> {
+    let action = |id: &String, keys: Option<&Vec<String>>| match keys {
+        Some(keys) => KeysEdit::SetAction {
+            id: id.clone(),
+            keys: keys.clone(),
+        },
+        None => KeysEdit::ResetAction { id: id.clone() },
+    };
+    match change {
+        KeysChangeData::SetAction { id, keys } => vec![action(id, Some(keys))],
+        KeysChangeData::ResetAction { id } => vec![action(id, None)],
+        KeysChangeData::Actions { keys } => keys
+            .iter()
+            .map(|(id, keys)| action(id, keys.as_ref()))
+            .collect(),
+        KeysChangeData::SingleKeys { on } => vec![KeysEdit::SingleKeys(*on)],
+    }
 }
 
 fn read(path: &Path) -> Result<String, HandlerError> {
@@ -257,6 +277,34 @@ mod tests {
         assert!(reset.saved);
         assert_eq!(web_keys(&reset.keymap, "mail.archive"), vec!["e"]);
         assert!(!reset.keymap.single_keys);
+    }
+
+    #[test]
+    fn two_actions_exchange_keys_and_go_back_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("keys.toml");
+        let ids = ["mail.undo", "mail.undo-chord"];
+        let before = ids.map(|id| web_keys(&keymap_at(&path), id));
+        let give = |keys: [Option<Vec<String>>; 2]| KeysChangeData::Actions {
+            keys: ids.map(String::from).into_iter().zip(keys).collect(),
+        };
+        let [first, second] = before.clone().map(Some);
+
+        let same = change(&path, give([first.clone(), first.clone()]), false);
+        assert!(!same.saved && !same.problems.is_empty());
+        assert!(!path.exists());
+
+        let swapped = change(&path, give([second, first]), false);
+        assert!(swapped.saved, "{:?}", swapped.problems);
+        let [first, second] = before.clone();
+        assert_eq!(
+            ids.map(|id| web_keys(&keymap_at(&path), id)),
+            [second, first]
+        );
+
+        let reset = change(&path, give([None, None]), false);
+        assert!(reset.saved, "{:?}", reset.problems);
+        assert_eq!(ids.map(|id| web_keys(&keymap_at(&path), id)), before);
     }
 
     #[test]

@@ -18,6 +18,7 @@ export interface ModalState {
   openRightRail: (kind: string, payload?: unknown) => void;
   closeRightRail: () => void;
   setHelpOpen: (open: boolean) => void;
+  closeBoxes: () => void;
 }
 
 export const useModals = create<ModalState>((set) => ({
@@ -44,4 +45,14 @@ export const useModals = create<ModalState>((set) => ({
   openRightRail: (kind, payload) => set({ rightRail: { kind, payload } }),
   closeRightRail: () => set({ rightRail: null }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
+  closeBoxes: () =>
+    set({
+      commandPaletteOpen: false,
+      commandPaletteMode: "all",
+      searchPaletteOpen: false,
+      searchPaletteText: null,
+      composeLauncherOpen: false,
+      helpOpen: false,
+      moreSheetOpen: false,
+    }),
 }));

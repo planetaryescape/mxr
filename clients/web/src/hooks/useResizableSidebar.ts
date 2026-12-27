@@ -4,7 +4,7 @@ import { usePanelRef, type Layout, type PanelSize } from "react-resizable-panels
 import { panesWidth, readPaneWidth, writePaneWidth } from "@/hooks/paneWidth";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
-const DEFAULT_PX = 248;
+const DEFAULT_PX = 232;
 export const SIDEBAR_ID = "shell-sidebar";
 const STORAGE_KEY = "mxr:split:shell-sidebar";
 
@@ -28,10 +28,12 @@ export function useResizableSidebar(narrow: boolean) {
     narrowRef.current = narrow;
     if (narrow) return;
     restoring.current = true;
-    const frame = requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (panel && !panel.isCollapsed()) panel.resize(`${width.current}px`);
-      restoring.current = false;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (useUiPrefs.getState().sidebarCollapsed) panelRef.current?.collapse();
+        else panelRef.current?.resize(`${width.current}px`);
+        restoring.current = false;
+      });
     });
     return () => {
       cancelAnimationFrame(frame);

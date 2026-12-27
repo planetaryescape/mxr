@@ -41,10 +41,10 @@ function Choice({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "min-h-8 rounded-sm border px-3 text-xs",
+        "type-body min-h-8 rounded-sm border px-3",
         pressed
-          ? "border-primary bg-primary/10 text-foreground"
-          : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+          ? "border-signal bg-selection text-text-1"
+          : "border-rule text-text-2 hover:bg-ink-lamp hover:text-text-1",
       )}
     >
       {children}
@@ -85,6 +85,7 @@ export function FacetsPanel({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        data-touch-pane=""
         data-testid="facets-panel"
         className={cn(
           "max-h-[85dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto",
@@ -93,7 +94,7 @@ export function FacetsPanel({
       >
         <DialogHeader>
           <DialogTitle>Filters</DialogTitle>
-          <DialogDescription>Narrow the ledger, then show the records.</DialogDescription>
+          <DialogDescription>Choose what to show.</DialogDescription>
         </DialogHeader>
         <fieldset className="grid gap-1.5">
           <legend className="mb-1 text-sm font-medium">Kind</legend>
@@ -135,11 +136,11 @@ export function FacetsPanel({
           </div>
         </fieldset>
         <label className="grid gap-1 text-sm">
-          <span className="font-medium">Issuer</span>
+          <span className="font-medium">From</span>
           <select
             value={draft.issuer ?? ""}
             onChange={(event) => setDraft({ ...draft, issuer: event.target.value || undefined })}
-            className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            className="h-9 rounded-md border border-rule bg-ink-desk px-2 text-sm"
           >
             <option value="">Any</option>
             {facets.issuers.map((issuer) => (

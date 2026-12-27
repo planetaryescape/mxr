@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bookmark, Inbox, Tag } from "lucide-react";
+import { Bookmark, Inbox, Settings2, Tag } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -25,6 +25,11 @@ import {
 } from "@/features/diagnostics/api";
 import { fetchShell } from "@/features/mailbox/api";
 import { lensesFromShell, type MailLens } from "@/features/mailbox/lenses";
+import {
+  listedSettings,
+  settingAnchor,
+  type SettingEntry,
+} from "@/features/settings/settingsIndex";
 import {
   chordsOf,
   formatChord,
@@ -126,7 +131,9 @@ export function CommandPaletteMount() {
     >
       <LensIcon lens={lens} />
       <span>{lens.label}</span>
-      {lens.unread > 0 ? <CommandShortcut>{lens.unread.toLocaleString()}</CommandShortcut> : null}
+      {lens.unread > 0 ? (
+        <CommandShortcut>{lens.unread.toLocaleString()} unread</CommandShortcut>
+      ) : null}
     </CommandItem>
   );
   const actionItem = (action: Action) => (
@@ -155,6 +162,24 @@ export function CommandPaletteMount() {
       ) : null}
     </CommandItem>
   );
+  const settingItem = (setting: SettingEntry) => (
+    <CommandItem
+      key={`setting ${setting.section} ${setting.label}`}
+      value={`setting ${setting.section} ${setting.label}`}
+      onSelect={() => {
+        setOpen(false);
+        void navigate({
+          to: "/settings/$section",
+          params: { section: setting.section },
+          hash: settingAnchor(setting.label),
+        });
+      }}
+    >
+      <Settings2 className="size-3.5" />
+      <span>{setting.label}</span>
+      <CommandShortcut>Settings</CommandShortcut>
+    </CommandItem>
+  );
   const typed = query.trim() !== "";
   const searchableLenses = lenses.map((lens) => ({ ...lens, description: lens.section }));
   const lensResults = rankCommands(searchableLenses, query);
@@ -170,6 +195,11 @@ export function CommandPaletteMount() {
             label: action.label,
             description: action.description,
             render: () => actionItem(action),
+          })),
+          ...listedSettings().map((setting) => ({
+            label: setting.label,
+            description: `settings ${setting.words ?? ""}`,
+            render: () => settingItem(setting),
           })),
           ...searchableLenses.map((lens) => ({
             label: lens.label,

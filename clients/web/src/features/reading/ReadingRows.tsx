@@ -1,9 +1,16 @@
-import { Bookmark, ChevronRight, ExternalLink, Newspaper } from "lucide-react";
+import { Bookmark, ChevronRight, ExternalLink, MoreHorizontal, Newspaper } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 import { ModeMarks } from "@/components/ModeMark";
 import { SourceFiled } from "@/components/SourceFiled";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
@@ -21,6 +28,8 @@ export interface RowHandlers {
   onUnsubscribe: (item: ReadingItem) => void;
   onToggleLinks: (key: string) => void;
 }
+
+const TOUCH_PHONE_HIDDEN = "max-sm:pointer-coarse:hidden";
 
 function readLink(key: string, handlers: RowHandlers, label: string) {
   return (content: ReactNode, className: string) => (
@@ -78,6 +87,8 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
       onMouseDown={() => handlers.onPoint(item.item_key)}
       lead={<Newspaper aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={item.title}
+      wrap="phone"
+      verbsKeepPlace
       secondary={
         item.source_filed_at ? (
           <>
@@ -96,7 +107,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
       trail={
         <>
           {item.on_later ? (
-            <Bookmark aria-label="On Later" className="size-3.5" strokeWidth={1.75} />
+            <Bookmark aria-label="On Read later" className="size-3.5" strokeWidth={1.75} />
           ) : null}
           <ModeMarks modes={otherModes(modes, "reading")} />
         </>
@@ -111,13 +122,16 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           <RowVerb
             keys={shownShortcut("reading.read")}
             label="read"
+            className="max-sm:hidden"
             testId="reading-read"
             onClick={() => handlers.onRead(item.item_key)}
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
-            label="later"
+            label="read later"
+            short="later"
             testId="reading-later"
+            className={TOUCH_PHONE_HIDDEN}
             onClick={() => handlers.onLater(item.item_key)}
           />
           <RowVerb
@@ -125,6 +139,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
             label="let go"
             short="let go"
             testId="reading-let-go"
+            className={TOUCH_PHONE_HIDDEN}
             onClick={() => handlers.onLetGo(item)}
           />
           {canUnsubscribe ? (
@@ -132,9 +147,34 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
               keys={shownShortcut("reading.unsubscribe")}
               label="unsubscribe"
               testId="reading-row-unsubscribe"
+              className={TOUCH_PHONE_HIDDEN}
               onClick={() => handlers.onUnsubscribe(item)}
             />
           ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="hidden max-sm:pointer-coarse:inline-flex max-sm:pointer-coarse:size-11"
+                aria-label={`More actions for ${item.title}`}
+                data-testid="reading-more"
+              >
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onSelect={() => handlers.onLater(item.item_key)}>
+                Read later
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => handlers.onLetGo(item)}>Let go</DropdownMenuItem>
+              {canUnsubscribe ? (
+                <DropdownMenuItem onSelect={() => handlers.onUnsubscribe(item)}>
+                  Unsubscribe
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       }
       hint={
@@ -181,12 +221,14 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
       }}
       lead={<ChevronRight aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={link.title}
+      wrap="phone"
+      verbsKeepPlace
       secondary={link.blurb || undefined}
       renderMain={readLink(link.item_key, handlers, link.title)}
       trail={
         <>
           {link.on_later ? (
-            <Bookmark aria-label="On Later" className="size-3.5" strokeWidth={1.75} />
+            <Bookmark aria-label="On Read later" className="size-3.5" strokeWidth={1.75} />
           ) : null}
           {link.article_cached ? (
             <ExternalLink aria-label="Article saved" className="size-3.5" strokeWidth={1.75} />
@@ -201,11 +243,13 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
           <RowVerb
             keys={shownShortcut("reading.read")}
             label="read"
+            className="max-sm:hidden"
             onClick={() => handlers.onRead(link.item_key)}
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
-            label="later"
+            label="read later"
+            short="later"
             onClick={() => handlers.onLater(link.item_key)}
           />
         </>

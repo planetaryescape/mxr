@@ -28,6 +28,7 @@ vi.mock("sonner", () => ({
     info: vi.fn<(message: string, options?: ExternalToast) => void>(),
     dismiss: vi.fn<(id?: string) => void>(),
     loading: vi.fn<(message: string) => void>(),
+    getToasts: vi.fn<() => { id: string }[]>(() => []),
   },
 }));
 
@@ -124,7 +125,11 @@ describe("ReadingUnsubscribeDialog", () => {
     );
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() =>
-      expect(api.undoMutation).toHaveBeenCalledWith("mut-7", expect.any(Number)),
+      expect(api.undoMutation).toHaveBeenCalledWith(
+        "mut-7",
+        expect.any(Number),
+        expect.any(Number),
+      ),
     );
   });
 
@@ -152,6 +157,7 @@ describe("ReadingUnsubscribeDialog", () => {
         ...linked.result!,
         status: "open_page",
         archived_count: 12,
+        mutation_id: "let-go",
         preview_token: null,
       },
     });
@@ -166,7 +172,7 @@ describe("ReadingUnsubscribeDialog", () => {
     );
     expect(toast.info).toHaveBeenCalledWith(
       "Let go of 12 issues from Weekly Digest",
-      expect.anything(),
+      expect.objectContaining({ action: expect.anything() }),
     );
     expect(toast.error).not.toHaveBeenCalled();
     open.mockRestore();

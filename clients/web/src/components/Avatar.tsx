@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-import { avatarTone } from "@/components/avatarTone";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -26,9 +25,8 @@ export function Avatar({
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center rounded-full font-mono font-semibold",
+        "grid shrink-0 place-items-center avatar-tone rounded-full font-semibold",
         SIZES[size],
-        avatarTone(name),
         className,
       )}
     >

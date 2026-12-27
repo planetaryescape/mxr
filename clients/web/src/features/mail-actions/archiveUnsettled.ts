@@ -8,11 +8,11 @@ export class ArchiveUnsettledError extends Error {
     const id = receipt.identity.operation_id;
     const confirmed = receipt.items.filter((item) => item.state === "completed").length;
     super(
-      `mxr stopped waiting for Archive operation ${id} ${reason}. ${
+      `mxr stopped waiting ${reason}. ${
         receipt.accepted
-          ? `It may still be running. Confirmed archived so far: ${confirmed} of ${receipt.items.length}. Others may be archived too.`
-          : "The daemon may have accepted it, so messages may be archived."
-      } Open Archive recovery and choose Query outcome.`,
+          ? `The archive may still be running: ${confirmed.toLocaleString()} of ${receipt.items.length.toLocaleString()} archived so far.`
+          : `The ${receipt.items.length === 1 ? "message" : "messages"} may be archived already.`
+      } Open Archive recovery to check it.`,
     );
     this.name = "ArchiveUnsettledError";
     this.operationId = id;

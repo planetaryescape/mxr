@@ -880,6 +880,25 @@ fn source_label(source: FieldSource) -> &'static str {
     }
 }
 
+pub fn reason_without_layer(reason: &str) -> &str {
+    [
+        FieldSource::Schema,
+        FieldSource::Ics,
+        FieldSource::Attachment,
+        FieldSource::Rule,
+        FieldSource::Model,
+        FieldSource::User,
+    ]
+    .into_iter()
+    .find_map(|source| {
+        reason
+            .strip_suffix(')')?
+            .strip_suffix(source_label(source))?
+            .strip_suffix(" (")
+    })
+    .unwrap_or(reason)
+}
+
 fn pay_method(detection: &Detection, text: &str) -> &'static str {
     if bank_transfer_evidence(detection.link.is_some(), text).is_some() {
         "bill_bank"

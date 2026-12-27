@@ -9,6 +9,7 @@ export {
   useActionPrimaryHints,
   useActionsByGroup,
   useShortcutSections,
+  withSecondKeys,
   useVisibleActions,
   type ShortcutHint,
   type ShortcutSection,

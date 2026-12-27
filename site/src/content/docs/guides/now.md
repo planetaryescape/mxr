@@ -71,7 +71,7 @@ DUE SOON
   Fix payment for Spotify  £11.99  act now
 
 UPDATES  16:30 digest  (+11 more, 149 routine)
-  8 need a look, 6 changed. 149 routine from 5 sources.
+  8 things need a look, 6 changed. 171 notices from 12 sources in all.
   GitHub acme/api       Run failed: CI - main (9f8e7d6)
   Google                Security alert: New sign-in from Chrome on Windows  (already in Todos)
   Stripe                Payout of R 4,210.00 failed: bank declined  (already in Todos)
@@ -139,7 +139,7 @@ first, so checking that nothing went missing is one click from the claim.
 When Now has nothing waiting, the line becomes the end state:
 
 ```text
-Clear. All 50 emails since 08:12 are accounted for.
+All 50 emails since 08:12 are accounted for.
 ```
 
 "Accounted for" means every email went somewhere; it never claims you read
@@ -261,7 +261,7 @@ still holds.
 
 In Todos, `e` ticks off that one to-do. Another to-do on the same email stays
 open, and the email stays in the inbox until the last one is ticked off. In
-Notices, `e` lets go of one source in the digest.
+Notices, `e` lets go of one row in the digest.
 
 On the web Todos page, press `e` to tick off the lit row. When the left
 checkbox has focus, `Space` ticks it off or reopens it. When another button or
@@ -275,7 +275,7 @@ mxr modes done --mode notices --sender notifications@github.com --account ACCOUN
 ```
 
 `E` on the Notices card previews what letting go of the digest does ("Let go
-of 11 updates from 4 sources; 1 also in Todos stays there.") and lets go of
+of 11 notices from 4 sources. 1 is in Todos too and stays there.") and lets go of
 exactly that set when you confirm. See
 [Notices](/guides/notices/#let-go-of-the-digest-in-one-key).
 

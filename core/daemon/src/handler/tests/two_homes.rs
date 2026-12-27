@@ -116,7 +116,7 @@ async fn an_email_that_fits_two_modes_is_in_both_until_it_is_done_in_both() {
         assert_eq!(modes, [ModeKindData::Updates, ModeKindData::Reading]);
         assert_eq!(
             placed.modes[1].reason,
-            "Here too because: an offer or promotion (rule)."
+            "Here too because: an offer or promotion."
         );
         assert_eq!(
             shown(&fx, MailPlaceData::PaperTrail).await,

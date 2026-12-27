@@ -16,22 +16,30 @@ export function ModelMenu() {
   if (!models) return <PlainMark />;
 
   const current = models.choices.find((choice) => choice.id === models.current);
-  const name = current?.label ?? availability?.model ?? models.current ?? null;
+  const name =
+    availability?.available === false
+      ? null
+      : (current?.label ?? availability?.model ?? models.current ?? null);
   const leavesMachine = current ? current.cloud : availability?.leaves_machine;
   const modelId = current?.id ?? availability?.model;
-  const where = modelId && leavesMachine !== undefined ? (leavesMachine ? "cloud" : "local") : null;
+  const where =
+    modelId && leavesMachine !== undefined
+      ? leavesMachine
+        ? "on the internet"
+        : "on this computer"
+      : null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={name ? `Model: ${name}. Change it` : "Choose a model"}
         title={
-          modelId && leavesMachine !== undefined
+          name && modelId && leavesMachine !== undefined
             ? leavesMachine
               ? `${modelId} runs off this machine: your messages and the mail it reads go to its provider`
               : `${modelId} runs on this machine: nothing leaves it`
             : undefined
         }
-        className="type-meta -mx-1 inline-flex max-w-full items-center gap-0.5 rounded-sm px-1 text-text-3 outline-none hover:text-text-1 focus-visible:text-text-1 focus-visible:ring-1 focus-visible:ring-signal"
+        className="type-meta -mx-1 inline-flex min-h-6 max-w-full items-center gap-0.5 rounded-sm px-1 text-text-2 pointer-coarse:min-h-11 outline-none hover:text-text-1 focus-visible:text-text-1 focus-visible:ring-1 focus-visible:ring-signal"
       >
         <span className="truncate">
           {name ?? "Choose a model"}
@@ -41,8 +49,8 @@ export function ModelMenu() {
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-72">
         <p className="type-meta px-2 py-1.5 text-text-3">
-          Every conversation uses this model from its next message. A cloud model receives your
-          messages and the mail the assistant reads.
+          Used from your next message. A model on the internet receives your messages and the mail
+          the assistant reads.
         </p>
         {models.choices.map((choice) => (
           <DropdownMenuItem
@@ -63,7 +71,7 @@ export function ModelMenu() {
                 {choice.label}
               </span>
               <span className="type-meta text-text-3">
-                {choice.cloud ? "cloud" : "on this machine"}
+                {choice.cloud ? "on the internet" : "on this computer"}
               </span>
               {choice.id === models.current ? (
                 <Check
@@ -94,7 +102,7 @@ function PlainMark() {
           : `${data.model} runs on this machine: nothing leaves it`
       }
     >
-      {data.model} · {data.leaves_machine ? "cloud" : "local"}
+      {data.model} · {data.leaves_machine ? "on the internet" : "on this computer"}
     </span>
   );
 }

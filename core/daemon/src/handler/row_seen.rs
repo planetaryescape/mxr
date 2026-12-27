@@ -14,7 +14,7 @@ fn revision(value: &impl serde::Serialize) -> Result<String, HandlerError> {
     )
 }
 
-fn todo_revision(todo: &TodoData) -> Result<String, HandlerError> {
+pub(super) fn todo_revision(todo: &TodoData) -> Result<String, HandlerError> {
     let evidence = todo
         .resolution
         .as_ref()

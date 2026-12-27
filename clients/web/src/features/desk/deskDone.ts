@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { soundFor, VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
@@ -42,6 +43,7 @@ export function deskDoneItem(row: DeskRow): DeskDoneItem {
 }
 
 export interface DeskDoneOptions {
+  name?: string;
   onUndone?: () => void;
 }
 
@@ -63,8 +65,8 @@ export async function markDeskDone(
     const done = result.items.length - failed.length;
     const mutationId = result.mutation_id;
     const reverse = mutationId
-      ? async (expiresAt: number) => {
-          const undone = await performUndo(mutationId, expiresAt);
+      ? async (expiresAt: number, toastId?: string) => {
+          const undone = await performUndo(mutationId, expiresAt, toastId);
           if (undone) options.onUndone?.();
           return undone;
         }
@@ -76,7 +78,11 @@ export async function markDeskDone(
       claim.settle(
         offerUndo(
           "desk-done",
-          done === 1 ? past : `${past} with ${plural(done, "conversation")}`,
+          done === 1
+            ? options.name
+              ? `${past}: ${options.name}`
+              : past
+            : `${past} with ${plural(done, "conversation")}`,
           `desk-done-${mutationId ?? threadIds.join(",")}`,
           reverse,
           claim.run,
@@ -96,9 +102,8 @@ export async function markDeskDone(
     return failed.length === 0;
   } catch (error) {
     claim.settle(null);
-    toast.error("Couldn't mark it done", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    announceChangeFailure("Couldn't mark it done", error);
+    void invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(threadIds);

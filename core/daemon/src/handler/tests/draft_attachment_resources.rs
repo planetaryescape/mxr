@@ -213,7 +213,8 @@ async fn draft_attachment_resources_chunks_retries_cas_and_provider_bytes() {
             Request::SendDraft {
                 draft: draft.clone(),
                 send_identity: Some(SendIdentity::for_draft(&draft)),
-                override_safety_token: None
+                override_safety_token: None,
+                only_if_held: false,
             }
         )
         .await),

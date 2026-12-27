@@ -22,6 +22,7 @@ const CHIPS: { key: keyof ComposeAssistAdjust; label: string }[] = [
 ];
 
 interface DraftHelpLineProps {
+  offered: boolean;
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -42,6 +43,7 @@ interface DraftHelpLineProps {
 }
 
 export function DraftHelpLine({
+  offered,
   open,
   onOpen,
   onClose,
@@ -66,6 +68,7 @@ export function DraftHelpLine({
     if (open && focusNonce > 0) inputRef.current?.focus();
   }, [open, focusNonce]);
 
+  if (!open && !offered) return null;
   if (!open) {
     return (
       <div className="shrink-0 border-b border-border">

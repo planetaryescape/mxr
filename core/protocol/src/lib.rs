@@ -947,6 +947,7 @@ mod tests {
                     send_identity: Some(mxr_core::SendIdentity::for_draft(&sample_draft())),
                     draft: sample_draft(),
                     override_safety_token: None,
+                    only_if_held: false,
                 },
                 IpcCategory::CoreMail,
             ),

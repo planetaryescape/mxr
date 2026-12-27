@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { RecordLedger, RecordSubscriptions } from "./api";
@@ -156,6 +156,14 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
+const moment = (kind: string, label: string, record_id: string) => ({
+  kind,
+  label,
+  record_id,
+  group_id: null,
+  at: "2026-12-20",
+});
+
 describe("Records actions while subscriptions are displayed", () => {
   test("record actions cannot mutate or export the hidden ledger selection", async () => {
     const hiddenRecord = recordFixture({ id: "hidden-ledger-record", title: "Hidden ledger row" });
@@ -196,8 +204,63 @@ describe("Records actions while subscriptions are displayed", () => {
     expect(mocks.markNotRecord).not.toHaveBeenCalled();
     expect(mocks.openMailDialog).not.toHaveBeenCalled();
     expect(mocks.toastInfo).toHaveBeenCalledTimes(7);
-    expect(mocks.toastInfo).toHaveBeenCalledWith(
-      "That works on a record: choose All to return to the ledger, or p for this issuer",
-    );
+    expect(mocks.toastInfo).toHaveBeenCalledWith(expect.stringContaining("Choose All"));
   });
+
+  test("only what is still ahead is coming up", () => {
+    const record = recordFixture({ id: "loaded-record", title: "Loaded record" });
+    mocks.ledger.current = {
+      header: "Records has one record",
+      records: [record],
+      months: [],
+      matching: 1,
+      total: 1,
+      filter: {},
+      facets: { checked: 0, has_pdf: 0, issuers: [], kinds: [], unchecked: 0, years: [] },
+      coming_up: [moment("renewal", "The domain renews", "loaded-record")],
+      recent: [
+        moment("price_change", "Netflix went up", "loaded-record"),
+        moment("missed_charge", "Spotify did not charge you", "not-loaded"),
+      ],
+    };
+
+    render(<ArchiveRoute />);
+
+    const ahead = within(screen.getByTestId("coming-up"));
+    expect(ahead.getByRole("button", { name: "The domain renews" })).toBeVisible();
+    expect(ahead.queryByText("Netflix went up")).not.toBeInTheDocument();
+    const past = within(screen.getByTestId("recent-changes"));
+    expect(past.getByRole("button", { name: "Netflix went up" })).toBeVisible();
+    expect(past.getByText("Spotify did not charge you")).toBeVisible();
+    expect(past.queryByRole("button", { name: "Spotify did not charge you" })).toBeNull();
+  });
+});
+
+test("a new price sits under Recent changes, never under Coming up, and opens its subscription", async () => {
+  mocks.ledger.current = {
+    header: "Records has one record",
+    records: [recordFixture()],
+    months: [],
+    matching: 1,
+    total: 1,
+    filter: {},
+    facets: { checked: 0, has_pdf: 0, issuers: [], kinds: [], unchecked: 0, years: [] },
+    coming_up: [],
+    recent: [
+      {
+        kind: "price_change",
+        label: "Netflix now costs £12.99",
+        at: "2026-12-01T09:00:00Z",
+        record_id: "rec_netflix",
+        group_id: subscriptionsFixture().subscriptions[0]!.id,
+      },
+    ],
+  };
+  mocks.subscriptions.current = subscriptionsFixture();
+
+  render(<ArchiveRoute />);
+  expect(screen.queryByRole("region", { name: "Coming up" })).toBeNull();
+  const recent = screen.getByRole("region", { name: "Recent changes" });
+  fireEvent.click(within(recent).getByRole("button", { name: "Netflix now costs £12.99" }));
+  expect((await screen.findAllByTestId("subscription-row"))[0]).toHaveTextContent("Netflix");
 });

@@ -19,6 +19,7 @@ function timeFormatFor(locale: string | undefined): Intl.DateTimeFormat {
   }
   return format;
 }
+const longWeekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const dayMonthFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullDateFormat = new Intl.DateTimeFormat(undefined, {
@@ -99,16 +100,54 @@ const receivedDayYearFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
+export function formatWeekday(value: Date): string {
+  return weekdayFormat.format(value);
+}
+
+export function formatLongWeekday(value: Date): string {
+  return longWeekdayFormat.format(value);
+}
+
+export function formatClock(value: Date, now = new Date()): string {
+  const time = formatTime(value);
+  return startOfDay(value) === startOfDay(now) ? time : `${formatWeekday(value)} ${time}`;
+}
+
+export function formatCalendarDay(value: Date, now = new Date()): string {
+  return value.getFullYear() === now.getFullYear() ? formatShortDate(value) : formatDate(value);
+}
+
+export function formatDate(value: string | Date | null | undefined): string {
+  const date = parse(value);
+  return date ? fullDateFormat.format(date) : "";
+}
+
+export function formatShortDate(value: string | Date | null | undefined): string {
+  const date = parse(value);
+  return date ? dayMonthFormat.format(date) : "";
+}
+
+export function formatDay(value: string | Date | null | undefined, now = new Date()): string {
+  const date = parse(value);
+  if (!date) return "";
+  return date.getFullYear() === now.getFullYear()
+    ? receivedDayFormat.format(date)
+    : receivedDayYearFormat.format(date);
+}
+
+export function formatDayTime(value: string | Date | null | undefined, now = new Date()): string {
+  const date = parse(value);
+  return date ? `${formatDay(date, now)}, ${formatTime(date)}` : "";
+}
+
 export function formatReceived(value: string | Date | null | undefined, now = new Date()): string {
   const date = parse(value);
   if (!date) return "";
   const time = formatTime(date);
-  if (startOfDay(date) === startOfDay(now)) return `Today, ${time} · ${formatRelative(date, now)}`;
-  const day =
-    date.getFullYear() === now.getFullYear()
-      ? receivedDayFormat.format(date)
-      : receivedDayYearFormat.format(date);
-  return `${day}, ${time}`;
+  if (startOfDay(date) !== startOfDay(now)) return `${formatDay(date, now)}, ${time}`;
+  const ahead = date.getTime() - now.getTime();
+  if (ahead >= 60_000) return `Today, ${time}`;
+  return `Today, ${time} · ${formatRelative(ahead > 0 ? now : date, now)}`;
 }
 
 export function formatLongDate(value: string | Date | null | undefined): string {
@@ -132,7 +171,7 @@ export function formatRelative(value: string | Date | null | undefined, now = ne
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
   }
-  return "just now";
+  return seconds > 5 ? "in less than a minute" : "just now";
 }
 
 export interface ParsedAddress {

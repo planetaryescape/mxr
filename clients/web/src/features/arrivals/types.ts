@@ -1,5 +1,6 @@
 import type { components } from "@/api/generated";
 import { optionLetter } from "@/lib/keys/overlayKeys";
+import type { ClockTime } from "@/lib/readerClock";
 
 export type ModeId = "messages" | "todo" | "updates" | "reading" | "archive";
 
@@ -59,6 +60,7 @@ export interface Arrivals {
   not_sure_hint?: string | null;
   track_record?: string | null;
   never_bury: string;
+  clock_times?: ClockTime[];
 }
 
 export interface ArrivalItem {
@@ -157,3 +159,6 @@ export function isMode(bucket: ArrivalBucket): bucket is ModeId {
 }
 
 export const SENDER_MODES: readonly ModeId[] = ["messages", "updates", "reading"];
+
+export const ARRIVAL_VIEWS = ["visit", "today", "week", "not_sure", "corrections"] as const;
+export type ArrivalView = (typeof ARRIVAL_VIEWS)[number];

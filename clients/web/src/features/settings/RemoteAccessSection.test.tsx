@@ -22,12 +22,13 @@ describe("RemoteAccessSection", () => {
     vi.restoreAllMocks();
   });
 
-  it("explains hosted gateway requirement when using a local bridge token", () => {
+  it("says how to manage devices when mxr is open on this computer", () => {
     setToken("local-token-fixture");
     renderSection();
-    expect(
-      screen.getByText(/available when you open mxr through its HTTPS gateway/i),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /web address/i })).toHaveAttribute(
+      "href",
+      expect.stringContaining("remote-mailbox"),
+    );
   });
 
   it("renders passkeys, pending approvals, QR code, and triggers Signal API sync", async () => {

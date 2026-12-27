@@ -700,15 +700,32 @@ where
     Ok(Some(store.file_record(&filing).await?))
 }
 
+const PAPERWORK_VERBS: &[&str] = &[
+    "pay", "fix", "renew", "sign", "give", "send", "return", "do", "verify",
+];
+
 fn strip_verb(title: &str) -> String {
-    let mut words = title.splitn(2, ' ');
-    let first = words.next().unwrap_or_default();
-    let rest = words.next().unwrap_or_default();
-    let verbs = [
-        "pay", "fix", "renew", "sign", "give", "send", "return", "do", "verify",
-    ];
-    if verbs.contains(&first.to_ascii_lowercase().as_str()) && !rest.is_empty() {
-        mxr_todo::text::capitalise(rest)
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let is = |at: usize, options: &[&str]| {
+        words
+            .get(at)
+            .is_some_and(|word| options.contains(&word.to_ascii_lowercase().as_str()))
+    };
+    if !is(0, PAPERWORK_VERBS) {
+        return title.to_string();
+    }
+    let mut start = 1;
+    while is(start, &["and"]) && is(start + 1, PAPERWORK_VERBS) {
+        start += 2;
+    }
+    if start > 1 && is(start, &["back"]) {
+        start += 1;
+    }
+    let names_the_thing = start < words.len()
+        && !is(start, &["it", "them", "this", "that", "and", "back"])
+        && !(start..words.len()).any(|at| is(at, &["and"]) && is(at + 1, PAPERWORK_VERBS));
+    if names_the_thing {
+        mxr_todo::text::capitalise(&words[start..].join(" "))
     } else {
         title.to_string()
     }

@@ -74,15 +74,19 @@ impl super::Store {
         tx.commit().await?;
         Ok(true)
     }
+    /// Start a send in one step: the draft leaves `draft`, and its schedule
+    /// ends. With `only_if_held`, a cancel that came first wins, and nothing
+    /// changes.
     pub async fn claim_approved_send(
         &self,
         identity: &SendIdentity,
         approval: &SendApproval,
         message_id: &str,
+        only_if_held: bool,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.writer().begin().await?;
-        let changed = sqlx::query("UPDATE drafts SET status='sending', status_updated_at=unixepoch(), last_heartbeat_at=unixepoch() WHERE id=? AND account_id=? AND revision=? AND status='draft' AND NOT EXISTS (SELECT 1 FROM restored_draft_holds WHERE draft_id=drafts.id) AND NOT EXISTS (SELECT 1 FROM draft_send_outcomes WHERE draft_id=drafts.id AND state IN ('unknown','accepted')) AND EXISTS (SELECT 1 FROM archive_workspace WHERE workspace_id=? AND recovery_generation=?)")
-            .bind(approval.draft.id.as_str()).bind(approval.draft.account_id.as_str()).bind(approval.stored_revision).bind(&approval.workspace_id).bind(&approval.recovery_generation).execute(&mut *tx).await?.rows_affected();
+        let changed = sqlx::query("UPDATE drafts SET status='sending', send_at=NULL, status_updated_at=unixepoch(), last_heartbeat_at=unixepoch() WHERE id=? AND account_id=? AND revision=? AND (send_at IS NOT NULL OR NOT ?) AND status='draft' AND NOT EXISTS (SELECT 1 FROM restored_draft_holds WHERE draft_id=drafts.id) AND NOT EXISTS (SELECT 1 FROM draft_send_outcomes WHERE draft_id=drafts.id AND state IN ('unknown','accepted')) AND EXISTS (SELECT 1 FROM archive_workspace WHERE workspace_id=? AND recovery_generation=?)")
+            .bind(approval.draft.id.as_str()).bind(approval.draft.account_id.as_str()).bind(approval.stored_revision).bind(only_if_held).bind(&approval.workspace_id).bind(&approval.recovery_generation).execute(&mut *tx).await?.rows_affected();
         if changed == 0 {
             return Ok(false);
         }

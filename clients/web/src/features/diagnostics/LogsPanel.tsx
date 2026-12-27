@@ -1,17 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pause, Play, RefreshCw } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { fetchLogs } from "./api";
-import { PageError, PageSkeleton } from "@/components/PageParts";
+import { LEVELS, LogLine, PanelFilters } from "./logParts";
+import { FilterSelect } from "@/components/FilterSelect";
+import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
-import { SectionHeading } from "@/components/SectionHeading";
-import { Tip } from "@/components/Tip";
+import { Input } from "@/components/ui/input";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
-const LEVELS = ["all", "trace", "debug", "info", "warn", "error"] as const;
-const LIMITS = [50, 200, 500, 1000];
+const LIMITS: readonly (readonly ["50" | "200" | "500" | "1000", string])[] = [
+  ["50", "Last 50 lines"],
+  ["200", "Last 200 lines"],
+  ["500", "Last 500 lines"],
+  ["1000", "Last 1,000 lines"],
+];
 
 interface LogRow {
   raw: string;
@@ -36,23 +41,6 @@ function parseLine(line: string): LogRow {
   return { raw: line };
 }
 
-function levelClasses(level?: string): string {
-  switch ((level ?? "").toLowerCase()) {
-    case "error":
-      return "bg-destructive/10 text-destructive";
-    case "warn":
-      return "bg-warning/10 text-warning";
-    case "info":
-      return "bg-primary-muted text-primary";
-    case "debug":
-      return "bg-success/10 text-success";
-    case "trace":
-      return "bg-muted text-muted-foreground";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-}
-
 function logRowKey(row: LogRow): string {
   return [row.timestamp ?? "", row.level ?? "", row.message ?? "", row.raw].join("|");
 }
@@ -61,12 +49,12 @@ export function LogsPanel() {
   const queryClient = useQueryClient();
   const [level, setLevel] = useState<string>("all");
   const [search, setSearch] = useState("");
-  const [limit, setLimit] = useState<number>(200);
+  const [limit, setLimit] = useState<(typeof LIMITS)[number][0]>("200");
   const [follow, setFollow] = useState(true);
 
   const params = useMemo(
     () => ({
-      limit,
+      limit: Number(limit),
       level: level === "all" ? undefined : level,
       search: search.trim() || undefined,
     }),
@@ -87,101 +75,56 @@ export function LogsPanel() {
   }, [logs.data]);
 
   return (
-    <section>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <SectionHeading>Daemon logs</SectionHeading>
-          <p className="text-2xs text-muted-foreground">
-            {plural(rows.length, "line")} · {follow ? "refreshing every 3s" : "paused"}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
+    <section aria-label="Logs">
+      <PanelFilters
+        search={
+          <Input
+            type="search"
+            name="log-search"
+            aria-label="Search the logs"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search log lines"
-            className="w-64 h-8 rounded-md border border-border bg-background px-2 text-2xs"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search the logs"
+            className="h-8 w-full text-sm sm:w-64"
           />
-          <select
-            value={level}
-            onChange={(e) => setLevel(e.target.value)}
-            className="h-8 rounded-md border border-border bg-background px-2 text-2xs"
-          >
-            {LEVELS.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
-          <select
-            value={limit}
-            onChange={(e) => setLimit(Number(e.target.value))}
-            className="h-8 rounded-md border border-border bg-background px-2 text-2xs"
-          >
-            {LIMITS.map((n) => (
-              <option key={n} value={n}>
-                {n} rows
-              </option>
-            ))}
-          </select>
-          <Tip label={follow ? "Pause auto-refresh" : "Resume auto-refresh"}>
-            <Button variant="outline" size="sm" onClick={() => setFollow((f) => !f)}>
-              {follow ? <Pause className="size-3" /> : <Play className="size-3" />}
-              {follow ? "Live" : "Paused"}
-            </Button>
-          </Tip>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Refresh logs"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ["diagnostics", "logs"] })}
-          >
-            <RefreshCw className="size-3" />
-          </Button>
-        </div>
-      </div>
-      {(logs.isPending || logsHeld) && <PageSkeleton rows={8} label="Loading logs" />}
-      {logs.isError && (
+        }
+        onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["diagnostics", "logs"] })}
+        count={`${plural(rows.length, "line")} · ${follow ? "updating" : "not updating"}`}
+      >
+        <FilterSelect label="Level" value={level} options={LEVELS} onChange={setLevel} />
+        <FilterSelect label="Lines" value={limit} options={LIMITS} onChange={setLimit} />
+        <Button variant="ghost" size="sm" onClick={() => setFollow((current) => !current)}>
+          {follow ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+          {follow ? "Stop updating" : "Keep updating"}
+        </Button>
+      </PanelFilters>
+      {logs.isPending || logsHeld ? <PageSkeleton rows={8} label="Loading logs" /> : null}
+      {logs.isError ? (
         <PageError
-          title="Logs unavailable"
+          title="Couldn't load the logs"
           error={logs.error}
           onRetry={() => void logs.refetch()}
         />
-      )}
-      {logs.isSuccess && rows.length === 0 && (
-        <div className="border-y border-border/60 py-6 text-center text-sm text-muted-foreground">
-          No log lines match the current filters.
-        </div>
-      )}
-      {rows.length > 0 && (
-        <div className="max-h-[calc(100vh-18rem)] min-h-64 overflow-auto border-y border-border/60 font-mono text-2xs">
-          <table className="w-full">
-            <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={logRowKey(row)}
-                  className="border-b border-border/30 align-top last:border-0 hover:bg-background/50"
-                >
-                  <td className="whitespace-nowrap px-2 py-1 text-muted-foreground">
-                    {row.timestamp ? new Date(row.timestamp).toLocaleString() : ""}
-                  </td>
-                  <td className="px-2 py-1">
-                    {row.level && (
-                      <span
-                        className={`inline-block rounded-sm px-1.5 py-0.5 text-2xs font-semibold uppercase ${levelClasses(row.level)}`}
-                      >
-                        {row.level}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-2 py-1 text-foreground">{row.message ?? row.raw}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      ) : null}
+      {logs.isSuccess && rows.length === 0 ? (
+        <PageEmpty
+          title="No lines match"
+          body="What mxr writes to its log appears here. Clear the search or choose another level."
+        />
+      ) : null}
+      {rows.length > 0 ? (
+        <ul className="divide-y divide-rule-soft">
+          {rows.map((row) => (
+            <LogLine
+              key={logRowKey(row)}
+              at={row.timestamp ? new Date(row.timestamp) : null}
+              level={row.level}
+            >
+              <span className="break-words font-mono text-text-1">{row.message ?? row.raw}</span>
+            </LogLine>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }

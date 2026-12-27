@@ -23,7 +23,7 @@ pub mod text;
 pub mod trust;
 pub mod window;
 
-pub use cuts::{digest_title, time_label, CutError, CutWindow, Cuts};
+pub use cuts::{day_time_label, digest_title, time_label, CutError, CutWindow, Cuts};
 pub use fact::{
     derive, Fact, FactInput, FactSource, NeedsYou, Tracked, TrackedKind, TrackedOutcome,
 };

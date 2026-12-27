@@ -4,6 +4,7 @@ export function ReaderSkeleton({ quiet = false }: { quiet?: boolean }) {
   return (
     <div
       className="flex min-w-0 flex-1 flex-col"
+      role="group"
       aria-busy="true"
       aria-label="Loading conversation"
       data-testid={quiet ? undefined : "reader-skeleton"}

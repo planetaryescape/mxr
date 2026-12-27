@@ -5,7 +5,7 @@ export function isThreadContext(value: unknown): value is { title?: string; item
   return typeof value === "object" && value !== null && "items" in value;
 }
 
-interface SenderProfile {
+export interface SenderProfile {
   account_id: string;
   email: string;
   display_name?: string | null;
@@ -28,14 +28,14 @@ interface SenderProfile {
   relationship?: RelationshipProfile | null;
 }
 
-export interface RelationshipProfile {
+interface RelationshipProfile {
   style?: ContactStyle | null;
   summary?: RelationshipSummary | null;
   open_commitments?: Commitment[];
   drift?: RelationshipDrift | null;
 }
 
-interface ContactStyle {
+export interface ContactStyle {
   formality_score: number;
   formality_score_theirs: number;
   avg_sentence_len: number;
@@ -49,7 +49,7 @@ interface RelationshipSummary {
   known_topics?: string[];
 }
 
-interface Commitment {
+export interface Commitment {
   id: string;
   account_id?: string;
   email?: string;
@@ -67,7 +67,7 @@ interface RelationshipDrift {
   reason: string;
 }
 
-interface SenderEmailReference {
+export interface SenderEmailReference {
   message_id: string;
   thread_id: string;
   subject: string;

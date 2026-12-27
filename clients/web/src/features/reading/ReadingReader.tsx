@@ -3,16 +3,13 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Bookmark,
-  BookOpenText,
   Check,
   ExternalLink,
-  FileText,
   Highlighter,
   Loader2,
   MailX,
-  Shuffle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Segmented } from "@/components/Segmented";
@@ -52,9 +49,9 @@ import {
 import { HighlightToolbar, NoteComposer } from "./HighlightToolbar";
 import { ReaderArticle, useReaderHtml } from "./ReaderArticle";
 import { PARAGRAPH_ATTRIBUTE, paragraphAtTop, selectionParagraph } from "./paragraphAnchor";
+import { ReaderMore } from "./ReaderMore";
 import { ReaderSettingsMenu } from "./ReaderSettingsMenu";
 import { readingRootProps, useAppTheme } from "./readerAppearance";
-import { ReadingUnsubscribeDialog } from "./ReadingDialogs";
 import {
   editionEntries,
   READING_LIST_SEARCH,
@@ -83,6 +80,10 @@ import { OtherAccountLine } from "@/features/thread/OtherAccountLine";
 
 import type { ReadingEdition } from "./api";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+
+const loadDialogs = loader(() => import("./ReadingDialogs"));
+const ReadingUnsubscribeDialog = lazyNamed(loadDialogs, "ReadingUnsubscribeDialog");
 
 const REPORT_EVERY_MS = 10_000;
 const FITS_READ_AFTER_MS = 8_000;
@@ -149,7 +150,6 @@ function Reader({ detail }: { detail: ReadingDetail }) {
   const display = useUiPrefs((state) => state.readingDisplay);
   const rootProps = readingRootProps(display, useAppTheme());
   const left = minutesLeft(words, progress, detail.pace_wpm);
-  useEngagement(item.item_key, columnRef, setProgress);
 
   const back = useCallback(
     () =>
@@ -163,6 +163,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     () => qc.invalidateQueries({ queryKey: [...READING_KEY, "item", item.item_key] }),
     [qc, item.item_key],
   );
+  useEngagement(item.item_key, columnRef, setProgress, refresh);
 
   const openArticle = useCallback(async () => {
     if (!hasArticle) return;
@@ -292,7 +293,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
         }),
       }),
     letGo: () => {
-      void letGo([item.thread_id]);
+      void letGo([item.thread_id], item.title);
       next();
     },
     makeTodo: () => {
@@ -347,18 +348,17 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             />
           ) : null}
           {view === "article" && !article ? null : (
-            <span data-testid="minutes-left" className="type-meta px-2 text-text-3">
+            <span data-testid="minutes-left" className="type-meta px-2 text-text-3 max-sm:hidden">
               {left > 0 ? `${left} min left` : "Read to the end"}
             </span>
           )}
           <ReaderSettingsMenu />
-          {/* The reading keys keep their words; the rarer verbs are icons named
-              in their tooltip, so the bar fits the reading column. */}
           <span className="ml-auto flex flex-wrap items-center gap-1">
             <ToolButton
-              label="Later"
+              label="Read later"
               keys={shownShortcut("reading.reader-later")}
               icon={Bookmark}
+              wordOnPhone
               onClick={() =>
                 void putOnLater(
                   item.item_key,
@@ -372,46 +372,34 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               label="Let go"
               keys={shownShortcut("reading.reader-let-go")}
               icon={Check}
+              wordOnPhone
               onClick={() => {
-                void letGo([item.thread_id]);
+                void letGo([item.thread_id], item.title);
                 next();
               }}
             />
-            <ToolButton
-              label="Highlight"
-              keys={shownShortcut("reading.reader-highlight")}
-              icon={Highlighter}
-              onClick={highlight}
-            />
-            <ToolButton
-              label={original ? "Cleaned" : "Original"}
-              keys={shownShortcut("reading.reader-original")}
-              iconOnly
-              icon={FileText}
-              hint={original ? "Back to the cleaned layout" : "Show the sender's layout"}
-              onClick={toggleOriginal}
-            />
-            <ToolButton
-              testId="reader-marginalia"
-              label={sentTo ? "In Marginalia" : "Marginalia"}
-              keys={shownShortcut("reading.reader-marginalia")}
-              iconOnly
-              icon={BookOpenText}
-              hint={
-                sentTo
-                  ? "Open it in Marginalia"
-                  : "Send it to Marginalia and open it there: its text goes to Marginalia"
-              }
-              onClick={openMarginalia}
-            />
-            <ToolButton
-              testId="reader-move-mode"
-              label="Move"
-              keys={shownShortcut("modes.move")}
-              iconOnly
-              icon={Shuffle}
-              hint="Move email or sender to another mode"
-              onClick={() =>
+            <span className="contents max-sm:hidden">
+              <ToolButton
+                label="Highlight"
+                keys={shownShortcut("reading.reader-highlight")}
+                icon={Highlighter}
+                onClick={highlight}
+              />
+              <ToolButton
+                testId="reader-unsubscribe"
+                label="Unsubscribe"
+                keys={shownShortcut("reading.reader-unsubscribe")}
+                icon={MailX}
+                onClick={() => setUnsubscribing(true)}
+              />
+            </span>
+            <ReaderMore
+              original={original}
+              sentTo={Boolean(sentTo)}
+              onHighlight={highlight}
+              onOriginal={toggleOriginal}
+              onMarginalia={openMarginalia}
+              onMove={() =>
                 openMovePicker({
                   messageId: item.message_id,
                   label: item.title || "(no subject)",
@@ -419,14 +407,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                   here: "reading",
                 })
               }
-            />
-            <ToolButton
-              testId="reader-unsubscribe"
-              label="Unsubscribe"
-              keys={shownShortcut("reading.reader-unsubscribe")}
-              iconOnly
-              icon={MailX}
-              onClick={() => setUnsubscribing(true)}
+              onUnsubscribe={() => setUnsubscribing(true)}
             />
           </span>
         </ReaderToolbar>
@@ -534,7 +515,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                   aria-label="Your highlights"
                   className="mt-10 scroll-mt-4 border-t border-border pt-4"
                 >
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-semibold font-semibold text-muted-foreground">
                     Your highlights
                   </h2>
                   <ul className="mt-2 grid gap-2" data-testid="reading-highlights">
@@ -568,7 +549,9 @@ function Reader({ detail }: { detail: ReadingDetail }) {
         )}
       </div>
       {unsubscribing ? (
-        <ReadingUnsubscribeDialog source={source} onClose={() => setUnsubscribing(false)} />
+        <Suspense fallback={null}>
+          <ReadingUnsubscribeDialog source={source} onClose={() => setUnsubscribing(false)} />
+        </Suspense>
       ) : null}
     </div>
   );
@@ -796,7 +779,7 @@ function IssueLinks({ detail }: { detail: ReadingDetail }) {
   const links = detail.item.links ?? [];
   return (
     <section aria-label="Links in this issue" className="mt-10 border-t border-border pt-4">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h2 className="text-xs font-semibold font-semibold text-muted-foreground">
         Links in this issue
       </h2>
       <ul className="mt-2 grid gap-1.5">
@@ -814,7 +797,7 @@ function IssueLinks({ detail }: { detail: ReadingDetail }) {
             >
               {link.title}
             </button>{" "}
-            <span className="font-mono text-2xs text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {domainLabel(link.domain, link.tracked)}
             </span>
           </li>
@@ -876,6 +859,7 @@ function useEngagement(
   itemKey: string,
   column: React.RefObject<HTMLDivElement | null>,
   onProgress: (progress: number) => void,
+  onOpened: () => void,
 ) {
   const furthest = useRef(0);
   const since = useRef(Date.now());
@@ -892,7 +876,8 @@ function useEngagement(
     };
     let readMs = 0;
     measure();
-    void recordEngagement({ itemKey, opened: true, progress: furthest.current }).catch(
+    void recordEngagement({ itemKey, opened: true, progress: furthest.current }).then(
+      onOpened,
       () => undefined,
     );
     since.current = Date.now();
@@ -924,5 +909,5 @@ function useEngagement(
       document.removeEventListener("visibilitychange", onVisibility);
       report();
     };
-  }, [column, itemKey, onProgress]);
+  }, [column, itemKey, onOpened, onProgress]);
 }

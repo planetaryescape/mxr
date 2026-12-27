@@ -60,6 +60,6 @@ export const SWIPE_WORDS: Record<SwipeAction, string> = {
   trash: "Trash",
   snooze: "Snooze",
   sweep: "Sweep sender",
-  later: "Later",
+  later: "Reply later",
   letgo: "Let go",
 };

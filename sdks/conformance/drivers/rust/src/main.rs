@@ -63,6 +63,7 @@ fn daemon_event_name(event: &DaemonEvent) -> &'static str {
         DaemonEvent::SyncCompleted { .. } => "SyncCompleted",
         DaemonEvent::SyncError { .. } => "SyncError",
         DaemonEvent::NewMessages { .. } => "NewMessages",
+        DaemonEvent::PeopleAndTodosArrived { .. } => "PeopleAndTodosArrived",
         DaemonEvent::MessageUnsnoozed { .. } => "MessageUnsnoozed",
         DaemonEvent::ReminderTriggered { .. } => "ReminderTriggered",
         DaemonEvent::LabelCountsUpdated { .. } => "LabelCountsUpdated",

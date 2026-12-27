@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "no
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { OwnedProcesses, cleanupManifest } from "./e2e-owned-processes.mjs";
+import { OwnedProcesses, cleanupManifest, identity } from "./e2e-owned-processes.mjs";
 
 let owned;
 let root;
@@ -104,4 +104,26 @@ it("stops the owned nested listener, not just its parent, so the same port can b
   });
   await new Promise((done) => rebound.close(done));
   expect(JSON.parse(readFileSync(manifest, "utf8")).children).toEqual([]);
+});
+
+it("counts a group that has finished but is not collected yet as stopped", async () => {
+  root = mkdtempSync(join(tmpdir(), "mxr-e2e-finished-"));
+  const manifest = join(root, "owned.json");
+  const holder = spawn("perl", [
+    "-e",
+    "$|=1; my $p=fork(); if(!$p){setpgrp(0,0); exit 0} select(undef,undef,undef,0.2); print $p; sleep 30",
+  ]);
+  try {
+    const pid = Number(await new Promise((done) => holder.stdout.once("data", done)));
+    const state = {
+      run: "finished-group",
+      owner: { pid: process.pid, identity: "someone else" },
+      children: [{ pid, identity: identity(pid) }],
+    };
+    writeFileSync(manifest, JSON.stringify(state));
+    await cleanupManifest(manifest);
+    expect(JSON.parse(readFileSync(manifest, "utf8")).children).toEqual([]);
+  } finally {
+    holder.kill("SIGKILL");
+  }
 });

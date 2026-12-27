@@ -14,6 +14,7 @@ interface SignaturePickerProps {
   onOpenChange: (open: boolean) => void;
   signatures: Signature[];
   onInsert: (body: string) => void;
+  onCloseAutoFocus: (event: Event) => void;
 }
 
 export function SignaturePicker({
@@ -21,9 +22,10 @@ export function SignaturePicker({
   onOpenChange,
   signatures,
   onInsert,
+  onCloseAutoFocus,
 }: SignaturePickerProps) {
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange}>
+    <CommandDialog open={open} onOpenChange={onOpenChange} onCloseAutoFocus={onCloseAutoFocus}>
       <CommandInput placeholder="Insert signature…" />
       <CommandList>
         <CommandEmpty>

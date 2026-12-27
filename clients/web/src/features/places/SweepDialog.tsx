@@ -45,7 +45,7 @@ export function SweepDialog({
               ? `Preview failed: ${preview.error.message}`
               : data
                 ? sweepNote(data)
-                : "Asking the daemon for the exact selection."}
+                : "Checking which emails this covers."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {preview.isLoading ? (
@@ -63,7 +63,7 @@ export function SweepDialog({
                 </li>
               ))}
               {data.count > data.sample_subjects.length ? (
-                <li className="font-mono text-2xs">
+                <li className="text-xs tabular-nums">
                   and {plural(data.count - data.sample_subjects.length, "more")}
                 </li>
               ) : null}

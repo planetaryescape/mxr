@@ -262,13 +262,19 @@ impl Source {
 
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Schema => "schema.org markup",
+            Self::Schema => "data the sender put in the email",
             Self::Rule => "a pattern in the email",
             Self::Delivery => "the delivery tracker",
             Self::Todo => "the to-do you ticked off",
             Self::User => "you",
         }
     }
+}
+
+const MARKUP_SUFFIX: &str = " with schema.org markup";
+
+pub fn plain_reason(reason: &str) -> &str {
+    reason.strip_suffix(MARKUP_SUFFIX).unwrap_or(reason)
 }
 
 /// A normalised issuer key: lowercase, trimmed. The store keeps the same

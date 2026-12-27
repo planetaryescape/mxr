@@ -62,6 +62,8 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+const focusEditor = vi.fn<() => void>();
+
 function setup(path: string) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -89,7 +91,14 @@ function setup(path: string) {
           autosave.lastSavedFingerprintRef.current = draftFingerprint(draftRef.current);
       }, [autosave.lastSavedFingerprintRef]);
       const intent = { key: path, kind: "new" as const, title: "Restored" };
-      const saves = useDraftSaveActions({ intent, draftRef, setDraft, setDirty, ...autosave });
+      const saves = useDraftSaveActions({
+        intent,
+        draftRef,
+        setDraft,
+        setDirty,
+        focusEditor,
+        ...autosave,
+      });
       const send = useComposeSend({
         intent,
         options: {},
@@ -100,6 +109,7 @@ function setup(path: string) {
         ...autosave,
         markSendAttempted: () => {},
         onValidationBlocked: () => {},
+        uploadsRef: { current: null },
       });
       return {
         ...autosave,
@@ -239,4 +249,80 @@ test("unmount flushes text typed after an in-flight conflict into the reopening 
     bodyMarkdown: "last unmounted text",
   });
   expect(api.updateComposeSession).toHaveBeenCalledTimes(2);
+});
+
+function changedElsewhere(details?: Record<string, unknown>) {
+  return new BridgeRequestError(
+    409,
+    "This draft was changed in another window",
+    "draft_revision_conflict",
+    details,
+  );
+}
+
+async function setupApart(path: string) {
+  api.updateComposeSession.mockRejectedValueOnce(
+    changedElsewhere({
+      recovery_session: {
+        draft_path: `${path}-kept`,
+        draft_id: path,
+        revision: 1,
+        attachment_paths: [],
+      },
+    }),
+  );
+  const hook = setup(path);
+  act(() =>
+    hook.result.current.setDraft((draft) =>
+      draft ? { ...draft, bodyMarkdown: "my text" } : draft,
+    ),
+  );
+  await act(async () => void (await hook.result.current.saveCurrentDraft()));
+  expect(hook.result.current.draft).toMatchObject({
+    draftPath: `${path}-kept`,
+    recoverySourcePath: path,
+    bodyMarkdown: "my text",
+  });
+  api.updateComposeSession.mockClear();
+  api.updateComposeSession.mockRejectedValueOnce(changedElsewhere());
+  return hook;
+}
+
+test("Save never replaces the text from another window", async () => {
+  const hook = await setupApart("/tmp/two-windows-save");
+  await act(async () => void (await hook.result.current.handleSaveClick()));
+  expect(api.updateComposeSession).toHaveBeenCalledTimes(1);
+  expect(api.restoreComposeSession).not.toHaveBeenCalled();
+  expect(hook.result.current.draft).toMatchObject({
+    recoverySourcePath: "/tmp/two-windows-save",
+    bodyMarkdown: "my text",
+  });
+  hook.result.current.markSessionFinished();
+  hook.unmount();
+});
+
+test("Keep this text saves it over the text from another window", async () => {
+  const path = "/tmp/two-windows-keep";
+  const hook = await setupApart(path);
+  const opened = session("/tmp/two-windows-opened", 2, "their text");
+  opened.session.draftId = path;
+  const saved = session("/tmp/two-windows-opened", 3, "my text");
+  saved.session.draftId = path;
+  api.restoreComposeSession.mockResolvedValue(opened);
+  api.updateComposeSession.mockResolvedValueOnce(saved);
+
+  await act(async () => void (await hook.result.current.handleSaveClick(true)));
+  expect(api.updateComposeSession).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      draftPath: "/tmp/two-windows-opened",
+      expectedRevision: 2,
+      body: "my text",
+    }),
+  );
+  expect(hook.result.current.draft).toMatchObject({ revision: 3, bodyMarkdown: "my text" });
+  expect(hook.result.current.draft?.recoverySourcePath).toBeUndefined();
+  expect(hook.result.current.saveError).toBeNull();
+  expect(focusEditor).toHaveBeenCalledTimes(1);
+  hook.result.current.markSessionFinished();
+  hook.unmount();
 });

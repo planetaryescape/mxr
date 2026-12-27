@@ -1,8 +1,10 @@
 import { selectedWorkspace } from "@/lib/workspaceOwner";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { Details } from "@/components/Details";
+import { PageSection } from "@/components/Page";
 import { Button } from "@/components/ui/button";
+import { formatDayTime } from "@/lib/format";
 import { fetchOrphanedDrafts } from "./api";
 import {
   fetchSendOutcome,
@@ -13,16 +15,27 @@ import {
 
 export const orphanedDraftsQueryKey = ["drafts", "orphaned"] as const;
 
-function OutcomeRow({ reference }: { reference: SendReference }) {
-  const [preview, setPreview] = useState<{ evidence?: string; reason: string } | null>(null);
-  const [recovering, setRecovering] = useState(false);
-  const [recoveryError, setRecoveryError] = useState<string | null>(null);
-  const outcome = useQuery({
+function outcomeQuery(reference: SendReference) {
+  return queryOptions({
     queryKey: ["send-outcome", reference.binding, reference.accountId, reference.operationId],
     queryFn: () => fetchSendOutcome(reference.accountId, reference.operationId, reference.binding),
     refetchInterval: (query) =>
       ["waiting", "unknown"].includes(query.state.data?.outcome?.state ?? "") ? 30_000 : false,
   });
+}
+
+function OutcomeRow({
+  reference,
+  outcome,
+  subject,
+}: {
+  reference: SendReference;
+  outcome: UseQueryResult<Awaited<ReturnType<typeof fetchSendOutcome>>>;
+  subject: string;
+}) {
+  const [preview, setPreview] = useState<{ evidence?: string; reason: string } | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const state = outcome.data?.outcome?.state;
   async function recover(evidence?: string) {
     setRecovering(true);
@@ -40,50 +53,55 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
                 evidence: result.recoverable ? (result.evidence_sha256 ?? undefined) : undefined,
                 reason: result.reason,
               }
-            : { reason: "No definite non-submission evidence" },
+            : { reason: "no evidence" },
         );
     } catch (error) {
-      setRecoveryError(
-        error instanceof Error
-          ? error.message
-          : "Recovery failed; the original operation remains protected.",
-      );
+      setRecoveryError(error instanceof Error ? error.message : "Couldn't check this message.");
     } finally {
       setRecovering(false);
     }
   }
-  const description = outcome.isPending
-    ? "Checking send outcome…"
-    : outcome.isError
-      ? "Could not check the send outcome. Check again before deciding whether to send."
-      : state === "waiting"
-        ? `Waiting for the mail provider; retrying automatically${outcome.data?.outcome?.recovery?.retry_at ? ` at ${outcome.data.outcome.recovery.retry_at}` : ""}. Do not resend.`
-        : state === "accepted"
-          ? "Provider accepted this send."
-          : state === "not_accepted"
-            ? "Provider did not accept this send. Review the draft before a new attempt."
-            : state === "unknown"
-              ? "Acceptance is uncertain. Do not resend."
-              : "No submission was claimed for this operation. Review the saved draft before sending.";
+  const found = outcome.data?.outcome;
+  const retryAt = found?.recovery?.retry_at;
+  const description = outcome.isError
+    ? "Couldn't check if this was sent. Check again before you send it again."
+    : state === "waiting"
+      ? `Waiting to send. It tries again on its own${retryAt ? ` on ${formatDayTime(retryAt)}` : ""}. Don't send it again.`
+      : state === "not_accepted"
+        ? "Not sent. Look at the draft before you send it again."
+        : state === "unknown"
+          ? "It isn't certain that this was sent. Don't send it again yet."
+          : "Not sent. The draft is still saved.";
   return (
-    <li className="flex items-center gap-3 border-b border-border/60 px-2 py-2.5">
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">Send {reference.draftId}</div>
-        <div className="text-2xs text-muted-foreground">{description}</div>
-        <div className="truncate font-mono text-2xs">
-          {outcome.data?.outcome?.identity.operation_id ?? reference.operationId}
-        </div>
-        {outcome.error && <div role="alert">{outcome.error.message}</div>}
-        {state === "not_accepted" && outcome.data?.outcome?.recovery?.reason ? (
-          <div className="text-2xs">
-            Action required: {outcome.data.outcome.recovery.reason.replaceAll("_", " ")}. Review the
-            draft and account before sending again.
-          </div>
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-rule-soft py-3">
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="type-body truncate text-text-1">{subject}</p>
+        <p className="type-meta text-text-2">{description}</p>
+        {state === "not_accepted" && found?.recovery?.reason ? (
+          <p className="type-meta text-text-2">
+            Reason: {found.recovery.reason.replaceAll("_", " ")}.
+          </p>
         ) : null}
-        {recoveryError ? <div role="alert">{recoveryError}</div> : null}
+        {recoveryError ? (
+          <p role="alert" className="type-meta text-danger">
+            {recoveryError}
+          </p>
+        ) : null}
         {preview ? (
-          <div className="text-2xs">Recovery preview: {preview.reason}. No mail sent.</div>
+          <p role="status" className="type-meta text-text-2">
+            {preview.evidence
+              ? "This was not sent. It is safe to finish sending it."
+              : "It still isn't certain. Look in your Sent folder before you send it again."}
+          </p>
         ) : null}
+        <Details className="mt-1">
+          <div className="type-meta space-y-1 break-all text-text-2">
+            <p>Send {found?.identity.operation_id ?? reference.operationId}</p>
+            <p>Draft {reference.draftId}</p>
+            {outcome.error ? <p role="alert">{outcome.error.message}</p> : null}
+            {preview ? <p>{preview.reason}</p> : null}
+          </div>
+        </Details>
       </div>
       <Button
         variant="outline"
@@ -91,7 +109,7 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
         disabled={outcome.isFetching}
         onClick={() => void outcome.refetch()}
       >
-        Check outcome
+        Check again
       </Button>
       {state === "unknown" && !outcome.data?.outcome?.recovery ? (
         preview?.evidence ? (
@@ -101,11 +119,11 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
             disabled={recovering}
             onClick={() => void recover(preview.evidence)}
           >
-            Resume original approved send
+            Finish sending
           </Button>
         ) : (
           <Button variant="outline" size="sm" disabled={recovering} onClick={() => void recover()}>
-            Preview recovery
+            See if it is safe to send
           </Button>
         )
       ) : null}
@@ -116,6 +134,7 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
 export function OrphanedDrafts() {
   const orphans = useQuery({ queryKey: orphanedDraftsQueryKey, queryFn: fetchOrphanedDrafts });
   const references = readSendReferences();
+  const subjects = new Map((orphans.data ?? []).map((draft) => [draft.id, draft.subject.trim()]));
   for (const draft of orphans.data ?? []) {
     if (!references.some((reference) => reference.draftId === draft.id)) {
       references.push({
@@ -126,23 +145,32 @@ export function OrphanedDrafts() {
       });
     }
   }
-  if (references.length === 0) return null;
+  const outcomes = useQueries({ queries: references.map(outcomeQuery) });
+  const toCheck = references.flatMap((reference, index) => {
+    const outcome = outcomes[index];
+    return outcome && !outcome.isPending && outcome.data?.outcome?.state !== "accepted"
+      ? [{ reference, outcome }]
+      : [];
+  });
+  if (toCheck.length === 0) return null;
   return (
-    <section aria-labelledby="orphaned-drafts-heading" className="mb-8">
-      <div className="mb-2 flex items-center gap-2 border-b border-border pb-1.5">
-        <AlertTriangle className="size-3.5 text-warning" aria-hidden="true" />
-        <h2
-          id="orphaned-drafts-heading"
-          className="font-mono text-2xs uppercase tracking-[0.12em] text-warning"
-        >
-          Send outcomes
-        </h2>
-      </div>
-      <ul>
-        {references.map((reference) => (
-          <OutcomeRow key={reference.operationId} reference={reference} />
+    <PageSection
+      title="Messages to check"
+      description="These may not have been sent. Check them before you write them again."
+    >
+      <ul aria-label="Messages to check">
+        {toCheck.map(({ reference, outcome }) => (
+          <OutcomeRow
+            key={reference.operationId}
+            reference={reference}
+            outcome={outcome}
+            subject={
+              subjects.get(reference.draftId) ||
+              (subjects.has(reference.draftId) ? "(no subject)" : "A message you sent")
+            }
+          />
         ))}
       </ul>
-    </section>
+    </PageSection>
   );
 }

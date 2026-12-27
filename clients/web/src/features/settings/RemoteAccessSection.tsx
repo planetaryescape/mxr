@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, KeyRound, LogOut, Pencil, QrCode, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound, LogOut, QrCode, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -18,26 +18,30 @@ import {
   syncAcceptedPasskeys,
   type QrSignInTicket,
 } from "./remoteAccessApi";
+import {
+  ConfirmDelete,
+  SettingGroup,
+  SettingItem,
+  SettingItems,
+  SettingNote,
+} from "./settingsParts";
+import { PageEmpty } from "@/components/PageParts";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBridgeToken } from "@/hooks/useBridgeToken";
+import { formatDate } from "@/lib/format";
 
 function formatEpoch(epoch: number | null): string {
-  if (!epoch) return "Never";
-  return new Date(epoch * 1000).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  return epoch ? formatDate(new Date(epoch * 1000)) : "never";
 }
 
 function formatCapabilities(caps: string[]): string {
   const labels: Record<string, string> = {
     mail_read: "Read",
     mail_send: "Send",
-    mail_triage: "Triage",
-    mail_ai: "AI",
+    mail_triage: "Sort",
+    mail_ai: "Summaries and drafts",
     remote_admin: "Manage devices",
   };
   return caps.map((c) => labels[c] ?? c).join(", ");
@@ -102,12 +106,18 @@ export function RemoteAccessSection() {
 
   if (!isHostedBrowser) {
     return (
-      <div className="space-y-3">
-        <p className="max-w-prose text-sm text-muted-foreground">
-          Passkeys, QR sign-in, and in-browser device approvals are available when you open mxr
-          through its HTTPS gateway.
-        </p>
-      </div>
+      <PageEmpty
+        title="Open mxr at its web address to manage devices"
+        body="Passkeys, signing in on a phone and approving new devices appear here when you reach this mailbox from the internet. On this computer, mxr signs you in by itself."
+        action={
+          <Button size="sm" variant="outline" asChild>
+            <a href="https://mxr.sh/guides/remote-mailbox/" target="_blank" rel="noreferrer">
+              Set up a web address
+              <ExternalLink aria-hidden className="size-3.5" />
+            </a>
+          </Button>
+        }
+      />
     );
   }
 
@@ -135,34 +145,35 @@ export function RemoteAccessSection() {
   const pendingBrowsers = (data?.browser_approvals ?? []).filter((a) => !a.approved);
   const pendingPairings = (data?.device_pairings ?? []).filter((p) => !p.approved);
 
+  const busy = busyKey !== null;
+
   return (
-    <div className="space-y-8">
+    <div>
       {notice ? (
-        <Alert variant={notice.kind === "error" ? "destructive" : "default"} className="text-xs">
+        <Alert
+          variant={notice.kind === "error" ? "destructive" : "default"}
+          className="type-body mb-4"
+        >
           {notice.text}
         </Alert>
       ) : null}
 
       {overviewQuery.isError ? (
-        <Alert variant="destructive" className="text-xs">
+        <Alert variant="destructive" className="type-body mb-4">
           {overviewQuery.error instanceof Error
             ? overviewQuery.error.message
-            : "Could not load remote access settings."}
+            : "Couldn't load your devices."}
         </Alert>
       ) : null}
 
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium">Passkeys</h3>
-            <p className="text-xs text-muted-foreground">
-              Sign in on any browser or phone with Touch ID, Face ID, 1Password, or a security key.
-            </p>
-          </div>
-          {passkeySupported && data?.passkeys_supported !== false ? (
+      <SettingGroup
+        label="Passkeys"
+        description="Sign in with your face, your fingerprint or a security key."
+        actions={
+          passkeySupported && data?.passkeys_supported !== false ? (
             <Button
               size="sm"
-              disabled={busyKey !== null}
+              disabled={busy}
               onClick={() =>
                 void runAction(
                   "register-passkey",
@@ -173,131 +184,113 @@ export function RemoteAccessSection() {
                 )
               }
             >
-              <KeyRound className="mr-1.5 size-3.5" />
-              {busyKey === "register-passkey" ? "Waiting for passkey…" : "Add passkey"}
+              <KeyRound className="size-3.5" />
+              {busyKey === "register-passkey" ? "Waiting for your passkey…" : "Add a passkey"}
             </Button>
-          ) : null}
-        </div>
-
+          ) : null
+        }
+      >
         {data && data.passkeys.length === 0 ? (
-          <p className="border border-border/60 p-3 text-xs text-muted-foreground">
-            No passkeys registered yet. Add one here so you never need a connection code again.
-          </p>
+          <SettingNote className="py-3">
+            Your passkeys appear here. With one, you never need a sign-in code again.
+          </SettingNote>
         ) : null}
-
         {data && data.passkeys.length > 0 ? (
-          <div className="divide-y divide-border/60 border border-border/60">
+          <SettingItems label="Passkeys">
             {data.passkeys.map((passkey) => {
-              const isEditing = renamingId === passkey.credential_id;
-              return (
-                <div
-                  key={passkey.credential_id}
-                  className="flex flex-wrap items-center justify-between gap-3 p-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    {isEditing ? (
-                      <form
-                        className="flex items-center gap-2"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          if (!renameDraft.trim()) return;
-                          void runAction(
-                            `rename:${passkey.credential_id}`,
-                            async () => {
-                              await renamePasskey(passkey.credential_id, renameDraft.trim());
-                              setRenamingId(null);
-                            },
-                            "Passkey renamed.",
-                          );
-                        }}
-                      >
-                        <Input
-                          value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          className="h-8 max-w-xs text-xs"
-                          aria-label="Passkey name"
-                        />
-                        <Button
-                          size="sm"
-                          type="submit"
-                          disabled={busyKey !== null || !renameDraft.trim()}
-                        >
-                          Save
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          type="button"
-                          onClick={() => setRenamingId(null)}
-                        >
-                          Cancel
-                        </Button>
-                      </form>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium">{passkey.name}</span>
-                        <span className="rounded-md border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
-                          {passkey.backed_up ? "Synced" : "This device"}
-                        </span>
-                      </div>
-                    )}
-                    <p className="text-xs text-muted-foreground">
-                      Added {formatEpoch(passkey.created_at)} · Last used{" "}
-                      {formatEpoch(passkey.last_used_at ?? null)}
-                    </p>
-                  </div>
-                  {!isEditing ? (
-                    <div className="flex items-center gap-1.5">
+              if (renamingId === passkey.credential_id) {
+                return (
+                  <li key={passkey.credential_id} className="py-2.5">
+                    <form
+                      className="flex flex-wrap items-center gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!renameDraft.trim()) return;
+                        void runAction(
+                          `rename:${passkey.credential_id}`,
+                          async () => {
+                            await renamePasskey(passkey.credential_id, renameDraft.trim());
+                            setRenamingId(null);
+                          },
+                          "Passkey renamed.",
+                        );
+                      }}
+                    >
+                      <Input
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        className="h-8 max-w-xs text-sm"
+                        aria-label="Passkey name"
+                      />
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busyKey !== null}
+                        type="submit"
+                        disabled={busy || !renameDraft.trim()}
+                      >
+                        Save
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        type="button"
+                        onClick={() => setRenamingId(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </form>
+                  </li>
+                );
+              }
+              return (
+                <SettingItem
+                  key={passkey.credential_id}
+                  title={passkey.name}
+                  meta={`${passkey.backed_up ? "On all your devices" : "On one device"} · added ${formatEpoch(passkey.created_at)} · last used ${formatEpoch(passkey.last_used_at ?? null)}`}
+                  actions={
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
                         onClick={() => {
                           setRenamingId(passkey.credential_id);
                           setRenameDraft(passkey.name);
                         }}
                       >
-                        <Pencil className="mr-1 size-3" />
                         Rename
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busyKey !== null}
-                        onClick={() =>
+                      <ConfirmDelete
+                        what={passkey.name}
+                        description="Browsers that signed in with it are signed out."
+                        disabled={busy}
+                        onConfirm={() =>
                           void runAction(
                             `delete:${passkey.credential_id}`,
                             async () => {
                               await deletePasskey(passkey.credential_id);
                             },
-                            "Passkey removed and its browser sessions ended.",
+                            "Passkey removed. Browsers that used it are signed out.",
                           )
                         }
-                      >
-                        <Trash2 className="mr-1 size-3" />
-                        Delete
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
+                      />
+                    </>
+                  }
+                />
               );
             })}
-          </div>
+          </SettingItems>
         ) : null}
-      </section>
+      </SettingGroup>
 
-      <section className="space-y-3 border-t border-border/60 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium">Sign in another browser or phone</h3>
-            <p className="text-xs text-muted-foreground">
-              Scan a single-use QR code from your phone camera. The link expires in two minutes.
-            </p>
-          </div>
+      <SettingGroup
+        label="Sign in another browser or phone"
+        description="Scan a code with your phone's camera. It works once, for two minutes."
+        actions={
           <Button
             size="sm"
             variant="outline"
-            disabled={busyKey !== null}
+            disabled={busy}
             onClick={() =>
               void runAction("issue-qr", async () => {
                 const ticket = await createQrSignInTicket();
@@ -305,89 +298,79 @@ export function RemoteAccessSection() {
               })
             }
           >
-            <QrCode className="mr-1.5 size-3.5" />
-            {qrTicket ? "Refresh QR code" : "Show QR code"}
+            <QrCode className="size-3.5" />
+            {qrTicket ? "Get a new QR code" : "Show QR code"}
           </Button>
-        </div>
-
+        }
+      >
         {qrTicket ? (
-          <div className="flex flex-wrap items-start gap-4 border border-border/60 p-4">
+          <div className="flex flex-wrap items-start gap-4 py-4">
             <img
               src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrTicket.svg)}`}
               alt="QR code to sign in to mxr"
               width={180}
               height={180}
-              className="border border-border bg-white p-2"
+              className="rounded-md bg-white p-2"
             />
-            <div className="min-w-0 flex-1 space-y-2">
-              <p className="text-xs text-muted-foreground">
-                Point your phone camera at this code and tap Continue to mxr. Valid for{" "}
-                {qrSecondsLeft}s.
-              </p>
+            <div className="min-w-0 flex-1 basis-52 space-y-3">
+              <SettingNote>
+                Point your phone's camera at the code, then tap Continue to mxr. {qrSecondsLeft}{" "}
+                seconds left.
+              </SettingNote>
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
                     void navigator.clipboard.writeText(qrTicket.url);
-                    setNotice({ kind: "ok", text: "Single-use sign-in link copied." });
+                    setNotice({ kind: "ok", text: "Sign-in link copied. It works once." });
                   }}
                 >
-                  <Copy className="mr-1.5 size-3" />
+                  <Copy className="size-3.5" />
                   Copy link
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setQrTicket(null)}>
+                <Button size="sm" variant="ghost" onClick={() => setQrTicket(null)}>
                   Hide
                 </Button>
               </div>
             </div>
           </div>
         ) : null}
-      </section>
+      </SettingGroup>
 
-      <section className="space-y-3 border-t border-border/60 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium">Pending approvals</h3>
-            <p className="text-xs text-muted-foreground">
-              Approve browsers waiting on the sign-in screen or new machines running{" "}
-              <code>mxr connect</code>.
-            </p>
-          </div>
+      <SettingGroup
+        label="Waiting for approval"
+        description="Browsers and computers that asked to use this mailbox."
+        actions={
           <Button
-            size="sm"
-            variant="outline"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Check for new requests"
             disabled={overviewQuery.isFetching}
             onClick={() => void refreshOverview()}
           >
-            <RefreshCw className="mr-1.5 size-3" />
-            Refresh
+            <RefreshCw className="size-3.5" />
           </Button>
-        </div>
-
+        }
+      >
         {pendingBrowsers.length === 0 && pendingPairings.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No pending sign-in or device requests.</p>
+          <SettingNote className="py-3">Nothing is waiting. New requests appear here.</SettingNote>
         ) : (
-          <div className="divide-y divide-border/60 border border-border/60">
+          <SettingItems label="Waiting for approval">
             {pendingBrowsers.map((req) => (
-              <div
+              <SettingItem
                 key={req.request_id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">{req.device_name}</span>
-                    <code className="rounded-md border border-border px-1.5 py-0.5 font-mono text-xs font-semibold">
-                      {req.code}
-                    </code>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Browser sign-in request</p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    disabled={busyKey !== null}
-                    onClick={() =>
+                title={req.device_name}
+                meta={
+                  <>
+                    Check that it shows this code:{" "}
+                    <code className="font-mono font-semibold text-text-1">{req.code}</code>
+                  </>
+                }
+                actions={
+                  <Decision
+                    busy={busy}
+                    onApprove={() =>
                       void runAction(
                         `approve-browser:${req.request_id}`,
                         async () => {
@@ -396,15 +379,7 @@ export function RemoteAccessSection() {
                         `Approved ${req.device_name}.`,
                       )
                     }
-                  >
-                    <Check className="mr-1 size-3" />
-                    Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyKey !== null}
-                    onClick={() =>
+                    onReject={() =>
                       void runAction(
                         `reject-browser:${req.request_id}`,
                         async () => {
@@ -413,30 +388,26 @@ export function RemoteAccessSection() {
                         `Rejected ${req.device_name}.`,
                       )
                     }
-                  >
-                    <X className="mr-1 size-3" />
-                    Reject
-                  </Button>
-                </div>
-              </div>
+                  />
+                }
+              />
             ))}
             {pendingPairings.map((pairing) => (
-              <div
+              <SettingItem
                 key={pairing.request_id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium">{pairing.name}</div>
-                  <p className="text-xs text-muted-foreground">
-                    CLI or app pairing · {formatCapabilities(pairing.capabilities)} · Challenge{" "}
-                    <code className="font-mono">{pairing.challenge.slice(0, 12)}</code>
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    disabled={busyKey !== null}
-                    onClick={() =>
+                title={pairing.name}
+                meta={
+                  <>
+                    Asks to: {formatCapabilities(pairing.capabilities)}. Check that it shows{" "}
+                    <code className="font-mono font-semibold text-text-1">
+                      {pairing.challenge.slice(0, 12)}
+                    </code>
+                  </>
+                }
+                actions={
+                  <Decision
+                    busy={busy}
+                    onApprove={() =>
                       void runAction(
                         `approve-pairing:${pairing.request_id}`,
                         async () => {
@@ -445,15 +416,7 @@ export function RemoteAccessSection() {
                         `Approved ${pairing.name}.`,
                       )
                     }
-                  >
-                    <Check className="mr-1 size-3" />
-                    Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyKey !== null}
-                    onClick={() =>
+                    onReject={() =>
                       void runAction(
                         `reject-pairing:${pairing.request_id}`,
                         async () => {
@@ -462,84 +425,94 @@ export function RemoteAccessSection() {
                         `Rejected ${pairing.name}.`,
                       )
                     }
-                  >
-                    <X className="mr-1 size-3" />
-                    Reject
-                  </Button>
-                </div>
-              </div>
+                  />
+                }
+              />
             ))}
-          </div>
+          </SettingItems>
         )}
-      </section>
+      </SettingGroup>
 
-      <section className="space-y-3 border-t border-border/60 pt-6">
-        <div>
-          <h3 className="text-sm font-medium">Paired CLI and app devices</h3>
-          <p className="text-xs text-muted-foreground">
-            Computers and extensions paired with <code>mxr connect</code>.
-          </p>
-        </div>
+      <SettingGroup
+        label="Paired computers"
+        description="Terminals, apps and browser extensions that can use this mailbox."
+      >
         {activeClients.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No paired CLI devices.</p>
+          <SettingNote className="py-3">
+            None yet. Run <code>mxr connect</code> on another computer to pair it.
+          </SettingNote>
         ) : (
-          <div className="divide-y divide-border/60 border border-border/60">
+          <SettingItems label="Paired computers">
             {activeClients.map((client) => (
-              <div
+              <SettingItem
                 key={client.client_id}
-                className="flex flex-wrap items-center justify-between gap-3 p-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium">{client.name || client.client_id}</div>
-                  <p className="text-xs text-muted-foreground">
-                    {formatCapabilities(client.capabilities)} · Paired{" "}
-                    {formatEpoch(client.created_at)}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busyKey !== null}
-                  onClick={() =>
-                    void runAction(
-                      `revoke:${client.client_id}`,
-                      async () => {
-                        await revokeDeviceClient(client.client_id);
-                      },
-                      `Revoked ${client.name || client.client_id}.`,
-                    )
-                  }
-                >
-                  Revoke
-                </Button>
-              </div>
+                title={client.name || client.client_id}
+                meta={`Can: ${formatCapabilities(client.capabilities)} · paired ${formatEpoch(client.created_at)}`}
+                actions={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void runAction(
+                        `revoke:${client.client_id}`,
+                        async () => {
+                          await revokeDeviceClient(client.client_id);
+                        },
+                        `${client.name || client.client_id} can no longer use this mailbox.`,
+                      )
+                    }
+                  >
+                    Remove access
+                  </Button>
+                }
+              />
             ))}
-          </div>
+          </SettingItems>
         )}
-      </section>
+      </SettingGroup>
 
-      <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-6">
-        <div>
-          <h3 className="text-sm font-medium">This browser session</h3>
-          <p className="text-xs text-muted-foreground">
-            End the cookie session on this browser and return to the sign-in screen.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busyKey !== null}
-          onClick={() =>
-            void runAction("sign-out", async () => {
-              await signOutBrowserSession();
-              window.location.replace("/");
-            })
-          }
-        >
-          <LogOut className="mr-1.5 size-3.5" />
-          Sign out
-        </Button>
-      </section>
+      <SettingGroup
+        label="This browser"
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void runAction("sign-out", async () => {
+                await signOutBrowserSession();
+                window.location.replace("/");
+              })
+            }
+          >
+            <LogOut className="size-3.5" />
+            Sign out
+          </Button>
+        }
+      />
     </div>
+  );
+}
+
+function Decision({
+  busy,
+  onApprove,
+  onReject,
+}: {
+  busy: boolean;
+  onApprove: () => void;
+  onReject: () => void;
+}) {
+  return (
+    <>
+      <Button size="sm" variant="outline" disabled={busy} onClick={onApprove}>
+        <Check className="size-3.5" />
+        Approve
+      </Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onReject}>
+        Reject
+      </Button>
+    </>
   );
 }

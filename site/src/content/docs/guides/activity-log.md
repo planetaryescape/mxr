@@ -262,7 +262,7 @@ inbox-processing hour."
 
 - **CLI**: `mxr activity ...` (alias `mxr act`). Scripts use `--format json`; `mxr activity export` also takes `--format ndjson`.
 - **TUI**: press `g a` from any screen to open the activity modal. `j`/`k` to navigate, `p` to toggle pause, `Esc` to close. Also visible inside the Diagnostics page (`G d`) as the **Activity** pane.
-- **Web**: navigate to `/activity` in the web app, or open the Diagnostics page and switch to the **Activity** tab. Filter sidebar, bulk-select with checkboxes, pause/resume from the top bar. A row for a change that can still be undone shows **Undo**. The iPhone app shows the same button on its Activity rows.
+- **Web**: navigate to `/activity` in the web app, or open the Diagnostics page and switch to the **Activity** tab. Search the list, or choose a period and a source. Tick entries to erase their details. **Pause recording** is in the **⋯** menu. **Details** has the importance filter, the internal name of an action and what each entry recorded. A row for a change that can still be undone shows **Undo**. The iPhone app shows the same button on its Activity rows.
 
 ## Storage and retention
 

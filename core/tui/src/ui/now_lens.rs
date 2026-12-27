@@ -256,13 +256,6 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
     if clear {
         if let Some(empty) = &now.empty_state {
             let empty = one_line(empty);
-            let empty = match arrivals.and_then(|a| a.clear_line.as_ref()) {
-                Some(_) => empty
-                    .strip_prefix(mxr_sdk::types::now_copy::CLEAR)
-                    .map_or(empty.as_str(), str::trim)
-                    .to_string(),
-                None => empty,
-            };
             if !empty.is_empty() {
                 body.blank();
                 for line in wrap(&empty, width.saturating_sub(4)) {
@@ -727,6 +720,7 @@ pub(crate) mod tests {
         lease.when_label = "act by Mon 13 Oct \u{b7} due Wed 15 Oct".into();
         lease.person_label = Some("Sam".into());
         NowData {
+            clock_times: Vec::new(),
             generated_at: fixture_now(),
             header: NOW_GUIDE.header.into(),
             headline: "Friday afternoon. 3 people, 2 things to act on.".into(),
@@ -762,7 +756,7 @@ pub(crate) mod tests {
                 message_count: 23,
                 source_count: 9,
                 top_sources: Vec::new(),
-                line: "23 updates from 9 sources. Most from GitHub, Vercel and Stripe.".into(),
+                line: "23 notices from 9 sources. Most from GitHub, Vercel and Stripe.".into(),
                 since: fixture_now(),
                 thread_ids: vec![ThreadId::new()],
                 early: false,
@@ -786,7 +780,8 @@ pub(crate) mod tests {
                 },
                 more_line: Some("+23 routine".into()),
                 selection_token: "token".into(),
-                let_go_line: Some("Let go of 26 updates from 12 sources.".into()),
+                let_go_line: Some("Let go of 23 notices from 9 sources.".into()),
+                let_go_detail: None,
             }),
             reading: None,
             not_now: Some("Not now: Newsletters 6 this week".into()),

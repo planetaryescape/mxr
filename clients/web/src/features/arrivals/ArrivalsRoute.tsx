@@ -30,11 +30,9 @@ import {
   modeThreadPath,
   type ArrivalBucket,
   type ArrivalItem,
+  type ArrivalView,
   type CorrectionData,
 } from "./types";
-
-export const ARRIVAL_VIEWS = ["visit", "today", "week", "not_sure", "corrections"] as const;
-export type ArrivalView = (typeof ARRIVAL_VIEWS)[number];
 
 const ARRIVALS_PAGE_KEYS = ["arrivals.open", "modes.move", "modes.move-sender"] as const;
 
@@ -137,11 +135,17 @@ export function ArrivalsRoute({
     activeView === "corrections" ? (
       "Moves and mode choices you taught mxr, newest first. Undo reverses any move."
     ) : activeView === "not_sure" ? (
-      "Emails where two sorting rules disagreed. Pick a mode to teach mxr."
+      "Emails mxr couldn't place. Pick where each one belongs and mxr learns from it."
     ) : (
       <>
-        Newest first. <ActionKey id="modes.move" /> moves an email,{" "}
-        <ActionKey id="modes.move-sender" /> everything from its sender.
+        Newest first.{" "}
+        <span className="pointer-coarse:hidden">
+          <ActionKey id="modes.move" /> moves an email, <ActionKey id="modes.move-sender" />{" "}
+          everything from its sender.
+        </span>
+        <span className="hidden pointer-coarse:inline">
+          Tap move to put an email where it belongs.
+        </span>
       </>
     );
 
@@ -172,9 +176,9 @@ export function ArrivalsRoute({
         }
       />
       {listEnabled ? (
-        <div className="shrink-0 border-b border-rule-soft px-5 py-2">
-          <ModeFrame width="list">
-            <div className="overflow-x-auto [scrollbar-width:none]">
+        <div className="shrink-0 border-b border-rule-soft py-2">
+          <ModeFrame width="list" className="px-5">
+            <div className="scroll-fade-x overflow-x-auto [scrollbar-width:none]">
               <Segmented
                 label="Filter by mode"
                 className="w-max"
@@ -270,13 +274,9 @@ function NotSurePanel({
     );
   }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-      <ModeFrame width="list">
-        <NotSureSection
-          questions={questions}
-          heading={arrivals.data?.not_sure_line ?? undefined}
-          hint={arrivals.data?.not_sure_hint ?? undefined}
-        />
+    <div className="min-h-0 flex-1 overflow-y-auto py-4">
+      <ModeFrame width="list" className="px-5">
+        <NotSureSection questions={questions} hint={arrivals.data?.not_sure_hint ?? undefined} />
       </ModeFrame>
     </div>
   );
@@ -316,8 +316,8 @@ function CorrectionsPanel({ query }: { query: ReturnType<typeof useCorrectionsQu
     }
   };
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-      <ModeFrame width="list">
+    <div className="min-h-0 flex-1 overflow-y-auto py-4">
+      <ModeFrame width="list" className="px-5">
         <RuledList label="Mode corrections">
           {items.map((item) => {
             const toMode = isMode(item.to_mode as ArrivalBucket)
@@ -483,17 +483,18 @@ const ArrivalRow = memo(function ArrivalRow({
       lead={isMode(item.bucket) ? <ModeMark mode={item.bucket} /> : undefined}
       primary={item.sender_name || item.sender_email}
       secondary={item.subject || "(no subject)"}
+      wrap="phone"
       trail={
         <span className="inline-flex items-center gap-1.5">
-          {item.not_sure ? <span className="text-cue">Not sure</span> : null}
+          {item.not_sure ? <span className="text-text-2">Not sure</span> : null}
           {item.also_todo ? <ModeMark mode="todo" detail="Also in Todos" /> : null}
           {item.also_archive ? <ModeMark mode="archive" detail="Also in Records" /> : null}
-          <span>{item.moved ? `${item.chip} (moved)` : item.chip}</span>
+          <span className="max-sm:hidden">{item.moved ? `${item.chip} (moved)` : item.chip}</span>
         </span>
       }
       time={
-        <time dateTime={item.first_seen_at} className="whitespace-nowrap tabular-nums">
-          {formatWhen(item.first_seen_at)}
+        <time dateTime={item.date} className="whitespace-nowrap tabular-nums">
+          {formatWhen(item.date)}
         </time>
       }
       verbs={

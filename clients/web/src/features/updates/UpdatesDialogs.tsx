@@ -24,7 +24,14 @@ import { updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { cn } from "@/lib/utils";
 
 import { letGoRequest, type UpdateLine, type UpdateSetting } from "./api";
-import { displaySourceName, SETTING_LABEL, SETTINGS } from "./digestView";
+import {
+  displaySourceName,
+  letGoDetail,
+  letGoQuestion,
+  SETTING_LABEL,
+  SETTINGS,
+} from "./digestView";
+import type { LetGoSelection } from "./updatesVerbs";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 
 export function LetGoAllDialog({
@@ -40,11 +47,13 @@ export function LetGoAllDialog({
   account: string | null;
   cut: string;
   source?: UpdateLine | null;
-  onConfirm: (selectionToken: string) => void;
+  onConfirm: (selection: LetGoSelection) => void;
 }) {
-  const scope = source ? { account: source.account_id, sourceKey: source.source_key } : { account };
+  const scope = source
+    ? { account: source.account_id, sourceKey: source.source_key, lineId: source.id }
+    : { account };
   const preview = useQuery({
-    queryKey: ["updates-let-go-preview", scope.account ?? "all", cut, source?.source_key ?? ""],
+    queryKey: ["updates-let-go-preview", scope.account ?? "all", cut, source?.id ?? ""],
     queryFn: () => letGoRequest({ ...scope, cut, dryRun: true }),
     enabled: open,
     staleTime: 0,
@@ -60,7 +69,7 @@ export function LetGoAllDialog({
           if (pressedOverlayKey(event, "overlay.yes") && result && result.message_count > 0) {
             event.preventDefault();
             onOpenChange(false);
-            onConfirm(result.selection_token);
+            onConfirm(result);
           } else if (pressedOverlayKey(event, "overlay.no")) {
             event.preventDefault();
             onOpenChange(false);
@@ -69,14 +78,14 @@ export function LetGoAllDialog({
       >
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {result ? `${result.line.replace(/\.$/, "")}?` : "Counting what to let go…"}
+            {result ? letGoQuestion(result) : "Counting what to let go…"}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isError
               ? `Preview failed: ${preview.error.message}`
               : result
-                ? "Mail that arrived after the cut stays. Undo puts it all back."
-                : "Asking the daemon for the exact selection."}
+                ? letGoDetail(result)
+                : "Checking which emails this covers."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {preview.isLoading ? (
@@ -95,7 +104,7 @@ export function LetGoAllDialog({
               data-testid="updates-let-go-confirm"
               onClick={() => {
                 onOpenChange(false);
-                onConfirm(result.selection_token);
+                onConfirm(result);
               }}
             >
               Let go

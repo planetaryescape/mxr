@@ -65,12 +65,13 @@ export class WebRequestCoordinator {
     }
   }
 
-  async enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+  async enqueueMutation<T>(task: () => Promise<T>, after?: Promise<unknown>): Promise<T> {
     const target = getBridgeBaseUrl();
     const owner = selectedWorkspace();
     const generation = workspaceGeneration();
     this.waitingMutations += 1;
     if (this.waitingMutations === 1) window.addEventListener("beforeunload", keepPageOpen);
+    if (after) await after;
     const run = this.mutationTail
       .catch(() => undefined)
       .then(() => {

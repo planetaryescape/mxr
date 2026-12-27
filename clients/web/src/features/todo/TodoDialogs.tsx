@@ -42,14 +42,16 @@ import {
   scheduleRow,
 } from "./todoVerbs";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { isPastDue } from "./todoFacts";
 
 export function TodoScheduleDialog({ todo, onClose }: { todo: Todo; onClose: () => void }) {
   return (
     <NotNowDialog
       picker={{
-        title: "Schedule",
-        description: `${todo.title} shows up then.${todo.due_at ? " The due date stays as it is." : ""}`,
-        timeVerb: "Schedule",
+        title: "Snooze",
+        description: `${todo.title} comes back at the time you pick.${todo.due_at ? " The due date stays as it is." : ""}`,
+        warn: (until) => (isPastDue(todo, until) ? "After it is due" : undefined),
+        timeVerb: "Snooze",
         at: (at, label) => scheduleRow(todo, at, label),
       }}
       onClose={onClose}
@@ -72,7 +74,11 @@ const TODO_KINDS = [
 ] as const;
 
 const EDIT_FIELDS = [
-  { field: "title", label: "What to do", hint: "Starts with the verb: Pay council tax" },
+  {
+    field: "title",
+    label: "What to do",
+    hint: "Starts with the verb: Pay council tax",
+  },
   { field: "counterparty", label: "Who", hint: "Camden Council" },
   { field: "amount", label: "Amount", hint: "£142.00" },
   { field: "due", label: "Due", hint: "fri 9 oct, in 2w; empty clears it" },
@@ -84,7 +90,11 @@ function dueValue(todo: Todo): string {
   const date = new Date(todo.due_at);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
 }
 
 export function TodoEditDialog({ todo, onClose }: { todo: Todo; onClose: () => void }) {
@@ -202,7 +212,11 @@ export function MakeTodoDialog({
     event.preventDefault();
     if (!title.trim()) return;
     onClose();
-    void makeTodo({ messageId, title: title.trim(), due: due.trim() || undefined });
+    void makeTodo({
+      messageId,
+      title: title.trim(),
+      due: due.trim() || undefined,
+    });
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -216,7 +230,12 @@ export function MakeTodoDialog({
         <form className="grid gap-3" onSubmit={submit}>
           <label className="grid gap-1 text-sm">
             <span className="font-medium">What to do</span>
-            <Input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} />
+            <Input
+              autoFocus
+              value={title}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => setTitle(event.target.value)}
+            />
           </label>
           <label className="grid gap-1 text-sm">
             <span className="font-medium">Due (optional)</span>

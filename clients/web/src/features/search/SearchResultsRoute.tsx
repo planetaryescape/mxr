@@ -15,7 +15,7 @@ import {
 } from "./api";
 import { SavedSearchManager } from "./SavedSearchManager";
 import { SaveSearchDialog } from "./SaveSearchDialog";
-import { NoResults, SearchStart } from "./SearchEmptyStates";
+import { NoResults, ResultsCleared, SearchStart } from "./SearchEmptyStates";
 import type { Scope, SearchUpdate, Verdict } from "./searchRouteParams";
 import { SearchToolbar } from "./SearchToolbar";
 import {
@@ -41,11 +41,6 @@ const UNIT: Record<Scope, string> = {
   messages: "message",
   attachments: "attachment",
   triage: "result",
-};
-const MODE_PURPOSE: Record<SearchMode, string> = {
-  lexical: "Mail with these exact words.",
-  hybrid: "Mail with these words, or close in meaning.",
-  semantic: "Mail that means this, whatever the words.",
 };
 const SEARCH_LENS = { kind: "search" } as const;
 
@@ -138,11 +133,14 @@ export function SearchResultsRoute() {
   );
   const groups = useProjectedGroups(merged, SEARCH_LENS);
   const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const searchScope = `search|${q}|${mode}|${scope}|${account ?? "all"}|${verdict ?? "any"}`;
+  const [foundFor, setFoundFor] = useState<string | null>(null);
+  if (merged.length > 0 && foundFor !== searchScope) setFoundFor(searchScope);
   const total = results.data?.pages[0]?.total ?? loaded;
-  const counted =
+  const counted = (kept: number) =>
     scope === "threads" && results.hasNextPage
-      ? `${loaded.toLocaleString()}+ conversations`
-      : plural(scope === "threads" ? loaded : total, UNIT[scope]);
+      ? `${(loaded + kept).toLocaleString()}+ conversations`
+      : plural((scope === "threads" ? loaded : total) + kept, UNIT[scope]);
   const llmCalls = results.data?.pages[0]?.llm_calls;
 
   const save = useMutation({
@@ -200,10 +198,11 @@ export function SearchResultsRoute() {
         keepOpened
         selectAllLabel="Select all results"
         title={q.trim() || "Search"}
-        purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
+        purpose={q.trim() ? undefined : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
-            ? `${counted}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "LLM call")}` : ""}`
+            ? (kept) =>
+                `${counted(kept)}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
             : null
         }
         onFilterKey={() => {
@@ -212,6 +211,7 @@ export function SearchResultsRoute() {
         }}
         toolbar={toolbar}
         groups={groups}
+        inboxMark
         scopeKey={`search|${q}|${mode}|${scope}|${account ?? "all"}`}
         status={
           q.trim()
@@ -227,8 +227,15 @@ export function SearchResultsRoute() {
           }))
         }
         empty={
-          q.trim() ? (
-            <NoResults q={q} mode={mode} onTryHybrid={() => update({ mode: "hybrid" })} />
+          foundFor === searchScope ? (
+            <ResultsCleared />
+          ) : q.trim() ? (
+            <NoResults
+              q={q}
+              mode={mode}
+              onSearchByMeaning={() => update({ mode: "hybrid" })}
+              onSearch={(query) => update({ q: query })}
+            />
           ) : (
             <SearchStart
               saved={savedSearches.data?.searches ?? []}
@@ -250,11 +257,9 @@ export function SearchResultsRoute() {
         <DialogContent className="max-w-xl gap-0 p-0">
           <DialogHeader className="border-b border-border px-4 py-3">
             <DialogTitle>Saved searches</DialogTitle>
-            <DialogDescription>
-              Pinned ones lead the sidebar; g 1 to g 9 jump to them.
-            </DialogDescription>
+            <DialogDescription>Searches you pin come first in the sidebar.</DialogDescription>
           </DialogHeader>
-          <div className="max-h-[60vh] overflow-auto">
+          <div data-touch-pane="" className="max-h-[60vh] overflow-auto">
             <SavedSearchManager
               searches={savedSearches.data?.searches ?? []}
               onChange={() => {

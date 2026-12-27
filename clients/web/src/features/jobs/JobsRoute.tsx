@@ -1,18 +1,21 @@
+import { ListChecks } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchJobs, type JobData } from "./api";
+import { describeJob, JOB_STATUS } from "./describeJob";
+import { Details } from "@/components/Details";
 import { Page } from "@/components/Page";
-import { PageEmpty, PageError, PageSkeleton, RuledList } from "@/components/PageParts";
+import {
+  FactList,
+  GoToInbox,
+  PageEmpty,
+  PageError,
+  PageSkeleton,
+  RuledList,
+} from "@/components/PageParts";
 import { formatRelative, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useHeldPending } from "@/hooks/useDelayedPending";
-
-const STATUS_TONE: Record<string, string> = {
-  queued: "text-muted-foreground",
-  running: "text-primary",
-  succeeded: "text-success",
-  failed: "text-destructive",
-};
 
 export function JobsRoute() {
   const jobs = useQuery({
@@ -26,22 +29,24 @@ export function JobsRoute() {
   const jobsHeld = useHeldPending(jobs.isPending);
 
   return (
-    <Page title="Jobs" description="Long-running mail operations: progress, failures and undo ids.">
+    <Page title="Jobs" description="Large changes to your mail, and how far each one has got.">
       {jobs.isPending || jobsHeld ? (
         <PageSkeleton rows={4} label="Loading jobs" />
       ) : jobs.isError ? (
         <PageError
-          title="Jobs unavailable"
+          title="Couldn't load your jobs"
           error={jobs.error}
           onRetry={() => void jobs.refetch()}
         />
       ) : jobs.data.length === 0 ? (
         <PageEmpty
-          title="No background jobs"
-          body="Bulk actions over many messages run here so you can watch their progress."
+          icon={ListChecks}
+          title="Nothing running"
+          body="When you change many emails at once, such as archiving a thousand, the progress appears here."
+          action={<GoToInbox />}
         />
       ) : (
-        <RuledList label="Jobs">
+        <RuledList label="Jobs" className="divide-y divide-rule-soft">
           {jobs.data.map((job) => (
             <JobRow key={job.job_id} job={job} />
           ))}
@@ -53,33 +58,56 @@ export function JobsRoute() {
 
 function JobRow({ job }: { job: JobData }) {
   const { progress } = job;
+  const active = job.status === "queued" || job.status === "running";
   const pct = progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
-  const undoIds = Math.max(job.undo_ids?.length ?? 0, job.undo_id_count ?? 0);
+  const what = describeJob(job.kind, plural(progress.total, "email"));
+  const undoIds = job.undo_ids ?? [];
   return (
-    <li className="border-b border-border/60 px-2 py-3">
+    <li className="py-3">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm font-medium">{job.kind.replace(/_/g, " ")}</span>
-        <span className={cn("font-mono text-2xs", STATUS_TONE[job.status])}>{job.status}</span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden bg-muted" aria-hidden="true">
-        <div
-          className={cn("h-full", job.status === "failed" ? "bg-destructive" : "bg-primary")}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-2xs text-muted-foreground">
-        <span>
-          {progress.completed.toLocaleString()} of {plural(progress.total, "message")} ({pct}%)
+        <span className="type-body text-text-1">{what}</span>
+        <span
+          className={cn(
+            "type-meta shrink-0",
+            job.status === "failed" ? "text-destructive" : "text-text-2",
+          )}
+        >
+          {JOB_STATUS[job.status] ?? job.status}
         </span>
-        <span>{progress.succeeded.toLocaleString()} done</span>
-        {progress.skipped > 0 ? <span>{progress.skipped.toLocaleString()} skipped</span> : null}
-        {progress.failed > 0 ? (
-          <span className="text-destructive">{progress.failed.toLocaleString()} failed</span>
-        ) : null}
-        <span>started {formatRelative(new Date(job.started_at))}</span>
-        {undoIds > 0 ? <span>{plural(undoIds, "undo id")}</span> : null}
       </div>
-      {job.error ? <p className="mt-1.5 text-xs text-destructive">{job.error}</p> : null}
+      {active ? (
+        <div
+          role="progressbar"
+          aria-label={what}
+          aria-valuenow={pct}
+          className="mt-2 h-1 overflow-hidden bg-muted"
+        >
+          <div className="h-full bg-signal" style={{ width: `${pct}%` }} />
+        </div>
+      ) : null}
+      <p className="type-meta mt-1 text-text-2">
+        {[
+          active
+            ? `${progress.completed.toLocaleString()} of ${progress.total.toLocaleString()}`
+            : null,
+          progress.failed > 0 ? `${progress.failed.toLocaleString()} didn't change` : null,
+          progress.skipped > 0 ? `${progress.skipped.toLocaleString()} skipped` : null,
+          `started ${formatRelative(new Date(job.started_at))}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <Details className="mt-1">
+        <FactList
+          columns={1}
+          facts={[
+            ["Job", job.job_id],
+            ["Kind", job.kind],
+            ...(undoIds.length > 0 ? [["Undo", undoIds.join(", ")] as [string, string]] : []),
+            ...(job.error ? [["Error", job.error] as [string, string]] : []),
+          ]}
+        />
+      </Details>
     </li>
   );
 }

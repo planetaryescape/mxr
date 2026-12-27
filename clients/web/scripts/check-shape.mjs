@@ -14,12 +14,12 @@ export const ROUND_ALLOWED = new Map([
 const SIDE = "(?:-(?:t|r|b|l|s|e|tl|tr|br|bl|ss|se|ee|es))?";
 const BOUNDARY_BEFORE = "(?<![\\w-])";
 const FULL = new RegExp(`${BOUNDARY_BEFORE}rounded${SIDE}-full(?![\\w-])`, "g");
-const LARGE = new RegExp(`${BOUNDARY_BEFORE}rounded${SIDE}-(?:lg|xl|[2-9]xl)(?![\\w-])`, "g");
+const LARGE = new RegExp(`${BOUNDARY_BEFORE}rounded${SIDE}-[3-9]xl(?![\\w-])`, "g");
 const ARBITRARY = new RegExp(
   `${BOUNDARY_BEFORE}rounded${SIDE}-\\[\\s*(\\d*\\.?\\d+)\\s*(px|rem)\\s*\\](?![\\w-])`,
   "g",
 );
-const MAX_CONTROL_PX = 3;
+const MAX_CONTROL_PX = 14;
 
 function withoutComments(text) {
   return text
@@ -38,7 +38,10 @@ export function checkScript(text, { round = false } = {}) {
     }
   }
   for (const match of source.matchAll(LARGE)) {
-    add(match.index, `${match[0]}: surfaces are square and controls use rounded-md (3px)`);
+    add(
+      match.index,
+      `${match[0]}: controls use rounded-md, rows rounded-lg, surfaces rounded-xl, dialogs rounded-2xl`,
+    );
   }
   for (const match of source.matchAll(ARBITRARY)) {
     const px = Number(match[1]) * (match[2] === "rem" ? 16 : 1);

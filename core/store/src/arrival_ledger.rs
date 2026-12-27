@@ -178,7 +178,7 @@ fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ArrivalRow, sqlx::Error> 
         rule: row.try_get("rule")?,
         reason: row
             .try_get::<Option<String>, _>("reason")?
-            .map(mxr_core::assessment::in_current_mode_names),
+            .map(mxr_core::assessment::in_current_words),
         not_sure: row.try_get("not_sure")?,
         effective: row.try_get("effective")?,
         moved_to: row.try_get("moved_to")?,

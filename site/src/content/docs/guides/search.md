@@ -308,13 +308,13 @@ newer_than:7d' --format json` and `mxr summarize` for any thread with
 ## Search results in the web app
 
 The results page is titled with your query and counts what its rows are
-("4 conversations"). Exact, Hybrid and Meaning sit under the box. Show, Sort,
+("4 conversations"). Words, Words and meaning, and Meaning sit under the box. Show, Sort,
 Account and the sender, list or category chips are behind **Filters** (`g f`).
 The chips show a count only when the rows are messages, since the counts are
 messages.
 
-Sort starts at Default, which uses `default_sort` from your config. Picking
-Best match, Newest or Oldest overrides it; choosing Default again goes back to
+Sort starts at Usual order, which uses `default_sort` from your config. Picking
+Closest match, Newest or Oldest overrides it; choosing Usual order again goes back to
 the config. Page size comes from `max_results` in the same way.
 
 ## Gmail message search

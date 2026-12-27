@@ -16,10 +16,10 @@ describe("mutations while the daemon is down", () => {
         scope: { id: "notification-chimes" },
         mutationFn: async () => {
           calls += 1;
-          throw new Error("Couldn't reach mxr's daemon.");
+          throw new Error("mxr isn't running.");
         },
       });
-      await expect(mutation.execute(undefined)).rejects.toThrow("Couldn't reach");
+      await expect(mutation.execute(undefined)).rejects.toThrow("mxr isn't running");
       expect(calls).toBe(1);
       expect(mutation.state.isPaused).toBe(false);
     } finally {

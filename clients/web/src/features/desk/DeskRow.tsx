@@ -137,14 +137,14 @@ export const DeskRow = memo(function DeskRow({
           title={age.title}
           data-late={age.late ? "true" : undefined}
           className={cn(
-            "whitespace-nowrap text-right font-mono text-2xs tabular-nums",
+            "whitespace-nowrap text-right text-xs tabular-nums",
             age.late ? "text-warning" : "text-muted-foreground",
           )}
         >
           {row.starred ? (
             <Star
               aria-hidden
-              className="mr-1.5 inline size-3 -translate-y-px fill-star text-star"
+              className="mr-1.5 inline size-3 -translate-y-px fill-text-2 text-text-2"
             />
           ) : null}
           {age.label}

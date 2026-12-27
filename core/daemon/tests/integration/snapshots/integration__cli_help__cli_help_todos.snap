@@ -13,7 +13,7 @@ Usage: mxr todos [OPTIONS] [COMMAND]
 Commands:
   microsoft        Link tasks with the optional ms-todo CLI and keep shared fields in sync
   list             The runway (the default), or every row in one state
-  why              Where each field of a to-do came from: schema.org, a pattern in the email, the lead-time table, a model, or you
+  why              Where each field of a to-do came from: data the sender put in the email, a pattern in its text, the lead-time table, a model, or you
   payment-details  Extract payment details and references from the source email and attached PDFs with verbatim provenance
   resolve          Review a later email's resolution offer. Defaults to a read-only preview
   done             Tick off to-dos
@@ -24,7 +24,7 @@ Commands:
   snooze           Show a to-do on your own date ("mon 9am", "in 3d", "fri"). The due date stays as it is
   edit             Correct a to-do: title, due, amount, counterparty or kind, as field=value. The row is yours from then on
   add              Add a to-do from a message yourself
-  catchup          The first run's one-time catch-up: things from before mxr sorted your mail that might still need you. Keep or let go of each
+  catchup          The first run's one-time catch-up: older to-dos, from before mxr sorted your mail, that might need you. Keep or let go of each
   help             Print this message or the help of the given subcommand(s)
 
 Options:

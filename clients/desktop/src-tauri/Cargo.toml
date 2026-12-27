@@ -31,6 +31,27 @@ tauri-plugin-window-state = "2"
 # Cargo.lock (built --locked) would go stale on each one.
 toml = "1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSDockTile",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSMenuItemBadge",
+    "NSResponder",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSString",
+    "NSUserDefaults",
+] }
+
 [profile.release]
 codegen-units = 1
 lto = true

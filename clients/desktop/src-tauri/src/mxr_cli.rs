@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::Url;
 
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(15);
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
 pub const BUNDLED_BINARY_NAME: &str = "mxr-engine";
 pub const MXR_BIN_ENV: &str = "MXR_BIN";
 
@@ -148,17 +149,90 @@ pub(super) fn valid_browser_code(code: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-pub fn launch(timeout: Duration) -> Result<LaunchTarget, LaunchError> {
+fn locate() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let current_exe = std::env::current_exe().ok();
-    let mxr = resolve_mxr(
+    resolve_mxr(
         std::env::var_os(MXR_BIN_ENV),
         current_exe.as_deref(),
         std::env::var_os("PATH"),
         home.as_deref(),
     )
-    .ok_or(LaunchError::Missing)?;
-    run_web(&mxr, timeout)
+}
+
+pub fn launch(timeout: Duration) -> Result<LaunchTarget, LaunchError> {
+    run_web(&locate().ok_or(LaunchError::Missing)?, timeout)
+}
+
+pub fn waiting_count() -> Option<u32> {
+    parse_waiting_count(&read_json(
+        &locate()?,
+        &["modes", "rail", "--format", "json"],
+        READ_TIMEOUT,
+    )?)
+}
+
+pub fn web_keys() -> Option<Vec<KeyRow>> {
+    let rows = read_json(
+        &locate()?,
+        &["keys", "--client", "web", "--format", "json"],
+        READ_TIMEOUT,
+    )?;
+    serde_json::from_str(&rows).ok()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct KeyRow {
+    pub action: String,
+    pub key: String,
+    #[serde(default)]
+    pub mac_only: bool,
+    #[serde(default)]
+    pub off: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct Rail {
+    entries: Vec<RailEntry>,
+}
+
+#[derive(serde::Deserialize)]
+struct RailEntry {
+    id: String,
+    #[serde(default)]
+    badge: Option<u32>,
+}
+
+fn parse_waiting_count(rail: &str) -> Option<u32> {
+    let rail: Rail = serde_json::from_str(rail).ok()?;
+    rail.entries
+        .into_iter()
+        .find(|entry| entry.id == "now")
+        .map(|entry| entry.badge.unwrap_or(0))
+}
+
+fn read_json(mxr: &Path, args: &[&str], timeout: Duration) -> Option<String> {
+    let mut child = Command::new(mxr)
+        .args(args)
+        .env("MXR_DAEMON_AUTOSTART", "off")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let read = stdout.read_to_string(&mut out).is_ok();
+        let _ = tx.send(read.then_some(out));
+    });
+    let out = rx.recv_timeout(timeout).ok().flatten();
+    if out.is_none() {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    out.filter(|_| status.success())
 }
 
 fn run_web(mxr: &Path, timeout: Duration) -> Result<LaunchTarget, LaunchError> {
@@ -219,6 +293,34 @@ mod tests {
         let url = target.url;
         assert_eq!(url.host_str(), Some("127.0.0.1"));
         assert_eq!(url.port(), Some(42829));
+    }
+
+    #[test]
+    fn the_count_is_the_badge_on_now() {
+        let rail = r#"{"generated_at":"2026-12-24T00:00:00Z","entries":[
+            {"id":"now","name":"Now","count":5,"badge":5},
+            {"id":"messages","name":"Messages","count":4},
+            {"id":"todo","name":"Todos","count":1}],"more":[]}"#;
+        assert_eq!(parse_waiting_count(rail), Some(5));
+        assert_eq!(
+            parse_waiting_count(r#"{"entries":[{"id":"now"}]}"#),
+            Some(0)
+        );
+        assert_eq!(parse_waiting_count(r#"{"entries":[]}"#), None);
+        assert_eq!(parse_waiting_count("mxr is not running"), None);
+    }
+
+    #[test]
+    fn a_read_never_starts_mxr_and_reports_failure() {
+        let mxr = script(
+            &tempdir("read"),
+            "mxr",
+            "#!/bin/sh\necho \"$MXR_DAEMON_AUTOSTART $1\"\nexit \"$2\"\n",
+            0o755,
+        );
+        let read = |code| read_json(&mxr, &["rail", code], Duration::from_secs(20));
+        assert_eq!(read("0").as_deref(), Some("off rail\n"));
+        assert_eq!(read("1"), None);
     }
 
     #[test]

@@ -14,9 +14,16 @@ describe("a Todos row", () => {
       messageId: "msg_bill",
     });
     const trusted = todoFixture({
-      action: { label: "Pay on camden.gov.uk", url: "https://x.example", trusted: true },
+      action: {
+        label: "Pay on camden.gov.uk",
+        url: "https://x.example",
+        trusted: true,
+      },
     });
-    expect(primaryAction(trusted)).toMatchObject({ kind: "email", messageId: "msg_bill" });
+    expect(primaryAction(trusted)).toMatchObject({
+      kind: "email",
+      messageId: "msg_bill",
+    });
   });
 
   test("a promise replies to the person, and a row with nothing to point at opens the email", () => {

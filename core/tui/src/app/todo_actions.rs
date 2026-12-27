@@ -33,6 +33,7 @@ impl App {
             }
             Action::TodoRestore => self.set_selected_todo_state(TodoStateActionData::Undo),
             Action::TodoSchedule => self.open_not_now(),
+            Action::TodoLater(preset) => self.put_off_selected_todo(preset),
             Action::TodoEdit => self.open_todo_edit_prompt(),
             Action::TodoOpenEmail => self.open_selected_todo_email(),
             Action::TodoPeek => self.todo_toggle_peek(),
@@ -283,7 +284,7 @@ impl App {
         });
         if !preview_matches_selection {
             self.mailbox.todo_page.resolution_preview = None;
-            self.status_message = Some("Selection changed; press v to review this to-do.".into());
+            self.status_message = Some("Selection changed; press , to review this to-do.".into());
             return;
         }
         if preview.changed.is_empty() {

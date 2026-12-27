@@ -9,6 +9,7 @@ pub enum SnoozeOption {
     Tonight,
     Weekend,
     NextMonday,
+    InThreeDays,
     Custom,
 }
 
@@ -18,7 +19,7 @@ pub struct SnoozePreset {
     pub label: &'static str,
 }
 
-pub const SNOOZE_PRESETS: [SnoozePreset; 4] = [
+pub const SNOOZE_PRESETS: [SnoozePreset; 5] = [
     SnoozePreset {
         option: SnoozeOption::TomorrowMorning,
         label: "Tomorrow morning",
@@ -34,6 +35,10 @@ pub const SNOOZE_PRESETS: [SnoozePreset; 4] = [
     SnoozePreset {
         option: SnoozeOption::NextMonday,
         label: "Next Monday",
+    },
+    SnoozePreset {
+        option: SnoozeOption::InThreeDays,
+        label: "In 3 days",
     },
 ];
 
@@ -51,11 +56,16 @@ where
     Tz: TimeZone,
     Tz::Offset: std::fmt::Display,
 {
+    let in_three_days;
     let phrase = match option {
         SnoozeOption::TomorrowMorning => "tomorrow",
         SnoozeOption::Tonight => "tonight",
         SnoozeOption::Weekend => "weekend",
         SnoozeOption::NextMonday => "monday",
+        SnoozeOption::InThreeDays => {
+            in_three_days = (now.date_naive() + Duration::days(3)).to_string();
+            &in_three_days
+        }
         SnoozeOption::Custom => return now.with_timezone(&Utc),
     };
     let prefs = config.time_prefs();
@@ -128,6 +138,7 @@ pub fn format_preset(option: SnoozeOption, config: &SnoozeConfig) -> String {
             )
         }
         SnoozeOption::NextMonday => format!("Monday ({:02}:00)", config.morning_hour),
+        SnoozeOption::InThreeDays => format!("In 3 days ({:02}:00)", config.morning_hour),
         SnoozeOption::Custom => "Custom time".to_string(),
     }
 }
@@ -182,5 +193,33 @@ mod tests {
         assert_eq!((weekend.weekday(), weekend.hour()), (Weekday::Sun, 11));
         let monday = local(SnoozeOption::NextMonday);
         assert_eq!((monday.day(), monday.hour()), (18, 7));
+        let three_days = local(SnoozeOption::InThreeDays);
+        assert_eq!((three_days.day(), three_days.hour()), (14, 7));
+    }
+
+    #[test]
+    fn every_preset_is_ahead_even_late_in_the_evening() {
+        let config = SnoozeConfig::default();
+        let tz = FixedOffset::east_opt(2 * 3600).expect("valid test offset");
+        for hour in [0, 6, 9, 17, 18, 23] {
+            let now = tz
+                .with_ymd_and_hms(2026, 12, 28, hour, 30, 0)
+                .single()
+                .expect("valid test time");
+            for preset in SNOOZE_PRESETS {
+                let at = resolve_snooze_time_from(preset.option, &config, &now);
+                assert!(at > now, "{} at {hour}:30", preset.label);
+            }
+        }
+        let late = tz
+            .with_ymd_and_hms(2026, 12, 28, 22, 0, 0)
+            .single()
+            .expect("valid test time");
+        let evening =
+            resolve_snooze_time_from(SnoozeOption::Tonight, &config, &late).with_timezone(&tz);
+        assert_eq!(
+            (evening.day(), evening.hour()),
+            (29, u32::from(config.evening_hour))
+        );
     }
 }

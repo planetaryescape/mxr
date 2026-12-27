@@ -830,6 +830,7 @@ mod tests {
                 source_date: Some(now),
                 source_filed_at: None,
                 source_unread: None,
+                source_subject: None,
                 kind: "bill".into(),
                 verb: "pay".into(),
                 doc_type: None,

@@ -22,6 +22,9 @@ import { OauthSignIn } from "./OauthSignIn";
 import { ProviderPicker } from "./ProviderPicker";
 import { imapDraft, isOauthProvider, type Provider } from "./providers";
 
+const NO_ADDRESS = "Enter your email address.";
+const NOT_AN_ADDRESS = "Enter a full email address, such as you@example.com.";
+
 export function OnboardingRoute() {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -29,6 +32,7 @@ export function OnboardingRoute() {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [provider, setProvider] = useState<Provider>("gmail");
   const [email, setEmail] = useState("");
+  const [emailProblem, setEmailProblem] = useState<string | null>(null);
   const [servers, setServers] = useState<ImapAccountInput>(() => imapDraft("imap", ""));
   const [notFound, setNotFound] = useState(false);
   const content = useRef<HTMLDivElement>(null);
@@ -86,9 +90,16 @@ export function OnboardingRoute() {
       <div ref={content} tabIndex={-1} className="outline-none">
         {step === 1 ? (
           <form
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               const address = email.trim();
+              const field = event.currentTarget.elements.namedItem("email");
+              if (field instanceof HTMLInputElement && !field.checkValidity()) {
+                setEmailProblem(address ? NOT_AN_ADDRESS : NO_ADDRESS);
+                field.focus();
+                return;
+              }
               setEmail(address);
               discover.mutate(address);
             }}
@@ -107,7 +118,11 @@ export function OnboardingRoute() {
                 required
                 placeholder="you@example.com"
                 value={email}
-                onChange={setEmail}
+                problem={emailProblem}
+                onChange={(value) => {
+                  setEmail(value);
+                  setEmailProblem(null);
+                }}
               />
             </div>
             <Button type="submit" className="mt-4" size="sm" disabled={discover.isPending}>
@@ -178,11 +193,11 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 | 4 }) {
             key={label}
             aria-current={current ? "step" : undefined}
             className={cn(
-              "flex items-center gap-1.5 font-mono text-2xs",
+              "type-meta flex items-center gap-1.5 tabular-nums",
               current ? "text-foreground" : done ? "text-primary" : "text-muted-foreground",
             )}
           >
-            {done ? <Check className="size-3" /> : <span>{String(number).padStart(2, "0")}</span>}
+            {done ? <Check className="size-3" /> : <span>{number}</span>}
             {label}
           </li>
         );

@@ -69,7 +69,7 @@ Paths are relative to the repository root.
 **Where**: core/tui/src/runner.rs, analytics response arm, label-envelope result handling and `MutationResult` handling; core/tui/src/app/search_helpers.rs.
 
 ### Held keys and key-up events never act twice
-**Chosen**: a prompt ignores answers shortly after it appears, because most terminals send a held key as repeated presses; `j` in Focus & reply is rate-limited; only key-down acts (Windows consoles also report key-up); a prompt's answer cannot be the same press that opened it.
+**Chosen**: a prompt ignores answers shortly after it appears, because most terminals send a held key as repeated presses; `n` in Focus & reply is rate-limited; only key-down acts (Windows consoles also report key-up); a prompt's answer cannot be the same press that opened it.
 **Rejected**: acting on every event, which runs each key twice on Windows and lets a held `y` accept a prompt.
 **Where**: core/tui/src/app/promises.rs, core/tui/src/app/focus_actions.rs, core/tui/src/app/input.rs (key-kind filter).
 

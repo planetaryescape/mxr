@@ -38,6 +38,7 @@ import { useSelection } from "@/state/selectionStore";
 interface BulkButton {
   command: string;
   label: string;
+  short?: string;
   action: string;
   Icon: LucideIcon;
   danger?: boolean;
@@ -45,10 +46,17 @@ interface BulkButton {
 
 const FIRST: BulkButton[] = [
   { command: "archive", label: "Archive", action: "mail.archive", Icon: Archive },
-  { command: "markRead", label: "Mark as read", action: "mail.mark-read", Icon: MailOpen },
+  {
+    command: "markRead",
+    label: "Mark as read",
+    short: "Read",
+    action: "mail.mark-read",
+    Icon: MailOpen,
+  },
   {
     command: "readArchive",
     label: "Read and archive",
+    short: "Read, archive",
     action: "mail.read-archive",
     Icon: MailCheck,
   },
@@ -59,7 +67,7 @@ const MORE: BulkButton[] = [
   { command: "markUnread", label: "Mark as unread", action: "mail.mark-unread", Icon: Mail },
   { command: "toggleStar", label: "Star", action: "mail.star", Icon: Star },
   { command: "label", label: "Label", action: "mail.label", Icon: Tag },
-  { command: "snooze", label: "Not now", action: "mail.snooze", Icon: Clock },
+  { command: "snooze", label: "Snooze", action: "mail.snooze", Icon: Clock },
   { command: "spam", label: "Mark as spam", action: "mail.spam", Icon: ShieldAlert, danger: true },
 ];
 
@@ -107,7 +115,7 @@ export function BulkActionBar({
   }
 
   const every = count === rows.length && !hasMore;
-  const verbs = createMailVerbs({ getTarget, composeSurface: "overlay", intercept });
+  const verbs = createMailVerbs({ getTarget, composeSurface: () => "overlay", intercept });
   const run = (command: string) => {
     verbs[command]?.();
     if (count === 1) notePointerCommand("list", command);
@@ -142,45 +150,51 @@ export function BulkActionBar({
               {allLabel}
             </Button>
           )}
-          {FIRST.map(({ command, label, action, Icon, danger }) => (
-            <Tip key={command} label={withKey(label, action)}>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={label}
-                className={cn("shrink-0 gap-1.5 px-2", danger && "text-danger hover:text-danger")}
-                onClick={() => run(command)}
-              >
-                <Icon className="size-4" aria-hidden />
-                <span className="hidden @3xl:inline">{label}</span>
-              </Button>
-            </Tip>
-          ))}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="More for the selected mail"
-                className="shrink-0 px-2"
-              >
-                <MoreHorizontal className="size-4" aria-hidden />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {MORE.map(({ command, label, action, Icon, danger }) => (
-                <DropdownMenuItem
-                  key={command}
-                  onSelect={() => run(command)}
-                  className={cn(danger && "text-danger focus:text-danger")}
+          <div className="flex shrink-0 items-center gap-1 max-sm:order-2 max-sm:w-full max-sm:justify-between">
+            {FIRST.map(({ command, label, short, action, Icon, danger }) => (
+              <Tip key={command} label={withKey(label, action)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={label}
+                  className={cn(
+                    "shrink-0 gap-1.5 px-2 max-sm:h-11 max-sm:flex-col max-sm:gap-0.5",
+                    danger && "text-danger hover:text-danger",
+                  )}
+                  onClick={() => run(command)}
                 >
                   <Icon className="size-4" aria-hidden />
-                  {label}
-                  <ActionKey id={action} className="ml-auto" />
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  <span className="hidden @3xl:inline">{label}</span>
+                  <span className="type-meta sm:hidden">{short ?? label}</span>
+                </Button>
+              </Tip>
+            ))}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="More for the selected mail"
+                  className="shrink-0 px-2"
+                >
+                  <MoreHorizontal className="size-4" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {MORE.map(({ command, label, action, Icon, danger }) => (
+                  <DropdownMenuItem
+                    key={command}
+                    onSelect={() => run(command)}
+                    className={cn(danger && "text-danger focus:text-danger")}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                    {label}
+                    <ActionKey id={action} className="ml-auto" />
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </>
       )}
       <Tip label={gathering ? "Stop (Esc)" : "Clear selection (Esc)"}>
@@ -188,7 +202,7 @@ export function BulkActionBar({
           variant="ghost"
           size="sm"
           aria-label={gathering ? "Stop selecting" : "Clear selection"}
-          className="ml-auto shrink-0 px-2"
+          className="ml-auto shrink-0 px-2 max-sm:order-1"
           onClick={onClear}
         >
           <X aria-hidden className="size-4" />
@@ -204,7 +218,7 @@ function Bar({ label, children }: { label?: string; children: React.ReactNode })
       <ModeFrame
         role={label ? "toolbar" : undefined}
         aria-label={label}
-        className="flex h-10 items-center gap-1 pl-7 pr-3 pointer-coarse:h-12"
+        className="flex min-h-10 items-center gap-1 pl-7 pr-3 max-sm:flex-wrap pointer-coarse:min-h-12"
       >
         {children}
       </ModeFrame>

@@ -12,6 +12,7 @@ pub(super) const WAITING_MIN_HOURS: i64 = 12;
 pub(super) const DUE_AHEAD_DAYS: i64 = 7;
 pub(super) const USUAL_MIN_SAMPLES: usize = 2;
 pub(super) const TURN_DECAY_FLOOR_DAYS: i64 = 7;
+pub(super) const FIRST_MESSAGE: &str = "first message from them";
 const OVERDUE_FLOOR_SECONDS: i64 = 60 * 60;
 const DEFAULT_PACE_SECONDS: i64 = 24 * 60 * 60;
 
@@ -515,7 +516,7 @@ fn thread_row(
             .max(facts.inbound.get(&key).copied().unwrap_or(0));
         let first_time = seen <= 1;
         let reason = if first_time {
-            "first message from them"
+            FIRST_MESSAGE
         } else if inputs.only_copied(inbound) {
             "copied you"
         } else {

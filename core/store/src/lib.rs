@@ -57,7 +57,8 @@ mod asks_timezone;
 pub use asks_timezone::{AsksOffset, AsksTimezone};
 mod asks_commitments;
 mod asks_todos;
-pub use asks::{asks_context_token, AskFreshness, AskSummary, AsksLlmCandidate};
+pub use asks::{asks_context_token, AskFreshness, AskSummary, AsksLlmCandidate, UncertainAsk};
+mod facet_cache;
 mod importance;
 pub use compaction::StoreSpace;
 pub use importance::{
@@ -111,6 +112,8 @@ mod got_it;
 mod history_text;
 mod keywords;
 mod label;
+mod mail_change;
+mod mail_names;
 mod message;
 mod message_arrivals;
 mod message_deletion;
@@ -124,6 +127,7 @@ mod owed_replies;
 mod people;
 mod places;
 mod pool;
+mod provider_push;
 mod reading;
 mod record_renewal_cycles;
 mod record_subscriptions;
@@ -187,7 +191,7 @@ pub use arrival_ledger::{
     ArrivalCounts, ArrivalPlacement, ArrivalRow, Correction, NewCorrection, PendingArrival,
 };
 pub use arrivals::Arrival;
-pub use assessments::{assessment_fingerprint, UnsettledSender};
+pub use assessments::{assessment_fingerprint, InboxPageEnd, UnsettledSender};
 pub use assistant::{AssistantConversationRow, AssistantMessageRow};
 pub use auto_reminders::{DeskReminder, ReminderState, ReplyCandidate, TakenTimers};
 pub use calendar::CalendarInviteRecord;
@@ -214,6 +218,7 @@ pub use draft_commitments::{new_candidate_id, DraftCommitmentCandidate};
 pub use draft_safety::{DraftSafetyOverrideRecord, DraftSafetyRunRecord};
 pub use event_log::{count_prunable_events, EventLogEntry, EventLogFilter, EventLogRefs};
 pub use got_it::{GotItClaim, GotItRecord};
+pub use mail_change::{MailChange, MessageChange};
 pub use message_arrivals::{PriorSenderHistory, StoredArrival};
 pub use message_deletion::{DeletedMessages, MAX_FORGET_ATTEMPTS};
 pub use message_flags::{DeskReplyLater, ReplyLaterState};
@@ -222,6 +227,7 @@ pub use owed_replies::OwedReplyRow;
 pub use people::{NamedCorrespondent, PersonFacts, PersonLink, PersonMerge};
 pub use places::PlaceMessage;
 pub use pool::Store;
+pub use provider_push::{EarlierPush, ProviderPush, PushEnd, QueuedPush, StuckPushes};
 pub use reading::{
     HighlightEdit, MarginaliaHighlightIn, MarginaliaMirror, ReadingArticleRow,
     ReadingEngagementReport, ReadingHighlightRow, ReadingItemRow, ReadingMarginaliaRow,
@@ -244,6 +250,7 @@ pub use screener::{ScreenerDecision, ScreenerDisposition, ScreenerQueueEntry};
 pub use search_fts_fallback::{
     AddressOrWords, FtsClause, FtsColumns, FtsFallbackHit, FtsFallbackPage, FtsFallbackQuery,
 };
+pub use search_reindex_pending::ReindexMark;
 pub use semantic::{SemanticBackfillCursor, SemanticBackfillPage, SemanticIndexRow};
 pub use send_time::{SendTimeBucket, SendTimeConfidence, SendTimeRecommendation};
 pub use sender_history::{SenderHistory, SENDER_HISTORY_SUBJECTS};
@@ -309,6 +316,7 @@ pub(crate) fn sources_json(sources: &[mxr_core::MessageId]) -> String {
     )
     .unwrap_or_else(|_| "[]".into())
 }
+pub use mail_names::MailNameTargets;
 pub use thread_context::CounterpartyExchange;
 pub use thread_preview::ThreadPreviewRecord;
 pub use thread_summary::{thread_summary_content_hash, ThreadSummaryRecord};

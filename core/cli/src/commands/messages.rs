@@ -416,13 +416,14 @@ fn render_person(page: &PersonPageData, format: OutputFormat) -> anyhow::Result<
         return json(page);
     }
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "{} · {}",
-        terminal_text(&page.row.title),
-        terminal_text(&page.header_line)
-    );
-    let _ = writeln!(out, "{}", terminal_text(&page.relationship_line));
+    let _ = write!(out, "{}", terminal_text(&page.row.title));
+    if !page.header_line.is_empty() {
+        let _ = write!(out, " · {}", terminal_text(&page.header_line));
+    }
+    out.push('\n');
+    if !page.relationship_line.is_empty() {
+        let _ = writeln!(out, "{}", terminal_text(&page.relationship_line));
+    }
     for suggestion in &page.merge_suggestions {
         let _ = writeln!(
             out,

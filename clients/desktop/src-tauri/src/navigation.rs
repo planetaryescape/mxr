@@ -1,19 +1,17 @@
 use tauri::Url;
 
 pub const DOWN_PAGE: &str = "tauri://localhost/down.html";
-pub const RESTART_ACTION_URL: &str = "tauri://localhost/down.html?action=restart";
 pub const BROWSER_LAUNCH_PATH: &str = "/api/v1/remote/browser-launch";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Nav {
     Allow,
     Retry,
-    Restart,
     External,
     Deny,
 }
 
-fn is_app_origin(url: &Url) -> bool {
+pub fn is_app_origin(url: &Url) -> bool {
     // `tauri://localhost` on macOS and Linux, `http://tauri.localhost` on Windows.
     (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
         || (url.scheme() == "http" && url.host_str() == Some("tauri.localhost"))
@@ -30,22 +28,12 @@ pub fn classify(url: &Url, bridge: Option<&Url>) -> Nav {
         if url.path() != "/down.html" {
             return Nav::Deny;
         }
-        let mut has_retry = false;
-        let mut has_restart = false;
-        for (k, v) in url.query_pairs() {
-            if k == "action" {
-                match v.as_ref() {
-                    "retry" => has_retry = true,
-                    "restart" => has_restart = true,
-                    _ => {}
-                }
+        for (key, value) in url.query_pairs() {
+            match (key.as_ref(), value.as_ref()) {
+                ("action", "retry") => return Nav::Retry,
+                ("desktop", _) => return Nav::Deny,
+                _ => {}
             }
-        }
-        if has_retry {
-            return Nav::Retry;
-        }
-        if has_restart {
-            return Nav::Restart;
         }
         return Nav::Allow;
     }
@@ -193,7 +181,13 @@ mod tests {
             classify(&u("tauri://localhost/down.html?action=retry"), None),
             Nav::Retry
         );
-        assert_eq!(classify(&u(RESTART_ACTION_URL), None), Nav::Restart);
+        assert_eq!(
+            classify(
+                &u("tauri://localhost/down.html?desktop=banner-action&token=guess"),
+                Some(&bridge())
+            ),
+            Nav::Deny
+        );
     }
 
     #[test]
@@ -245,30 +239,5 @@ mod tests {
         let with_fragment =
             new_message_script(&u("http://mxr.localhost:42829/#token=s3cret")).unwrap();
         assert!(!with_fragment.contains("s3cret"));
-    }
-
-    #[test]
-    fn duplicate_down_page_actions_keep_retry_precedence() {
-        assert_eq!(
-            classify(
-                &u("tauri://localhost/down.html?action=retry&action=restart"),
-                Some(&bridge())
-            ),
-            Nav::Retry
-        );
-        assert_eq!(
-            classify(
-                &u("tauri://localhost/down.html?action=restart&action=retry"),
-                Some(&bridge())
-            ),
-            Nav::Retry
-        );
-        assert_eq!(
-            classify(
-                &u("tauri://localhost/down.html?action=restart"),
-                Some(&bridge())
-            ),
-            Nav::Restart
-        );
     }
 }

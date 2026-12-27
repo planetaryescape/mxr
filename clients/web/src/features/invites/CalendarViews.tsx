@@ -62,13 +62,7 @@ export interface CalendarEventActions {
   onDownloadIcs: (messageId: string) => void;
 }
 
-function EventCard({
-  item,
-  actions,
-}: {
-  item: CalendarItem;
-  actions: CalendarEventActions;
-}) {
+function EventCard({ item, actions }: { item: CalendarItem; actions: CalendarEventActions }) {
   const isInvite = item.source === "invite" && item.invite !== null;
   const rsvpBusy = Boolean(item.messageId && actions.isRsvpBusy(item.messageId));
   const canExport = Boolean(item.messageId);
@@ -95,12 +89,7 @@ function EventCard({
               <span className="type-caption text-success">In CalDAV</span>
             ) : null}
             {item.statusLabel && item.source !== "caldav" ? (
-              <span
-                className={cn(
-                  "type-caption",
-                  item.cancelled ? "text-danger" : "text-text-3",
-                )}
-              >
+              <span className={cn("type-caption", item.cancelled ? "text-danger" : "text-text-3")}>
                 {item.statusLabel}
               </span>
             ) : null}
@@ -486,9 +475,7 @@ export function WeekCalendarView({
               )}
             >
               <header className="mb-2 flex items-baseline justify-between border-b border-rule pb-1.5">
-                <span className="type-caption font-medium text-text-3">
-                  {WEEKDAY_LABELS[idx]}
-                </span>
+                <span className="type-caption font-medium text-text-3">{WEEKDAY_LABELS[idx]}</span>
                 <span
                   className={cn(
                     "type-caption tabular-nums",

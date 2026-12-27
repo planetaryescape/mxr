@@ -1,6 +1,7 @@
-import { Suspense, useLayoutEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import { lazyNamed, loader } from "@/lib/lazyNamed";
+import { returnFromPanel } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 
 import { useAssistantUi, type OpenVia } from "./assistantStore";
@@ -32,7 +33,8 @@ function Arrival({
   children: ReactNode;
 }) {
   return (
-    <div
+    <aside
+      aria-label="Assistant"
       className={cn(
         "flex min-h-0 min-w-0 flex-1",
         via === "pointer" && "assistant-arrive",
@@ -43,7 +45,7 @@ function Arrival({
       }}
     >
       {children}
-    </div>
+    </aside>
   );
 }
 
@@ -54,6 +56,7 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
   const settle = useAssistantUi((s) => s.settle);
   const drawer = useMediaQuery(SINGLE_PANE_QUERY);
   const beside = open && !drawer;
+  useEffect(() => (open ? undefined : returnFromPanel()), [open]);
   const pane = useSplitPane("assistant", PANE_SIZE, { active: beside });
   useLayoutEffect(() => {
     const side = document.querySelector<HTMLElement>(
@@ -88,7 +91,7 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
           {children}
         </ResizablePanel>
         <ResizableHandle
-          aria-label="Resize assistant"
+          title="Resize assistant"
           data-parked={!beside || undefined}
           {...pane.handleProps}
         />

@@ -389,7 +389,7 @@ fn summary_line(desk: &ResponseData) -> String {
         })
         .collect();
     if counts.is_empty() {
-        "Nothing needs you right now.".to_string()
+        "Nobody is waiting for you.".to_string()
     } else {
         let mut line = counts.join(", ");
         if let Some(first) = line.get(0..1) {

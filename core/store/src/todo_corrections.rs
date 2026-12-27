@@ -13,6 +13,7 @@ fn stored(record: &TodoRecord) -> TodoRecord {
     let mut record = record.clone();
     record.source_filed_at = None;
     record.source_unread = None;
+    record.source_subject = None;
     record
 }
 

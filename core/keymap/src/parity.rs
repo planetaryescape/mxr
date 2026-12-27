@@ -2,7 +2,7 @@
 //! clients have, a key must do the same thing in the web app and the TUI,
 //! unless the definition itself says why not:
 //!
-//! - the action is for one client only (`clients`), with a `note` saying why;
+//! - the action is for one client only (`clients`), with a `why`;
 //! - the key is one a terminal cannot deliver ([`tui_cannot_deliver`]), so
 //!   only the web binds it;
 //! - the TUI holds the key while a retired sequence that starts with it is
@@ -210,7 +210,7 @@ impl Keymap {
                     .into_iter()
                     .flatten()
                 {
-                    if one.clients.len() == 1 && one.note.is_none() {
+                    if one.clients.len() == 1 && one.why.is_none() {
                         unexplained_one_client.insert(one.id.as_str());
                     }
                 }
@@ -229,7 +229,7 @@ impl Keymap {
         }
         for id in unexplained_one_client {
             problems.push(format!(
-                "{id}: is in one client only, and has no `note` saying why"
+                "{id}: is in one client only, and has no `why` saying why"
             ));
         }
         for (index, pass) in self.tui_pass_through.iter().enumerate() {

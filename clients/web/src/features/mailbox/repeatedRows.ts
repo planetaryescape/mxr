@@ -1,6 +1,6 @@
 import type { MessageGroupView, MessageRowView } from "./types";
 
-function joinRepeat(row: MessageRowView, repeat: MessageRowView): MessageRowView {
+export function joinRepeat(row: MessageRowView, repeat: MessageRowView): MessageRowView {
   const ids = [...new Set([...(row.message_ids ?? []), ...(repeat.message_ids ?? [])])];
   if (ids.length === (row.message_ids?.length ?? 0)) return row;
   return {

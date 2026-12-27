@@ -47,7 +47,7 @@ function deferred() {
   });
   return { promise, resolve };
 }
-function setup(path: string) {
+function setup(path: string, uploads: Promise<void> | null = null) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -60,6 +60,7 @@ function setup(path: string) {
       const draftRef = useRef(draft);
       draftRef.current = draft;
       const [dirty, setDirty] = useState(false);
+      const uploadsRef = useRef(uploads);
       const autosave = useComposeAutosave({
         intentKey: path,
         queryClient: client,
@@ -68,6 +69,7 @@ function setup(path: string) {
         setDraft,
         dirty,
         setDirty,
+        uploadsRef,
       });
       return { ...autosave, draft, draftRef, setDraft };
     },
@@ -78,6 +80,41 @@ function setup(path: string) {
 beforeEach(() => {
   resetWorkspaceOwnerForTest();
   update.mockReset();
+});
+
+test("a save waits for the files that upload, then sends their version and their names", async () => {
+  let uploaded!: () => void;
+  const hook = setup(
+    "/tmp/uploading-draft.md",
+    new Promise<void>((resolve) => (uploaded = resolve)),
+  );
+  const saved = session("/tmp/uploading-draft.md", 3, "first");
+  saved.session.frontmatter.attach = ["mxr-resource:one/notes.bin"];
+  update.mockResolvedValue(saved);
+  let saving!: ReturnType<typeof hook.result.current.saveCurrentDraft>;
+  act(() => {
+    saving = hook.result.current.saveCurrentDraft();
+  });
+  expect(update).not.toHaveBeenCalled();
+  act(() =>
+    hook.result.current.setDraft((current) =>
+      current
+        ? {
+            ...current,
+            revision: 2,
+            frontmatter: { ...current.frontmatter, attach: ["mxr-resource:one/notes.bin"] },
+          }
+        : current,
+    ),
+  );
+  await act(async () => {
+    uploaded();
+    await saving;
+  });
+  expect(update.mock.calls[0]?.[0]).toMatchObject({
+    expectedRevision: 2,
+    frontmatter: { attach: ["mxr-resource:one/notes.bin"] },
+  });
 });
 
 test("queued own saves advance the token even when the first UI result is stale", async () => {
@@ -138,6 +175,16 @@ test("a save finishing after a session switch cannot copy identity or revision t
   hook.unmount();
 });
 
+test("text typed just before the page is left is saved at once", async () => {
+  update.mockResolvedValue(session("/tmp/leaving.md", 2, "last words"));
+  const hook = setup("/tmp/leaving.md");
+  act(() =>
+    hook.result.current.setDraft((draft) => draft && { ...draft, bodyMarkdown: "last words" }),
+  );
+  act(() => void window.dispatchEvent(new Event("beforeunload")));
+  await waitFor(() => expect(update.mock.calls[0]?.[0].body).toBe("last words"));
+});
+
 test.each(["Hi Alex,\n\n", "Thanks for the ", "\n\nBelow"])(
   "a save leaves %j as it was typed",
   async (typed) => {
@@ -158,3 +205,24 @@ test.each(["Hi Alex,\n\n", "Thanks for the ", "\n\nBelow"])(
     hook.unmount();
   },
 );
+
+test("a letter is saved while a name in To has no address yet", async () => {
+  update.mockResolvedValue(session("/tmp/unfinished.md", 2, "first"));
+  const hook = setup("/tmp/unfinished.md");
+  act(() =>
+    hook.result.current.setDraft((current) =>
+      current
+        ? {
+            ...current,
+            frontmatter: { ...current.frontmatter, to: "alice@example.com, John Smith" },
+          }
+        : current,
+    ),
+  );
+  await act(() => hook.result.current.saveCurrentDraft());
+  expect(update.mock.calls[0]?.[0].frontmatter.to).toBe("alice@example.com");
+  expect(hook.result.current.draft?.frontmatter.to).toBe("alice@example.com, John Smith");
+  expect(hook.result.current.saveError).toBeNull();
+  hook.result.current.markSessionFinished();
+  hook.unmount();
+});

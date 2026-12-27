@@ -1,3 +1,4 @@
+import { rowName } from "@/features/mail-actions/undoNotice";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 
 import { BulkActionBar } from "./BulkActionBar";
 import { MailboxRow, type RowAction, type RowQuickAction } from "./MailboxRow";
+import type { LoadedPage } from "./useMailboxQuery";
 import { rowKey } from "./rowKey";
 import type { MessageGroupView, MessageRowView } from "./types";
 import { ModeChipReason, ModeChipScope } from "@/features/arrivals/ModeChip";
@@ -48,6 +50,7 @@ export interface MailboxListProps {
   onFilter?: () => void;
   loadingMore?: boolean;
   onLoadMore?: () => Promise<LoadedPage>;
+  onViewChange?: (rows: readonly MessageRowView[]) => void;
   filtering?: boolean;
   readOnly?: boolean;
   rowAction?: RowAction;
@@ -61,12 +64,9 @@ export interface MailboxListProps {
   swipeActions?: (row: MessageRowView) => SwipeMap;
   rowGists?: boolean;
   modeChips?: boolean;
+  inboxMark?: boolean;
+  neverArchives?: boolean;
   selectAllLabel?: string;
-}
-
-export interface LoadedPage {
-  failed: boolean;
-  hasMore: boolean;
 }
 
 export interface RowRenderState {
@@ -142,6 +142,7 @@ export function MailboxList({
   onFilter,
   loadingMore = false,
   onLoadMore,
+  onViewChange,
   filtering = false,
   readOnly = false,
   rowAction,
@@ -155,6 +156,8 @@ export function MailboxList({
   swipeActions,
   rowGists = false,
   modeChips = false,
+  inboxMark = false,
+  neverArchives = false,
   selectAllLabel,
 }: MailboxListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -300,6 +303,12 @@ export function MailboxList({
     getItemKey,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  const focusedRowDrawn =
+    focusedRow !== undefined &&
+    virtualItems.some(({ index }) => {
+      const item = flat[index];
+      return item?.kind === "row" && rowKey(item.row) === rowKey(focusedRow);
+    });
 
   useEffect(() => {
     virtualizer.measure();
@@ -334,6 +343,15 @@ export function MailboxList({
     if (!last || !hasMore || loadingMore || !onLoadMore) return;
     if (last.index >= flat.length - 10) void onLoadMore();
   }, [flat.length, hasMore, loadingMore, onLoadMore, virtualItems]);
+
+  useEffect(() => {
+    if (!onViewChange || visibleEnd < 0) return;
+    onViewChange(
+      flat
+        .slice(visibleStart, visibleEnd + 1)
+        .flatMap((item) => (item.kind === "row" ? [item.row] : [])),
+    );
+  }, [flat, onViewChange, visibleEnd, visibleStart]);
 
   const focusedDomIdRef = useRef<string | null>(null);
   focusedDomIdRef.current = focusedRow ? domId(focusedRow) : null;
@@ -397,6 +415,13 @@ export function MailboxList({
     },
     [flatIndexById, virtualizer],
   );
+
+  const broughtIntoView = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (broughtIntoView.current === activeThreadId || rows.length === 0) return;
+    broughtIntoView.current = activeThreadId;
+    scrollToRow(rows.find((row) => row.thread_id === activeThreadId));
+  }, [activeThreadId, rows, scrollToRow]);
 
   const showRow = (row: MessageRowView | undefined) => {
     if (!row) return;
@@ -513,9 +538,12 @@ export function MailboxList({
     useSelection.getState().selectMany(rows.filter(predicate).map(rowKey));
   };
 
+  const composeSurface = (target: MailTarget) =>
+    target.threadId && target.threadId === activeThreadId ? "inline" : "overlay";
+
   const verbs = createMailVerbs({
     getTarget,
-    composeSurface: "overlay",
+    composeSurface,
     afterLeave: () => setVisualAnchor(null),
     intercept: interceptVerb,
   });
@@ -525,7 +553,7 @@ export function MailboxList({
       ? stripKeys("empty")
       : readOnly
         ? stripKeys("list.read-only", rowAction ? [] : ["list.row-action"])
-        : stripKeys("list"),
+        : stripKeys("list", neverArchives ? ["mail.archive"] : []),
   );
 
   useScopeController("list", {
@@ -603,13 +631,13 @@ export function MailboxList({
     notePointerUse(QUICK_ACTION_IDS[action](row));
     switch (action) {
       case "archive":
-        void performMailAction("archive", ids);
+        void performMailAction("archive", ids, { name: rowName(row) });
         break;
       case "trash":
-        void performMailAction("trash", ids);
+        void performMailAction("trash", ids, { name: rowName(row) });
         break;
       case "toggleRead":
-        void performMailAction(row.unread ? "read" : "unread", ids);
+        void performMailAction(row.unread ? "read" : "unread", ids, { name: rowName(row) });
         break;
       case "toggleStar":
         toggleStar(targetFromRows([row], "list"));
@@ -641,7 +669,7 @@ export function MailboxList({
           commit: (action) => {
             const rowVerbs = createMailVerbs({
               getTarget: () => targetFromRows([row], "list"),
-              composeSurface: "overlay",
+              composeSurface,
               intercept: interceptVerb,
             });
             if (action === "archive" || action === "done") rowVerbs.archive?.();
@@ -709,7 +737,7 @@ export function MailboxList({
         role="listbox"
         aria-label={label}
         aria-multiselectable={!readOnly}
-        aria-activedescendant={focusedRow ? domId(focusedRow) : undefined}
+        aria-activedescendant={focusedRow && focusedRowDrawn ? domId(focusedRow) : undefined}
         tabIndex={0}
         className="@container/list min-h-0 flex-1 overflow-y-auto outline-none [touch-action:pan-y_pinch-zoom]"
         data-active-pane={listFocused ? "true" : undefined}
@@ -770,6 +798,7 @@ export function MailboxList({
                       onToggleSelection={onToggleSelection}
                       onQuickAction={onQuickAction}
                       rowAction={rowAction}
+                      inboxMark={inboxMark}
                     />
                   )}
                 </div>
@@ -778,11 +807,11 @@ export function MailboxList({
           </div>
         </ModeChipScope>
         {hasMore || loadingMore ? (
-          <div className="px-4 py-3 text-center font-mono text-2xs text-muted-foreground">
+          <div className="px-4 py-3 text-center text-xs tabular-nums text-muted-foreground">
             {loadingMore ? "Loading more…" : ""}
           </div>
         ) : rows.length > 20 ? (
-          <div className="px-4 py-4 text-center font-mono text-2xs text-muted-foreground">
+          <div className="px-4 py-4 text-center text-xs tabular-nums text-muted-foreground">
             End of list
           </div>
         ) : null}
@@ -799,7 +828,7 @@ function GroupHeader({ group, airy }: { group: MessageGroupView; airy: boolean }
     <div
       role="presentation"
       className={cn(
-        "flex items-end gap-2 bg-background pl-7 pr-4 font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground",
+        "flex items-end gap-2 bg-background pl-7 pr-4 text-xs font-semibold text-muted-foreground",
         airy ? "h-[40px] pl-7 pr-5 pb-1.5" : "h-[30px] border-b border-border/60 pb-1",
       )}
     >

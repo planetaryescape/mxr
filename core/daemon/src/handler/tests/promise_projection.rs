@@ -539,3 +539,21 @@ async fn an_ambiguous_promise_fragment_cannot_choose_or_change_either_promise() 
         );
     }
 }
+
+#[tokio::test]
+async fn a_question_you_asked_is_never_shown_as_their_promise() {
+    let fx = Fixture::new().await;
+    let mail = source(&fx, "Hi Nora,\n\nCould you send me the signed lease?").await;
+    settle(&fx, &mail).await;
+    let ResponseData::ThreadContext { context } = request(
+        &fx,
+        Request::GetThreadContext {
+            thread_id: mail.thread_id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!("thread context");
+    };
+    assert!(context.promises.is_empty(), "{:?}", context.promises);
+}

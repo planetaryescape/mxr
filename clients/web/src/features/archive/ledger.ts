@@ -6,6 +6,7 @@ import type {
   RecordKind,
   RecordMonth,
 } from "./api";
+import { formatDate } from "@/lib/format";
 
 export interface KindChip {
   id: "all" | "receipts" | "orders" | "trips" | "bills" | "documents";
@@ -22,11 +23,22 @@ export const KIND_CHIPS: KindChip[] = [
   { id: "documents", label: "Documents", kinds: ["contract", "warranty", "account"] },
 ];
 
+export function recordTitle(record: Pick<RecordData, "title" | "issuer">): string | null {
+  if (!record.title || record.title === record.issuer) return null;
+  return record.title.replace(" -> ", " to ");
+}
+
 const sameKinds = (a: readonly RecordKind[], b: readonly RecordKind[]) =>
   a.length === b.length && a.every((kind) => b.includes(kind));
 
 export function activeChip(filter: RecordFilter): KindChip["id"] | null {
   return KIND_CHIPS.find((chip) => sameKinds(chip.kinds, filter.kinds ?? []))?.id ?? null;
+}
+
+export function isWholeLedger(filter: RecordFilter): boolean {
+  return Object.values(filter).every(
+    (value) => value == null || (Array.isArray(value) && value.length === 0),
+  );
 }
 
 export function monthKey(record: RecordData): string | null {
@@ -59,20 +71,6 @@ export function groupByMonth(
 
 export function amountUnchecked(record: RecordData): boolean {
   return record.unchecked_fields?.includes("amount") ?? false;
-}
-
-export function shortDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
-}
-
-export function longDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 export function stepYear(
@@ -109,8 +107,8 @@ export function answerList(answer: RecordAnswer | undefined): RecordAnswerList |
 }
 
 export function matchSpan(list: RecordAnswerList): string {
-  const first = longDate(list.first);
-  const last = longDate(list.last);
+  const first = formatDate(list.first);
+  const last = formatDate(list.last);
   if (!first || !last) return first || last;
   return first === last ? first : `${first} to ${last}`;
 }

@@ -37,7 +37,7 @@ pub(crate) fn item(key: &str, title: &str, source: &str) -> ReadingItemData {
         arrived_at: at(),
         source_filed_at: None,
         expires_at: Some(at() + Duration::days(14)),
-        why: "Here because: you subscribed, and it has an unsubscribe link (rule). Fades Monday unless you keep it.".into(),
+        why: "Here because: you subscribed, and it has an unsubscribe link. Fades Monday unless you keep it.".into(),
         fades: Some("Fades Monday unless you keep it.".into()),
         lead: false,
         engagement: None,

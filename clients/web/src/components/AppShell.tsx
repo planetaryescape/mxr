@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
@@ -19,14 +19,19 @@ import {
   SidebarResizeHandle,
 } from "@/components/ui/resizable";
 import { fetchAccounts } from "@/features/accounts/api";
+import { useDownloadReports } from "@/features/desktop/downloads";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
 import { chimeSettingsQuery } from "@/features/sound/api";
+import { resumeSend, takeOverSends } from "@/features/compose/session/resumeSend";
+import { resumeBulkActions } from "@/features/mail-actions/mailMutations";
+import { resumeUndo } from "@/features/mail-actions/mailUndo";
+import { HINT_PLACE_ID } from "@/features/hints/PageHint";
 import { installSoundFeedback } from "@/features/sound/feedback";
-import { useDesktopMenu } from "@/hooks/useDesktopMenu";
+import { useDesktopBadge, useDesktopMenu } from "@/hooks/useDesktopMenu";
 import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
 import { useKeyDispatcher } from "@/hooks/useKeyDispatcher";
-import { NARROW_SHELL_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
+import { NARROW_SHELL_QUERY, PHONE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { SIDEBAR_ID, SIDEBAR_SIZE, useResizableSidebar } from "@/hooks/useResizableSidebar";
 import { setRuntimeNavigate } from "@/lib/actions";
 import { installKeyHints } from "@/lib/actions/keyHints";
@@ -39,6 +44,9 @@ import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { SelectionSearch } from "@/features/search/SelectionSearch";
+import { loadMessageBody } from "@/features/thread/HtmlMessage";
+import { loadLinkFinder } from "@/features/thread/linkFinder";
+import { afterFirstData } from "@/lib/pageCode";
 import { routeTitleForPath } from "@/lib/routePresentation";
 
 const loadPalette = loader(() => import("@/features/command-palette/CommandPalette"));
@@ -59,8 +67,12 @@ const PromiseTray = lazyNamed(loadPromises, "PromiseTray");
 const SearchPalette = lazyNamed(loadSearchPalette, "SearchPalette");
 
 function usePreloadOverlays(): void {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   useEffect(() => {
     const preload = () => {
+      void loadMessageBody();
+      void loadLinkFinder();
       void loadPalette();
       void loadSearchPalette();
       void loadMailDialogs();
@@ -71,13 +83,8 @@ function usePreloadOverlays(): void {
       void loadLauncher();
       void loadPromises();
     };
-    if ("requestIdleCallback" in window) {
-      const handle = window.requestIdleCallback(preload, { timeout: 2000 });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timer = setTimeout(preload, 500);
-    return () => clearTimeout(timer);
-  }, []);
+    return afterFirstData(router, queryClient, preload);
+  }, [router, queryClient]);
 }
 
 function useOnceTrue(value: boolean): boolean {
@@ -93,9 +100,14 @@ export function AppShell() {
     void queryClient.prefetchQuery(chimeSettingsQuery);
   }, [queryClient]);
   useEffect(() => installSoundFeedback(), []);
+  useEffect(() => resumeUndo(), []);
+  useEffect(() => resumeBulkActions(), []);
+  useEffect(() => resumeSend(queryClient), [queryClient]);
+  useEffect(() => takeOverSends(queryClient), [queryClient]);
   useEffect(() => installKeyHints(), []);
   const sidebarCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW_SHELL_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
   const rightRail = useModals((s) => s.rightRail);
   const helpOpen = useModals((s) => s.helpOpen);
   const setHelpOpen = useModals((s) => s.setHelpOpen);
@@ -161,6 +173,8 @@ export function AppShell() {
   const mountLauncher = useOnceTrue(launcherOpen);
   useNewMessageEvent();
   useDesktopMenu();
+  useDownloadReports();
+  useDesktopBadge();
   const mountCompose = useOnceTrue(composing);
   const mountDialogs = useOnceTrue(mailDialog);
   const mountHelp = useOnceTrue(helpOpen);
@@ -177,7 +191,7 @@ export function AppShell() {
       {onboardingOnlyShell ? (
         <div className="flex h-dvh min-h-0 flex-col bg-background">
           <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-6">
-            <span className="font-mono text-sm font-semibold">mxr</span>
+            <span className="text-sm font-semibold">mxr</span>
             <ArchiveRecoveryPanel />
           </header>
           <main id="main" className="flex min-h-0 flex-1 flex-col">
@@ -218,14 +232,14 @@ export function AppShell() {
               className="flex min-h-0 flex-col"
             >
               <aside className="app-shell-sidebar relative" aria-label="Mailboxes">
-                <Sidebar collapsed={collapsed} />
+                <Sidebar collapsed={collapsed} canExpand={!narrow} />
                 {narrow ? null : (
                   <SidebarResizeHandle
                     label="Resize sidebar"
                     minPx={200}
                     maxPx={400}
-                    defaultPx={248}
-                    getWidth={() => sidebar.panelRef.current?.getSize().inPixels ?? 248}
+                    defaultPx={232}
+                    getWidth={() => sidebar.panelRef.current?.getSize().inPixels ?? 232}
                     onResize={(px) => sidebar.panelRef.current?.resize(`${px}px`)}
                     onDoubleClick={sidebar.handleProps.onDoubleClick}
                   />
@@ -239,9 +253,11 @@ export function AppShell() {
                   data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
                   data-rightrail-open={rightRail ? "true" : "false"}
                 >
-                  <header className="app-shell-topbar">
-                    <Topbar />
-                  </header>
+                  {phone ? (
+                    <header className="app-shell-topbar">
+                      <Topbar />
+                    </header>
+                  ) : null}
                   {/* A press in a page takes the keys back from the sidebar
                       (`h` gave it them); the list and reader name themselves. */}
                   <main
@@ -257,6 +273,7 @@ export function AppShell() {
                     <ErrorBoundary resetKey={path}>
                       <Outlet />
                     </ErrorBoundary>
+                    <div id={HINT_PLACE_ID} className="shrink-0 px-5 py-2 empty:hidden" />
                   </main>
                   {rightRail ? (
                     <aside className="app-shell-rightrail" aria-label="Context">

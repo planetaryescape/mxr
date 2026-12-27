@@ -76,7 +76,7 @@ export function ModeMarks({
 
 export function NewMark({ className }: { className?: string }) {
   return (
-    <span data-testid="new-mark" className={cn("type-meta shrink-0 text-cue", className)}>
+    <span data-testid="new-mark" className={cn("type-meta shrink-0 text-text-2", className)}>
       new
     </span>
   );

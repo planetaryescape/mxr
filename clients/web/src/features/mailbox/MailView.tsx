@@ -1,5 +1,16 @@
 import { Link, Navigate } from "@tanstack/react-router";
-import { Rows3, SquareStack } from "lucide-react";
+import {
+  Archive,
+  Bookmark,
+  FolderOpen,
+  type LucideIcon,
+  Rows3,
+  Send,
+  ShieldAlert,
+  SquareStack,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { useMemo } from "react";
 
 import { syncNow } from "./actions";
@@ -16,6 +27,21 @@ import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { formatRelative, plural } from "@/lib/format";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+
+const EMPTY_ICONS: Record<string, LucideIcon> = {
+  sent: Send,
+  starred: Star,
+  trash: Trash2,
+  spam: ShieldAlert,
+  archive: Archive,
+};
+
+const EMPTY_BODIES: Record<string, string> = {
+  sent: "Emails you send show up here.",
+  starred: "Star an email to keep it here.",
+  trash: "Emails you delete show up here.",
+  spam: "Nothing was marked as spam.",
+};
 
 const PAGE_MAILBOXES: Record<string, string> = {
   snoozed: "/snoozed",
@@ -66,8 +92,7 @@ export function MailView({ route }: { route: LensRoute }) {
         <PageFrame title={missingTitle} />
         <PageEmpty
           framed
-          title={missingTitle}
-          body="It may have been renamed or deleted."
+          title="It may have been renamed or deleted."
           action={
             <Button asChild variant="outline" size="sm">
               <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
@@ -83,7 +108,7 @@ export function MailView({ route }: { route: LensRoute }) {
 }
 
 function LensView({ lens }: { lens: MailLens }) {
-  const mailbox = useMailboxQuery(lens);
+  const { query: mailbox, hasMore, onViewChange, loadMore } = useMailboxQuery(lens);
   const groups = useProjectedGroups(mailbox.data?.mailbox.groups, lens.identity);
   const listMode = useUiPrefs((s) => s.listMode);
   const setListMode = useUiPrefs((s) => s.setListMode);
@@ -96,21 +121,19 @@ function LensView({ lens }: { lens: MailLens }) {
       basePath={lens.path}
       title={lens.label}
       keepOpened={lens.section === "saved"}
-      meta={counts ? countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0) : null}
+      meta={counts ? (kept) => countLine(groups, hasMore, listMode, counts.total ?? 0, kept) : null}
       groups={groups}
       scopeKey={`${lens.key}|${account ?? "all"}|${listMode}`}
       status={mailbox}
-      hasMore={mailbox.hasNextPage}
+      hasMore={hasMore}
       loadingMore={mailbox.isFetchingNextPage}
-      onLoadMore={() =>
-        mailbox.fetchNextPage({ cancelRefetch: false }).then((page) => ({
-          failed: page.isFetchNextPageError,
-          hasMore: page.hasNextPage,
-        }))
-      }
+      onLoadMore={loadMore}
+      onViewChange={onViewChange}
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}
+      neverArchives={["archive", "drafts", "sent", "spam", "trash"].includes(lens.key)}
+      inboxMark={!["inbox", "trash", "spam"].includes(lens.identity.kind)}
       empty={<EmptyLens lens={lens} />}
       purpose={lensPurpose(lens)}
       toolbar={
@@ -132,13 +155,13 @@ function LensView({ lens }: { lens: MailLens }) {
 }
 
 const SYSTEM_PURPOSE = new Map([
-  ["inbox", "Everything that arrived. Each row names the mode it went to."],
+  ["inbox", "Everything that arrived. Each row shows the mode it went to."],
   ["starred", "Messages you starred."],
   ["sent", "Mail you sent."],
   ["drafts", "Messages you started and haven't sent."],
-  ["archive", "Mail you're done with. Search finds it."],
-  ["spam", "Mail the provider marked as spam."],
-  ["trash", "Deleted mail, until the provider empties it."],
+  ["archive", "Mail from every mailbox, archived or not."],
+  ["spam", "Mail your mail service marked as spam."],
+  ["trash", "Deleted mail, until your mail service empties it."],
 ]);
 
 function lensPurpose(lens: MailLens): string {
@@ -153,9 +176,11 @@ function countLine(
   hasMore: boolean,
   listMode: string,
   messageTotal: number,
+  kept: number,
 ): string {
-  if (listMode !== "threads") return messageTotal === 0 ? "" : plural(messageTotal, "message");
-  const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  if (listMode !== "threads")
+    return messageTotal + kept === 0 ? "" : plural(messageTotal + kept, "message");
+  const loaded = groups.reduce((sum, group) => sum + group.rows.length, kept);
   if (loaded === 0) return "";
   return hasMore ? `${loaded.toLocaleString()}+ conversations` : plural(loaded, "conversation");
 }
@@ -201,11 +226,12 @@ function EmptyLens({ lens }: { lens: MailLens }) {
   return (
     <PageEmpty
       framed
+      icon={lens.section === "saved" ? Bookmark : (EMPTY_ICONS[lens.key] ?? FolderOpen)}
       title={`Nothing in ${lens.label}`}
       body={
         lens.section === "saved"
           ? "No conversations match this saved search right now."
-          : "No conversations here yet."
+          : (EMPTY_BODIES[lens.key] ?? "No conversations here yet.")
       }
     />
   );

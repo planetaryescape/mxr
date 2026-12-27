@@ -9,10 +9,12 @@ import { listenForInteraction, pageOf, useHintSlot } from "./hintSlot";
 export interface HintNeed {
   ready: boolean;
   alone?: boolean;
+  at?: string;
 }
 
 export interface ShownHint {
   hint: Hint | undefined;
+  at: string | undefined;
   dismiss: () => void;
 }
 
@@ -29,28 +31,33 @@ export function useHint(mode: ModeId, id: string, need: HintNeed): ShownHint {
   const free = useHintSlot((s) => s.active === null);
   const allowed = useHintSlot((s) => s.interactedOn === page) || Boolean(need.alone);
   const epoch = useHintSlot((s) => s.epoch);
+  const pressed = useHintSlot((s) => s.pressed);
+  const place = useRef(need.at);
+  if (!pressed) place.current = need.at;
   const neededAt = useRef<number | null>(null);
 
   useEffect(listenForInteraction, []);
 
   useEffect(() => {
+    if (pressed) return;
     if (!ready) {
       neededAt.current = null;
       return;
     }
     neededAt.current ??= epoch;
     if (free && allowed && neededAt.current === epoch) useHintSlot.getState().claim(id);
-  }, [allowed, epoch, free, id, ready]);
+  }, [allowed, epoch, free, id, pressed, ready]);
 
   useEffect(() => {
-    if (active && !ready) useHintSlot.getState().release(id);
-  }, [active, id, ready]);
+    if (active && !ready && !pressed) useHintSlot.getState().release(id);
+  }, [active, id, pressed, ready]);
   useEffect(() => () => useHintSlot.getState().release(id), [id]);
 
   const dismiss = useCallback(() => {
     if (useHintSlot.getState().active === id) dismissHint(id);
   }, [id]);
-  return { hint: active && ready ? hint : undefined, dismiss };
+  const shown = active && !hint?.seen && (ready || pressed);
+  return { hint: shown ? hint : undefined, at: place.current, dismiss };
 }
 
 export function useActiveHintDismiss(): (() => void) | undefined {

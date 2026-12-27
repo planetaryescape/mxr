@@ -5,7 +5,8 @@ export type Theme = "midnight" | "light" | "eclipse" | "paper" | "system";
 export type Density = "compact" | "regular" | "comfortable";
 export type MotionPref = "system" | "reduced" | "full";
 export type ContrastPref = "system" | "standard" | "increased";
-export type ComposeEditor = "codemirror-vim" | "tiptap";
+export const COMPOSE_EDITORS = ["markdown", "codemirror-vim", "tiptap"] as const;
+export type ComposeEditor = (typeof COMPOSE_EDITORS)[number];
 export type EmailHtmlTheme = "auto" | "dark" | "original";
 export type ExplicitEmailHtmlTheme = Exclude<EmailHtmlTheme, "auto">;
 export interface EmailHtmlSenderOverride {
@@ -16,6 +17,7 @@ export type ReaderLayout = "split" | "full";
 export type ReaderView = "formatted" | "reader" | "plain";
 export type UndoSendSeconds = 0 | 5 | 10 | 30;
 export type HomeView = "now" | "inbox";
+export type NotifyAbout = "people-and-todos" | "vips" | "everything";
 
 export type ReaderTheme = "auto" | "paper" | "sepia" | "snow" | "dusk" | "night" | "ink";
 export type ReaderTypeface = "serif" | "book" | "sans" | "legible";
@@ -83,7 +85,7 @@ export interface UiPrefsState {
   emailHtmlSenderOverrides: EmailHtmlSenderOverride[];
   readerLayout: ReaderLayout;
   notificationsEnabled: boolean;
-  notifyAllNewMail: boolean;
+  notifyAbout: NotifyAbout;
   vipAllowlist: string[];
   undoSendSeconds: UndoSendSeconds;
   accountScope: string | null;
@@ -114,7 +116,7 @@ export interface UiPrefsState {
   forgetEmailHtmlThemeForSender: (sender: string) => void;
   setReaderLayout: (layout: ReaderLayout) => void;
   setNotificationsEnabled: (b: boolean) => void;
-  setNotifyAllNewMail: (b: boolean) => void;
+  setNotifyAbout: (about: NotifyAbout) => void;
   addVip: (pattern: string) => void;
   removeVip: (pattern: string) => void;
 }
@@ -128,13 +130,13 @@ export const useUiPrefs = create<UiPrefsState>()(
       motion: "system",
       contrast: "system",
       sidebarCollapsed: false,
-      composeEditor: "codemirror-vim",
+      composeEditor: "markdown",
       composeEditorByDraft: {},
       emailHtmlTheme: "auto",
       emailHtmlSenderOverrides: [],
       readerLayout: "split",
       notificationsEnabled: false,
-      notifyAllNewMail: false,
+      notifyAbout: "people-and-todos",
       vipAllowlist: [],
       undoSendSeconds: 10,
       accountScope: null,
@@ -210,7 +212,7 @@ export const useUiPrefs = create<UiPrefsState>()(
         }),
       setReaderLayout: (readerLayout) => set({ readerLayout }),
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
-      setNotifyAllNewMail: (notifyAllNewMail) => set({ notifyAllNewMail }),
+      setNotifyAbout: (notifyAbout) => set({ notifyAbout }),
       addVip: (pattern) =>
         set((s) => ({
           vipAllowlist: s.vipAllowlist.includes(pattern)
@@ -223,7 +225,7 @@ export const useUiPrefs = create<UiPrefsState>()(
     {
       name: "mxr.uiPrefs",
       storage: createJSONStorage(() => uiPrefsStorage()),
-      version: 7,
+      version: 8,
       merge: (persisted, current) => mergeUiPrefs(persisted, current),
       migrate: (persisted, version) => migrateUiPrefs(persisted, version) as UiPrefsState,
     },
@@ -249,6 +251,14 @@ export function migrateUiPrefs(persisted: unknown, version: number): Partial<UiP
         ],
       };
     }
+  }
+  if (version < 8) {
+    // SAFETY: versions before 8 stored this flag, which UiPrefsState no longer names.
+    const { notifyAllNewMail, ...rest } = state as Partial<UiPrefsState> & {
+      notifyAllNewMail?: boolean;
+    };
+    if (notifyAllNewMail) state = { ...rest, notifyAbout: "everything" };
+    else state = rest.vipAllowlist?.length ? { ...rest, notifyAbout: "vips" } : rest;
   }
   let migrated = state;
   if ("emailHtmlTheme" in migrated && !isEmailHtmlTheme(migrated.emailHtmlTheme)) {
@@ -315,7 +325,7 @@ function readComposeEditorByDraft(
   if (!value || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value).filter(
-      ([key, editor]) => key.length > 0 && (editor === "codemirror-vim" || editor === "tiptap"),
+      ([key, editor]) => key.length > 0 && COMPOSE_EDITORS.includes(editor),
     ),
   );
 }

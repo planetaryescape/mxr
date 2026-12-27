@@ -365,6 +365,7 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                             quote,
                             &envelope.subject,
                             &person,
+                            due.as_ref().map(|due| due.words.as_str()),
                         )
                     },
                     object_key,

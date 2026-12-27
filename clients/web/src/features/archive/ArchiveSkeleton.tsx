@@ -29,23 +29,23 @@ export function ArchiveSkeleton({ shown }: { shown: boolean }) {
             >
               <SkeletonBar className="w-2/5" />
             </div>
-            <section className="mx-5 mt-4">
+            <div
+              data-testid="archive-filters-placeholder"
+              className="mx-5 mt-2.5 flex h-7 items-center gap-3 overflow-hidden"
+            >
+              <SkeletonBar className="h-7 w-3/4" />
+              <SkeletonBar className="ml-auto w-12" />
+            </div>
+            <section className="mx-5 mt-3">
               <SectionHeading>Coming up</SectionHeading>
-              <div className="mt-1 grid gap-0.5">
-                {Array.from({ length: 4 }, (_, index) => (
+              <div className="grid">
+                {Array.from({ length: 2 }, (_, index) => (
                   <span key={index} className="flex min-h-8 items-center">
                     <SkeletonBar className="w-3/4" />
                   </span>
                 ))}
               </div>
             </section>
-            <div
-              data-testid="archive-filters-placeholder"
-              className="mx-5 mt-4 flex h-7 items-center gap-3 overflow-hidden"
-            >
-              <SkeletonBar className="h-7 w-3/4" />
-              <SkeletonBar className="ml-auto w-12" />
-            </div>
             <div className="mt-2">
               <SectionHeading className="mx-5 mb-1 mt-4 flex justify-between">
                 <SkeletonBar className="w-28" />

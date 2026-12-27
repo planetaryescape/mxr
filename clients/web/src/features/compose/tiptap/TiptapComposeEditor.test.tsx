@@ -107,6 +107,16 @@ test("a link beside another link leaves the words of the first one", async () =>
   );
 });
 
+test("a letter that opens again has its cursor in place at once", () => {
+  const first = render(letter({ value: "Hello Noor" }));
+  const body = (): HTMLElement & { editor?: Editor } =>
+    screen.getByRole("textbox", { name: "Message body" });
+  act(() => void body().editor?.commands.setTextSelection(6));
+  first.unmount();
+  render(letter({ value: "Hello Noor" }));
+  expect(body().editor?.state.selection.from).toBe(6);
+});
+
 test("the send key sends from the rich text letter", async () => {
   const onSend = vi.fn<() => void>();
   render(letter({ onSend }));

@@ -20,9 +20,9 @@ export const analyticsActions: ActionBehavior[] = [
     run: () => {
       useModals.getState().setCommandPaletteOpen(false);
       refreshAnalyticsContacts()
-        .then(() => toast.success("Contact refresh queued"))
+        .then(() => toast.success("Counting your mail again"))
         .catch((error: Error) =>
-          toast.error("Contact refresh failed", { description: error.message }),
+          toast.error("Couldn't count your mail again", { description: error.message }),
         );
     },
   },

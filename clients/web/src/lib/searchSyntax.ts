@@ -7,20 +7,20 @@ export interface SearchToken {
 const operatorPattern =
   /^(from|to|cc|subject|label|has|is|older_than|newer_than|before|after):(.+)$/i;
 
+function splitQuery(query: string): string[] {
+  return query.match(/(?:[^\s"]|"[^"]*(?:"|$))+/g) ?? [];
+}
+
 export function parseSearchTokens(query: string): SearchToken[] {
-  return query
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((raw) => {
-      const match = raw.match(operatorPattern);
-      if (!match) return { raw, kind: "term", label: raw };
-      return { raw, kind: "operator", label: `${match[1]}: ${match[2]}` };
-    });
+  return splitQuery(query).map((raw) => {
+    const match = raw.match(operatorPattern);
+    if (!match) return { raw, kind: "term", label: raw };
+    return { raw, kind: "operator", label: `${match[1]}: ${match[2]}` };
+  });
 }
 
 export function removeSearchToken(query: string, token: SearchToken): string {
-  const parts = query.trim().split(/\s+/).filter(Boolean);
+  const parts = splitQuery(query);
   const index = parts.indexOf(token.raw);
   if (index >= 0) parts.splice(index, 1);
   return parts.join(" ");

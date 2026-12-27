@@ -1,5 +1,6 @@
 import { mxr } from "@/api/client";
 import type { components, operations } from "@/api/generated";
+import { formatTime } from "@/lib/format";
 
 type ResolveOperation = operations["mail_time_resolve"];
 
@@ -33,5 +34,5 @@ export function defaultChoice(answer: ResolvedTime | undefined): TimeChoice | nu
 }
 
 export function describeChoice(choice: TimeChoice): string {
-  return `${choice.date_label}, ${choice.time_label}`;
+  return `${choice.date_label}, ${formatTime(new Date(choice.at))}`;
 }

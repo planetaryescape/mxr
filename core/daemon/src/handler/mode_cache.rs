@@ -1,10 +1,10 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
 use mxr_core::AccountId;
-use mxr_protocol::{MessagesFilterData, Request, ResponseData};
+use mxr_protocol::{DaemonEvent, MessagesFilterData, Request, ResponseData};
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
@@ -16,8 +16,8 @@ const LAND_WAIT: Duration = Duration::from_millis(50);
 const MIN_REBUILD: Duration = Duration::from_secs(5);
 const ACTIVE: Duration = Duration::from_secs(90);
 const PROACTIVE_REFRESH_WINDOW: Duration = Duration::from_secs(30);
-const SHARED_SNAPSHOT_TTL: Duration = Duration::from_secs(5);
 const SHARED_SNAPSHOT_SKEW_SECS: i64 = 5;
+const SERVE_WHILE_REBUILDING: Duration = Duration::from_secs(15 * 60);
 const MAX_ENTRIES: usize = 16;
 const TICK: Duration = Duration::from_secs(1);
 
@@ -160,6 +160,7 @@ struct Entry {
     settled: bool,
     hour: i64,
     last_read: Instant,
+    rebuild: bool,
     building: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -168,6 +169,7 @@ struct SharedSnapshot {
     accounts: Vec<AccountId>,
     offset: String,
     now_sec: i64,
+    stored_sec: i64,
     snapshot: Arc<now::NowSnapshot>,
     built: Instant,
     changes: u64,
@@ -182,8 +184,9 @@ pub(crate) struct ModeCache {
     snapshot_building: tokio::sync::Mutex<()>,
     mutations: AtomicU64,
     wake: tokio::sync::Notify,
+    warm: AtomicBool,
     #[cfg(test)]
-    write_in_flight: std::sync::atomic::AtomicBool,
+    write_in_flight: AtomicBool,
 }
 
 impl ModeCache {
@@ -203,9 +206,8 @@ impl ModeCache {
         let wall_now = Utc::now().timestamp();
         let same_window = shared.now_sec == now_sec
             || (now_sec >= shared.now_sec
-                && now_sec - shared.now_sec <= SHARED_SNAPSHOT_SKEW_SECS
                 && (now_sec - wall_now).abs() <= 2
-                && (shared.now_sec - wall_now).abs() <= SHARED_SNAPSHOT_SKEW_SECS);
+                && (shared.now_sec - shared.stored_sec).abs() <= SHARED_SNAPSHOT_SKEW_SECS);
         (shared.account_id.as_ref() == account_id
             && shared.accounts == accounts
             && shared.offset == offset
@@ -213,7 +215,7 @@ impl ModeCache {
             && shared.changes == changes
             && shared.mutations == self.mutations.load(Ordering::Acquire)
             && shared.hour == local_hour()
-            && shared.built.elapsed() < SHARED_SNAPSHOT_TTL)
+            && shared.built.elapsed() < MAX_AGE)
             .then(|| Arc::clone(&shared.snapshot))
     }
 
@@ -231,6 +233,7 @@ impl ModeCache {
             accounts: accounts.to_vec(),
             offset: offset.to_string(),
             now_sec,
+            stored_sec: Utc::now().timestamp(),
             snapshot,
             built: Instant::now(),
             changes,
@@ -256,6 +259,7 @@ impl ModeCache {
 
     pub(crate) async fn read(&self, state: &AppState, view: ModeView) -> HandlerResult {
         let arrived = Instant::now();
+        self.warm.store(true, Ordering::Release);
         let feed = state.store.change_feed();
         let lock = {
             let mut entries = self.entries.lock();
@@ -274,9 +278,8 @@ impl ModeCache {
                             && matches!(base.turn, None | Some(mxr_protocol::MessagesTurnData::Mine)));
                         if source {
                             if let Some(ResponseData::Messages { messages }) =
-                                self.servable(entry, feed.seq())
+                                self.answer(entry, feed.seq())
                             {
-                                entry.last_read = Instant::now();
                                 return Ok(ResponseData::Messages {
                                     messages: messages::narrow_attention(messages, *filter),
                                 });
@@ -304,8 +307,7 @@ impl ModeCache {
                 }
             };
             let entry = &mut entries[index];
-            entry.last_read = Instant::now();
-            if let Some(data) = self.servable(entry, feed.seq()) {
+            if let Some(data) = self.answer(entry, feed.seq()) {
                 return Ok(data);
             }
             Arc::clone(&entry.building)
@@ -350,13 +352,45 @@ impl ModeCache {
         state.store.changes_landed(LAND_WAIT).await
     }
 
-    fn servable(&self, entry: &Entry, changes: u64) -> Option<ResponseData> {
-        let good = entry.settled
+    fn answer(&self, entry: &mut Entry, changes: u64) -> Option<ResponseData> {
+        entry.last_read = Instant::now();
+        let age = entry.built.elapsed();
+        if !self.current(entry, changes) || age >= SERVE_WHILE_REBUILDING {
+            return None;
+        }
+        if age >= MAX_AGE && !entry.rebuild {
+            entry.rebuild = true;
+            self.wake.notify_one();
+        }
+        entry.data.clone()
+    }
+
+    fn current(&self, entry: &Entry, changes: u64) -> bool {
+        entry.settled
             && entry.mutations == self.mutations.load(Ordering::Acquire)
             && entry.changes == changes
-            && entry.built.elapsed() < MAX_AGE
-            && entry.hour == local_hour();
-        good.then(|| entry.data.clone()).flatten()
+            && entry.hour == local_hour()
+    }
+
+    fn servable(&self, entry: &Entry, changes: u64) -> Option<ResponseData> {
+        (self.current(entry, changes) && entry.built.elapsed() < MAX_AGE)
+            .then(|| entry.data.clone())
+            .flatten()
+    }
+
+    #[cfg(test)]
+    pub(super) fn age(&self, by: Duration) {
+        for entry in self.entries.lock().iter_mut() {
+            entry.built = entry.built.checked_sub(by).unwrap_or(entry.built);
+        }
+        *self.shared_snapshot.lock() = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn serve_instead(&self, data: ResponseData) {
+        for entry in self.entries.lock().iter_mut() {
+            entry.data = Some(data.clone());
+        }
     }
 
     async fn build(&self, state: &AppState, view: &ModeView) -> HandlerResult {
@@ -380,6 +414,7 @@ impl ModeCache {
                     entry.changes = changes;
                     entry.settled = settled;
                     entry.hour = hour;
+                    entry.rebuild = false;
                 }
             }
         }
@@ -391,64 +426,95 @@ impl ModeCache {
             let mut slot = self.shared_snapshot.lock();
             if slot
                 .as_ref()
-                .is_some_and(|shared| shared.built.elapsed() >= SHARED_SNAPSHOT_TTL)
+                .is_some_and(|shared| shared.built.elapsed() >= MAX_AGE)
             {
                 *slot = None;
             }
         }
-        let feed = state.store.change_feed();
-        let seq = feed.seq();
-        let mutations = self.mutations.load(Ordering::Acquire);
-        let (due, emptied) = {
+        let seq = state.store.change_feed().seq();
+        let mut due = Vec::new();
+        let idle = {
             let mut entries = self.entries.lock();
-            entries.retain(|e| e.last_read.elapsed() < ACTIVE);
-            let now_hour = local_hour();
-            let mut due = Vec::new();
-            entries.retain(|e| {
-                if e.data.is_none() {
+            entries.retain_mut(|entry| {
+                if entry.last_read.elapsed() >= SERVE_WHILE_REBUILDING {
+                    return false;
+                }
+                let Some(data) = &entry.data else {
+                    return entry.last_read.elapsed() < ACTIVE;
+                };
+                let age = entry.built.elapsed();
+                if self.current(entry, seq) {
+                    if entry.rebuild {
+                        due.push((
+                            entry.view.clone(),
+                            Arc::clone(&entry.building),
+                            Some(data.clone()),
+                        ));
+                        entry.rebuild = false;
+                    }
+                    return age < SERVE_WHILE_REBUILDING;
+                }
+                let only_new_commits = entry.mutations == self.mutations.load(Ordering::Acquire)
+                    && entry.hour == local_hour();
+                if only_new_commits && age < MIN_REBUILD {
                     return true;
                 }
-                let changed = (!e.settled || e.changes != seq) && e.built.elapsed() >= MIN_REBUILD;
-                let stale = changed
-                    || e.mutations != mutations
-                    || e.hour != now_hour
-                    || e.built.elapsed() >= MAX_AGE;
-                if stale {
-                    if !(e.built.elapsed() >= MAX_AGE
-                        && !changed
-                        && e.mutations == mutations
-                        && e.hour == now_hour)
-                        && e.last_read.elapsed() < PROACTIVE_REFRESH_WINDOW
-                    {
-                        due.push((e.view.clone(), Arc::clone(&e.building)));
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    true
+                if entry.last_read.elapsed() >= PROACTIVE_REFRESH_WINDOW {
+                    return false;
                 }
+                due.push((entry.view.clone(), Arc::clone(&entry.building), None));
+                true
             });
-            (due, entries.is_empty())
+            entries
+                .iter()
+                .all(|entry| entry.last_read.elapsed() >= ACTIVE)
         };
-        if emptied {
+        if idle && self.warm.swap(false, Ordering::AcqRel) {
             super::evict_idle_caches(state);
             crate::allocator::purge_unused();
         }
-        for (view, lock) in due {
+        for (view, lock, served) in due {
             let Ok(_building) = lock.try_lock() else {
                 continue;
             };
             let started = Instant::now();
             match self.build(state, &view).await {
-                Ok(_) => tracing::debug!(
-                    ?view,
-                    elapsed_ms = started.elapsed().as_millis(),
-                    "mode view refreshed"
-                ),
+                Ok(built) => {
+                    if served.is_some_and(|served| !same_content(&served, &built)) {
+                        crate::chimes::emit_daemon_event(
+                            state,
+                            DaemonEvent::ModesChanged { account_id: None },
+                        );
+                    }
+                    tracing::debug!(
+                        ?view,
+                        elapsed_ms = started.elapsed().as_millis(),
+                        "mode view refreshed"
+                    );
+                }
                 Err(error) => tracing::warn!(?view, %error, "mode view refresh failed"),
             }
         }
+    }
+}
+
+fn same_content(served: &ResponseData, built: &ResponseData) -> bool {
+    let content = |data: &ResponseData| {
+        let mut value = serde_json::to_value(data).ok()?;
+        without_build_time(&mut value);
+        Some(value)
+    };
+    content(served) == content(built)
+}
+
+fn without_build_time(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.remove("generated_at");
+            fields.values_mut().for_each(without_build_time);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(without_build_time),
+        _ => {}
     }
 }
 
@@ -473,6 +539,7 @@ impl Entry {
             settled: false,
             hour: local_hour(),
             last_read: now,
+            rebuild: false,
             building: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
@@ -502,6 +569,7 @@ pub(crate) async fn refresher_loop(state: Arc<AppState>, mut shutdown_rx: watch:
         } else {
             tokio::select! {
                 _ = ticker.tick() => {}
+                () = state.mode_cache.wake.notified() => {}
                 changed = shutdown_rx.changed() => {
                     if changed.is_err() || *shutdown_rx.borrow_and_update() {
                         break;

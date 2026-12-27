@@ -21,7 +21,11 @@ export async function correctSender(
   const qc = getActiveQueryClient();
   const claim = options.announce === false ? null : claimUndo();
   try {
-    const set = await setSenderKind({ ...sender, kind, expiresAt: options.expiresAt });
+    const set = await setSenderKind({
+      ...sender,
+      kind,
+      expiresAt: options.expiresAt,
+    });
     if (claim) {
       const previous = set.previous ?? null;
       claim.settle(
@@ -30,7 +34,10 @@ export async function correctSender(
           correctionMessage(sender.label, kind),
           `sender-kind-${sender.accountId}-${sender.senderEmail}`,
           async (expiresAt) => {
-            const undone = await correctSender(sender, previous, { announce: false, expiresAt });
+            const undone = await correctSender(sender, previous, {
+              announce: false,
+              expiresAt,
+            });
             if (undone) toast.success(correctionMessage(sender.label, previous));
             return undone;
           },

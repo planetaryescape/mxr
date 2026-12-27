@@ -1,5 +1,7 @@
 import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
 
+import { typesOutsideLetter } from "@/lib/keys/letterFocus";
+
 import { EDITOR_MOUNT_WAIT_MS } from "../typedWhileOpening";
 import type { ComposeDraftState } from "./composeDraft";
 
@@ -23,12 +25,8 @@ export function useComposeAutofocus(
       if (timer !== null) clearTimeout(timer);
       timer = null;
     };
-    const focusIsElsewhere = () => {
-      const active = document.activeElement;
-      if (!(active instanceof HTMLElement)) return false;
-      if (active.closest("[data-compose-surface]")) return true;
-      return active.isContentEditable || active.closest("input, textarea, select") !== null;
-    };
+    const focusIsElsewhere = () =>
+      typesOutsideLetter() || Boolean(document.activeElement?.closest("[data-compose-surface]"));
     const focusBody = () => {
       if (focusIsElsewhere()) return true;
       const body = document.querySelector<HTMLElement>(BODY_SELECTOR);

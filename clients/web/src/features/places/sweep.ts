@@ -46,12 +46,15 @@ export async function runSweep(
     });
     const archived = response.result?.succeeded ?? 0;
     const undoIds = response.result?.undo_ids ?? [];
-    const reverse = undoIds.length > 0 ? (expiresAt: number) => undoAll(undoIds, expiresAt) : null;
+    const reverse =
+      undoIds.length > 0
+        ? (expiresAt: number, toastId?: string) => undoAll(undoIds, expiresAt, false, toastId)
+        : null;
     if (!response.ok) {
       const expiresAt = undoDeadline();
       const undo = reverse ? () => reverse(expiresAt) : null;
       claim.settle(undo);
-      const error = response.result?.accounts?.[0]?.error ?? "The daemon stopped the sweep";
+      const error = response.result?.accounts?.[0]?.error ?? "mxr stopped the sweep";
       toast.error(`Swept ${plural(archived, "message")} before it stopped`, {
         description: error,
         action: undo ? { label: "Undo", onClick: () => void undo() } : undefined,

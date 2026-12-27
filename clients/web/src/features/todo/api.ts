@@ -11,6 +11,8 @@ export type TodoRunway = Schemas["TodoRunwayData"];
 export type TodoCatchup = Schemas["TodoCatchupData"];
 export type TodoChange = Schemas["TodoChangeData"];
 export type TodoField = Schemas["TodoFieldData"];
+export type TodoPaymentDetails = Schemas["TodoPaymentDetailsData"];
+export type TodoPaymentField = Schemas["TodoPaymentFieldData"];
 type TodoStateAction = Schemas["TodoStateActionData"];
 type TodoResolutionAction = Schemas["TodoResolutionActionData"];
 type TodoCatchupDecision = Schemas["TodoCatchupDecisionData"];
@@ -82,6 +84,13 @@ async function fetchExpired(account: string | null): Promise<Todo[]> {
     },
   });
   return answer.todos;
+}
+
+export async function fetchPaymentDetails(id: string): Promise<TodoPaymentDetails> {
+  const answer = await mxr().get("/api/v1/mail/todos/{todo_id}/payment-details", {
+    params: { path: { todo_id: id } },
+  });
+  return answer.details;
 }
 
 export function useCatchupQuery(enabled = true) {

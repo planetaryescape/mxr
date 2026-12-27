@@ -8,9 +8,11 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Button } from "@/components/ui/button";
 import { openMovePicker } from "@/features/arrivals/moves";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
+import { inReaderClock } from "@/lib/readerClock";
 
 import type { RecordAnswer, RecordAnswerList, RecordData, RecordField } from "./api";
-import { longDate, matchSpan, provenanceLine, shortDate } from "./ledger";
+import { matchSpan, provenanceLine, recordTitle } from "./ledger";
+import { formatDate, formatShortDate, plural } from "@/lib/format";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
 import { Tip } from "@/components/Tip";
@@ -25,9 +27,9 @@ export function OpenDot({ label = "unchecked" }: { label?: string }) {
       role="img"
       aria-hidden={false}
       aria-label={label}
-      title="Nobody has checked this yet: press , to fix or confirm it"
+      title="Nobody has checked this yet"
       data-testid="unchecked-dot"
-      className="size-2 border border-muted-foreground"
+      className="size-2 border border-text-2"
     />
   );
 }
@@ -38,7 +40,7 @@ export function Provenance({ field }: { field: RecordField }) {
     <span
       data-testid="record-provenance"
       title={evidence ? `Read from: "${evidence}"` : undefined}
-      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+      className="inline-flex items-center gap-1.5 type-meta text-text-2"
     >
       {provenanceLine(field.source_label, field.checked)}
     </span>
@@ -51,6 +53,7 @@ export const LedgerRow = memo(function LedgerRow({
   lit,
   via,
   best = false,
+  verbs = true,
   modes,
   onSelect,
   onOpen,
@@ -61,14 +64,16 @@ export const LedgerRow = memo(function LedgerRow({
   lit: boolean;
   via: LampVia;
   best?: boolean;
+  verbs?: boolean;
   modes?: ThreadModes;
   onSelect: (record: RecordData) => void;
   onOpen: (record: RecordData) => void;
   onDocument: (record: RecordData) => void;
 }) {
   useKeymapVersion();
-  const what = record.title ?? record.kind_label;
-  const secondary = [what, record.stage_line, record.detail_line].filter(Boolean).join(" · ");
+  const what = recordTitle(record) ?? record.kind_label;
+  const detail = record.detail_line && inReaderClock(record.detail_line, record.clock_times);
+  const secondary = [what, record.stage_line, detail].filter(Boolean).join(" · ");
   return (
     <Row
       accountId={record.account_id}
@@ -79,12 +84,13 @@ export const LedgerRow = memo(function LedgerRow({
       aria-current={lit ? "true" : undefined}
       lit={lit}
       via={via}
+      wrap="phone"
       onClick={() => onSelect(record)}
       onDoubleClick={() => onOpen(record)}
       lead={
         <span
           data-testid="record-amount"
-          className="type-meta w-24 shrink-0 text-right tabular-nums text-text-1 sm:w-28"
+          className="type-meta w-18 shrink-0 text-right tabular-nums text-text-1 sm:w-28"
         >
           {record.amount?.display ?? ""}
         </span>
@@ -97,34 +103,36 @@ export const LedgerRow = memo(function LedgerRow({
       }
       secondary={secondary || undefined}
       trail={
-        <>
+        <span className="flex items-center gap-2.5 max-sm:hidden">
           <ModeMarks modes={otherModes(modes, "archive")} />
           {record.reference ? (
             <span className="hidden max-w-[10rem] truncate @2xl:inline">{record.reference}</span>
           ) : null}
           {record.pdf ? <span>PDF</span> : null}
-        </>
+        </span>
       }
-      time={<span className="tabular-nums">{shortDate(record.date)}</span>}
+      time={<span className="tabular-nums">{formatShortDate(record.date)}</span>}
       verbs={
-        <>
-          {record.thread_id ? (
-            <RowVerb
-              keys={shownShortcut("archive.open-email")}
-              label="email"
-              testId="record-open-email"
-              onClick={() => onOpen(record)}
-            />
-          ) : null}
-          {record.pdf ? (
-            <RowVerb
-              keys={shownShortcut("archive.open-document")}
-              label="document"
-              testId="record-open-document"
-              onClick={() => onDocument(record)}
-            />
-          ) : null}
-        </>
+        verbs ? (
+          <>
+            {record.thread_id ? (
+              <RowVerb
+                keys={shownShortcut("archive.open-email")}
+                label="email"
+                testId="record-open-email"
+                onClick={() => onOpen(record)}
+              />
+            ) : null}
+            {record.pdf ? (
+              <RowVerb
+                keys={shownShortcut("archive.open-document")}
+                label="document"
+                testId="record-open-document"
+                onClick={() => onDocument(record)}
+              />
+            ) : null}
+          </>
+        ) : undefined
       }
     />
   );
@@ -157,7 +165,7 @@ export function cardFields(record: RecordData): RecordField[] {
 function CardLine({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 py-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="type-meta text-text-2">{label}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
   );
@@ -183,20 +191,22 @@ export function RecordCard({
   return (
     <article aria-label="Record" data-testid="record-card" className="grid gap-3 px-5 py-4">
       <header>
-        <p className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
+        <p className="type-meta font-semibold text-text-2">
           {record.kind_label}
           {record.source_count > 1 ? ` · ${record.source_count} emails` : ""}
         </p>
-        <h2 className="mt-1 text-md font-semibold text-foreground">
-          {record.issuer ?? record.kind_label}
-        </h2>
-        {record.title ? <p className="text-base text-foreground/90">{record.title}</p> : null}
+        <h2 className="mt-1 type-heading text-text-1">{record.issuer ?? record.kind_label}</h2>
+        {recordTitle(record) ? (
+          <p className="type-body text-text-1">{recordTitle(record)}</p>
+        ) : null}
       </header>
-      <dl className="text-sm">
+      <dl className="type-body">
         {fields.map((field) => (
           <CardLine key={field.field} label={field.label}>
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span className="font-mono tabular-nums text-foreground">{field.value}</span>
+              <span className="tabular-nums text-text-1">
+                {inReaderClock(field.value, record.clock_times)}
+              </span>
               {field.field === "reference" || field.field === "amount" ? (
                 <Tip label={withKey("Copy", copyAction(field.field))}>
                   <button
@@ -206,7 +216,7 @@ export function RecordCard({
                       `Copy ${field.label.toLowerCase()}`,
                       copyAction(field.field),
                     )}
-                    className="inline-flex h-6 items-center rounded-sm px-1 text-text-3 hover:bg-ink-lamp hover:text-text-1"
+                    className="inline-flex h-6 min-w-6 items-center justify-center rounded-sm px-1 text-text-2 hover:bg-ink-lamp hover:text-text-1"
                   >
                     <Copy aria-hidden className="size-3.5" />
                   </button>
@@ -217,12 +227,10 @@ export function RecordCard({
           </CardLine>
         ))}
       </dl>
-      {record.stage_line ? (
-        <p className="text-xs text-muted-foreground">{record.stage_line}</p>
-      ) : null}
+      {record.stage_line ? <p className="type-meta text-text-2">{record.stage_line}</p> : null}
       {record.group ? (
-        <p data-testid="record-group" className="text-xs text-foreground/90">
-          Part of {record.group.kind} "{record.group.title}" ({record.group.count})
+        <p data-testid="record-group" className="type-meta text-text-1">
+          Part of {record.group.title}: {plural(record.group.count, "record")}
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
@@ -253,7 +261,7 @@ export function RecordCard({
             onClick={() =>
               openMovePicker({
                 messageId: record.message_id!,
-                label: record.title ?? record.issuer ?? record.kind_label,
+                label: recordTitle(record) ?? record.issuer ?? record.kind_label,
                 senderLabel: record.issuer ?? undefined,
                 here: "archive",
               })
@@ -266,7 +274,7 @@ export function RecordCard({
         ) : null}
       </div>
       {record.documents && record.documents.length > 1 ? (
-        <ul aria-label="Documents" className="grid gap-0.5 text-xs text-muted-foreground">
+        <ul aria-label="Documents" className="grid gap-0.5 type-meta text-text-2">
           {record.documents.map((document) => (
             <li key={document.attachment_id} className="truncate">
               {document.filename} · {Math.max(1, Math.round(document.size_bytes / 1024))} KB
@@ -280,13 +288,13 @@ export function RecordCard({
           <SectionHeading as="h3">
             From {record.sources.length === 1 ? "1 email" : `${record.sources.length} emails`}
           </SectionHeading>
-          <ul className="mt-1 grid gap-0.5 text-xs">
+          <ul className="type-meta mt-1 grid gap-0.5">
             {record.sources.map((source) => (
               <li key={source.message_id} className="flex min-w-0 gap-2">
-                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                <span className="shrink-0 tabular-nums text-text-2">
                   <Received value={source.date} />
                 </span>
-                <span className="shrink-0 text-muted-foreground">{source.stage}</span>
+                <span className="shrink-0 text-text-2">{source.stage}</span>
                 <span className="min-w-0 truncate">{source.subject}</span>
               </li>
             ))}
@@ -297,12 +305,12 @@ export function RecordCard({
         <button
           type="button"
           onClick={onIssuer}
-          className="w-fit text-left text-xs text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
+          className="type-meta min-h-6 w-fit text-left text-text-1 underline decoration-rule underline-offset-4 hover:decoration-text-1"
         >
           Also from {record.issuer}: {record.issuer_records} more
         </button>
       ) : null}
-      <p data-testid="record-why" className="text-xs text-fg-2">
+      <p data-testid="record-why" className="type-meta text-text-2">
         {record.why}
       </p>
     </article>
@@ -328,25 +336,25 @@ export function AnswerCard({
     if (!fallback) return null;
     return (
       <section aria-label="Answer" data-testid="answer-fallback" className="mx-5 mt-3 grid gap-2">
-        <p className="text-sm text-foreground/90">{fallback.note}</p>
+        <p className="type-body text-text-1">{fallback.note}</p>
         {!fallback.answer && !fallback.error ? (
-          <p className="text-xs text-muted-foreground">Press Enter to search all mail.</p>
+          <p className="type-meta text-text-2">Press Enter to search all mail.</p>
         ) : null}
         {fallback.answer ? (
-          <div className="border-l-2 border-border pl-3">
-            <p className="text-pretty text-sm italic text-foreground/90">{fallback.answer.text}</p>
-            <ul className="mt-1 grid gap-0.5 text-xs text-muted-foreground">
+          <div className="border-l-2 border-rule pl-3">
+            <p className="type-body text-pretty italic text-text-1">{fallback.answer.text}</p>
+            <ul className="mt-1 grid gap-0.5 type-meta text-text-2">
               {fallback.answer.citations.map((citation) => (
                 <li key={citation.message_id} className="truncate">
-                  {shortDate(citation.date)} · {citation.subject}
+                  {formatShortDate(citation.date)} · {citation.subject}
                 </li>
               ))}
             </ul>
           </div>
         ) : null}
         {fallback.error ? (
-          <p className="text-xs text-muted-foreground">
-            Searching all mail failed: {fallback.error}
+          <p className="type-meta text-text-2">
+            mxr couldn't search all your mail. {fallback.error}
           </p>
         ) : null}
       </section>
@@ -357,35 +365,32 @@ export function AnswerCard({
     <section
       aria-label="Answer"
       data-testid="answer-card"
-      className="mx-5 mt-3 border-l-2 border-primary bg-surface px-4 py-3"
+      className="mx-5 mt-3 border-l-2 border-signal bg-ink-room px-4 py-3"
     >
-      <p className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">Answer</p>
+      <p className="type-meta font-semibold text-text-2">Answer</p>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-sm text-muted-foreground">{card.label}</span>
-        <span
-          data-testid="answer-value"
-          className="font-mono text-xl font-semibold tracking-tight text-foreground"
-        >
+        <span className="type-body text-text-2">{card.label}</span>
+        <span data-testid="answer-value" className="type-title tabular-nums text-text-1">
           {card.value}
         </span>
         {card.copy ? (
           <button
             type="button"
             onClick={() => onCopy(card.copy)}
-            className="inline-flex h-6 items-center gap-1 px-1.5 text-xs text-text-2 hover:bg-ink-lamp hover:text-text-1"
+            className="inline-flex h-6 items-center gap-1 type-meta px-1.5 text-text-2 hover:bg-ink-lamp hover:text-text-1"
           >
-            <Copy aria-hidden className="size-3.5" /> copy
+            <Copy aria-hidden className="size-3.5" /> Copy
           </button>
         ) : null}
       </div>
-      <p className="mt-1 text-sm text-foreground/90">
-        {[record.issuer, record.title, longDate(record.span_start ?? record.date)]
+      <p className="mt-1 type-body text-text-1">
+        {[record.issuer, recordTitle(record), formatDate(record.span_start ?? record.date)]
           .filter(Boolean)
           .join(" · ")}
       </p>
       {record.group ? (
-        <p className="text-xs text-muted-foreground">
-          Part of {record.group.kind} "{record.group.title}" ({record.group.count})
+        <p className="type-meta text-text-2">
+          Part of {record.group.title}: {plural(record.group.count, "record")}
         </p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -394,7 +399,7 @@ export function AnswerCard({
           <button
             type="button"
             onClick={() => onOpenDocument(record)}
-            className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
+            className="type-meta inline-flex min-h-6 items-center gap-1 text-text-1 underline decoration-rule underline-offset-4 hover:decoration-text-1"
           >
             <FileText aria-hidden className="size-3.5" /> {record.pdf.filename}
           </button>
@@ -402,9 +407,9 @@ export function AnswerCard({
         <button
           type="button"
           onClick={() => onOpenEmail(record)}
-          className="inline-flex items-center gap-1 text-xs text-foreground hover:underline"
+          className="type-meta inline-flex min-h-6 items-center gap-1 text-text-1 underline decoration-rule underline-offset-4 hover:decoration-text-1"
         >
-          <Mail aria-hidden className="size-3.5" /> email
+          <Mail aria-hidden className="size-3.5" /> Open email
         </button>
       </div>
       {(answer.matching ?? 0) > 1 ? (
@@ -412,7 +417,7 @@ export function AnswerCard({
           type="button"
           data-testid="answer-show-all"
           onClick={onShowAll}
-          className="mt-2 min-h-8 text-xs text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
+          className="mt-2 min-h-8 type-meta text-text-1 underline decoration-rule underline-offset-4 hover:decoration-text-1"
         >
           Show all {answer.matching} matches
         </button>
@@ -435,22 +440,22 @@ export function MatchesHeader({
   return (
     <section aria-label="Matches" data-testid="answer-list" className="mx-5 mt-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 data-testid="answer-list-header" className="text-md font-semibold">
+        <h2 data-testid="answer-list-header" className="type-heading text-text-1">
           {list.header}
         </h2>
         <Button variant="ghost" size="sm" className="ml-auto text-text-2" onClick={onClear}>
           <X aria-hidden className="size-3.5" /> Clear search
         </Button>
       </div>
-      <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-3 type-meta text-text-2">
         {span ? <span data-testid="answer-list-span">{span}</span> : null}
         {issuer ? (
           <button
             type="button"
             onClick={() => onIssuer(issuer)}
-            className="min-h-8 text-foreground underline decoration-border-strong underline-offset-4 hover:decoration-primary"
+            className="min-h-8 text-text-1 underline decoration-rule underline-offset-4 hover:decoration-text-1"
           >
-            {issuer}'s page
+            Everything from {issuer}
           </button>
         ) : null}
       </p>

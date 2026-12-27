@@ -1,35 +1,21 @@
-import type { CSSProperties } from "react";
-
 import { Badge } from "@/components/ui/badge";
 import type { MessageLabelView } from "@/features/mailbox/types";
 import { StatusDot } from "@/components/StatusDot";
 
 export function LabelBadge({ label }: { label: MessageLabelView }) {
-  const style = labelBadgeStyle(labelDisplayColor(label));
   return (
-    <Badge variant={style ? "outline" : "secondary"} style={style} title={label.name}>
-      {style ? <StatusDot className="size-1.5" style={{ backgroundColor: style.color }} /> : null}
-      {label.name}
+    <Badge variant="outline" className="max-w-full" title={label.name}>
+      <StatusDot
+        className="size-1.5 shrink-0"
+        style={{ backgroundColor: labelColor(label.name, label.color) }}
+      />
+      <span className="truncate">{label.name}</span>
     </Badge>
   );
 }
 
-function labelDisplayColor(label: MessageLabelView): string | null {
-  return labelColor(label.name, label.color);
-}
-
 export function labelColor(name: string, color?: string | null): string {
   return normalizeHexColor(color) ?? fallbackLabelColor(name);
-}
-
-function labelBadgeStyle(color?: string | null): CSSProperties | undefined {
-  const hex = normalizeHexColor(color);
-  if (!hex) return undefined;
-  return {
-    backgroundColor: hexToRgba(hex, 0.16),
-    borderColor: hexToRgba(hex, 0.65),
-    color: `color-mix(in oklab, ${hex} 55%, var(--foreground))`,
-  };
 }
 
 function normalizeHexColor(value?: string | null): string | null {

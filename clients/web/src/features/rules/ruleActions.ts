@@ -32,7 +32,7 @@ export function mailActions(value: string): SupportedRuleAction[] | null {
   return actions as SupportedRuleAction[];
 }
 
-function mailAction(value: string): SupportedRuleAction | null {
+export function mailAction(value: string): SupportedRuleAction | null {
   const normalized = value.trim();
   const lower = normalized.toLowerCase();
   if (lower === "archive") return { kind: "archive" };

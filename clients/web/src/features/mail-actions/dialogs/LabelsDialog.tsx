@@ -1,3 +1,4 @@
+import { targetName } from "@/features/mail-actions/undoNotice";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, FolderOpen, Minus, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -116,7 +117,10 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
       return;
     }
     onClose();
-    void performMailAction("labels", target.messageIds, { payload: { add, remove } });
+    void performMailAction("labels", target.messageIds, {
+      name: targetName(target),
+      payload: { add, remove },
+    });
   };
 
   return (
@@ -184,7 +188,7 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
                     </span>
                     <span className="min-w-0 flex-1 truncate">{name}</span>
                     {changed ? (
-                      <span className="font-mono text-2xs text-primary">
+                      <span className="text-xs tabular-nums text-primary">
                         {state === "all" ? "+ add" : "− remove"}
                       </span>
                     ) : null}

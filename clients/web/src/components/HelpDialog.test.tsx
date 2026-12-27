@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useKeyScope } from "@/state/keyScopeStore";
@@ -23,6 +23,16 @@ function headings(): string[] {
 
 function filter(value: string) {
   fireEvent.change(screen.getByLabelText("Filter shortcuts"), { target: { value } });
+}
+
+function helpOver(open: boolean) {
+  return (
+    <>
+      <button type="button">Inbox row</button>
+      <textarea aria-label="Message body" />
+      <HelpDialog open={open} onOpenChange={() => undefined} />
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -59,5 +69,18 @@ describe("HelpDialog", () => {
     filter("");
     fireEvent.keyDown(screen.getByLabelText("Filter shortcuts"), { key: "?" });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  test.each([
+    ["the place where you were", "button", "Inbox row"],
+    ["a letter that opened while help closed", "letter", "Message body"],
+  ])("gives the cursor to %s", async (_, target, name) => {
+    const { rerender } = render(helpOver(false));
+    screen.getByRole("button", { name: "Inbox row" }).focus();
+    rerender(helpOver(true));
+    rerender(helpOver(false));
+    if (target === "letter") screen.getByLabelText("Message body").focus();
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(document.activeElement).toHaveAccessibleName(name);
   });
 });

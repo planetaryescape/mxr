@@ -263,8 +263,28 @@ if [[ -z "$crates_io_job" ]]; then
     echo "Release workflow must define the crates-io publish job." >&2
     exit 1
 fi
-if ! grep -Fq 'RUSTC_WRAPPER: ""' <<<"$crates_io_job" && ! grep -Fq 'mozilla-actions/sccache-action' <<<"$crates_io_job"; then
-    echo "The crates-io job inherits RUSTC_WRAPPER=sccache from the workflow and must either clear RUSTC_WRAPPER or install sccache." >&2
+
+if grep -Fq 'SCCACHE_GHA_ENABLED' "$workflow"; then
+    echo "Release workflow must not store compiler output in the tag-scoped Actions cache." >&2
+    exit 1
+fi
+build_job="$(sed -n '/^  build-binaries:/,/^  desktop:/p' "$workflow")"
+if ! grep -Fq "RUSTC_WRAPPER: \${{ matrix.platform_family == 'macos' && 'sccache' || '' }}" <<<"$build_job"; then
+    echo "Release Mac builds must use the runner's compiler cache, and Linux builds must not." >&2
+    exit 1
+fi
+if ! grep -A1 -F 'mozilla-actions/sccache-action' <<<"$build_job" | grep -Fq "if: matrix.platform_family == 'macos'"; then
+    echo "Release builds must install sccache on the Macs only." >&2
+    exit 1
+fi
+if ! grep -Fq 'bash scripts/verify_release_binary.sh' <<<"$build_job"; then
+    echo "Release Mac builds use a compiler cache that lasts between releases, so they must check the engine's version and web app." >&2
+    exit 1
+fi
+bash scripts/verify_release_binary_test.sh
+rust_home_action=".github/actions/self-hosted-rust-home/action.yml"
+if ! grep -Fq 'SCCACHE_DIR=$home/sccache' "$rust_home_action"; then
+    echo "The self-hosted runner must keep its compiler cache in its own folder, apart from the developer's." >&2
     exit 1
 fi
 

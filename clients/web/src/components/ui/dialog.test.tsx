@@ -13,7 +13,10 @@ function Page() {
       <input aria-label="Search" onKeyDown={(event) => event.key === "k" && setOpen(true)} />
       <div tabIndex={-1} data-active-pane="true" aria-label="Inbox" role="region" />
       <ol data-sonner-toaster>
-        <li tabIndex={0}>Archived</li>
+        <li tabIndex={0}>
+          <span>Archived</span>
+          <button type="button">Undo</button>
+        </li>
       </ol>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -48,13 +51,17 @@ test("a dialog that did its work gives the keys to the page", async () => {
   await waitFor(() => expect(screen.getByLabelText("Inbox")).toHaveFocus());
 });
 
-test("a click on a message such as Archived leaves the dialog open, and a click on the page closes it", async () => {
-  openFromSearch();
-  await new Promise((resolve) => setTimeout(resolve));
-  fireEvent.pointerDown(screen.getByText("Archived"));
-  fireEvent.click(screen.getByText("Archived"));
-  expect(screen.getByLabelText("Command")).toBeInTheDocument();
-  fireEvent.pointerDown(document.body);
-  fireEvent.click(document.body);
-  await waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
-});
+test.each(["Undo", "Search"])(
+  "a click on the words of a message leaves the dialog open, and one on %s closes it",
+  async (outside) => {
+    openFromSearch();
+    await new Promise((resolve) => setTimeout(resolve));
+    fireEvent.pointerDown(screen.getByText("Archived"));
+    fireEvent.click(screen.getByText("Archived"));
+    expect(screen.getByLabelText("Command")).toBeInTheDocument();
+    const place = outside === "Undo" ? screen.getByText("Undo") : screen.getByLabelText("Search");
+    fireEvent.pointerDown(place);
+    fireEvent.click(place);
+    await waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
+  },
+);

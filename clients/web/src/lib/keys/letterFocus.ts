@@ -51,7 +51,7 @@ export function letterField(): HTMLElement | null {
   return surface.querySelector<HTMLElement>(EMPTY_TO) ?? text;
 }
 
-function onWordsOfAToast(target: Element): boolean {
+export function onWordsOfAToast(target: Element): boolean {
   return target.closest(TOASTS) !== null && !target.closest("button, a");
 }
 

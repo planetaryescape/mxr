@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import * as React from "react";
 
 import { focusActivePane } from "@/lib/keys/focusPane";
-import { cursorIsInText, isFieldOutsideLetter } from "@/lib/keys/letterFocus";
+import { cursorIsInText, isFieldOutsideLetter, onWordsOfAToast } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 
 import { overlayMotion, scrimMotion, sheetMotion } from "./motion";
@@ -59,7 +59,7 @@ const DialogContent = React.forwardRef<
         }}
         onInteractOutside={(event) => {
           onInteractOutside?.(event);
-          if (event.target instanceof Element && event.target.closest("[data-sonner-toaster]"))
+          if (event.target instanceof Element && onWordsOfAToast(event.target))
             event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {

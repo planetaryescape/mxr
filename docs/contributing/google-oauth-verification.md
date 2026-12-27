@@ -132,9 +132,14 @@ secret. mxr uses the loopback redirect in the user's browser.
 ## Demo video
 
 Record in English and upload it to YouTube as unlisted. Set the consent screen
-language to English. Use a test mailbox with no private mail if you have one. If
-you use your own mailbox, follow [Record with your own
-mailbox](#record-with-your-own-mailbox) too.
+language to English.
+
+Use a Google account that has never given mxr access. For an account that has,
+Google skips the "not verified" warning and shows "mxr already has some access"
+without the permission text. The video must show both. A test mailbox with no
+private mail is best. Your own mailbox works only if it has never used mxr. In
+that case, follow [Record with your own mailbox](#record-with-your-own-mailbox)
+too.
 
 Record with mxr 0.6.397 or later. That version has the full setup, from the
 email address to the list of other mxr apps.
@@ -165,6 +170,20 @@ Send the demo emails below before you sign in, so that they are in the first 200
 emails that mxr downloads. Open Gmail for the same mailbox in a second browser
 tab.
 
+### Prepare the browser and the recording
+
+- Use a browser that shows full addresses, so that the client ID is readable. In
+  Chrome, right-click the address bar and select **Always show full URLs**. Dia
+  hides the full address.
+- Make a new browser profile with no extensions, and sign in only to the Google
+  account for the video. Google's account chooser lists every account in the
+  profile, and a password manager can open over the page.
+- mxr opens Google in your default browser. To use another browser, select **Copy
+  sign-in link** in mxr and paste the link there.
+- To record with `screencapture`, set a fixed length in seconds, for example
+  `screencapture -V 600 ~/Desktop/mxr-google-video.mov`. If you use `-v` and stop
+  it with an interrupt signal (SIGINT), it discards the file.
+
 ### Demo emails
 
 Send these from the mailbox to itself. Every subject has the word `mxrdemo`, so
@@ -189,7 +208,6 @@ show](#what-to-show) names a Gmail page, open the matching link below.
 Before you record:
 
 - Turn on Do Not Disturb. Hide the bookmarks bar and close all other tabs.
-- Use a browser profile that is signed in only to this Google account.
 - Collapse the Gmail menu. The open menu shows your label names.
 - Open Gmail only through the links below. Its own Inbox, Sent, Drafts and Trash
   pages list your real mail. Do not type in Gmail's search box, because it
@@ -230,7 +248,7 @@ or add them as captions.
 |---|---|
 | Open <https://mxr.sh/>, then select the privacy policy link. | "This is mxr, an open-source email client. It keeps your mail on your own computer." |
 | Open mxr and enter the mailbox address. Stop on the page that explains how mxr uses the mail. | "I enter my address. mxr explains what it will do with my mail before I sign in." |
-| Select **Sign in with Google**. Show the full address bar so that the client ID is readable. | "Sign-in happens in my browser, on Google's own page." |
+| Select **Sign in with Google**, or **Copy sign-in link** for another browser. Show the full address bar so that the client ID is readable. | "Sign-in happens in my browser, on Google's own page." |
 | Google warns that it has not verified the app. Select **Advanced**, then **Go to mxr (unsafe)**. | "Google shows this warning until it approves mxr." |
 | Show the app name and the requested permission, then allow access. | "mxr asks for one permission: read, compose and send email. This is gmail.modify." |
 | Show the first sync page and its list of other mxr apps. Do not install one. Select **Manage accounts**. | "mxr is ready. Other mxr apps are optional, and mxr installs nothing until I choose it." |

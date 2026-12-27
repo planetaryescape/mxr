@@ -214,6 +214,23 @@ test.each([
   expect(reopened(source)).toBe(source);
 });
 
+test("a web address with no scheme keeps the target of its link", () => {
+  const page = sentPage(block("paragraph", link("www.x.test/plan", "https://www.x.test/plan")));
+  expect(page.querySelector("a")?.getAttribute("href")).toBe("https://www.x.test/plan");
+  expect(page.textContent.trim()).toBe("www.x.test/plan");
+});
+
+test("a list that starts at 0 keeps its numbers", () => {
+  expect(reopened("0. zero\n1. one")).toBe("0. zero\n1. one");
+});
+
+test("a very long word is written at once", () => {
+  const words = `${"a".repeat(60_000)} <Name>`;
+  const from = performance.now();
+  letterSource({ type: "doc", content: [block("paragraph", text(words))] });
+  expect(performance.now() - from).toBeLessThan(1500);
+});
+
 test("an address between < and > stays a link that ends before the >", () => {
   const typed = "Join <https://zoom.test/j/1?pwd=a_b> *now*, <team>";
   const page = sentPage(block("paragraph", text(typed)));

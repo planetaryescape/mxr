@@ -6,6 +6,8 @@ test.each([
   ["https://x.test/a?b=1", "https://x.test/a?b=1"],
   [" x.test/plan ", "https://x.test/plan"],
   ["x.test:8080/plan", "https://x.test:8080/plan"],
+  ["x.test:8080?b=1", "https://x.test:8080?b=1"],
+  ["x.test:8080#part", "https://x.test:8080#part"],
   ["localhost:3000", "https://localhost:3000"],
   ["noor@x.test", "mailto:noor@x.test"],
   ["mailto:noor@x.test", "mailto:noor@x.test"],

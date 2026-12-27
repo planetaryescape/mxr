@@ -38,9 +38,9 @@ export function LetterLink({
       setRefused(true);
       return;
     }
-    const chain = editor.chain().extendMarkRange("link");
     if (editor.state.selection.empty && !active) {
-      chain
+      editor
+        .chain()
         .insertContent({
           type: "text",
           text: written.trim(),
@@ -48,7 +48,7 @@ export function LetterLink({
         })
         .run();
     } else {
-      chain.setLink({ href }).run();
+      editor.chain().extendMarkRange("link").setLink({ href }).run();
     }
     setOpen(false);
   }

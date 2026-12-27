@@ -65,7 +65,11 @@ test("a forward with a note goes out from Rich text", async ({ page }) => {
   await page.keyboard.type("alice@example.com");
   await page.keyboard.press("Enter");
   await body.getByText("Forwarded message").click();
-  const saved = page.waitForResponse("**/api/v1/mail/compose/session/update");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/mail/compose/session/update") &&
+      (response.request().postData() ?? "").includes(note),
+  );
   await page.keyboard.type(note);
   expect((await saved).ok()).toBe(true);
 

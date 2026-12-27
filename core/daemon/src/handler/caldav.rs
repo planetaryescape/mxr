@@ -175,7 +175,10 @@ pub(in crate::handler) async fn list_events(
         (limit as usize).clamp(1, 500)
     };
 
-    let raw_resources = client.list_events(start, end, cap).await.map_err(map_error)?;
+    let raw_resources = client
+        .list_events(start, end, cap)
+        .await
+        .map_err(map_error)?;
     let mut events = Vec::new();
     for resource in raw_resources {
         let parsed = mxr_mail_parse::parse_ics_vevents(&resource.calendar_data);
@@ -225,7 +228,12 @@ pub(in crate::handler) async fn list_events(
         }
     }
 
-    events.sort_by_key(|ev| (ev.starts_at_utc.is_none(), ev.starts_at_utc.unwrap_or(i64::MAX)));
+    events.sort_by_key(|ev| {
+        (
+            ev.starts_at_utc.is_none(),
+            ev.starts_at_utc.unwrap_or(i64::MAX),
+        )
+    });
     events.truncate(cap);
 
     Ok(ResponseData::CalDavEvents {

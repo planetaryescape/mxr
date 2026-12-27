@@ -7,8 +7,7 @@ use mxr_core::{
 use mxr_protocol::{
     AccountDiscoveryData, AccountOperationResult, AccountSummaryData, AccountSyncStatus,
     AttachmentFile, AuthSessionData, CalDavConnectionData, CalDavEventData, CalDavStatusData,
-    CalDavWriteData,
-    CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
+    CalDavWriteData, CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
     CalendarInviteResponseResult, CompanionAppData, DeliveryData, DeliveryScanSummary,
     DoctorReport, FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot,
     MutationResultData, RuleFormData, ScheduledSendData, SearchAggregationRow,

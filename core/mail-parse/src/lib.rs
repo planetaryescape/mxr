@@ -462,8 +462,7 @@ fn calendar_metadata_from_vevent(
 
     if total_events > 1 {
         warnings.push(format!(
-            "calendar payload contains {} VEVENT components",
-            total_events
+            "calendar payload contains {total_events} VEVENT components"
         ));
     }
     if uid.is_none() {

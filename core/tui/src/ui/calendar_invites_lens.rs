@@ -204,7 +204,15 @@ pub fn draw(
                 } else {
                     ("CalDAV".to_string(), theme.accent)
                 };
-                (None, when, summary, organizer, status, status_color, cancelled)
+                (
+                    None,
+                    when,
+                    summary,
+                    organizer,
+                    status,
+                    status_color,
+                    cancelled,
+                )
             }
         };
 

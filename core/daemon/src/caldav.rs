@@ -412,10 +412,7 @@ impl CalDavClient {
             {
                 continue;
             }
-            if let Some(ics) = entry
-                .calendar_data
-                .filter(|data| !data.trim().is_empty())
-            {
+            if let Some(ics) = entry.calendar_data.filter(|data| !data.trim().is_empty()) {
                 resources.push(CalDavRawResource {
                     href,
                     etag: entry.etag,
@@ -431,7 +428,12 @@ impl CalDavClient {
 
         if !missing_hrefs.is_empty() {
             let remaining = cap.saturating_sub(resources.len());
-            for chunk in missing_hrefs.into_iter().take(remaining).collect::<Vec<_>>().chunks(MULTIGET_BATCH_SIZE) {
+            for chunk in missing_hrefs
+                .into_iter()
+                .take(remaining)
+                .collect::<Vec<_>>()
+                .chunks(MULTIGET_BATCH_SIZE)
+            {
                 let mut href_nodes = String::new();
                 for (href, _) in chunk {
                     href_nodes.push_str("<d:href>");
@@ -455,9 +457,8 @@ impl CalDavClient {
                             if href.is_empty() {
                                 continue;
                             }
-                            if let Some(ics) = item
-                                .calendar_data
-                                .filter(|data| !data.trim().is_empty())
+                            if let Some(ics) =
+                                item.calendar_data.filter(|data| !data.trim().is_empty())
                             {
                                 resources.push(CalDavRawResource {
                                     href,
@@ -903,7 +904,9 @@ END:VCALENDAR</c:calendar-data>
         let resources = client.list_events(start, end, 50).await.unwrap();
         assert_eq!(resources.len(), 2);
         assert_eq!(resources[0].href, "/calendars/me/inline.ics");
-        assert!(resources[0].calendar_data.contains("SUMMARY:Standup & Sync"));
+        assert!(resources[0]
+            .calendar_data
+            .contains("SUMMARY:Standup & Sync"));
         assert_eq!(resources[1].href, "/calendars/me/zoho-only-href.ics");
         assert!(resources[1].calendar_data.contains("SUMMARY:Board Review"));
     }

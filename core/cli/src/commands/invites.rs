@@ -715,7 +715,15 @@ fn print_caldav_events(
         }
         OutputFormat::Csv => {
             let mut writer = csv::Writer::from_writer(Vec::new());
-            writer.write_record(["uid", "title", "starts_at_utc", "ends_at_utc", "all_day", "location", "href"])?;
+            writer.write_record([
+                "uid",
+                "title",
+                "starts_at_utc",
+                "ends_at_utc",
+                "all_day",
+                "location",
+                "href",
+            ])?;
             for ev in events {
                 writer.write_record([
                     ev.uid.as_str(),
@@ -742,7 +750,10 @@ fn print_caldav_events(
                 return Ok(());
             }
             if events.is_empty() {
-                println!("No CalDAV events in window ({})", host.unwrap_or("connected"));
+                println!(
+                    "No CalDAV events in window ({})",
+                    host.unwrap_or("connected")
+                );
                 return Ok(());
             }
             for ev in events {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.404](https://github.com/planetaryescape/mxr/compare/v0.6.403...v0.6.404) (2026-12-27)
+
+
+### Bug Fixes
+
+* send Rich text letters with their formatting, and forwards with a note ([#1525](https://github.com/planetaryescape/mxr/issues/1525)) ([c7486e6](https://github.com/planetaryescape/mxr/commit/c7486e64c9c0860df6d0dbfe8267b2039896fd99))
+
 ## [0.6.403](https://github.com/planetaryescape/mxr/compare/v0.6.402...v0.6.403) (2026-12-27)
 
 

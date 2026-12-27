@@ -2771,7 +2771,7 @@ These keep full speed:
 
 **Why**: "The room is 4*5*3 metres" arrived as "453 metres", and "Dear <First Last>" arrived as "Dear". Protection of every sign would fill the letter with numbers when the person changes to Plain text.
 
-**Trade-offs accepted**: A person who changes to Plain text can see some signs written by number. The recipient sees a web address between `<` and `>` as a link without the two signs. An address with `<` directly after it is not a link.
+**Trade-offs accepted**: A person who changes to Plain text can see some signs written by number. The recipient sees a web address between `<` and `>` as a link without the two signs. An address with `<` directly after it is not a link. An address that has signs of its own, such as `https://*.x.io/*`, goes out as text and not as a link when a link would lose them.
 
 ## D302: A letter that is sending does not open again
 

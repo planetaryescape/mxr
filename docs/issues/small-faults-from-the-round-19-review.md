@@ -19,6 +19,7 @@ request after #1498.
 ## Sending and Undo
 
 - When mxr takes more than 2 s to answer, nothing shows after `u` until the answer comes. A second `u` then says "Nothing to undo".
+- When the last save takes longer than about 1 s and the letter is closed after Send, nothing shows until the countdown starts. mxr could say "Saving…" at once.
 - mxr stops during the countdown. `r` on the same email then opens an empty letter and does not say that a reply already waits.
 - Drafts can keep the row of a send that another window cancelled. "Cancel send" then fails, and the row stays (`features/drafts/ScheduledSends.tsx`). Seen once.
 - A late answer can take `u` back from a send. Press `s`, then `r` on an email that counts down. If the answer to `s` comes after `r`, its message covers the countdown and `u` undoes the star (`state/undoStore.ts`). It needs an answer that takes about 1 s.

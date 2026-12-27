@@ -217,3 +217,23 @@ test("a web address is written as it was typed, also beside signs that need care
   expect(source).toContain("https://people.example/~alex/a_b_(c).pdf");
   expect(source).not.toContain("\\");
 });
+
+test.each([
+  "Allow https://*.x.io/* in the settings",
+  "Use https://a.b/*, https://c.d/* and *.e.f",
+  "The rule is https://*.shop.example/*/cart, thanks",
+  "Both https://x.io/~me~ and www.x.io/_all_ with 4*5*3",
+])("a web address with signs of its own keeps them: %s", (typed) => {
+  expect(sentPage(block("paragraph", text(typed))).textContent.trim()).toBe(typed);
+  const source = letterSource({ type: "doc", content: [block("paragraph", text(typed))] });
+  expect(reopened(source)).toBe(source);
+});
+
+test("an address without signs stays a link beside an address that has them", () => {
+  const page = sentPage(
+    block("paragraph", text("From https://*.x.io/* to https://good.example/a")),
+  );
+  const links = [...page.querySelectorAll("a")].map((found) => found.getAttribute("href"));
+  expect(links).toEqual(["https://good.example/a"]);
+  expect(page.textContent.trim()).toBe("From https://*.x.io/* to https://good.example/a");
+});

@@ -10,7 +10,7 @@ import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
-import { useUndo } from "@/state/undoStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { useLeavingDrafts, useWaitingSends } from "@/state/waitingSendsStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
@@ -245,7 +245,7 @@ afterEach(async () => {
   cleanup();
   act(() => useComposeUi.setState({ intent: null, expected: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
-  useUndo.setState({ pendingSends: [] });
+  useUndo.setState({ lastUndo: null, earlier: [], pendingSends: [], sentAt: 0 });
   useWaitingSends.setState({ toastId: null, waiting: [], settled: [], askedFor: null });
   useLeavingDrafts.setState({ drafts: new Map() });
   vi.useRealTimers();
@@ -424,12 +424,19 @@ describe("ComposeHost send safety", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
 
+    const archiveBack = vi.fn<() => Promise<boolean>>(async () => true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+      useUndo.getState().recordUndo(archiveBack);
+      await vi.advanceTimersByTimeAsync(10);
+    });
     open();
     await waitFor(() => expect(useComposeUi.getState().intent).toBeNull());
     expect(useWaitingSends.getState().askedFor).toBe("draft-1");
     expect(useComposeUi.getState().lostLetter).toEqual({ typed: false, mayUndo: true });
 
-    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+    act(() => expect(runLatestUndo()).toBe("send"));
+    expect(archiveBack).not.toHaveBeenCalled();
     const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
     await waitFor(() => expect(sendAgain).toBeEnabled());
     fireEvent.click(sendAgain);

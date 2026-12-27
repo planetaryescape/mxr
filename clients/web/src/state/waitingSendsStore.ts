@@ -8,6 +8,7 @@ export interface WaitingSend {
   seconds: number;
   deadline: number;
   onUndo: () => void;
+  onAskedFor: () => void;
 }
 
 export type SendOutcome = "sent" | "stopped";

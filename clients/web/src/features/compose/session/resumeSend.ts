@@ -192,7 +192,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
   rememberComposeBinding(send.draftPath, send.binding);
   markLeaving(send.draftId, "sending");
 
-  const askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
+  let askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
   const refreshDrafts = () => {
     void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
@@ -275,6 +275,10 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     draftId: send.draftId,
     deadline: send.deadline,
     onUndo: cancel,
+    onAskedFor: () => {
+      askedAt = Date.now();
+      useUndo.getState().addPendingSend(cancel, askedAt);
+    },
   });
   const timer = window.setTimeout(
     () => void finish().finally(() => notLeaving(send.draftId)),

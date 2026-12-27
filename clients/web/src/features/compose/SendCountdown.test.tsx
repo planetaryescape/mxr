@@ -16,9 +16,11 @@ beforeEach(() => {
 
 afterEach(async () => {
   const { useWaitingSends } = await import("@/state/waitingSendsStore");
+  const { useUndo } = await import("@/state/undoStore");
   act(() => {
     toast.dismiss();
     useWaitingSends.setState({ toastId: null, waiting: [], settled: [], askedFor: null });
+    useUndo.setState({ lastUndo: null, earlier: [], pendingSends: [], sentAt: 0 });
   });
   cleanup();
   vi.unstubAllGlobals();
@@ -27,11 +29,21 @@ afterEach(async () => {
 async function mount() {
   const { Toaster } = await import("@/components/ui/sonner");
   const { showSendCountdown } = await import("./SendCountdown");
+  const { useUndo } = await import("@/state/undoStore");
   render(<Toaster />);
-  return (summary: string, label?: string, onUndo = vi.fn<() => void>()) => ({
-    onUndo,
-    countdown: showSendCountdown({ seconds: 10, summary, label, draftId: summary, onUndo }),
-  });
+  return (summary: string, label?: string, onUndo = vi.fn<() => void>()) => {
+    const onAskedFor = () => useUndo.getState().addPendingSend(onUndo);
+    const countdown = showSendCountdown({
+      seconds: 10,
+      summary,
+      label,
+      draftId: summary,
+      onUndo,
+      onAskedFor,
+    });
+    onAskedFor();
+    return { onUndo, countdown };
+  };
 }
 
 describe("emails waiting to go out", () => {
@@ -88,6 +100,60 @@ describe("emails waiting to go out", () => {
     act(() => within(front).getByRole("button", { name: /Undo/ }).click());
     expect(sam.onUndo).toHaveBeenCalledOnce();
     expect(showStillSending("To Jon.")).toBe(false);
+  });
+
+  test("the u key is named only while it stops that email", async () => {
+    const send = await mount();
+    const { showStillSending } = await import("./SendCountdown");
+    const { runLatestUndo, useUndo } = await import("@/state/undoStore");
+    const archiveBack = vi.fn<() => Promise<boolean>>(async () => true);
+    let sam!: ReturnType<typeof send>;
+    act(() => {
+      sam = send("To Sam.");
+    });
+    const undo = async () => screen.findByRole("button", { name: /^Undo/ });
+    expect((await undo()).textContent).toBe("Undou");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      useUndo.getState().recordUndo(archiveBack);
+    });
+    expect((await undo()).textContent).toBe("Undo");
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      showStillSending("To Sam.");
+    });
+    const reason = await screen.findByText(/still sending/);
+    const front = reason.closest<HTMLElement>("[data-sonner-toast]")!;
+    expect(within(front).getByRole("button", { name: /^Undo/ }).textContent).toBe("Undou");
+    expect(runLatestUndo()).toBe("send");
+    expect(sam.onUndo).toHaveBeenCalledOnce();
+    expect(archiveBack).not.toHaveBeenCalled();
+  });
+
+  test("with two waiting, the one asked for again takes the u key", async () => {
+    const send = await mount();
+    const { showStillSending } = await import("./SendCountdown");
+    const { runLatestUndo } = await import("@/state/undoStore");
+    let sam!: ReturnType<typeof send>;
+    let jon!: ReturnType<typeof send>;
+    act(() => {
+      sam = send("To Sam.");
+      jon = send("To Jon.");
+    });
+    await screen.findByText("2 emails waiting");
+    const takesU = (name: string) =>
+      screen.getByRole("button", { name }).textContent?.endsWith("u") ?? false;
+    expect([takesU("Undo send. To Sam."), takesU("Undo send. To Jon.")]).toEqual([false, true]);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      showStillSending("To Sam.");
+    });
+    await screen.findByText(/still sending/);
+    runLatestUndo();
+    expect(sam.onUndo).toHaveBeenCalledOnce();
+    expect(jon.onUndo).not.toHaveBeenCalled();
   });
 
   test("two to the same person are told apart by their subject", async () => {

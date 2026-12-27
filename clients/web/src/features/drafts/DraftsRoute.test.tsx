@@ -119,7 +119,17 @@ describe("DraftsRoute", () => {
     const onUndo = vi.fn<() => void>();
     const deadline = Date.now() + 10_000;
     useWaitingSends.setState({
-      waiting: [{ id: 1, summary: "To Ada", draftId: "draft-9", seconds: 10, deadline, onUndo }],
+      waiting: [
+        {
+          id: 1,
+          summary: "To Ada",
+          draftId: "draft-9",
+          seconds: 10,
+          deadline,
+          onUndo,
+          onAskedFor: vi.fn<() => void>(),
+        },
+      ],
     });
     api.cancelScheduledSend.mockClear();
     api.fetchDrafts.mockResolvedValue({ drafts: [] });

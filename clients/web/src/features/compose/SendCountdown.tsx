@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { UndoLabel } from "@/components/ui/sonner";
+import { undoStopsSend, useUndo } from "@/state/undoStore";
 import { useWaitingSends, type SendOutcome, type WaitingSend } from "@/state/waitingSendsStore";
 
 const OUTCOME_WORDS = {
@@ -43,7 +44,12 @@ function SendCountdownBar({ seconds }: { seconds: number }) {
   );
 }
 
-function WaitingRow({ send, takesU }: { send: WaitingSend; takesU: boolean }) {
+function SendUndoLabel({ onUndo }: { onUndo: () => void }) {
+  const takesU = useUndo((s) => undoStopsSend(s, onUndo));
+  return takesU ? <UndoLabel /> : "Undo";
+}
+
+function WaitingRow({ send }: { send: WaitingSend }) {
   const askedFor = useWaitingSends((s) => s.askedFor === send.draftId);
   return (
     <li className="flex items-center gap-2">
@@ -58,7 +64,7 @@ function WaitingRow({ send, takesU }: { send: WaitingSend; takesU: boolean }) {
         aria-label={`Undo send. ${send.label ?? send.summary}`}
         onClick={send.onUndo}
       >
-        {takesU ? <UndoLabel /> : "Undo"}
+        <SendUndoLabel onUndo={send.onUndo} />
       </button>
     </li>
   );
@@ -68,8 +74,8 @@ function SendsList() {
   const { waiting, settled } = useWaitingSends();
   return (
     <ul data-testid="waiting-sends" className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-2">
-      {waiting.toReversed().map((send, at) => (
-        <WaitingRow key={send.id} send={send} takesU={at === 0} />
+      {waiting.toReversed().map((send) => (
+        <WaitingRow key={send.id} send={send} />
       ))}
       {settled.map((send) => (
         <li key={send.id}>
@@ -102,7 +108,7 @@ function present(toastId: string): void {
           <SendCountdownBar seconds={only.seconds} />
         </>
       ),
-      action: { label: <UndoLabel />, onClick: only.onUndo },
+      action: { label: <SendUndoLabel onUndo={only.onUndo} />, onClick: only.onUndo },
     });
     return;
   }
@@ -115,10 +121,12 @@ function present(toastId: string): void {
 
 export function showStillSending(draftId: string): boolean {
   const { toastId: before, waiting } = useWaitingSends.getState();
-  if (!waiting.some((send) => send.draftId === draftId)) return false;
+  const asked = waiting.find((send) => send.draftId === draftId);
+  if (!asked) return false;
   const toastId = `waiting-sends-${++lastId}`;
   useWaitingSends.setState({ toastId, askedFor: draftId });
   if (before) toast.dismiss(before);
+  asked.onAskedFor();
   present(toastId);
   return true;
 }
@@ -143,6 +151,7 @@ export function showSendCountdown({
   draftId,
   deadline = Date.now() + seconds * 1000,
   onUndo,
+  onAskedFor,
 }: {
   seconds: number;
   summary: string;
@@ -150,12 +159,13 @@ export function showSendCountdown({
   draftId: string;
   deadline?: number;
   onUndo: () => void;
+  onAskedFor: () => void;
 }): SendCountdown {
   const id = ++lastId;
   const before = useWaitingSends.getState();
   const toastId = `waiting-sends-${id}`;
   if (before.toastId) toast.dismiss(before.toastId);
-  const send = { id, summary, label, draftId, seconds, deadline, onUndo };
+  const send = { id, summary, label, draftId, seconds, deadline, onUndo, onAskedFor };
   useWaitingSends.setState({
     toastId,
     waiting: [...before.waiting, send].toSorted((a, b) => a.deadline - b.deadline),

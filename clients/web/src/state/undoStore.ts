@@ -121,9 +121,10 @@ export const useUndo = create<UndoState>((set, get) => ({
     set({ lastUndo, lastUndoAt: lastUndo ? Date.now() : get().lastUndoAt }),
   addPendingSend: (cancel, askedAt = Date.now()) =>
     set({
-      pendingSends: [...get().pendingSends, { cancel, at: askedAt }].toSorted(
-        (a, b) => a.at - b.at,
-      ),
+      pendingSends: [
+        ...get().pendingSends.filter((send) => send.cancel !== cancel),
+        { cancel, at: askedAt },
+      ].toSorted((a, b) => a.at - b.at),
     }),
   dropPendingSend: (cancel) =>
     set({ pendingSends: get().pendingSends.filter((send) => send.cancel !== cancel) }),
@@ -136,27 +137,37 @@ function setDeadline(run: UndoRun, expiresAt: number | undefined): void {
   else undoDeadlines.set(run, expiresAt);
 }
 
-export function runLatestUndo(): "send" | "sent" | "mail" | null {
-  const state = useUndo.getState();
-  let { lastUndo } = state;
-  if (lastUndo && Date.now() >= (undoDeadlines.get(lastUndo) ?? Infinity)) {
-    state.recordNoUndo();
-    lastUndo = null;
-  }
-  const send = state.pendingSends.at(-1);
-  const undoAt = lastUndo ? (broughtBackFrom.get(lastUndo) ?? state.lastUndoAt) : 0;
-  const { sentAt } = state;
+function hasExpired(run: UndoRun): boolean {
+  return Date.now() >= (undoDeadlines.get(run) ?? Infinity);
+}
+
+type NextUndo =
+  | { kind: "sent" }
+  | { kind: "send"; cancel: () => void }
+  | { kind: "mail"; run: UndoRun };
+
+function nextUndo({ lastUndo, lastUndoAt, pendingSends, sentAt }: UndoState): NextUndo | null {
+  const run = lastUndo && !hasExpired(lastUndo) ? lastUndo : null;
+  const send = pendingSends.at(-1);
+  const undoAt = run ? (broughtBackFrom.get(run) ?? lastUndoAt) : 0;
   if (Date.now() - sentAt < EARLIER_UNDO_MS && sentAt >= Math.max(undoAt, send?.at ?? 0)) {
-    useUndo.setState({ sentAt: 0 });
-    return "sent";
+    return { kind: "sent" };
   }
-  if (send && (!lastUndo || send.at >= undoAt)) {
-    send.cancel();
-    return "send";
-  }
-  if (lastUndo) {
-    if (!refuseWhileDaemonDown("undo")) void lastUndo();
-    return "mail";
-  }
-  return null;
+  if (send && (!run || send.at >= undoAt)) return { kind: "send", cancel: send.cancel };
+  return run ? { kind: "mail", run } : null;
+}
+
+export function undoStopsSend(state: UndoState, cancel: () => void): boolean {
+  const next = nextUndo(state);
+  return next?.kind === "send" && next.cancel === cancel;
+}
+
+export function runLatestUndo(): NextUndo["kind"] | null {
+  const state = useUndo.getState();
+  const next = nextUndo(state);
+  if (state.lastUndo && hasExpired(state.lastUndo)) state.recordNoUndo();
+  if (next?.kind === "sent") useUndo.setState({ sentAt: 0 });
+  if (next?.kind === "send") next.cancel();
+  if (next?.kind === "mail" && !refuseWhileDaemonDown("undo")) void next.run();
+  return next?.kind ?? null;
 }

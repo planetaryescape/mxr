@@ -445,7 +445,7 @@ export function useComposeSend({
     archiveAfterSendRef.current = false;
     const remind = remindAfterSendRef.current;
     remindAfterSendRef.current = null;
-    const askedAt = Date.now();
+    let askedAt = Date.now();
     const sendEvent = { intentKey: intent.key, sendId: `${intent.key}@${askedAt}` };
 
     const archiveSource = async () => {
@@ -656,6 +656,10 @@ export function useComposeSend({
       label,
       draftId: sendReference.draftId,
       onUndo: cancel,
+      onAskedFor: () => {
+        askedAt = Date.now();
+        useUndo.getState().addPendingSend(cancel, askedAt);
+      },
     });
     ({ tellBesideOthers } = countdown);
     const keepHere = () => {

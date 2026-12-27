@@ -22,5 +22,7 @@ runs:
           echo "RUSTUP_HOME=$RUSTUP_HOME"
           # The developer's own sccache server listens on the default 4226.
           echo "SCCACHE_SERVER_PORT=4227"
+          echo "SCCACHE_DIR=$home/sccache"
+          echo "SCCACHE_CACHE_SIZE=20G"
         } >> "$GITHUB_ENV"
         echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"

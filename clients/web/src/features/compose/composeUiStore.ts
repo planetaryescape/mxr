@@ -47,7 +47,7 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     }
     set({ intent, surface, expected: null });
   },
-  reopenCompose: (intent, surface) => set({ intent, surface }),
+  reopenCompose: (intent, surface) => set({ intent, surface, expected: null }),
   setSurface: (surface) => set({ surface }),
   closeCompose: () => set({ intent: null }),
   expectLetter: (cancel) => {

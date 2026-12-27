@@ -36,6 +36,7 @@ import {
   type DraftSafetyReport,
 } from "../api";
 import { showSendCountdown, type SendCountdown } from "../SendCountdown";
+import { useComposeUi } from "../composeUiStore";
 import { acceptedDraftRevision } from "./acceptedDraftRevision";
 import { forgetActiveDraft } from "./activeDrafts";
 import {
@@ -99,6 +100,8 @@ const waitingSends = new Set<() => void>();
 function warnBeforeUnload(event: BeforeUnloadEvent) {
   if (waitingSends.size > 0) event.preventDefault();
 }
+
+const expectsSentLetter = () => undefined;
 
 export function useComposeSend({
   intent,
@@ -671,9 +674,14 @@ export function useComposeSend({
       markLeaving(sendReference.draftId, "handed");
       emitSendEvent({ kind: "sent", ...sendEvent });
     };
+    const expectNoLetter = () => {
+      const { expected, loseExpected } = useComposeUi.getState();
+      if (expected === expectsSentLetter) loseExpected();
+    };
     const settleUndo = (released: Released) => {
       if (released === "here" || released === "stopped") {
         if (countdown.tellBesideOthers("stopped")) {
+          expectNoLetter();
           stopped();
           return;
         }
@@ -681,6 +689,7 @@ export function useComposeSend({
         toast.info("Send cancelled");
         return;
       }
+      expectNoLetter();
       daemonHasIt();
       if (released === "daemon")
         toast.error("Too late to stop it", { description: "mxr is sending it now." });
@@ -695,6 +704,7 @@ export function useComposeSend({
         settleUndo(released);
         return;
       }
+      expectNoLetter();
       toast.info("Stopping the send", {
         description: "mxr isn't running. The send stops when it is back.",
       });
@@ -706,6 +716,7 @@ export function useComposeSend({
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
+      if (!useComposeUi.getState().intent) useComposeUi.setState({ expected: expectsSentLetter });
       void undo();
     };
     const summary = sendSummary(current);

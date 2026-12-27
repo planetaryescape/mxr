@@ -103,10 +103,6 @@ export function TiptapComposeEditor({
         return true;
       },
     },
-    onCreate: ({ editor: opened }) => {
-      if (left.caret > 1 && letterSource(opened.getJSON()) === left.text)
-        opened.commands.setTextSelection(left.caret);
-    },
     onUpdate: ({ editor: activeEditor }) => {
       const next = letterSource(activeEditor.getJSON());
       echoes.sent(next);
@@ -116,6 +112,8 @@ export function TiptapComposeEditor({
 
   useEffect(() => {
     if (!editor) return;
+    if (left.caret > 1 && letterSource(editor.getJSON()) === left.text)
+      editor.commands.setTextSelection(left.caret);
     return () => {
       left = { text: letterSource(editor.getJSON()), caret: editor.state.selection.from };
     };

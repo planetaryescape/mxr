@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { typesCharacter } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
+import { takeCursor } from "@/lib/keys/letterFocus";
 
 import { useComposeUi } from "./composeUiStore";
 
@@ -11,6 +12,7 @@ export const INSERT_TYPED = "mxr-insert-typed";
 
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
 const SURFACE = "[data-compose-surface]";
+const CLOSING_BOX = "[role='dialog'][data-state='closed']";
 const OTHER_OWNERS =
   "[role='dialog'], [role='alertdialog'], [role='menu'], [data-radix-popper-content-wrapper]";
 
@@ -40,6 +42,7 @@ let inserting = false;
 
 function belongsElsewhere(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  if (target.closest(CLOSING_BOX) && !target.closest(SURFACE)) return false;
   if (target.isContentEditable || target.closest(`${EDITABLE}, ${SURFACE}`)) return true;
   const owner = target.closest(OTHER_OWNERS);
   return owner !== null && owner.querySelector(SURFACE) === null;
@@ -133,7 +136,10 @@ function deliver(event: FocusEvent): void {
     return;
   }
   begin();
-  queueMicrotask(() => deliverNext(field));
+  queueMicrotask(() => {
+    takeCursor(field);
+    deliverNext(field);
+  });
 }
 
 function leave(event: PointerEvent): void {

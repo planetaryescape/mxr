@@ -14,8 +14,8 @@ import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { useLeavingDrafts, useWaitingSends } from "@/state/waitingSendsStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
-import { draftIntent, useComposeUi } from "./composeUiStore";
-import { useKeepTypedWhileOpening } from "./typedWhileOpening";
+import { draftIntent, newMessageIntent, useComposeUi } from "./composeUiStore";
+import { useKeepTypedWhileOpening, useTypedWhileOpening } from "./typedWhileOpening";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
@@ -192,11 +192,7 @@ function renderHost(children: ReactNode = <ComposeHost />) {
 }
 
 function openNewMessage() {
-  act(() => {
-    useComposeUi
-      .getState()
-      .openCompose({ key: "compose:new:new", title: "New message", kind: "new" }, "overlay");
-  });
+  act(() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay"));
 }
 
 async function openSendLater() {
@@ -646,6 +642,46 @@ describe("ComposeHost keeps what is typed while it opens", () => {
     expect(shortcut).toHaveBeenCalledOnce();
     window.removeEventListener("keydown", shortcut);
   });
+});
+
+test.each([
+  ["wait for the letter that comes back", true, { opens: true, typed: "Z e", lost: null }],
+  ["go nowhere when it is too late", false, { opens: false, typed: "", lost: {} }],
+])("words typed directly after Undo of a send %s", async (_, inTime, outcome) => {
+  useComposeUi.setState({ lostLetter: null });
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  api.releaseHeldSend.mockImplementation(() =>
+    answered.then(() => {
+      if (!inTime) throw new BridgeRequestError(422, "the send has started");
+      return {};
+    }),
+  );
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  openNewMessage();
+  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+
+  act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+  for (const key of ["Z", " ", "e"]) fireEvent.keyDown(document.body, { key });
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(useTypedWhileOpening.getState().typed).toBe("Z e");
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  await act(async () => answer());
+
+  await waitFor(() => expect(useComposeUi.getState().expected).toBeNull());
+  const { intent, lostLetter } = useComposeUi.getState();
+  const { typed } = useTypedWhileOpening.getState();
+  expect({ opens: intent !== null, typed, lost: lostLetter }).toEqual(outcome);
+  window.removeEventListener("keydown", shortcut);
 });
 
 test("a character typed with Option on a Mac is kept, and a shortcut with Command is not", async () => {

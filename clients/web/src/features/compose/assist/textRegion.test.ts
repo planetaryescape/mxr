@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { FORWARD_HEADER, joinTextRegion, splitTextRegion } from "./textRegion";
+import { addToOwnText, FORWARD_HEADER, joinTextRegion, splitTextRegion } from "./textRegion";
 
 describe("splitTextRegion mirrors the daemon's split_body", () => {
   test.each([
@@ -84,4 +84,16 @@ describe("joinTextRegion", () => {
       expect(joinTextRegion(region, region.text).body).toBe(body);
     }
   });
+});
+
+const ORIGINAL = `${FORWARD_HEADER}\nFrom: a\n\nHello\n\n> ${FORWARD_HEADER}\n> old`;
+
+test.each([
+  ["forward", ORIGINAL, `\n\n--\nAlex\n\n${ORIGINAL}`],
+  ["forward", `FYI\n\n${ORIGINAL}`, `FYI\n\n--\nAlex\n\n${ORIGINAL}`],
+  ["forward", `FYI${ORIGINAL}`, `FYI\n\n--\nAlex\n\n${ORIGINAL}`],
+  ["reply", "Thursday works.\n\n", "Thursday works.\n\n--\nAlex"],
+  ["new", `See:\n\n${ORIGINAL}`, `See:\n\n${ORIGINAL}\n\n--\nAlex`],
+])("a signature goes under the person's own words (%s)", (draftIntent, bodyMarkdown, signed) => {
+  expect(addToOwnText({ bodyMarkdown, draftIntent }, (own) => `${own}\n\n--\nAlex`)).toBe(signed);
 });

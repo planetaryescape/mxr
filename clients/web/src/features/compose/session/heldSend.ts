@@ -14,6 +14,7 @@ export interface HeldSend {
   ready: Promise<Held>;
   claim: () => Promise<Released | "held">;
   release: () => Promise<Released>;
+  stop: () => Promise<Released>;
   releaseWhenBack: () => Promise<Released>;
 }
 
@@ -38,6 +39,37 @@ export async function stillHeld(draftId: string, binding?: WorkspaceBinding): Pr
   }
 }
 
+export async function askToStop(
+  draftId: string,
+  binding?: WorkspaceBinding,
+  held: Held = "unknown",
+): Promise<Released> {
+  try {
+    await releaseHeldSend(draftId, binding);
+    return "here";
+  } catch (error) {
+    const status = refusedBy(error);
+    if (status === 404) return held === "held" ? "stopped" : "here";
+    if (status === 422) return "daemon";
+    return held === "held" ? "unreachable" : "unsure";
+  }
+}
+
+function noAnswer(released: Released): boolean {
+  return released === "unreachable" || released === "unsure";
+}
+
+async function askWhenBack(ask: () => Promise<Released>, left = RETRIES): Promise<Released> {
+  await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+  const released = await ask();
+  return noAnswer(released) && left > 1 ? askWhenBack(ask, left - 1) : released;
+}
+
+export async function askUntilAnswered(ask: () => Promise<Released>): Promise<Released> {
+  const released = await ask();
+  return noAnswer(released) ? askWhenBack(ask) : released;
+}
+
 export function holdInDaemon(input: {
   draftId: string;
   expectedRevision: number;
@@ -51,26 +83,17 @@ export function holdInDaemon(input: {
   );
   const release = async (): Promise<Released> => {
     const held = await ready;
-    if (held === "refused") return "here";
-    try {
-      await releaseHeldSend(input.draftId, input.binding);
-      return "here";
-    } catch (error) {
-      const status = refusedBy(error);
-      if (status === 404) return held === "held" ? "stopped" : "here";
-      if (status === 422) return "daemon";
-      return held === "held" ? "unreachable" : "unsure";
-    }
+    return held === "refused" ? "here" : askToStop(input.draftId, input.binding, held);
   };
   const claim = async (): Promise<Released | "held"> =>
     (await ready) === "held" && (await stillHeld(input.draftId, input.binding))
       ? "held"
       : release();
-  const releaseWhenBack = async (left = RETRIES): Promise<Released> => {
-    await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-    const released = await release();
-    const away = released === "unreachable" || released === "unsure";
-    return away && left > 1 ? releaseWhenBack(left - 1) : released;
+  return {
+    ready,
+    claim,
+    release,
+    stop: () => askUntilAnswered(release),
+    releaseWhenBack: () => askWhenBack(release),
   };
-  return { ready, claim, release, releaseWhenBack };
 }

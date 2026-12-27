@@ -94,3 +94,14 @@ test("a stop asked for while the daemon is away is made when it is back", async 
   expect(await released).toBe("here");
   expect(releaseHeldSend).toHaveBeenCalledTimes(2);
 });
+
+test("a stop that gets no answer is asked for again until there is one", async () => {
+  vi.useFakeTimers();
+  vi.mocked(releaseHeldSend)
+    .mockRejectedValueOnce(new BridgeRequestError(500, "no answer"))
+    .mockRejectedValueOnce(new DaemonUnavailableError())
+    .mockRejectedValueOnce(STARTED);
+  const stopped = hold().stop();
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(await stopped).toBe("daemon");
+});

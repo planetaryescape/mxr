@@ -4,9 +4,17 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { useWaitingSends } from "@/state/waitingSendsStore";
-import { BridgeRequestError } from "@/api/client";
+import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 import { isSendHeld, releaseHeldSend, sendComposeSession } from "../api";
-import { forgetPendingSend, rememberPendingSend, resumeSend, takeOverSends } from "./resumeSend";
+import {
+  forgetPendingSend,
+  rememberPendingSend,
+  rememberStop,
+  resumeSend,
+  sayWhileStopping,
+  takeOverSends,
+  type PendingSend,
+} from "./resumeSend";
 
 vi.mock("../api", () => ({
   holdSend: vi.fn<typeof import("../api").holdSend>(),
@@ -36,8 +44,12 @@ vi.mock("sonner", () => ({
 
 const reload = () => resumeSend(new QueryClient());
 
-function sendIn(milliseconds: number, draftId = "draft"): void {
-  rememberPendingSend({
+function sendIn(
+  milliseconds: number,
+  draftId = "draft",
+  remember: (send: PendingSend) => void = rememberPendingSend,
+): void {
+  remember({
     draftPath: `/tmp/${draftId}.md`,
     draftId,
     accountId: "account",
@@ -324,5 +336,84 @@ describe("a send that was waiting when its tab closed", () => {
     expect(toast).not.toHaveBeenCalled();
     expect(owner.size).toBe(0);
     stop();
+  });
+});
+
+const leaves = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return !event.defaultPrevented;
+};
+
+describe("a send that was being stopped when the page went away", () => {
+  const pageGoesAway = (draftId = "draft") => {
+    const kept = sessionStorage.getItem(`mxr.pendingSend.${draftId}`);
+    forgetPendingSend(draftId);
+    if (kept) sessionStorage.setItem(`mxr.pendingSend.${draftId}`, kept);
+  };
+
+  test.each([
+    ["during the countdown", 4_000],
+    ["long after it", -600_000],
+  ])("is stopped when the page is back %s, and does not leave", async (_when, left) => {
+    sendIn(left, "draft", rememberStop);
+    pageGoesAway();
+    reload();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(releaseHeldSend).toHaveBeenCalledExactlyOnceWith("draft", expect.anything());
+    expect(sendComposeSession).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledExactlyOnceWith("Send cancelled", expect.anything());
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  test("says so when it had already left", async () => {
+    vi.mocked(releaseHeldSend).mockRejectedValue(new BridgeRequestError(422, "too late"));
+    sendIn(4_000, "draft", rememberStop);
+    pageGoesAway();
+    reload();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toast.error).toHaveBeenCalledWith("Too late to stop it", expect.anything());
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  test("is asked for until mxr answers, and the browser asks before the page closes", async () => {
+    vi.mocked(releaseHeldSend)
+      .mockRejectedValueOnce(new DaemonUnavailableError())
+      .mockRejectedValueOnce(new DaemonUnavailableError())
+      .mockResolvedValue({});
+    sendIn(6_000);
+    reload();
+    expect(leaves()).toBe(true);
+    expect(runLatestUndo()).toBe("send");
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(leaves()).toBe(false);
+    expect(sessionStorage.getItem("mxr.pendingSend.draft")).toContain('"stopping":true');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(toast.info).toHaveBeenLastCalledWith("Send cancelled", expect.anything());
+    expect(leaves()).toBe(true);
+    expect(sessionStorage).toHaveLength(0);
+    expect(sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("tells the person after one second, and again after twenty", async () => {
+    const late = vi.fn<() => void>();
+    const done = sayWhileStopping("draft", () => "Typing is kept.", late);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(toast.info).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toast.info).toHaveBeenLastCalledWith(
+      "Stopping the send",
+      expect.objectContaining({ description: "Typing is kept." }),
+    );
+    expect(late).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(late).toHaveBeenCalledOnce();
+    expect(toast.info).toHaveBeenLastCalledWith(
+      "Stopping the send",
+      expect.objectContaining({ description: expect.stringContaining("Keep this page open") }),
+    );
+    expect(done()).toBe(true);
+    expect(toast.dismiss).toHaveBeenCalledWith("stopping-draft");
   });
 });

@@ -40,6 +40,20 @@ export const useTypedWhileOpening = create<TypedWhileOpening>((set) => ({
   keep: (typed) => set({ typed }),
 }));
 
+export function takeWordsForReturn(): string {
+  const { expected, loseExpected } = useComposeUi.getState();
+  if (expected !== "returning") return "";
+  const { typed } = useTypedWhileOpening.getState();
+  loseExpected();
+  return typed;
+}
+
+export function typeWhenOpen(words: string): boolean {
+  if (useTypedWhileOpening.getState().phase !== "opening") return false;
+  useTypedWhileOpening.setState({ typed: words, returning: true });
+  return true;
+}
+
 let inserting = false;
 
 function belongsElsewhere(target: EventTarget | null): boolean {

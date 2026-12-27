@@ -716,6 +716,137 @@ test.each([
   window.removeEventListener("keydown", shortcut);
 });
 
+describe("words typed while an Undo of a send gets no answer", () => {
+  let answer!: (error?: Error) => void;
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  const typeWords = (words: string) => {
+    for (const key of words) fireEvent.keyDown(document.body, { key });
+  };
+  const waited = (milliseconds: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(milliseconds);
+    });
+
+  async function undoWithoutAnswer(waitsFor: "holdSend" | "releaseHeldSend") {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    useComposeUi.setState({ lostLetter: null });
+    api[waitsFor].mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        answer = (error) => (error ? reject(error) : resolve({}));
+      }),
+    );
+    function Shell() {
+      useKeepTypedWhileOpening();
+      return <ComposeHost />;
+    }
+    renderHost(<Shell />);
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+    shortcut.mockClear();
+    window.addEventListener("keydown", shortcut);
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+  }
+  afterEach(() => {
+    window.removeEventListener("keydown", shortcut);
+    useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
+  });
+
+  test.each(["holdSend", "releaseHeldSend"] as const)(
+    "wait for the letter, and the keys come back after 20 seconds (%s)",
+    async (waitsFor) => {
+      await undoWithoutAnswer(waitsFor);
+      typeWords("bring it");
+      expect(shortcut).not.toHaveBeenCalled();
+      await waited(20_100);
+      expect(useComposeUi.getState()).toMatchObject({ expected: null, lostLetter: {} });
+      typeWords("j");
+      expect(shortcut).toHaveBeenCalledOnce();
+
+      await act(async () => answer());
+      await waitFor(() => expect(useComposeUi.getState().intent).not.toBeNull());
+      expect(useTypedWhileOpening.getState().typed).toBe("bring it");
+      expect(useTypedWhileOpening.getState().phase).not.toBe("over");
+      expect(toasts.warning).not.toHaveBeenCalled();
+    },
+  );
+
+  test("wait through a refused answer that is asked for again", async () => {
+    await undoWithoutAnswer("releaseHeldSend");
+    typeWords("bring ");
+    await act(async () => answer(new BridgeRequestError(500, "no answer")));
+    typeWords("it");
+    await waited(2_100);
+    await waitFor(() => expect(useComposeUi.getState().intent).not.toBeNull());
+    expect(useTypedWhileOpening.getState().typed).toBe("bring it");
+    expect(shortcut).not.toHaveBeenCalled();
+  });
+
+  test("are shown when it was too late to stop the send", async () => {
+    await undoWithoutAnswer("releaseHeldSend");
+    typeWords("bring it");
+    await waited(1_100);
+    await act(async () => answer(new BridgeRequestError(422, "the send has started")));
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith(
+        "These words are not in the letter",
+        expect.objectContaining({ description: "bring it" }),
+      ),
+    );
+  });
+
+  test("are not promised to the letter, and are shown, when another send still waits", async () => {
+    await undoWithoutAnswer("releaseHeldSend");
+    act(() =>
+      useWaitingSends.setState({
+        toastId: "waiting",
+        waiting: [
+          {
+            id: 99,
+            summary: "To sam@example.com.",
+            draftId: "other",
+            seconds: 10,
+            deadline: Date.now() + 10_000,
+            onUndo: () => undefined,
+            onAskedFor: () => undefined,
+          },
+        ],
+      }),
+    );
+    typeWords("bring it");
+    await waited(1_100);
+    expect(toasts.info).toHaveBeenLastCalledWith(
+      "Stopping the send",
+      expect.objectContaining({ description: undefined }),
+    );
+    await act(async () => answer());
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith(
+        "These words are not in the letter",
+        expect.objectContaining({ description: "bring it" }),
+      ),
+    );
+    expect(useComposeUi.getState().intent).toBeNull();
+  });
+
+  test("are shown when another letter is open by the time the answer comes", async () => {
+    await undoWithoutAnswer("releaseHeldSend");
+    typeWords("bring it");
+    await waited(20_100);
+    act(() => useComposeUi.getState().openCompose(newMessageIntent()));
+    const open = useComposeUi.getState().intent;
+    await act(async () => answer());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    expect(toasts.warning).toHaveBeenCalledWith(
+      "These words are not in the letter",
+      expect.objectContaining({ description: "bring it" }),
+    );
+    expect(useComposeUi.getState().intent).toBe(open);
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+  });
+});
+
 test("a letter that comes back after Undo of a send closes the box that was opened", async () => {
   let answer!: () => void;
   api.releaseHeldSend.mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));

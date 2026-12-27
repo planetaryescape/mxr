@@ -1,4 +1,4 @@
-import { assertWorkspaceBinding } from "@/lib/workspaceOwner";
+import { assertWorkspaceBinding, type WorkspaceBinding } from "@/lib/workspaceOwner";
 import { prepareReviewedSend, retainSendReference } from "@/features/drafts/sendOutcomes";
 
 import { useMutation, type QueryClient } from "@tanstack/react-query";
@@ -15,7 +15,13 @@ import { toast } from "sonner";
 
 import { UNDO_TOAST_DURATION_MS } from "@/components/ui/sonner";
 import { hearOtherWindows, tellOtherWindows } from "@/state/sendNews";
-import { markLeaving, notLeaving, wasStoppedHere, type Leaving } from "@/state/waitingSendsStore";
+import {
+  markLeaving,
+  notLeaving,
+  useWaitingSends,
+  wasStoppedHere,
+  type Leaving,
+} from "@/state/waitingSendsStore";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import { archiveMessages } from "@/features/mailbox/api";
 import { detectComposePromises } from "@/features/promises/api";
@@ -37,6 +43,7 @@ import {
 } from "../api";
 import { showSendCountdown, type SendCountdown } from "../SendCountdown";
 import { useComposeUi } from "../composeUiStore";
+import { takeWordsForReturn, typeWhenOpen } from "../typedWhileOpening";
 import { acceptedDraftRevision } from "./acceptedDraftRevision";
 import { forgetActiveDraft } from "./activeDrafts";
 import {
@@ -60,8 +67,13 @@ import {
 import {
   CHANGED_IN_ANOTHER_TAB,
   forgetPendingSend,
+  isStopped,
   rememberPendingSend,
+  rememberStop,
+  sayWhileStopping,
   STOPPED_ELSEWHERE,
+  tellNotStopped,
+  type PendingSend,
 } from "./resumeSend";
 import { forgetNotSent, notSentToast } from "./notSent";
 import { emitSendEvent } from "./sendEvents";
@@ -100,8 +112,6 @@ const waitingSends = new Set<() => void>();
 function warnBeforeUnload(event: BeforeUnloadEvent) {
   if (waitingSends.size > 0) event.preventDefault();
 }
-
-const SLOW_UNDO_MS = 1000;
 
 export function useComposeSend({
   intent,
@@ -650,7 +660,6 @@ export function useComposeSend({
       cancelled = true;
       stopHearing();
       window.clearTimeout(timer);
-      forgetPendingSend(sendReference.draftId);
       waitingSends.delete(cancelThis);
       pendingCancelsRef.current.delete(cancelThis);
       setPendingSends((count) => Math.max(0, count - 1));
@@ -674,56 +683,43 @@ export function useComposeSend({
       markLeaving(sendReference.draftId, "handed");
       emitSendEvent({ kind: "sent", ...sendEvent });
     };
-    const expectNoLetter = () => {
-      const { expected, loseExpected } = useComposeUi.getState();
-      if (expected === "returning") loseExpected();
-    };
-    const settleUndo = (released: Released) => {
-      if (released === "here" || released === "stopped") {
-        if (countdown.tellBesideOthers("stopped")) {
-          expectNoLetter();
-          stopped();
-          return;
-        }
-        backToEditor();
-        toast.info("Send cancelled");
+    const settleUndo = (released: Released, kept: string, said: boolean) => {
+      forgetPendingSend(sendReference.draftId);
+      if (!isStopped(released)) {
+        const typed = takeWordsForReturn();
+        daemonHasIt();
+        tellNotStopped(released);
+        if (said) showWords(kept || typed);
         return;
       }
-      expectNoLetter();
-      daemonHasIt();
-      if (released === "daemon")
-        toast.error("Too late to stop it", { description: "mxr is sending it now." });
-      else
-        toast.error("Couldn't stop the send", {
-          description: "mxr isn't running. It sends this when it is back.",
-        });
+      if (countdown.tellBesideOthers("stopped")) {
+        const typed = takeWordsForReturn();
+        stopped();
+        if (said) showWords(kept || typed);
+        return;
+      }
+      const anotherIsOpen = useComposeUi.getState().intent !== null;
+      backToEditor();
+      if (kept && (anotherIsOpen || !typeWhenOpen(kept))) showWords(kept);
+      toast.info("Send cancelled");
     };
     const undo = async () => {
-      const stopping = `stopping-${sendReference.draftId}`;
-      const slow = window.setTimeout(() => {
-        const returns = useComposeUi.getState().expected === "returning";
-        toast.info("Stopping the send", {
-          id: stopping,
-          description: returns ? "What you type goes into the letter." : undefined,
-          duration: Infinity,
-        });
-      }, SLOW_UNDO_MS);
-      const released = (await held?.release()) ?? "here";
-      window.clearTimeout(slow);
-      toast.dismiss(stopping);
-      if (!held || (released !== "unreachable" && released !== "unsure")) {
-        settleUndo(released);
-        return;
-      }
-      expectNoLetter();
-      toast.info("Stopping the send", {
-        description: "mxr isn't answering. The send stops when it does.",
-      });
-      settleUndo(await held.releaseWhenBack());
+      let kept = "";
+      const done = sayWhileStopping(
+        sendReference.draftId,
+        () => (letterWillReturn() ? "What you type goes into the letter." : undefined),
+        () => {
+          kept = takeWordsForReturn();
+        },
+      );
+      const released = (await held?.stop()) ?? "here";
+      settleUndo(released, kept, done());
     };
     const cancel = () => {
       if (cancelled) return;
       cancelAsked = true;
+      if (held && sendReference.binding) rememberStop(pendingSend(sendReference.binding));
+      else forgetPendingSend(sendReference.draftId);
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
@@ -733,6 +729,15 @@ export function useComposeSend({
     const summary = sendSummary(current);
     const label = sendLabel(current);
     const deadline = Date.now() + windowSeconds * 1000;
+    const pendingSend = (binding: WorkspaceBinding): PendingSend => ({
+      ...sendReference,
+      binding,
+      draftPath,
+      expectedRevision,
+      summary,
+      label,
+      deadline,
+    });
     const countdown = showSendCountdown({
       seconds: windowSeconds,
       summary,
@@ -796,6 +801,7 @@ export function useComposeSend({
     const stopHearing = hearOtherWindows(({ stoppedDraftId }) => {
       if (cancelled || stoppedDraftId !== sendReference.draftId) return;
       cancelThis();
+      forgetPendingSend(sendReference.draftId);
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
       stoppedElsewhere();
@@ -814,15 +820,7 @@ export function useComposeSend({
       if (state === "refused" || !waitingSends.has(cancelThis)) return;
       window.addEventListener("pagehide", forgetOnLeave);
       if (state === "held" && sendReference.binding)
-        rememberPendingSend({
-          ...sendReference,
-          binding: sendReference.binding,
-          draftPath,
-          expectedRevision,
-          summary,
-          label,
-          deadline,
-        });
+        rememberPendingSend(pendingSend(sendReference.binding));
       if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
     });
     pendingCancelsRef.current.add(cancelThis);
@@ -856,6 +854,16 @@ export function useComposeSend({
     prepared: () => preparingRef.current,
     takeNotSentAway,
   };
+}
+
+function letterWillReturn(): boolean {
+  const alone = useWaitingSends.getState().waiting.length === 0;
+  return alone && useComposeUi.getState().expected === "returning";
+}
+
+function showWords(words: string): void {
+  if (words.trim())
+    toast.warning("These words are not in the letter", { description: words, duration: Infinity });
 }
 
 function hasBlockingIssues(draft: ComposeDraftState): boolean {

@@ -158,9 +158,13 @@ export function returnFromPanel(): () => void {
   });
 }
 
+export function isFieldOutsideLetter(place: EventTarget | null): place is HTMLElement {
+  if (!(place instanceof HTMLElement) || !place.isConnected) return false;
+  return place.matches(FIELD) && !place.closest(`${LETTER}, ${CLOSING_BOX}`);
+}
+
 export function typesOutsideLetter(): boolean {
-  const active = document.activeElement;
-  return Boolean(active?.matches(FIELD) && !active.closest(`${LETTER}, ${CLOSING_BOX}`));
+  return isFieldOutsideLetter(document.activeElement);
 }
 
 export function followLetterFocus(target: Window): () => void {
@@ -185,7 +189,7 @@ export function followLetterFocus(target: Window): () => void {
     if (!(event.target instanceof Element)) return;
     const active = document.activeElement;
     if (!onWordsOfAToast(event.target)) beforeToast = null;
-    else if (active instanceof HTMLElement && typesOutsideLetter()) beforeToast = active;
+    else if (isFieldOutsideLetter(active)) beforeToast = active;
     const surface = event.target.closest(LETTER);
     pressed = surface && event.target;
     if (surface) enterLetter(surface);

@@ -9513,6 +9513,13 @@
       ],
       "type": "string"
     },
+    "IndexingPowerSaving": {
+      "enum": [
+        "slower",
+        "paused"
+      ],
+      "type": "string"
+    },
     "InlineAsset": {
       "description": "An image referenced from an HTML body by `<img src=\"cid:NAME\">`.\n\nOnly the path crosses IPC; the daemon reads the bytes at send time, the\nsame contract `Draft::attachments` uses. Keeping bytes off the wire matters\nbecause the IPC frame cap is 16 MiB.",
       "properties": {
@@ -34988,6 +34995,16 @@
           "type": [
             "integer",
             "null"
+          ]
+        },
+        "power_saving": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/IndexingPowerSaving"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "queue_depth": {

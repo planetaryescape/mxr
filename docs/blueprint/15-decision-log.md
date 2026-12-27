@@ -1834,3 +1834,19 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: In a search for unread mail, opening an email marks it as read, so it left the list and the next one opened. One Enter opened 22 emails in 25 seconds. When a second tab archived a conversation, the letter closed in the first tab and the rest of the sentence ran as shortcuts, which archived four other conversations.
 
 **Trade-offs accepted**: A search for unread mail can show emails that are read now. An email that was archived somewhere else stays in the list until the person leaves it.
+
+## D276: Background indexing slows down on battery and pauses at 20%
+
+**Chosen**: While a macOS or Linux laptop runs on its battery, two jobs rest three times as long as they work: semantic indexing, and sorting the whole mailbox again after an update changes the sorting rules. At 20% charge or less, both pause. They read the power state only when work waits, and at most once every 30 seconds, so they return to full speed within 30 seconds of plugging in. A computer with no battery, or with a power state that mxr cannot read, runs at full speed. A battery with an unknown charge slows the work and never pauses it. `mxr status` and the terminal app say when the battery holds either job back. `mxr semantic status`, the web app and the iPhone app say it for semantic indexing.
+
+These keep full speed:
+
+- New mail. It arrives, goes into word search and is sorted as before.
+- A semantic reindex or backfill that a person starts, because they wait for it.
+- The word search rebuild. It empties the index first, so a slower rebuild would hide older mail for longer. It took 1.7 seconds for 8,000 messages.
+
+**Considered**: Fewer model threads on battery (the model uses two at most, so this saves at most half and keeps the processor awake all the time); a pause for the whole time on battery (semantic search would stay behind for people who rarely plug in); a setting (nobody has asked for a different value).
+
+**Why**: BK asked for it. The first semantic index of a large mailbox keeps up to two cores busy for hours, which can empty a laptop's battery.
+
+**Trade-offs accepted**: On battery, a first semantic index takes about four times as long, and semantic search finds new mail later. At 20% charge or less, semantic search does not find new mail until the laptop is plugged in. After an update that changes the sorting rules, older mail takes longer to be sorted again.

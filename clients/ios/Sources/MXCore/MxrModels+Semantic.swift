@@ -92,20 +92,23 @@ public struct MxrSemanticSnapshot: Decodable, Sendable, Equatable {
     public let profiles: [MxrSemanticProfileRecord]
     public let queue_depth: UInt32
     public let in_flight: UInt32
+    public let power_saving: String?
 
     private struct Runtime: Decodable {
         let queue_depth: UInt32?
         let in_flight: UInt32?
+        let power_saving: String?
     }
 
     enum CodingKeys: String, CodingKey { case enabled, active_profile, profiles, runtime }
 
-    public init(enabled: Bool, active_profile: String, profiles: [MxrSemanticProfileRecord], queue_depth: UInt32 = 0, in_flight: UInt32 = 0) {
+    public init(enabled: Bool, active_profile: String, profiles: [MxrSemanticProfileRecord], queue_depth: UInt32 = 0, in_flight: UInt32 = 0, power_saving: String? = nil) {
         self.enabled = enabled
         self.active_profile = active_profile
         self.profiles = profiles
         self.queue_depth = queue_depth
         self.in_flight = in_flight
+        self.power_saving = power_saving
     }
 
     public init(from decoder: Decoder) throws {
@@ -116,6 +119,15 @@ public struct MxrSemanticSnapshot: Decodable, Sendable, Equatable {
         let runtime = c.optional(Runtime.self, .runtime)
         queue_depth = runtime?.queue_depth ?? 0
         in_flight = runtime?.in_flight ?? 0
+        power_saving = runtime?.power_saving
+    }
+
+    public var powerSavingLine: String? {
+        switch power_saving {
+        case "slower": "Slower while the computer runs on its battery."
+        case "paused": "Paused until the computer is plugged in, because its battery is low."
+        default: nil
+        }
     }
 
     public func record(for profile: MxrSemanticProfile) -> MxrSemanticProfileRecord? {

@@ -191,6 +191,12 @@ fn render_status(view: StatusRender<'_>, format: OutputFormat) -> anyhow::Result
                         .to_string(),
                 );
             }
+            if let Some(saving) = view
+                .semantic_runtime
+                .and_then(|runtime| runtime.power_saving)
+            {
+                lines.push(format!("Background indexing: {}", saving.message()));
+            }
             if view.restart_required {
                 if view.remote_target {
                     lines.push(format!(
@@ -329,11 +335,13 @@ pub async fn run(format: Option<OutputFormat>, watch: bool) -> anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_core::AccountId;
+    use mxr_core::{types::IndexingPowerSaving, AccountId};
 
-    #[test]
-    fn render_status_json_has_expected_fields() {
-        let rendered = render_status(
+    fn render_with_runtime(
+        semantic_runtime: &SemanticRuntimeMetrics,
+        format: OutputFormat,
+    ) -> String {
+        render_status(
             StatusRender {
                 uptime_secs: 42,
                 accounts: &["main".into()],
@@ -358,14 +366,7 @@ mod tests {
                 daemon_build_id: Some("0.4.6:/tmp/mxr:1:1"),
                 protocol_version: IPC_PROTOCOL_VERSION,
                 repair_required: false,
-                semantic_runtime: Some(&SemanticRuntimeMetrics {
-                    queue_depth: 3,
-                    in_flight: 1,
-                    last_queue_wait_ms: Some(12),
-                    last_extract_ms: Some(34),
-                    last_embedding_prep_ms: Some(56),
-                    last_ingest_ms: Some(78),
-                }),
+                semantic_runtime: Some(semantic_runtime),
                 feature_health: None,
                 restart_required: false,
                 health_class: DaemonHealthClass::Healthy,
@@ -376,9 +377,45 @@ mod tests {
                 client_local: serde_json::json!({"socket_path":"/tmp/mxr.sock"}),
                 remote_target: false,
             },
-            OutputFormat::Json,
+            format,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn status_says_why_semantic_indexing_is_slower_or_paused() {
+        let render = |power_saving| {
+            render_with_runtime(
+                &SemanticRuntimeMetrics {
+                    power_saving,
+                    ..Default::default()
+                },
+                OutputFormat::Table,
+            )
+        };
+
+        assert!(render(Some(IndexingPowerSaving::Slower))
+            .contains("Background indexing: Slower while the computer runs on its battery."));
+        assert!(render(Some(IndexingPowerSaving::Paused)).contains(
+            "Background indexing: Paused until the computer is plugged in, because its battery is low."
+        ));
+        assert!(!render(None).contains("Background indexing"));
+    }
+
+    #[test]
+    fn render_status_json_has_expected_fields() {
+        let rendered = render_with_runtime(
+            &SemanticRuntimeMetrics {
+                queue_depth: 3,
+                in_flight: 1,
+                last_queue_wait_ms: Some(12),
+                last_extract_ms: Some(34),
+                last_embedding_prep_ms: Some(56),
+                last_ingest_ms: Some(78),
+                power_saving: Some(IndexingPowerSaving::Slower),
+            },
+            OutputFormat::Json,
+        );
         let value: serde_json::Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(value["uptime_secs"], 42);
         assert_eq!(value["daemon_pid"], 999);
@@ -395,6 +432,6 @@ mod tests {
         assert_eq!(value["socket_path"], "/tmp/mxr.sock");
         assert!(value.get("daemon_target").is_none());
         assert!(value.get("client_local").is_none());
-        assert!(value.get("semantic_runtime").is_some());
+        assert_eq!(value["semantic_runtime"]["power_saving"], "slower");
     }
 }

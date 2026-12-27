@@ -290,6 +290,7 @@ async fn execute_replaceable_request(bg: &Mxr, request: ReplaceableRequest) -> O
                     total_messages,
                     sync_statuses,
                     degraded,
+                    semantic_runtime,
                     ..
                 }) => {
                     let freshness = ipc_call(bg, crate::app::FRESHNESS_REQUEST).await.ok();
@@ -300,6 +301,8 @@ async fn execute_replaceable_request(bg: &Mxr, request: ReplaceableRequest) -> O
                         total_messages,
                         sync_statuses,
                         degraded,
+                        indexing_power_saving: semantic_runtime
+                            .and_then(|runtime| runtime.power_saving),
                         freshness,
                     })
                 }

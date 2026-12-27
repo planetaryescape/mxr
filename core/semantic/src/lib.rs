@@ -1,5 +1,6 @@
 mod attachment_text;
 mod cpu;
+mod pace;
 pub mod recipes;
 mod service;
 #[cfg(feature = "local")]
@@ -51,6 +52,7 @@ use std::sync::Mutex;
 #[cfg(feature = "local")]
 use std::time::{Duration, Instant};
 
+pub use pace::{IndexingPace, PowerReader, PowerState};
 pub use service::SemanticServiceHandle;
 
 #[cfg(feature = "local")]
@@ -236,6 +238,7 @@ pub(crate) enum BackfillStart {
 struct IndexBuild {
     profile: SemanticProfile,
     evicted: bool,
+    started: Instant,
     handle: tokio::task::JoinHandle<Result<SemanticIndex>>,
 }
 
@@ -325,6 +328,8 @@ pub struct SemanticEngine {
     #[cfg(feature = "local")]
     index_build: Option<IndexBuild>,
     #[cfg(feature = "local")]
+    finished_build_time: Option<Duration>,
+    #[cfg(feature = "local")]
     index_build_failures: HashMap<SemanticProfile, IndexBuildFailure>,
     /// Index passes that have finished per profile since this process
     /// started. Stamped into each ANN build, so a search can tell an index
@@ -360,6 +365,7 @@ impl SemanticEngine {
             dirty_rebuild_not_before: HashMap::new(),
             delete_rebuild_delay: DELETE_REBUILD_COALESCE_DELAY,
             index_build: None,
+            finished_build_time: None,
             index_build_failures: HashMap::new(),
             completed_index_passes: HashMap::new(),
             forgotten_during_build: HashSet::new(),
@@ -1019,12 +1025,28 @@ impl SemanticEngine {
     /// tens of seconds, so it runs on a blocking thread and the current index
     /// keeps serving searches until the new one is swapped in.
     async fn start_next_index_build(&mut self, respect_backoff: bool) -> Result<bool> {
-        if !self.config.enabled || self.index_build.is_some() {
+        let Some(profile) = self.next_dirty_index(respect_backoff) else {
             return Ok(false);
+        };
+        self.start_index_build(profile).await?;
+        Ok(true)
+    }
+
+    pub(crate) fn index_build_due(&self) -> bool {
+        self.next_dirty_index(true).is_some()
+    }
+
+    pub(crate) fn take_finished_build_time(&mut self) -> Option<Duration> {
+        self.finished_build_time.take()
+    }
+
+    fn next_dirty_index(&self, respect_backoff: bool) -> Option<SemanticProfile> {
+        if !self.config.enabled || self.index_build.is_some() {
+            return None;
         }
         let active = self.config.active_profile;
         let now = Instant::now();
-        let Some(profile) = self.dirty_indexes.iter().copied().find(|profile| {
+        self.dirty_indexes.iter().copied().find(|profile| {
             *profile == active
                 && self.index_build_retries_left(*profile)
                 && (!respect_backoff
@@ -1036,11 +1058,7 @@ impl SemanticEngine {
                             .dirty_rebuild_not_before
                             .get(profile)
                             .is_none_or(|ready_at| *ready_at <= now)))
-        }) else {
-            return Ok(false);
-        };
-        self.start_index_build(profile).await?;
-        Ok(true)
+        })
     }
 
     /// Spawns the ANN build for one profile, whether or not it was queued.
@@ -1080,6 +1098,7 @@ impl SemanticEngine {
             profile,
             handle,
             evicted: false,
+            started: Instant::now(),
         });
         self.dirty_indexes.remove(&profile);
         self.dirty_rebuild_not_before.remove(&profile);
@@ -1096,7 +1115,9 @@ impl SemanticEngine {
         };
         let profile = build.profile;
         let evicted = build.evicted;
+        let started = build.started;
         let result = (&mut build.handle).await;
+        self.finished_build_time = Some(started.elapsed());
         self.index_build = None;
         let forgotten = std::mem::take(&mut self.forgotten_during_build);
         if evicted {
@@ -1567,6 +1588,14 @@ impl SemanticEngine {
     pub(crate) fn evict_idle_resources(&mut self) {}
 
     pub(crate) fn next_idle_eviction(&self) -> Option<std::time::Instant> {
+        None
+    }
+
+    pub(crate) fn index_build_due(&self) -> bool {
+        false
+    }
+
+    pub(crate) fn take_finished_build_time(&mut self) -> Option<std::time::Duration> {
         None
     }
 
@@ -2174,7 +2203,9 @@ mod tests {
 
     use super::*;
     use mxr_core::id::{AccountId, AttachmentId, MessageId, ThreadId};
-    use mxr_core::types::{Address, BackendRef, MessageFlags, MessageMetadata, ProviderKind};
+    use mxr_core::types::{
+        Address, BackendRef, IndexingPowerSaving, MessageFlags, MessageMetadata, ProviderKind,
+    };
     use mxr_core::Account;
     use mxr_store::Store;
     use std::collections::BTreeSet;
@@ -2741,8 +2772,7 @@ mod tests {
 
         let data_dir = tempdir().unwrap();
         let engine = SemanticEngine::new(store.clone(), data_dir.path(), SemanticConfig::default());
-        let (handle, worker) =
-            SemanticServiceHandle::start(engine, Arc::new(tokio::sync::Semaphore::new(4)));
+        let (handle, worker) = start_service(engine, PowerState::default);
         handle
             .set_test_embedder(|_profile, texts: &[String]| {
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -2788,6 +2818,203 @@ mod tests {
         worker.await.unwrap();
     }
 
+    fn start_service(
+        engine: SemanticEngine,
+        read_power: impl Fn() -> PowerState + Send + Sync + 'static,
+    ) -> (SemanticServiceHandle, tokio::task::JoinHandle<()>) {
+        SemanticServiceHandle::start_paced(
+            engine,
+            Arc::new(tokio::sync::Semaphore::new(4)),
+            pace::IndexingPace::new(Arc::new(read_power)).checking_every(Duration::from_millis(20)),
+        )
+    }
+
+    struct LaptopWorker {
+        handle: SemanticServiceHandle,
+        worker: tokio::task::JoinHandle<()>,
+        power: Arc<std::sync::Mutex<PowerState>>,
+        store: Arc<Store>,
+        ids: Vec<MessageId>,
+        _data_dir: tempfile::TempDir,
+    }
+
+    impl LaptopWorker {
+        async fn start(power: PowerState, messages: usize) -> Self {
+            let store = Arc::new(Store::in_memory().await.unwrap());
+            let account = test_account();
+            store.insert_account(&account).await.unwrap();
+            let ids = seed_messages(&store, &account.id, messages).await;
+            let data_dir = tempdir().unwrap();
+            let engine =
+                SemanticEngine::new(store.clone(), data_dir.path(), SemanticConfig::default());
+            let power = Arc::new(std::sync::Mutex::new(power));
+            let (handle, worker) = start_service(engine, {
+                let power = power.clone();
+                move || *power.lock().unwrap()
+            });
+            handle
+                .set_test_embedder(|_profile, texts: &[String]| {
+                    std::thread::sleep(Duration::from_millis(20));
+                    Ok(texts.iter().map(|text| fingerprint_vector(text)).collect())
+                })
+                .await
+                .unwrap();
+            Self {
+                handle,
+                worker,
+                power,
+                store,
+                ids,
+                _data_dir: data_dir,
+            }
+        }
+
+        fn plug(&self, power: PowerState) {
+            *self.power.lock().unwrap() = power;
+        }
+
+        fn saving(&self) -> Option<IndexingPowerSaving> {
+            self.handle.runtime_metrics().unwrap().power_saving
+        }
+
+        async fn embedded(&self) -> u32 {
+            self.store
+                .collect_record_counts()
+                .await
+                .unwrap()
+                .semantic_embeddings
+        }
+
+        async fn wait_until_saving(&self, expected: Option<IndexingPowerSaving>) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.saving() != expected {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        async fn wait_until_indexed(&self) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.embedded().await == 0 || {
+                    let metrics = self.handle.runtime_metrics().unwrap();
+                    metrics.queue_depth + metrics.in_flight > 0
+                } {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+
+        async fn stop(self) {
+            self.handle.request_shutdown().await.unwrap();
+            self.worker.await.unwrap();
+        }
+    }
+
+    const LOW_BATTERY: PowerState = PowerState::Battery { percent: Some(10) };
+    const CHARGED_BATTERY: PowerState = PowerState::Battery { percent: Some(80) };
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_low_battery_pauses_new_mail_indexing_until_the_laptop_is_plugged_in() {
+        let laptop = LaptopWorker::start(LOW_BATTERY, 3).await;
+        laptop
+            .handle
+            .enqueue_ingest_messages(&laptop.ids)
+            .await
+            .unwrap();
+        laptop
+            .wait_until_saving(Some(IndexingPowerSaving::Paused))
+            .await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(laptop.embedded().await, 0);
+        let status = laptop.handle.status_snapshot().await.unwrap();
+        assert_eq!(status.runtime.queue_depth, 3);
+        assert_eq!(
+            status.runtime.power_saving,
+            Some(IndexingPowerSaving::Paused)
+        );
+
+        laptop.plug(PowerState::Mains);
+        laptop.wait_until_indexed().await;
+        laptop.wait_until_saving(None).await;
+        laptop.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn unplugging_slows_an_index_pass_and_plugging_in_again_ends_the_wait() {
+        let laptop = LaptopWorker::start(PowerState::Mains, INDEX_PAGE_MESSAGES * 40).await;
+        let pass = tokio::spawn({
+            let handle = laptop.handle.clone();
+            async move { handle.use_profile(SemanticProfile::BgeSmallEnV15).await }
+        });
+        while laptop.embedded().await == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        assert_eq!(laptop.saving(), None);
+
+        laptop.plug(CHARGED_BATTERY);
+        laptop
+            .wait_until_saving(Some(IndexingPowerSaving::Slower))
+            .await;
+        laptop.plug(LOW_BATTERY);
+        laptop
+            .wait_until_saving(Some(IndexingPowerSaving::Paused))
+            .await;
+        let paused_at = laptop.embedded().await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(laptop.embedded().await, paused_at);
+        assert!(!pass.is_finished());
+
+        laptop.plug(PowerState::Mains);
+        let record = tokio::time::timeout(Duration::from_secs(20), pass)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.progress_completed, record.progress_total);
+        laptop.wait_until_saving(None).await;
+        laptop.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_reindex_a_person_asks_for_runs_on_a_low_battery() {
+        let laptop = LaptopWorker::start(LOW_BATTERY, 3).await;
+        let record = tokio::time::timeout(Duration::from_secs(10), laptop.handle.reindex_active())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.progress_completed, 3);
+        laptop.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_search_is_answered_while_indexing_is_paused() {
+        let laptop = LaptopWorker::start(LOW_BATTERY, 3).await;
+        laptop.handle.reindex_active().await.unwrap();
+        laptop
+            .handle
+            .enqueue_ingest_messages(&laptop.ids)
+            .await
+            .unwrap();
+        laptop
+            .wait_until_saving(Some(IndexingPowerSaving::Paused))
+            .await;
+        let hits = tokio::time::timeout(
+            Duration::from_secs(10),
+            laptop
+                .handle
+                .search("message", 5, &[SemanticChunkSourceKind::Header]),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!hits.is_empty());
+        laptop.stop().await;
+    }
+
     struct HeldBatch {
         handle: SemanticServiceHandle,
         worker: tokio::task::JoinHandle<()>,
@@ -2816,8 +3043,7 @@ mod tests {
 
         let data_dir = tempdir().unwrap();
         let engine = SemanticEngine::new(store.clone(), data_dir.path(), SemanticConfig::default());
-        let (handle, worker) =
-            SemanticServiceHandle::start(engine, Arc::new(tokio::sync::Semaphore::new(4)));
+        let (handle, worker) = start_service(engine, PowerState::default);
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let (release, release_rx) = std::sync::mpsc::channel::<()>();
         let release_rx = std::sync::Mutex::new(release_rx);

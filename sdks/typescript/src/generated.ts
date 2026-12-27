@@ -9471,6 +9471,8 @@ export interface components {
             | "indexing"
             | "error"
             | "repair_required";
+        /** @enum {string} */
+        IndexingPowerSaving: "slower" | "paused";
         InlineAsset: {
             cid: string;
             path: string;
@@ -12923,6 +12925,7 @@ export interface components {
             last_ingest_ms?: number | null;
             /** Format: int64 */
             last_queue_wait_ms?: number | null;
+            power_saving?: components["schemas"]["IndexingPowerSaving"] | null;
             /** Format: int32 */
             queue_depth?: number;
         };

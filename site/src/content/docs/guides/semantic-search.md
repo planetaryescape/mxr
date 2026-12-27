@@ -116,6 +116,16 @@ On first profile activation, mxr may:
 
 This can take longer than a normal search. After that, sync keeps semantic chunk prep warm for changed messages. If model/profile work fails, lexical search still works.
 
+## Indexing slows down on battery
+
+While a macOS or Linux laptop runs on its battery, background semantic indexing works a quarter of the time at most. At 20% charge or less, it pauses. It returns to full speed within 30 seconds of plugging in. There is nothing to configure.
+
+New mail still arrives, and lexical search finds it at once. Semantic search finds it when indexing catches up. A `mxr semantic reindex` that you start yourself always runs at full speed.
+
+After an update changes how mxr sorts mail, it sorts older mail again. That work slows down and pauses in the same way. New mail is still sorted when it arrives.
+
+`mxr status` says when the battery slows or pauses either job. `mxr semantic status` says it for semantic indexing.
+
 ## When semantic search is ready
 
 Lexical search freshness and semantic readiness are different things:

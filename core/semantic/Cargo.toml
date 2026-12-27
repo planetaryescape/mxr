@@ -48,4 +48,5 @@ unpdf = { version = "0.7", optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 zip = "9.0"

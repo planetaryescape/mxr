@@ -1446,7 +1446,12 @@ pub(crate) async fn get_status_within_budget(
     } else {
         crate::server::search_requires_repair(state, total_messages).await
     };
-    let semantic_runtime = state.semantic.runtime_metrics().ok();
+    let semantic_runtime = state.semantic.runtime_metrics().ok().map(|mut runtime| {
+        runtime.power_saving = runtime
+            .power_saving
+            .or_else(|| *state.sorting_power_saving.lock());
+        runtime
+    });
     let recovery = if degraded {
         None
     } else {

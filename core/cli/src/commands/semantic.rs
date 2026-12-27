@@ -78,6 +78,9 @@ pub async fn run(
                 snapshot.enabled,
                 snapshot.active_profile.as_str()
             );
+            if let Some(saving) = snapshot.runtime.power_saving {
+                println!("indexing: {}", saving.message());
+            }
             if snapshot.profiles.is_empty() {
                 println!("no semantic profiles installed");
             } else {

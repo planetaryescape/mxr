@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.407](https://github.com/planetaryescape/mxr/compare/v0.6.406...v0.6.407) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep unsaved draft text, stop uploads, and polish compose ([#1532](https://github.com/planetaryescape/mxr/issues/1532)) ([821df74](https://github.com/planetaryescape/mxr/commit/821df74f4d7e5bf6a2a6b3f5a7f0ee5947bb2c5d))
+
 ## [0.6.406](https://github.com/planetaryescape/mxr/compare/v0.6.405...v0.6.406) (2026-12-28)
 
 

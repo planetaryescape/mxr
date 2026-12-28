@@ -553,4 +553,107 @@ mod tests {
         assert_eq!(mailboxes[0].uid_next, 100);
         assert_eq!(mailboxes[0].highest_modseq, Some(42));
     }
+
+    #[test]
+    fn empty_initial_and_legacy_multi_mailbox_cursors_decode_accurately() {
+        assert!(ImapCursor::decode(&SyncCursor::empty())
+            .expect("empty cursor")
+            .is_none());
+
+        let initial = SyncCursor::from_bytes(br#""Initial""#.to_vec());
+        assert!(ImapCursor::decode(&initial)
+            .expect("legacy initial")
+            .is_none());
+
+        let unknown = SyncCursor::from_bytes(br#""Unknown""#.to_vec());
+        assert!(matches!(
+            ImapCursor::decode(&unknown),
+            Err(MxrError::SyncCursorExpired { .. })
+        ));
+
+        let legacy_multi = SyncCursor::from_bytes(
+            br#"{"Imap":{"uid_validity":1,"uid_next":10,"mailboxes":[{"mailbox":"Archive","uid_validity":2,"uid_next":200,"highest_modseq":9}]}}"#
+                .to_vec(),
+        );
+        let decoded = ImapCursor::decode(&legacy_multi)
+            .expect("legacy multi")
+            .expect("some cursor");
+        assert_eq!(
+            decoded.describe(),
+            "imap uid_validity=2 uid_next=200 mailboxes=1"
+        );
+        let mailboxes = decoded.into_mailboxes();
+        assert_eq!(mailboxes.len(), 1);
+        assert_eq!(mailboxes[0].mailbox, "Archive");
+    }
+
+    #[test]
+    fn v1_and_v2_accessors_folder_delta_helpers_and_describe_cover_all_variants() {
+        let empty_delta = FolderDeltaCursor::default();
+        assert!(empty_delta.is_empty());
+        assert!(!empty_delta.has_more());
+
+        let active_delta = FolderDeltaCursor {
+            changes: Some(GmailChangesCursor {
+                since: 10,
+                until: 20,
+                next_uid: 1,
+                end_uid: 50,
+            }),
+            retry_uids: vec![5],
+            new_mail: None,
+            flag_refresh_next_uid: None,
+        };
+        assert!(!active_delta.is_empty());
+        assert!(active_delta.has_more());
+
+        let gmail_delta = ImapCursor::new_gmail_delta(
+            sample_mailbox(),
+            None,
+            active_delta.changes,
+            vec![5, 9],
+            Some(GmailListedCursor {
+                lowest: 1,
+                below: 100,
+                count: 10,
+            }),
+        );
+        let state = gmail_delta.gmail_delta_state();
+        assert_eq!(state.retry_uids, vec![5, 9]);
+        assert_eq!(state.listed.map(|l| l.count), Some(10));
+        assert_eq!(
+            gmail_delta.describe(),
+            "imap uid_validity=1 uid_next=100 mailboxes=1"
+        );
+
+        let backfill = ImapCursor::new_backfill(sample_mailbox(), 10, 90, true, Some(12), None);
+        assert_eq!(
+            backfill.describe(),
+            "imap uid_validity=1 uid_next=100 mailboxes=1 backfill_mailbox=INBOX next_uid=10 end_uid=90"
+        );
+
+        let mut folder_delta = BTreeMap::new();
+        folder_delta.insert("INBOX".to_string(), active_delta);
+        let v2 = in_progress_backfill()
+            .with_folder_delta(folder_delta.clone())
+            .with_gmail_new_mail(Some(NewMailBurstCursor {
+                target_modseq: Some(1),
+            }));
+        assert!(v2.backfill().is_none());
+        assert!(v2.gmail_new_mail().is_none());
+        assert!(v2.gmail_delta_state().changes.is_none());
+        assert_eq!(v2.folder_delta(), folder_delta);
+        assert_eq!(v2.describe(), "imap generic_backfill completed=1 pending=1");
+        assert_eq!(v2.clone().into_mailboxes().len(), 1);
+        let inner = v2
+            .into_generic_backfill()
+            .expect("v2 unwraps to generic backfill");
+        assert_eq!(inner.pending.len(), 1);
+
+        let empty_v1 = ImapCursor::new(Vec::new(), None);
+        assert_eq!(
+            empty_v1.describe(),
+            "imap uid_validity=0 uid_next=0 mailboxes=0"
+        );
+    }
 }

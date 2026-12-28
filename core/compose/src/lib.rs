@@ -790,4 +790,231 @@ mod tests {
         assert_eq!(ipv6[0].email, "user@[IPv6:2001:db8::1]");
         assert!(parse_strict_address_list("to", "User <user@[IPv6:2001:db8::1>").is_err());
     }
+
+    #[test]
+    fn seed_compose_handles_reply_all_forward_and_signature_placement() {
+        let reply_all = seed_frontmatter(
+            ComposeKind::Reply {
+                reply_all: true,
+                in_reply_to: "<m1@example.com>".into(),
+                references: vec!["<m1@example.com>".into()],
+                thread_id: Some("thread-1".into()),
+                to: "alice@example.com".into(),
+                cc: "team@example.com".into(),
+                subject: "Re: Plan".into(),
+                thread_context: "Previous message".into(),
+            },
+            "me@example.com",
+        )
+        .expect("seed reply all");
+        assert_eq!(reply_all.intent, mxr_core::DraftIntent::ReplyAll);
+        assert_eq!(reply_all.subject, "Re: Plan");
+        assert_eq!(reply_all.thread_id.as_deref(), Some("thread-1"));
+
+        let sig = ComposeSignature {
+            name: "Default".into(),
+            body: "-- \nBob".into(),
+        };
+        let (fwd_fm, fwd_body) = seed_compose_with_signature(
+            ComposeKind::Forward {
+                subject: "Quarterly report".into(),
+                original_context: "From: alice@example.com\n\nSee attached.".into(),
+                source: None,
+            },
+            "me@example.com",
+            Some(&sig),
+        )
+        .expect("seed forward");
+        assert_eq!(fwd_fm.intent, mxr_core::DraftIntent::Forward);
+        assert_eq!(fwd_fm.subject, "Fwd: Quarterly report");
+        assert_eq!(fwd_fm.signature.as_deref(), Some("Default"));
+        assert!(fwd_body.starts_with("-- \nBob\n\n---------- Forwarded message ----------"));
+
+        let prefixed_header = format!("{}\nFrom: a@example.com", body_regions::FORWARD_HEADER);
+        let (_, prefixed_body) = seed_compose_with_signature(
+            ComposeKind::Forward {
+                subject: "Already prefixed".into(),
+                original_context: prefixed_header,
+                source: None,
+            },
+            "me@example.com",
+            None,
+        )
+        .expect("seed already-prefixed forward");
+        assert_eq!(
+            prefixed_body.matches(body_regions::FORWARD_HEADER).count(),
+            1
+        );
+
+        let blank_sig = ComposeSignature {
+            name: "Blank".into(),
+            body: "   ".into(),
+        };
+        let fm_blank = seed_frontmatter_with_signature(
+            ComposeKind::New {
+                to: "alice@example.com".into(),
+                subject: "Hello".into(),
+            },
+            "me@example.com",
+            Some(&blank_sig),
+        )
+        .expect("seed blank signature");
+        assert_eq!(fm_blank.signature.as_deref(), Some("Blank"));
+    }
+
+    #[tokio::test]
+    async fn draft_file_sync_and_async_lifecycle_roundtrips_and_deletes_idempotently() {
+        let (path, cursor) = create_draft_file_async(
+            ComposeKind::New {
+                to: "alice@example.com".into(),
+                subject: "Async draft".into(),
+            },
+            "me@example.com",
+        )
+        .await
+        .expect("create async draft");
+        assert!(cursor > 1);
+
+        let initial = read_draft_file(&path).expect("read sync");
+        assert!(initial.contains("subject: Async draft"));
+
+        write_draft_file(&path, "updated sync").expect("write sync");
+        assert_eq!(
+            read_draft_file_async(&path).await.expect("read async"),
+            "updated sync"
+        );
+
+        write_draft_file_async(&path, "updated async")
+            .await
+            .expect("write async");
+        assert_eq!(
+            read_draft_file(&path).expect("read updated"),
+            "updated async"
+        );
+
+        delete_draft_file(&path).expect("delete sync");
+        delete_draft_file(&path).expect("delete missing sync is idempotent");
+        delete_draft_file_async(&path)
+            .await
+            .expect("delete missing async is idempotent");
+        assert!(read_draft_file(&path).is_err());
+
+        let (path2, _) = create_draft_file_async(
+            ComposeKind::New {
+                to: "bob@example.com".into(),
+                subject: "Second".into(),
+            },
+            "me@example.com",
+        )
+        .await
+        .expect("create second async draft");
+        delete_draft_file_async(&path2)
+            .await
+            .expect("delete existing async");
+        assert!(!path2.exists());
+    }
+
+    #[test]
+    fn append_signature_to_body_handles_empty_body_empty_signature_and_existing_delimiter() {
+        assert_eq!(append_signature_to_body("  Hello  ", "   "), "Hello");
+        assert_eq!(append_signature_to_body("   ", "Alice"), "-- \nAlice");
+        assert_eq!(
+            append_signature_to_body("Hello", "Alice"),
+            "Hello\n\n-- \nAlice"
+        );
+        assert_eq!(
+            append_signature_to_body("Hello", "-- \nAlice"),
+            "Hello\n\n-- \nAlice"
+        );
+        assert_eq!(
+            insert_signature_block("Draft body", "Alice"),
+            "Draft body\n\n-- \nAlice"
+        );
+    }
+
+    #[test]
+    fn parse_strict_address_list_handles_comments_escapes_and_invalid_syntax() {
+        let empty = parse_strict_address_list("cc", "   ").expect("blank list is empty");
+        assert!(empty.is_empty());
+
+        let escaped = parse_strict_address_list(
+            "to",
+            "\"Alice \\\"A\\\" Smith\" <alice@example.com>, bob@example.com (outer (inner \\) note))",
+        )
+        .expect("escaped quotes and nested comments parse");
+        assert_eq!(escaped.len(), 2);
+        assert_eq!(escaped[0].email, "alice@example.com");
+        assert_eq!(escaped[1].email, "bob@example.com");
+
+        let domain_escaped =
+            parse_strict_address_list("to", "user@[192\\.0\\.2\\.1]").expect("escaped domain");
+        assert_eq!(domain_escaped.len(), 1);
+
+        for invalid in [
+            ", ,",
+            "\"Unclosed <a@example.com>",
+            "a@example.com (unclosed",
+            "user@[192.[0].2.1]",
+            "\"trailing\\",
+            "@example.com",
+            "alice@",
+            "alice@a@b.com",
+        ] {
+            let err = parse_strict_address_list("to", invalid)
+                .expect_err("invalid address syntax must be rejected");
+            assert!(err.contains("Invalid to address"), "got {err}");
+        }
+    }
+
+    #[test]
+    fn validate_draft_reports_control_chars_multiple_from_and_unresolved_template_vars() {
+        let fm = ComposeFrontmatter {
+            to: "alice@example.com".into(),
+            subject: String::new(),
+            from: "a@example.com, b@example.com".into(),
+            in_reply_to: Some("<id\r\n@example.com>".into()),
+            references: vec!["<ref\0@example.com>".into()],
+            ..Default::default()
+        };
+        let issues = validate_draft(
+            &fm,
+            "Hi {first_name}, see {first_name} and {project-id} {open",
+        );
+        let messages = issue_messages(&issues);
+        assert!(messages
+            .iter()
+            .any(|m| m == "Error: In-Reply-To contains forbidden control characters"));
+        assert!(messages
+            .iter()
+            .any(|m| m == "Error: References contains forbidden control characters"));
+        assert!(messages.iter().any(|m| m == "Warning: Subject is empty"));
+        assert!(messages
+            .iter()
+            .any(|m| m == "Warning: Unresolved snippet variable(s): first_name, project-id"));
+        assert!(messages
+            .iter()
+            .any(|m| m == "Error: Invalid from address: a@example.com, b@example.com"));
+
+        let save_issues = validate_draft_for_save(&fm, "Hi {first_name}");
+        assert!(issue_messages(&save_issues)
+            .iter()
+            .all(|m| !m.contains("Unresolved snippet")));
+
+        let fm_from_ctrl = ComposeFrontmatter {
+            to: String::new(),
+            subject: "Hi".into(),
+            from: "me@example.com\nX-Bad: 1".into(),
+            ..Default::default()
+        };
+        let ctrl_issues = validate_draft(&fm_from_ctrl, "");
+        assert!(ctrl_issues
+            .iter()
+            .any(ComposeValidation::is_missing_recipients));
+        assert!(issue_messages(&ctrl_issues)
+            .iter()
+            .any(|m| m == "Error: From contains forbidden control characters"));
+        assert!(issue_messages(&ctrl_issues)
+            .iter()
+            .any(|m| m == "Warning: Message body is empty"));
+    }
 }

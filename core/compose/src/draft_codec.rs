@@ -447,4 +447,58 @@ mod tests {
             Some("me@example.com")
         );
     }
+
+    #[test]
+    fn parse_from_field_empty_and_apply_edited_reject_control_chars_and_wrong_forward_identity() {
+        assert_eq!(parse_from_field("   ").expect("blank from"), None);
+
+        let draft = sample_draft();
+        let now = DateTime::from_timestamp(1_700_000_600, 0).expect("timestamp");
+
+        let reply_file = "---\nto: alice@example.com\nsubject: \"Re: Q4\"\nfrom: me@example.com\nin-reply-to: \"<m1@example.com>\"\nintent: reply\nreferences:\n  - \"<m1@example.com>\"\nthread-id: th-1\nattach:\n  - /tmp/report.pdf\n---\n\nReply body.";
+        let edited_reply = apply_edited_compose_file(&draft, reply_file, now).expect("reply edit");
+        assert_eq!(edited_reply.intent, DraftIntent::Reply);
+        assert_eq!(
+            edited_reply
+                .reply_headers
+                .as_ref()
+                .map(|h| h.in_reply_to.as_str()),
+            Some("<m1@example.com>")
+        );
+        assert_eq!(
+            edited_reply.attachments,
+            vec![PathBuf::from("/tmp/report.pdf")]
+        );
+
+        let bad_in_reply_to = "---\nto: alice@example.com\nsubject: Hi\nfrom: me@example.com\nin-reply-to: \"<m1\\r\\n@example.com>\"\n---\n\nBody.";
+        let err_reply = apply_edited_compose_file(&draft, bad_in_reply_to, now)
+            .expect_err("control chars in in_reply_to must fail");
+        assert!(err_reply.to_string().contains("In-Reply-To"));
+
+        let bad_refs = "---\nto: alice@example.com\nsubject: Hi\nfrom: me@example.com\nreferences:\n  - \"<ref\\n@example.com>\"\n---\n\nBody.";
+        let err_refs = apply_edited_compose_file(&draft, bad_refs, now)
+            .expect_err("control chars in references must fail");
+        assert!(err_refs.to_string().contains("References"));
+
+        let foreign_forward = ComposeFrontmatter {
+            to: "alice@example.com".into(),
+            subject: "Fwd: Q4".into(),
+            from: "me@example.com".into(),
+            intent: DraftIntent::Forward,
+            forward_source: Some(mxr_core::ForwardSource {
+                draft_id: DraftId::new(),
+                account_id: AccountId::new(),
+                message_id: mxr_core::id::MessageId::new(),
+                content: DraftContent::markdown("Original"),
+                attachments: vec![],
+            }),
+            ..Default::default()
+        };
+        let rendered = render_compose_file(&foreign_forward, "Body", None).expect("render");
+        let err_identity = apply_edited_compose_file(&draft, &rendered, now)
+            .expect_err("mismatched forward session identity must fail");
+        assert!(err_identity
+            .to_string()
+            .contains("Forward session identity changed"));
+    }
 }

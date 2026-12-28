@@ -402,6 +402,121 @@ mod tests {
             .expect("clamped table should render");
         assert!(text.contains('A') && text.contains('B'), "got {text:?}");
     }
+
+    #[test]
+    fn guarded_render_flag_tracks_nesting_and_recovers_after_panic() {
+        assert!(!in_guarded_render());
+        let outer = guard_html2text("outer", || {
+            assert!(in_guarded_render());
+            let inner = guard_html2text::<()>("inner", || {
+                assert!(in_guarded_render());
+                std::panic::resume_unwind(Box::new("inner panic"))
+            });
+            assert_eq!(inner, None);
+            assert!(in_guarded_render());
+            42
+        });
+        assert_eq!(outer, Some(42));
+        assert!(!in_guarded_render());
+    }
+
+    #[test]
+    fn guarded_or_strip_returns_non_fallback_strip_on_render_error() {
+        let (text, fell_back) = guarded_or_strip::<&str>(
+            "<p>Safe &quot;text&quot; &gt; &#39;ok&#39;&nbsp;&unknown;</p>",
+            || Err("io error"),
+        );
+        assert!(!fell_back);
+        assert_eq!(text, "Safe \"text\" > 'ok' &unknown;");
+    }
+
+    #[test]
+    fn truncate_str_boundary_respects_utf8_and_drops_incomplete_trailing_tag() {
+        assert_eq!(truncate_str_boundary("short", 10), "short");
+        let utf8 = "héllo";
+        assert_eq!(truncate_str_boundary(utf8, 2), "h");
+        let with_open_tag = "hello <div class=\"long";
+        assert_eq!(truncate_str_boundary(with_open_tag, 16), "hello ");
+        let with_closed_tag = "hello <b>world</b>";
+        assert_eq!(truncate_str_boundary(with_closed_tag, 12), "hello <b>wor");
+    }
+
+    #[test]
+    fn looks_like_html_document_and_unrendered_html_distinguish_markup_from_plain_text() {
+        assert!(!looks_like_html_document("   "));
+        assert!(looks_like_html_document("\u{feff}  <DIV>hi</div>"));
+        assert!(looks_like_html_document("<!-- banner --><p>a</p><p>b</p>"));
+        assert!(looks_like_html_document(
+            "prefix <html><body>hi</body></html>"
+        ));
+        assert!(!looks_like_html_document(
+            "Plain text email with a < b comparison."
+        ));
+        assert!(looks_like_unrendered_html(
+            "intro <p>one</p> <div>two</div>"
+        ));
+        assert!(!looks_like_unrendered_html("Just plain text."));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_html_command_handles_success_raw_html_fallback_empty_and_nonzero_exit() {
+        let rendered_config = ReaderConfig {
+            html_command: Some("printf external-ok".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            to_plain_text("<p>Hello</p>", &rendered_config),
+            "external-ok"
+        );
+
+        let raw_html_config = ReaderConfig {
+            html_command: Some("cat".into()),
+            ..Default::default()
+        };
+        let fallback = to_plain_text("<div><p>Built-in fallback</p></div>", &raw_html_config);
+        assert_eq!(fallback.trim(), "Built-in fallback");
+
+        let failing_config = ReaderConfig {
+            html_command: Some("false".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            to_plain_text("<p>After nonzero</p>", &failing_config).trim(),
+            "After nonzero"
+        );
+
+        let empty_config = ReaderConfig {
+            html_command: Some("   ".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            to_plain_text("<p>After empty</p>", &empty_config).trim(),
+            "After empty"
+        );
+
+        assert_eq!(
+            HtmlRenderError::EmptyCommand.to_string(),
+            "html_command is empty"
+        );
+        assert!(HtmlRenderError::CommandNotFound {
+            command: "lynx".into(),
+            suggestion: "Install it".into(),
+        }
+        .to_string()
+        .contains("Command 'lynx' not found"));
+        assert!(
+            HtmlRenderError::ExecutionFailed(std::io::Error::other("boom"))
+                .to_string()
+                .contains("Command failed: boom")
+        );
+        assert!(HtmlRenderError::NonZeroExit {
+            command: "false".into(),
+            code: Some(1),
+        }
+        .to_string()
+        .contains("exited with code Some(1)"));
+    }
 }
 
 #[cfg(test)]

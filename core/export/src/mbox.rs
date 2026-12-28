@@ -96,4 +96,40 @@ mod tests {
         assert!(result.contains("Normal line"));
         assert!(result.contains(">From space comes light"));
     }
+
+    #[test]
+    fn mbox_parses_raw_headers_with_folded_continuations_and_ignores_invalid_lines() {
+        let mut thread = sample_thread();
+        thread.messages[0].headers_raw = Some(
+            "From: Alice <alice@example.com>\r\n\
+             Subject: Folded\r\n\
+             \tsubject line\r\n\
+             \x20continued again\r\n\
+             \r\n\
+             malformed-line-without-colon\r\n\
+             X-Custom: value\r\n"
+                .into(),
+        );
+        thread.messages[0].body_text = Some("Line one\r\nLine two".into());
+        let result = export_mbox(&thread);
+        assert!(result.contains("Subject: Folded subject line continued again"));
+        assert!(result.contains("X-Custom: value"));
+        assert!(!result.contains("malformed-line-without-colon"));
+        assert!(result.contains("Line one"));
+        assert!(result.contains("Line two"));
+    }
+
+    #[test]
+    fn mbox_reconstructs_headers_without_display_name_recipients_or_body() {
+        let mut thread = sample_thread();
+        thread.messages.truncate(1);
+        thread.messages[0].headers_raw = None;
+        thread.messages[0].from_name = None;
+        thread.messages[0].to.clear();
+        thread.messages[0].body_text = None;
+        let result = export_mbox(&thread);
+        assert!(result.contains("From: alice@example.com"));
+        assert!(!result.contains("\nTo:"));
+        assert!(result.contains("Subject: Deployment rollback plan"));
+    }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.409](https://github.com/planetaryescape/mxr/compare/v0.6.408...v0.6.409) (2026-12-28)
+
+
+### Bug Fixes
+
+* resolve WCAG 2.5.3 label mismatches and compose recovery edge cases ([#1540](https://github.com/planetaryescape/mxr/issues/1540)) ([353214c](https://github.com/planetaryescape/mxr/commit/353214cb341629e1748e840bb405e0e5b13e94c3))
+
 ## [0.6.408](https://github.com/planetaryescape/mxr/compare/v0.6.407...v0.6.408) (2026-12-28)
 
 

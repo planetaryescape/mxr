@@ -239,6 +239,7 @@ export function ComposeEditorPanel({
         <div
           role="alert"
           data-testid="unsaved-copy-choice"
+          data-choice-mode={controller.localCopyChoice.mode}
           className="shrink-0 border-b border-warning/40 bg-warning/10 px-5 py-2.5 text-xs"
         >
           <div className="mx-auto max-w-[860px] space-y-2">

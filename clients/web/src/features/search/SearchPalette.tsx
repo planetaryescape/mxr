@@ -201,9 +201,9 @@ export function SearchPalette() {
                   )}
                   onMouseMove={onHover(() => setActiveIndex(index))}
                   onClick={() => openRow(row)}
-                  aria-label={`Open ${row.subject || "(no subject)"} from ${row.sender}`}
                 >
-                  <Mail className="size-3.5 text-text-2" />
+                  <span className="sr-only">Open</span>{" "}
+                  <Mail aria-hidden="true" className="size-3.5 text-text-2" />
                   <span className="min-w-0">
                     <span className="block truncate text-text-1">
                       {row.subject || "(no subject)"}

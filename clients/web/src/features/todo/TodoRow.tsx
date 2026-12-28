@@ -156,7 +156,7 @@ export const TodoRow = memo(function TodoRow({
               label="done"
               Icon={Check}
               testId="todo-tick"
-              ariaLabel={`Tick off ${todo.title}`}
+              ariaLabel={`Done: ${todo.title}`}
               onClick={() => onDone(todo, "pointer")}
             />
             {todo.thread_id ? (

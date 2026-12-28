@@ -155,10 +155,10 @@ function ReadoutLine({ row, modes }: { row: ReadoutRow; modes: ModesByThread }) 
                 <a
                   href={linkHref(link satisfies AssistantLink)}
                   {...{ [APP_LINK_ATTRIBUTE]: "" }}
-                  aria-label={mark ? `${row.title}, ${mark.name}` : undefined}
                   className={`${className} focus-visible:text-signal`}
                 >
                   {content}
+                  {mark ? <span className="sr-only">, {mark.name}</span> : null}
                 </a>
               </LinkHoverCard>
             )

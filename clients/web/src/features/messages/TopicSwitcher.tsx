@@ -48,16 +48,19 @@ export function TopicSwitcher({
               <button
                 ref={trigger}
                 type="button"
-                aria-label={`Choose conversation, ${selectedLabel}, ${activeTopic?.shape === "group" ? "group" : "direct"}, ${topics.findIndex((topic) => topic.thread_id === selected) + 1} of ${topics.length}`}
                 data-testid="topics-trigger"
                 className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-text-2 hover:bg-ink-lamp focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
               >
+                <span className="sr-only">Choose conversation,</span>{" "}
                 <span className="relative min-w-0 flex-1 truncate">
                   {selectedArrived ? <ArrivalGlow key={arrival?.key} /> : null}
                   <span className="relative">{selectedLabel}</span>
                 </span>
                 <span className="type-meta shrink-0 text-text-3">
                   {topics.findIndex((topic) => topic.thread_id === selected) + 1} of {topics.length}
+                </span>
+                <span className="sr-only">
+                  , {activeTopic?.shape === "group" ? "group" : "direct"}
                 </span>
                 <ChevronDown
                   className={cn("size-3.5 shrink-0", open && "rotate-180")}

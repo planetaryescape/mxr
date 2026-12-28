@@ -56,7 +56,6 @@ const FIRST: BulkButton[] = [
   {
     command: "readArchive",
     label: "Read and archive",
-    short: "Read, archive",
     action: "mail.read-archive",
     Icon: MailCheck,
   },

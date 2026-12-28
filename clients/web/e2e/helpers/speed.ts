@@ -32,6 +32,7 @@ export async function installKeyToPaintProbe(page: Page): Promise<void> {
       return row?.matches('[role="option"]') && mailbox?.contains(row) ? row : null;
     };
     const starred = (row: Element) =>
+      row.getAttribute("data-starred") === "true" ||
       (row.getAttribute("aria-label") ?? "").split(", ").includes("Starred.");
     const neighbors = (row: Element) => {
       const position = Number(row.getAttribute("aria-posinset"));

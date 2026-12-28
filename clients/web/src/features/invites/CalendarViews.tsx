@@ -312,12 +312,16 @@ export function MonthCalendarView({
             {cells.map((cell) => {
               const dayEvents = itemsForDay(items, cell.dayKey);
               const isSelected = cell.dayKey === selectedDayKey;
+              const heading = formatDayHeading(cell.dayKey, todayKey);
+              const dayLabel = heading.includes(String(cell.day))
+                ? heading
+                : `${cell.day}, ${heading}`;
               return (
                 <button
                   key={cell.dayKey}
                   type="button"
                   aria-pressed={isSelected}
-                  aria-label={`${formatDayHeading(cell.dayKey, todayKey)}, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}`}
+                  aria-label={`${dayLabel}, ${dayEvents.length} event${dayEvents.length === 1 ? "" : "s"}`}
                   onClick={() => onSelectDay(cell.dayKey)}
                   className={cn(
                     "flex min-h-24 flex-col items-stretch border-b border-r border-rule p-1.5 text-left align-top focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
@@ -338,10 +342,12 @@ export function MonthCalendarView({
                       {cell.day}
                     </span>
                     {dayEvents.length > 3 ? (
-                      <span className="type-caption text-text-3">+{dayEvents.length - 3}</span>
+                      <span aria-hidden="true" className="type-caption text-text-3">
+                        +{dayEvents.length - 3}
+                      </span>
                     ) : null}
                   </div>
-                  <div className="mt-1 space-y-0.5">
+                  <div aria-hidden="true" className="mt-1 space-y-0.5">
                     {dayEvents.slice(0, 3).map((ev) => (
                       <div
                         key={ev.id}

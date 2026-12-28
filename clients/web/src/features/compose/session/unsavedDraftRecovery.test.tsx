@@ -684,3 +684,112 @@ test("slow compose open buffers Tab and moves focus to Subject", async () => {
 
   expect(useTypedWhileOpening.getState().typed).toBe("a\tS");
 });
+
+test("pressing Escape during restored recovery closes without overwriting the saved draft", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-restored-escape",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({
+      frontmatter: baseFm,
+      bodyMarkdown: "Saved server text",
+    }),
+    baseBody: "Saved server text",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Unsaved local text",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(
+    makeSession("draft-restored-escape", 1, "Saved server text"),
+  );
+  api.updateComposeSession.mockResolvedValue(
+    makeSession("draft-restored-escape", 2, "Unsaved local text"),
+  );
+
+  act(() => useComposeUi.getState().openCompose(draftIntent("draft-restored-escape"), "overlay"));
+  renderWithClient(<ComposeHost />);
+
+  const banner = await screen.findByTestId("unsaved-copy-choice");
+  expect(banner).toBeVisible();
+
+  const dialog = screen.getByRole("dialog", { name: "Saved draft" });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+
+  await waitFor(() => expect(useComposeUi.getState().intent).toBeNull());
+  expect(api.updateComposeSession).not.toHaveBeenCalled();
+  expect(readUnsavedDraftCopies("draft-restored-escape")).toHaveLength(1);
+});
+
+test.each([
+  ["Keep saved draft", "Newer saved text"],
+  ["Use unsaved copy", "Older unsaved edit"],
+] as const)(
+  "typing while conflict recovery is open does not inject buffered text after clicking %s",
+  async (buttonLabel, expectedBody) => {
+    const baseFm = {
+      to: "alice@example.com",
+      cc: "",
+      bcc: "",
+      subject: "Subject line",
+      from: "me@example.com",
+    };
+    const draftId = `draft-conflict-typing-${buttonLabel.toLowerCase().replaceAll(" ", "-")}`;
+    keepUnsavedDraftCopy({
+      draftId,
+      baseRevision: 1,
+      baseFingerprint: unsavedComparableFingerprint({ frontmatter: baseFm, bodyMarkdown: "v1" }),
+      baseBody: "v1",
+      accountId: "acc-1",
+      frontmatter: baseFm,
+      bodyMarkdown: "Older unsaved edit",
+    });
+
+    resetTabIdForTest("tab-after-reload");
+    let resolveSession!: (value: ComposeSessionResponse) => void;
+    api.restoreComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        resolveSession = resolve;
+      }),
+    );
+
+    function Shell() {
+      useKeepTypedWhileOpening();
+      return <ComposeHost />;
+    }
+
+    renderWithClient(<Shell />);
+    act(() => useComposeUi.getState().openCompose(draftIntent(draftId), "overlay"));
+
+    fireEvent.keyDown(document.body, { key: "X" });
+    expect(useTypedWhileOpening.getState().typed).toBe("X");
+
+    act(() => resolveSession(makeSession(draftId, 2, "Newer saved text")));
+
+    expect(await screen.findByTestId("unsaved-copy-choice")).toBeVisible();
+    await waitFor(() => expect(useTypedWhileOpening.getState().phase).toBe("over"));
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+
+    for (const key of ["Y", "Z"]) fireEvent.keyDown(document.body, { key });
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: buttonLabel }));
+    await waitFor(() => expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull());
+
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(body).toHaveTextContent(expectedBody);
+    expect(body.textContent).not.toContain("X");
+    expect(body.textContent).not.toContain("Y");
+    expect(body.textContent).not.toContain("Z");
+  },
+);

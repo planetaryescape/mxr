@@ -107,7 +107,6 @@ export function AccountsList() {
               <button
                 type="button"
                 onClick={() => void navigate({ to: "/accounts/$key", params: { key } })}
-                aria-label={`${name} (${account.email})`}
                 className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="type-body block truncate font-medium text-text-1">{name}</span>

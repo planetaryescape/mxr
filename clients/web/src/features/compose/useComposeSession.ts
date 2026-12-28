@@ -385,13 +385,7 @@ export function useComposeSession(
       setSaveError(
         "Browser storage cannot retain private edits across reload. Keep this editor open until they are saved or copied.",
       );
-    if (
-      !dirty ||
-      !draft.draftId ||
-      draft.recoverySourcePath ||
-      localCopyChoice?.mode === "conflict"
-    )
-      return;
+    if (!dirty || !draft.draftId || draft.recoverySourcePath || localCopyChoice !== null) return;
     const base =
       confirmedBaseRef.current?.draftId === draft.draftId ? confirmedBaseRef.current : null;
     keepUnsavedDraftCopy({
@@ -409,16 +403,11 @@ export function useComposeSession(
       },
       bodyMarkdown: draft.bodyMarkdown,
     });
-  }, [draft, dirty, intent.key, localCopyChoice?.mode, setSaveError]);
+  }, [draft, dirty, intent.key, localCopyChoice, setSaveError]);
 
   const persistUnsavedOnLeave = useEffectEvent(() => {
     const current = draftRef.current;
-    if (
-      !dirty ||
-      !current?.draftId ||
-      current.recoverySourcePath ||
-      localCopyChoice?.mode === "conflict"
-    )
+    if (!dirty || !current?.draftId || current.recoverySourcePath || localCopyChoice !== null)
       return;
     const base =
       confirmedBaseRef.current?.draftId === current.draftId ? confirmedBaseRef.current : null;
@@ -981,6 +970,11 @@ export function useComposeSession(
       return;
     }
     const current = draftRef.current;
+    if (localCopyChoiceRef.current !== null) {
+      if (current) forgetActiveDraft(intent.key, current.binding);
+      closeLetter();
+      return;
+    }
     if (current && nothingToKeep()) {
       autosave.markSessionFinished();
       closeLetter();

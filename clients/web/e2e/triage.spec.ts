@@ -9,7 +9,6 @@ import {
   reader,
   renderedRowIds,
   rowById,
-  stableRowName,
 } from "./helpers/mail";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -26,7 +25,7 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(page).toHaveURL(/\/m\/inbox\/[^/]+$/);
   const openedUrl = page.url();
   await expect(reader(page)).toHaveAttribute("data-active-pane", "true");
-  const archivedName = stableRowName((await rowById(page, first!).getAttribute("aria-label"))!);
+  const archivedSubject = (await rowById(page, first!).getAttribute("data-subject"))!;
 
   const reviewResponse = page.waitForResponse((response) =>
     response.url().endsWith("/archive-operations/preview"),
@@ -62,7 +61,7 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(page).toHaveURL(/\/m\/archive$/);
   await expect(
     mailList(page)
-      .getByRole("option", { name: conversationPattern(archivedName) })
+      .getByRole("option", { name: conversationPattern(archivedSubject) })
       .first(),
   ).toBeVisible();
 
@@ -102,9 +101,8 @@ test("an email opened from a search for unread mail stays open after it is read"
   await expect(page).toHaveURL(/\/search\/[^/?]+\?/);
 });
 
-function conversationPattern(stableName: string): RegExp {
-  const parts = stableName.split(", ");
-  const subject = parts.pop()!.replace(/^Re: /, "");
+function conversationPattern(subject: string): RegExp {
+  const bare = subject.replace(/^Re: /, "");
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`${escape(parts.join(", "))}, (Re: )?${escape(subject)},`);
+  return new RegExp(`(Re: )?${escape(bare)}`);
 }

@@ -106,11 +106,6 @@ export function FreshnessIndicator({
           "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1 hover:bg-muted hover:text-foreground",
           compact && "h-8 text-xs tabular-nums text-muted-foreground",
         )}
-        aria-label={
-          compact
-            ? `${latestMail(newest, new Date())}, ${calm ? sync.line : `warning: ${sync.line}`}. Show the last arrivals`
-            : undefined
-        }
         data-testid="freshness-trigger"
       >
         {calm ? null : (
@@ -120,6 +115,12 @@ export function FreshnessIndicator({
           />
         )}
         <span>{latest}</span>
+        {compact ? (
+          <span className="sr-only">
+            , {latestMail(newest, new Date())}, {calm ? sync.line : `warning: ${sync.line}`}. Show
+            the last arrivals
+          </span>
+        ) : null}
       </button>
     </PopoverTrigger>
   );

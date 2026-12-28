@@ -28,7 +28,6 @@ export function Segmented({
           key={id}
           type="button"
           role="radio"
-          aria-label={text}
           aria-keyshortcuts={keys?.[id]}
           aria-checked={value === id}
           tabIndex={value === id ? 0 : -1}

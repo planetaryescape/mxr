@@ -9,6 +9,7 @@ export function KeyChip({
 }) {
   return (
     <kbd
+      aria-hidden="true"
       className={cn(
         "inline-flex pointer-coarse:hidden h-[18px] min-w-[18px] items-center justify-center rounded-sm bg-subtle px-1 text-2xs font-medium text-text-2",
         className,

@@ -334,9 +334,9 @@ export function RuledRow({
         <button
           type="button"
           onClick={(event) => onOpen(event.currentTarget)}
-          aria-label={openLabel}
           className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
+          {openLabel ? <span className="sr-only">{openLabel} </span> : null}
           {text}
         </button>
       ) : (

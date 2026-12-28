@@ -188,7 +188,7 @@ export function LabelsDialog({ target, onClose }: { target: MailTarget; onClose:
                     </span>
                     <span className="min-w-0 flex-1 truncate">{name}</span>
                     {changed ? (
-                      <span className="text-xs tabular-nums text-primary">
+                      <span aria-hidden="true" className="text-xs tabular-nums text-primary">
                         {state === "all" ? "+ add" : "− remove"}
                       </span>
                     ) : null}

@@ -147,7 +147,6 @@ export function SearchToolbar({
             variant="ghost"
             size="sm"
             aria-expanded={filtersOpen}
-            aria-label={`Filters${narrowed > 0 ? ` · ${narrowed}` : ""}`}
             ref={filterButtonRef}
             aria-keyshortcuts="g f"
             title={withKey("Filters", "list.filter")}

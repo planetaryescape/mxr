@@ -42,7 +42,8 @@ interface RowState {
 function NowRow({
   item,
   state,
-  label,
+  prefix,
+  detail,
   lead,
   leadControl,
   primary,
@@ -55,7 +56,8 @@ function NowRow({
 }: {
   item: NowItem;
   state: RowState;
-  label: string;
+  prefix: string;
+  detail?: string;
   lead?: ReactNode;
   leadControl?: boolean;
   primary: ReactNode;
@@ -94,12 +96,13 @@ function NowRow({
           // SAFETY: Now items only ever target static routes, which the router accepts as a `to` string.
           {...(itemTarget(item) as { to: string })}
           data-testid="now-open"
-          aria-label={`${unread ? "Unread. " : ""}${label}${mark ? `, ${mark.name}` : ""}`}
           onFocus={() => state.onSelect(item, "key")}
           onClick={() => state.onSelect(item, "pointer")}
           className={cn(className, "focus-visible:ring-2 focus-visible:ring-signal")}
         >
-          {content}
+          <span className="sr-only">{prefix}:</span> {content}
+          {detail ? <span className="sr-only">. {detail}</span> : null}
+          {mark ? <span className="sr-only">, {mark.name}</span> : null}
         </Link>
       )}
     />
@@ -132,7 +135,8 @@ export const PersonRow = memo(function PersonRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in Messages: ${who}, ${subject}. ${item.person.why}`}
+      prefix="Open in Messages"
+      detail={item.person.why}
       unread={row.unread}
       lead={<Avatar name={who} size="lg" />}
       primary={
@@ -163,7 +167,7 @@ export const PersonRow = memo(function PersonRow({
             <RowVerb
               keys={shownShortcut("now.done")}
               label="done here"
-              ariaLabel={withKey("Done in Messages", "now.done")}
+              ariaLabel={withKey("Done here, in Messages", "now.done")}
               testId="now-done"
               onClick={() => state.onDone(item, "pointer")}
             />
@@ -190,7 +194,8 @@ export const TodoRow = memo(function TodoRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in Todos: ${todo.title}, ${whenLabel}. ${inReaderClock(item.todo.why, todo.clock_times)}`}
+      prefix="Open in Todos"
+      detail={`${whenLabel}. ${inReaderClock(item.todo.why, todo.clock_times)}`}
       leadControl
       lead={
         <Tip label={withKey("Tick off", "now.done")}>
@@ -272,7 +277,7 @@ export const UpdatesRow = memo(function UpdatesRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open Notices: ${card.headline || card.line}`}
+      prefix="Open Notices"
       lead={<Bell aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={<span data-testid="now-updates-line">{card.headline || card.line}</span>}
       secondary={
@@ -366,7 +371,8 @@ export const ReadingRow = memo(function ReadingRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in Newsletters: ${pick.subject}, from ${from}. ${pick.why}`}
+      prefix="Open in Newsletters"
+      detail={pick.why}
       lead={<Newspaper aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={pick.subject}
       secondary={from}

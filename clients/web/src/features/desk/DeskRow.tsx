@@ -3,7 +3,7 @@ import { memo } from "react";
 
 import type { DeskRow as DeskRowData } from "./api";
 import { rowAge, rowPerson } from "./deskCopy";
-import { GistAsk, gistText, gistTitle } from "@/features/gists/RowGistLine";
+import { GistAsk, gistTitle } from "@/features/gists/RowGistLine";
 import { useRowGist } from "@/features/gists/rowGists";
 import type { RowRenderState } from "@/features/mailbox/MailboxList";
 import { AlsoInLine } from "@/features/modes/AlsoInLine";
@@ -47,18 +47,7 @@ export const DeskRow = memo(function DeskRow({
       aria-selected={state.selected}
       aria-posinset={state.position}
       aria-setsize={state.setSize}
-      aria-label={[
-        row.starred ? "Starred." : null,
-        who,
-        mark?.name ?? null,
-        subject || null,
-        ask ? null : desk.reason,
-        gist ? gistText(gist) : null,
-        age.usual ? `${age.label}, ${age.usual}` : age.label,
-        age.late ? "past the usual pace" : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}
+      data-starred={row.starred ? "true" : undefined}
       data-focused={state.focused ? "true" : undefined}
       data-lane={desk.lane}
       onClick={() => state.onOpen(row)}
@@ -75,6 +64,8 @@ export const DeskRow = memo(function DeskRow({
               : "hover:bg-accent/40",
       )}
     >
+      {desk.unread ? <span className="sr-only">Unread. </span> : null}
+      {row.starred ? <span className="sr-only">Starred. </span> : null}
       <span
         className={cn(
           "min-w-0 truncate text-sm",
@@ -149,6 +140,7 @@ export const DeskRow = memo(function DeskRow({
           ) : null}
           {age.label}
           {age.usual ? <span className="text-muted-foreground"> · {age.usual}</span> : null}
+          {age.late ? <span className="sr-only">, past the usual pace</span> : null}
         </time>
         {/* A span, not a button: rows are listbox options, which can't
             contain controls. The keyboard's Done is `e`. */}

@@ -99,4 +99,40 @@ mod tests {
         assert!(error.is_malformed_fetch_response());
         assert!(!error.to_string().contains("[1, 2, 3]"));
     }
+
+    #[test]
+    fn protocol_fetch_timeout_and_core_error_conversions_preserve_classification() {
+        let ns_err = ImapProviderError::protocol_detail(
+            "error during parsing of * NAMESPACE ((\"\" \"/\")) NIL NIL",
+        );
+        assert!(ns_err
+            .to_string()
+            .contains("NAMESPACE response in an unsupported format"));
+
+        let generic_parse = ImapProviderError::protocol_detail("unexpected input: [10, 20]");
+        assert!(generic_parse
+            .to_string()
+            .contains("response mxr could not parse"));
+
+        let plain_fetch = ImapProviderError::fetch_detail("server returned NO");
+        assert!(!plain_fetch.is_malformed_fetch_response());
+        assert_eq!(plain_fetch.to_string(), "Fetch error: server returned NO");
+
+        let timeout = ImapProviderError::Timeout("command exceeded 30s".into());
+        assert!(timeout.is_timeout());
+        assert!(!plain_fetch.is_timeout());
+
+        let auth_core: mxr_core::error::MxrError =
+            ImapProviderError::Auth("bad token".into()).into();
+        assert!(matches!(
+            auth_core,
+            mxr_core::error::MxrError::ProviderAuth(_)
+        ));
+
+        let timeout_core: mxr_core::error::MxrError = timeout.into();
+        assert!(matches!(
+            timeout_core,
+            mxr_core::error::MxrError::Provider(_)
+        ));
+    }
 }

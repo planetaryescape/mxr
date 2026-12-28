@@ -105,4 +105,22 @@ mod tests {
             ],
         }
     }
+
+    #[test]
+    fn export_dispatches_all_formats() {
+        let thread = sample_thread();
+        let config = ReaderConfig::default();
+
+        let md = export(&thread, &ExportFormat::Markdown, &config);
+        assert!(md.contains("Deployment rollback plan"));
+
+        let json = export(&thread, &ExportFormat::Json, &config);
+        assert!(json.contains("\"thread_id\": \"thread_abc\""));
+
+        let mbox = export(&thread, &ExportFormat::Mbox, &config);
+        assert!(mbox.starts_with("From alice@example.com "));
+
+        let llm = export(&thread, &ExportFormat::LlmContext, &config);
+        assert!(llm.contains("Deployment rollback plan"));
+    }
 }

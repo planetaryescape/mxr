@@ -775,4 +775,366 @@ mod tests {
             MxrError::Provider(msg) if msg == "SMTP send failed: permanent boom"
         ));
     }
+
+    struct FailingSender;
+
+    #[async_trait]
+    impl TestSender for FailingSender {
+        async fn send(&self, _message: lettre::Message) -> Result<(), String> {
+            Err("simulated transport failure".into())
+        }
+
+        async fn test_connection(&self) -> Result<(), String> {
+            Err("simulated health check failure".into())
+        }
+    }
+
+    fn sample_calendar_reply() -> mxr_core::CalendarReplyMessage {
+        mxr_core::CalendarReplyMessage {
+            to: Address {
+                name: Some("Organizer".into()),
+                email: "organizer@example.com".into(),
+            },
+            subject: "Accepted: Standup".into(),
+            body_text: "I will attend.".into(),
+            ics: "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REPLY\r\nEND:VCALENDAR\r\n".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn smtp_provider_reports_name_test_connection_and_calendar_reply_paths() {
+        let sender = Arc::new(RecordedSender::default());
+        let ok_provider = SmtpSendProvider::with_test_sender(
+            SmtpConfig::new(
+                "[::1]".into(),
+                587,
+                "me@example.com".into(),
+                "mxr/test".into(),
+                false,
+                true,
+            ),
+            sender.clone(),
+        );
+        assert_eq!(ok_provider.name(), "smtp");
+        assert_eq!(ok_provider.connect_host(), "::1");
+        ok_provider
+            .test_connection()
+            .await
+            .expect("test sender connection succeeds");
+
+        let from = Address {
+            name: Some("Me".into()),
+            email: "me@example.com".into(),
+        };
+        let receipt = ok_provider
+            .send_calendar_reply(&sample_calendar_reply(), &from, "<cal-reply@example.com>")
+            .await
+            .expect("calendar reply via test sender");
+        assert_eq!(receipt.rfc2822_message_id, "<cal-reply@example.com>");
+        assert_eq!(sender.messages.lock().expect("lock").len(), 1);
+
+        let failing_provider = SmtpSendProvider::with_test_sender(
+            SmtpConfig::new(
+                "smtp.example.com".into(),
+                587,
+                "me@example.com".into(),
+                "mxr/test".into(),
+                false,
+                true,
+            ),
+            Arc::new(FailingSender),
+        );
+        let conn_err = failing_provider
+            .test_connection()
+            .await
+            .expect_err("failing sender test_connection");
+        assert!(matches!(conn_err, SmtpError::Transport(msg) if msg.contains("health check")));
+
+        let send_err = failing_provider
+            .send_classified(&test_draft(), &from, "<fail@example.com>")
+            .await
+            .expect_err("failing sender send");
+        assert!(matches!(send_err, mxr_core::SendFailure::Unknown(_)));
+
+        let cal_err = failing_provider
+            .send_calendar_reply(&sample_calendar_reply(), &from, "<cal-fail@example.com>")
+            .await
+            .expect_err("failing sender calendar reply");
+        assert!(matches!(cal_err, MxrError::Provider(msg) if msg.contains("simulated transport")));
+    }
+
+    #[tokio::test]
+    async fn send_classified_rejects_missing_inline_assets_and_unbuildable_from() {
+        let provider = SmtpSendProvider::new(SmtpConfig::new(
+            "smtp.example.com".into(),
+            587,
+            "user".into(),
+            "unused".into(),
+            false,
+            true,
+        ));
+        let valid_from = Address {
+            name: None,
+            email: "sender@example.com".into(),
+        };
+
+        let mut missing_inline = test_draft();
+        missing_inline.inline_assets.push(mxr_core::InlineAsset {
+            cid: "logo@example.com".into(),
+            path: PathBuf::from("/nonexistent/mxr-missing-inline.png"),
+        });
+        let inline_err = provider
+            .send_classified(&missing_inline, &valid_from, "<inline@example.com>")
+            .await
+            .expect_err("missing inline asset must fail before submission");
+        assert!(matches!(
+            inline_err,
+            mxr_core::SendFailure::NotAccepted(MxrError::Provider(msg)) if msg.contains("inline assets")
+        ));
+
+        let bad_from = Address {
+            name: None,
+            email: "not a valid address".into(),
+        };
+        let build_err = provider
+            .send_classified(&test_draft(), &bad_from, "<bad-from@example.com>")
+            .await
+            .expect_err("invalid sender must fail before submission");
+        assert!(matches!(
+            build_err,
+            mxr_core::SendFailure::NotAccepted(MxrError::Provider(msg)) if msg.contains("build message")
+        ));
+
+        let cal_build_err = provider
+            .send_calendar_reply(&sample_calendar_reply(), &bad_from, "<bad-cal@example.com>")
+            .await
+            .expect_err("invalid calendar sender must fail");
+        assert!(matches!(
+            cal_build_err,
+            MxrError::Provider(msg) if msg.contains("build calendar reply")
+        ));
+    }
+
+    #[tokio::test]
+    async fn build_transport_constructs_implicit_and_starttls_and_rejects_plaintext_or_invalid_config(
+    ) {
+        let implicit_auth = SmtpSendProvider::new(
+            SmtpConfig::new(
+                "smtp.example.com".into(),
+                465,
+                "user".into(),
+                "mxr/test".into(),
+                true,
+                true,
+            )
+            .with_password("pw".into()),
+        );
+        let implicit_transport = implicit_auth
+            .build_transport()
+            .expect("implicit TLS transport builds");
+        drop(implicit_transport);
+
+        let starttls_no_auth = SmtpSendProvider::new(SmtpConfig::new(
+            "smtp.example.com".into(),
+            587,
+            "user".into(),
+            "mxr/test".into(),
+            false,
+            true,
+        ));
+        let starttls_transport = starttls_no_auth
+            .build_transport()
+            .expect("starttls transport builds");
+        drop(starttls_transport);
+
+        let plaintext = SmtpSendProvider::new(SmtpConfig::new(
+            "127.0.0.1".into(),
+            1025,
+            "user".into(),
+            "mxr/test".into(),
+            false,
+            false,
+        ));
+        let plain_err = plaintext
+            .build_transport()
+            .expect_err("plaintext must use direct connection");
+        assert!(matches!(
+            plain_err,
+            SmtpError::Transport(msg) if msg.contains("direct loopback-verified")
+        ));
+    }
+
+    #[tokio::test]
+    async fn loopback_direct_connection_handles_noop_health_check_and_calendar_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+
+        tokio::spawn(async move {
+            for idx in 0..3 {
+                let (tcp, _) = listener.accept().await.expect("accept");
+                let (reader, mut writer) = tcp.into_split();
+                let mut lines = BufReader::new(reader).lines();
+                let _ = writer.write_all(b"220 local.test ESMTP\r\n").await;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if line.starts_with("EHLO ") {
+                        let _ = writer
+                            .write_all(b"250-local.test\r\n250 8BITMIME\r\n")
+                            .await;
+                    } else if line == "NOOP" {
+                        if idx == 0 {
+                            let _ = writer.write_all(b"250 OK\r\n").await;
+                        } else {
+                            let _ = writer.write_all(b"500 NOOP failed\r\n").await;
+                        }
+                    } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                        let _ = writer.write_all(b"250 OK\r\n").await;
+                    } else if line == "DATA" {
+                        let _ = writer
+                            .write_all(b"354 End data with <CR><LF>.<CR><LF>\r\n")
+                            .await;
+                        while let Ok(Some(body_line)) = lines.next_line().await {
+                            if body_line == "." {
+                                break;
+                            }
+                        }
+                        let _ = writer.write_all(b"250 Queued\r\n").await;
+                    } else if line == "QUIT" {
+                        let _ = writer.write_all(b"221 Bye\r\n").await;
+                        break;
+                    }
+                }
+            }
+        });
+
+        let provider = SmtpSendProvider::new(
+            SmtpConfig::new(
+                "127.0.0.1".into(),
+                port,
+                "me@example.com".into(),
+                "mxr/test".into(),
+                false,
+                false,
+            )
+            .with_tls_mode(Some(TlsMode::None)),
+        );
+        provider
+            .test_connection()
+            .await
+            .expect("250 NOOP passes health check");
+
+        let noop_err = provider
+            .test_connection()
+            .await
+            .expect_err("500 NOOP must fail health check");
+        assert!(matches!(
+            noop_err,
+            SmtpError::Transport(msg) if msg.contains("NOOP health check")
+        ));
+
+        let from = Address {
+            name: Some("Me".into()),
+            email: "me@example.com".into(),
+        };
+        let receipt = provider
+            .send_calendar_reply(&sample_calendar_reply(), &from, "<direct-cal@example.com>")
+            .await
+            .expect("direct loopback calendar reply");
+        assert_eq!(receipt.rfc2822_message_id, "<direct-cal@example.com>");
+    }
+
+    #[tokio::test]
+    async fn loopback_smtp_classifies_auth_failure_transient_450_and_permanent_550() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+
+        tokio::spawn(async move {
+            for mode in ["auth_fail", "transient", "permanent"] {
+                let (tcp, _) = listener.accept().await.expect("accept");
+                let (reader, mut writer) = tcp.into_split();
+                let mut lines = BufReader::new(reader).lines();
+                let _ = writer.write_all(b"220 local.test ESMTP\r\n").await;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if line.starts_with("EHLO ") {
+                        let _ = writer
+                            .write_all(b"250-local.test\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n")
+                            .await;
+                    } else if line.starts_with("AUTH PLAIN ") {
+                        if mode == "auth_fail" {
+                            let _ = writer.write_all(b"535 Invalid credentials\r\n").await;
+                            break;
+                        }
+                        let _ = writer.write_all(b"235 OK\r\n").await;
+                    } else if line.starts_with("MAIL FROM:") {
+                        let _ = writer.write_all(b"250 OK\r\n").await;
+                    } else if line.starts_with("RCPT TO:") {
+                        if mode == "transient" {
+                            let _ = writer.write_all(b"450 Try again later\r\n").await;
+                        } else {
+                            let _ = writer.write_all(b"550 User unknown\r\n").await;
+                        }
+                    } else if line == "QUIT" {
+                        let _ = writer.write_all(b"221 Bye\r\n").await;
+                        break;
+                    }
+                }
+            }
+        });
+
+        let from = Address {
+            name: Some("Me".into()),
+            email: "me@example.com".into(),
+        };
+
+        let auth_provider = SmtpSendProvider::new(
+            SmtpConfig::new(
+                "127.0.0.1".into(),
+                port,
+                "me@example.com".into(),
+                "mxr/test".into(),
+                true,
+                false,
+            )
+            .with_tls_mode(Some(TlsMode::None))
+            .with_password("wrong".into()),
+        );
+        let auth_err = auth_provider
+            .send_classified(&test_draft(), &from, "<auth-fail@example.com>")
+            .await
+            .expect_err("auth failure");
+        assert!(matches!(auth_err, mxr_core::SendFailure::NotAccepted(_)));
+
+        let no_auth_provider = SmtpSendProvider::new(
+            SmtpConfig::new(
+                "127.0.0.1".into(),
+                port,
+                "me@example.com".into(),
+                "mxr/test".into(),
+                false,
+                false,
+            )
+            .with_tls_mode(Some(TlsMode::None)),
+        );
+        let transient_err = no_auth_provider
+            .send_classified(&test_draft(), &from, "<transient@example.com>")
+            .await
+            .expect_err("450 transient failure");
+        assert!(matches!(
+            transient_err.into_error(),
+            MxrError::RateLimited {
+                retry_after_secs: 60,
+                ..
+            }
+        ));
+
+        let permanent_err = no_auth_provider
+            .send_classified(&test_draft(), &from, "<permanent@example.com>")
+            .await
+            .expect_err("550 permanent failure");
+        assert!(matches!(
+            permanent_err,
+            mxr_core::SendFailure::NotAccepted(MxrError::Provider(msg))
+                | mxr_core::SendFailure::Unknown(MxrError::Provider(msg))
+                if msg.contains("SMTP send failed")
+        ));
+    }
 }

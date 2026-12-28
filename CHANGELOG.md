@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.408](https://github.com/planetaryescape/mxr/compare/v0.6.407...v0.6.408) (2026-12-28)
+
+
+### Bug Fixes
+
+* polish compose recovery, focus, targets, shortcuts, toasts, and web security ([#1538](https://github.com/planetaryescape/mxr/issues/1538)) ([1160edd](https://github.com/planetaryescape/mxr/commit/1160eddbd6ac5a922199c0eadd3dfc0ec0bbfe1d))
+
 ## [0.6.407](https://github.com/planetaryescape/mxr/compare/v0.6.406...v0.6.407) (2026-12-28)
 
 

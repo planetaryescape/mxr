@@ -5,9 +5,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { setActiveQueryClient } from "@/lib/queryClient";
 import { useUndo } from "@/state/undoStore";
 
+import { makeTodo } from "@/features/todo/todoVerbs";
 import { letGoRequest, type UpdateLine, type UpdatesLetGo } from "./api";
 import { digestFixture } from "./testing";
-import { letGoSmallSource, letGoSource, useUpdatesHidden } from "./updatesVerbs";
+import { letGoSmallSource, letGoSource, needsMe, useUpdatesHidden } from "./updatesVerbs";
+
+vi.mock("@/features/todo/todoVerbs", () => ({
+  makeTodo: vi.fn<typeof makeTodo>(),
+}));
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -126,4 +131,35 @@ test("letting go of nothing keeps the Undo of the change before it", async () =>
   await letGoSource(line, digest, previewOf(1));
   expect(useUndo.getState().lastUndo).toBe(before);
   expect(toast.info).toHaveBeenLastCalledWith("Nothing to let go of.");
+});
+
+test("rapid double-press on needsMe creates only one to-do and says Already in Todos", async () => {
+  let resolveTodo!: () => void;
+  vi.mocked(makeTodo).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveTodo = () => resolve(null);
+      }),
+  );
+  const target = {
+    ...line,
+    fact_message_id: "msg-42",
+    todo_title: "Check Stripe payout",
+    in_todo: null,
+    todo_id: null,
+  } as UpdateLine;
+
+  const first = needsMe(target);
+  const second = needsMe(target);
+
+  expect(makeTodo).toHaveBeenCalledTimes(1);
+  expect(toast.info).toHaveBeenCalledWith("Already in Todos", { id: "updates-todo-msg-42" });
+
+  resolveTodo();
+  await Promise.all([first, second]);
+
+  vi.mocked(toast.info).mockClear();
+  await needsMe({ ...target, in_todo: "already in Todos", todo_id: "todo-1" });
+  expect(makeTodo).toHaveBeenCalledTimes(1);
+  expect(toast.info).toHaveBeenCalledWith("Already in Todos", { id: "updates-todo-msg-42" });
 });

@@ -33,11 +33,13 @@ export function holdTypeAhead(holdMs = HOLD_MS, target: Window = window): void {
     }
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
     const printable = typesCharacter(event);
+    const backspace = event.key === "Backspace" && plain && !enterHeld;
     const enter = event.key === "Enter" && plain && held.length > 0;
-    if (!printable && !enter) return;
+    if (!printable && !enter && !backspace) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (enter) enterHeld = true;
+    else if (backspace) held = held.slice(0, -1);
     else if (!enterHeld) held += event.key;
   };
   const onFocusIn = (event: FocusEvent) => {

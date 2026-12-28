@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import * as React from "react";
 
 import { focusActivePane } from "@/lib/keys/focusPane";
-import { cursorIsInText, isFieldOutsideLetter, onWordsOfAToast } from "@/lib/keys/letterFocus";
+import { cursorIsInText, isFieldOutsideLetter } from "@/lib/keys/letterFocus";
 import { cn } from "@/lib/utils";
 
 import { overlayMotion, scrimMotion, sheetMotion } from "./motion";
@@ -31,6 +31,18 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+const TOASTS = "[data-sonner-toaster]";
+
+function isSelectableTextInput(
+  target: EventTarget | null,
+): target is HTMLInputElement | HTMLTextAreaElement {
+  if (target instanceof HTMLTextAreaElement) return true;
+  return (
+    target instanceof HTMLInputElement &&
+    /^(text|search|url|tel|password|email|)$/.test(target.type)
+  );
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
@@ -38,19 +50,55 @@ const DialogContent = React.forwardRef<
   const {
     className,
     children,
+    onBlurCapture,
     onCloseAutoFocus,
     onEscapeKeyDown,
     onFocus,
+    onFocusCapture,
     onInteractOutside,
     ...props
   } = allProps;
   const openedFrom = React.useRef<HTMLElement | null>(null);
   const backTo = React.useRef<HTMLElement | null>(null);
+  const savedSelection = React.useRef<{
+    input: HTMLInputElement | HTMLTextAreaElement;
+    start: number;
+    end: number;
+  } | null>(null);
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         ref={ref}
+        onBlurCapture={(event) => {
+          onBlurCapture?.(event);
+          if (!isSelectableTextInput(event.target)) {
+            savedSelection.current = null;
+            return;
+          }
+          const to = event.relatedTarget;
+          if (!to || (to instanceof Element && to.closest(TOASTS))) {
+            savedSelection.current = {
+              input: event.target,
+              start: event.target.selectionStart ?? event.target.value.length,
+              end: event.target.selectionEnd ?? event.target.value.length,
+            };
+          } else {
+            savedSelection.current = null;
+          }
+        }}
+        onFocusCapture={(event) => {
+          onFocusCapture?.(event);
+          const saved = savedSelection.current;
+          if (!saved || saved.input !== event.target) return;
+          savedSelection.current = null;
+          const { input, start, end } = saved;
+          queueMicrotask(() => {
+            if (document.activeElement === input) {
+              input.setSelectionRange(start, end);
+            }
+          });
+        }}
         onFocus={(event) => {
           onFocus?.(event);
           const from = event.relatedTarget;
@@ -59,7 +107,7 @@ const DialogContent = React.forwardRef<
         }}
         onInteractOutside={(event) => {
           onInteractOutside?.(event);
-          if (event.target instanceof Element && onWordsOfAToast(event.target))
+          if (event.target instanceof Element && event.target.closest(TOASTS))
             event.preventDefault();
         }}
         onEscapeKeyDown={(event) => {

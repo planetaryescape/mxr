@@ -58,12 +58,24 @@ function forgetSaved(): void {
   together = [];
 }
 
+const MAX_NAMED_FILES = 2;
+const MAX_LIST_CHARS = 80;
+
+function summarizeFiles(files: readonly string[]): string {
+  if (files.length <= 1) return files[0] ?? "";
+  const firstTwo = files.slice(0, MAX_NAMED_FILES);
+  const shown = firstTwo.join(", ").length > MAX_LIST_CHARS ? files.slice(0, 1) : firstTwo;
+  const remaining = files.length - shown.length;
+  if (remaining === 0) return shown.join(", ");
+  return `${shown.join(", ")} and ${remaining} more`;
+}
+
 function saved(asked: string, file: string, place: string, places = ""): void {
   running = Math.max(0, running - 1);
   toast.dismiss(failureId(asked));
   together = [...together, file];
   if (together.length === 1) succeed("Attachment downloaded", `${file}${place}`);
-  else succeed(`${together.length} attachments downloaded`, `${together.join(", ")}${places}`);
+  else succeed(`${together.length} attachments downloaded`, `${summarizeFiles(together)}${places}`);
 }
 
 function takeWaiting(file: string): string | undefined {

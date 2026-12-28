@@ -36,6 +36,25 @@ test("a longer hold keeps words typed before a slow field takes focus", () => {
   expect(openField().value).toBe("hi");
 });
 
+test("backspace edits buffered words while waiting for a slow palette to load", () => {
+  holdTypeAhead(10_000);
+  press("r");
+  press("e");
+  press("p");
+  press("x");
+  press("Backspace");
+  press("l");
+  vi.advanceTimersByTime(3_000);
+  press("y");
+
+  const input = document.createElement("input");
+  input.type = "text";
+  document.body.append(input);
+  input.focus();
+
+  expect(input.value).toBe("reply");
+});
+
 test.each([
   ["Escape", () => press("Escape")],
   ["a click", () => document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }))],

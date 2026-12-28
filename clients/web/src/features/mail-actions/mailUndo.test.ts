@@ -23,8 +23,16 @@ vi.mock("sonner", () => ({
 
 import { toast } from "sonner";
 import { NoAnswerError } from "@/api/client";
+import { navigationActions } from "@/lib/actions/navigationActions";
 import { useUndo } from "@/state/undoStore";
-import { announcePending, claimUndo, performUndo, undoAll, undoDeadline } from "./mailUndo";
+import {
+  announcePending,
+  claimUndo,
+  performUndo,
+  registerUndo,
+  undoAll,
+  undoDeadline,
+} from "./mailUndo";
 
 describe("a partly failed undo", () => {
   beforeEach(() => {
@@ -111,4 +119,30 @@ it("u says Undoing at once while the change is still being made", async () => {
   claim.settle(reverse);
   expect(await undone).toBe(true);
   expect(reverse).toHaveBeenCalledOnce();
+});
+
+it("shows Undoing at once and guards a second u press while a slow undo is running", async () => {
+  vi.mocked(toast.loading).mockClear();
+  vi.mocked(toast.info).mockClear();
+  let finish!: () => void;
+  undoMutation.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  registerUndo((expiresAt, toastId) => performUndo("m-slow", expiresAt, toastId), {
+    mutationId: "m-slow",
+  });
+  const undoAction = navigationActions.find((action) => action.id === "mail.undo");
+  if (!undoAction?.run) throw new Error("mail.undo action missing");
+
+  undoAction.run({} as never);
+  expect(toast.loading).toHaveBeenCalledWith("Undoing…", expect.anything());
+
+  undoAction.run({} as never);
+  expect(toast.info).not.toHaveBeenCalledWith("Nothing to undo", expect.anything());
+
+  finish();
+  await vi.waitFor(() => expect(vi.mocked(toast.success)).toHaveBeenCalled());
 });

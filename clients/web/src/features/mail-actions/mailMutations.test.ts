@@ -848,4 +848,109 @@ describe("undo", () => {
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
   });
+
+  test("snooze Undo warns when earlier snooze times could not be read", async () => {
+    api.fetchSnoozed.mockRejectedValueOnce(new Error("timeout"));
+    api.snoozeMessage.mockResolvedValue({ ok: true });
+    api.unsnoozeMessage.mockResolvedValue({ ok: true });
+
+    await performMailAction("snooze", ["a-1"], { until: "2027-01-01T00:00:00Z" });
+    toast.info.mockClear();
+
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "Returned to Inbox",
+        expect.objectContaining({
+          description:
+            "The email returned to Inbox because the earlier snooze time could not be restored.",
+        }),
+      ),
+    );
+  });
+
+  test("partial snooze of 3 of 4 conversations names 3 conversations on Undo", async () => {
+    api.snoozeMessage.mockImplementation(async ({ messageId }) => {
+      if (messageId === "c4") throw new Error("refused");
+      return { ok: true };
+    });
+    api.unsnoozeMessage.mockResolvedValue({ ok: true });
+
+    await performMailAction("snooze", ["c1", "c2", "c3", "c4"], {
+      until: "2027-01-01T00:00:00Z",
+      payload: { untilLabel: "Tomorrow" },
+      conversations: [["c1"], ["c2"], ["c3"], ["c4"]],
+    });
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Snoozed 3 of 4 conversations; the rest failed",
+      expect.objectContaining({
+        id: expect.any(String),
+        description: expect.stringContaining("Press u to undo what changed."),
+      }),
+    );
+    const warningId = toast.warning.mock.calls.at(-1)?.[1]?.id;
+
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Undone",
+        undoneToast(warningId, "Snoozed 3 conversations until Tomorrow"),
+      ),
+    );
+  });
+
+  test("archiving 29 messages in 27 conversations states both counts clearly on Undo", async () => {
+    const conversations = [
+      ["m-1", "m-2"],
+      ["m-3", "m-4"],
+      ...Array.from({ length: 25 }, (_, index) => [`m-${index + 5}`]),
+    ];
+    const allIds = conversations.flat();
+    api.archiveMessages.mockResolvedValueOnce({
+      ok: true,
+      changedIds: allIds,
+      result: {
+        requested: 29,
+        succeeded: 29,
+        unchanged: 0,
+        skipped: 0,
+        failed: 0,
+        mutation_id: "mut-29-27",
+      },
+    });
+    api.undoMutation.mockResolvedValue({ ok: true });
+
+    await performMailAction("archive", allIds, { conversations });
+    expect(toast.info).toHaveBeenCalledWith(
+      "Archived 29 messages in 27 conversations",
+      expect.anything(),
+    );
+
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Undone",
+        undoneToast(shownToastId(), "Archived 29 messages in 27 conversations"),
+      ),
+    );
+  });
+
+  test("a late answer to an earlier star does not overwrite an active send countdown", async () => {
+    const star = deferred<MutationResponse>();
+    api.starMessages.mockReturnValueOnce(star.promise);
+
+    const pendingStar = performMailAction("star", ["a-1"], { name: "Budget, Ada" });
+    expect(toast.info).toHaveBeenCalledTimes(1);
+
+    const cancelSend = vi.fn<() => void>();
+    useUndo.getState().addPendingSend(cancelSend, Date.now() + 10);
+
+    star.resolve(ok(1, "mut-late-star"));
+    await pendingStar;
+
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(runLatestUndo()).toBe("send");
+    expect(cancelSend).toHaveBeenCalledOnce();
+  });
 });

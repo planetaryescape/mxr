@@ -13,6 +13,7 @@ import {
 } from "./archiveRecovery";
 import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
 import { useBulkProgress } from "@/state/bulkProgressStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { rememberBatch } from "./bulkMemory";
 import { performMailAction, resumeBulkActions } from "./mailMutations";
@@ -117,6 +118,7 @@ function fakeBridge() {
           ok: true,
           result: { requested: 1, succeeded: 1, skipped: 0, failed: 0 },
         });
+      if (path.endsWith("/mutations/undo")) return Response.json({ ok: true });
       const body = JSON.parse(String(init?.body));
       if (path.endsWith("/preview")) {
         const reviewed = {
@@ -259,6 +261,7 @@ test("Archive recovery says what a check found, then archives and goes away", as
   bridge.answer = (reviewed) => ({
     ...reviewed,
     accepted: true,
+    undo_available: true,
     running: (checks += 1) < 3,
     items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
   });
@@ -267,6 +270,13 @@ test("Archive recovery says what a check found, then archives and goes away", as
     timeout: 3_000,
   });
   expect(checks).toBe(3);
+  expect(toast.info).toHaveBeenCalledWith(
+    "Archived 1 message",
+    expect.objectContaining({ action: expect.anything() }),
+  );
+  expect(useUndo.getState().lastUndo).toBeTypeOf("function");
+  expect(runLatestUndo()).toBe("mail");
+  await waitFor(() => expect(bridge.count("/mutations/undo")).toBe(1));
 });
 
 test("Archive recovery is one named icon in the narrow sidebar and still opens", () => {

@@ -264,6 +264,7 @@ async function settleWithinLimit(
   report?: ReportProgress,
   onStarted?: (operationId: string) => void,
   name?: string,
+  onAccepted?: (operation: ArchiveOperation) => void,
 ): Promise<ArchiveOperation> {
   const limit = new AbortController();
   const { signal } = limit;
@@ -331,13 +332,14 @@ async function settleWithinLimit(
     try {
       return await withinLimit(
         signal,
-        begin(operation).then((accepted) =>
-          waitForOutcome(operation, accepted, (seen) => {
+        begin(operation).then((accepted) => {
+          if (accepted.accepted && accepted.mutation_id) onAccepted?.(accepted);
+          return waitForOutcome(operation, accepted, (seen) => {
             receipt = seen;
             restartLimitOnProgress(seen);
             report?.(completedItems(seen), seen.items.length);
-          }),
-        ),
+          });
+        }),
         () =>
           new ArchiveUnsettledError(
             receipt,
@@ -374,13 +376,7 @@ function describeIncomplete(items: ArchiveOperation["items"]): string {
 function completedItems(operation: ArchiveOperation): number {
   return operation.items.filter((item) => item.state === "completed").length;
 }
-export async function archiveMessagesRecoverably(
-  wanted: string[] | ArchiveOperation,
-  report?: ReportProgress,
-  onStarted?: (operationId: string) => void,
-  name?: string,
-): Promise<MutationResponse> {
-  const outcome = await settleWithinLimit(wanted, report, onStarted, name);
+export function archiveOperationResponse(outcome: ArchiveOperation): MutationResponse {
   const succeeded = completedItems(outcome);
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
   const error = incomplete.length > 0 ? describeIncomplete(incomplete) : undefined;
@@ -388,6 +384,9 @@ export async function archiveMessagesRecoverably(
     ok: incomplete.length === 0,
     error,
     unsure: incomplete.some((item) => item.state !== "not_executed"),
+    changedIds: outcome.items
+      .filter((item) => item.state === "completed" && item.was_inbox)
+      .map((item) => item.message_id),
     result: {
       requested: outcome.items.length,
       succeeded,
@@ -413,6 +412,17 @@ export async function archiveMessagesRecoverably(
       mutation_id: outcome.undo_available ? outcome.mutation_id : undefined,
     },
   };
+}
+
+export async function archiveMessagesRecoverably(
+  wanted: string[] | ArchiveOperation,
+  report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
+  name?: string,
+  onAccepted?: (operation: ArchiveOperation) => void,
+): Promise<MutationResponse> {
+  const outcome = await settleWithinLimit(wanted, report, onStarted, name, onAccepted);
+  return archiveOperationResponse(outcome);
 }
 
 function archiveBinding(operation: ArchiveOperation): WorkspaceBinding {

@@ -1,13 +1,20 @@
+import { toast } from "sonner";
+
 import { usePendingMailOps, type MailAction, type MailActionPayload } from "./pendingMailOps";
 import { playMailActionSound } from "@/features/sound/feedback";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { isDaemonDown, refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import { useSelection } from "@/state/selectionStore";
+import { useUndo } from "@/state/undoStore";
 import { runAction } from "./mailActionRequests";
 import { progressTitle } from "./actionPastTense";
 import { ArchiveUnsettledError } from "./archiveUnsettled";
-import { archiveMessagesRecoverably, retainedArchive } from "./archiveRecovery";
+import {
+  archiveMessagesRecoverably,
+  retainedArchive,
+  type ArchiveOperation,
+} from "./archiveRecovery";
 import { forgetBatch, rememberBatch, runningBatches, type RunningBatch } from "./bulkMemory";
 import { startBulkProgress, type BulkProgress } from "./bulkProgress";
 import { awaitJob, JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
@@ -21,8 +28,10 @@ import {
   onUndoAsked,
   successMessage,
   takeToast,
+  undoDeadline,
 } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
+import { rememberPendingUndo, rememberUndo } from "./undoMemory";
 import { undosOf } from "./undosRunning";
 
 export type { MailAction, MailActionPayload };
@@ -32,6 +41,7 @@ export { performUndo } from "./mailUndo";
 export interface MailMutationOptions {
   payload?: MailActionPayload;
   name?: string;
+  conversations?: readonly (readonly string[])[];
   silent?: boolean;
   until?: string;
 }
@@ -82,7 +92,7 @@ export async function performMailAction(
   }
   const command = action === "archive" ? null : jobCommand(action, ids, options.payload);
   const large = ids.length >= JOB_THRESHOLD;
-  return carryOut(action, ids, options, (progress, remember) =>
+  return carryOut(action, ids, options, (progress, remember, onAccepted) =>
     inOrder(ids, (after) => {
       if (command && large) {
         const run = () =>
@@ -91,9 +101,16 @@ export async function performMailAction(
       }
       return requestCoordinator.enqueueMutation(() => {
         progress?.start();
-        return runAction(action, ids, options, progress?.report, (id) => {
-          if (large) remember({ kind: "archive", id });
-        });
+        return runAction(
+          action,
+          ids,
+          options,
+          progress?.report,
+          (id) => {
+            if (large) remember({ kind: "archive", id });
+          },
+          onAccepted,
+        );
       }, after);
     }),
   );
@@ -104,11 +121,11 @@ export function resumeBulkActions(): void {
     forgetBatch(id);
     const operation = work.kind === "archive" ? retainedArchive(work.id) : undefined;
     if (work.kind === "archive" && !operation) continue;
-    void carryOut(action, ids, { payload }, (progress, remember) => {
+    void carryOut(action, ids, { payload }, (progress, remember, onAccepted) => {
       remember(work);
       progress?.start();
       return operation
-        ? archiveMessagesRecoverably(operation, progress?.report)
+        ? archiveMessagesRecoverably(operation, progress?.report, undefined, undefined, onAccepted)
         : awaitJob(work.id, progress?.report);
     });
   }
@@ -121,6 +138,7 @@ async function carryOut(
   work: (
     progress: BulkProgress | null,
     remember: (work: RunningBatch["work"]) => void,
+    onAccepted: (operation: ArchiveOperation) => void,
   ) => Promise<MutationResponse>,
 ): Promise<MailMutationOutcome> {
   if (action === "archive") for (const id of ids) archivesInFlight.add(id);
@@ -132,6 +150,9 @@ async function carryOut(
   const claim = options.silent
     ? null
     : claimUndo({ about: LEAVES_A_LIST.has(action) ? { messageIds: ids } : null });
+  if (claim && action !== "snooze") {
+    rememberPendingUndo(action, Date.now(), undoDeadline());
+  }
   const progress =
     claim && ids.length >= JOB_THRESHOLD
       ? startBulkProgress(
@@ -149,29 +170,45 @@ async function carryOut(
   if (claim && !progress) {
     announcePending(
       action,
-      successMessage(action, ids.length, options.payload, options.name),
+      successMessage(action, ids.length, options.payload, options.name, options.conversations),
       claim,
     );
   }
   const change = beginMailChange();
 
   try {
-    const response = await work(progress, (running) => {
-      if (!options.silent)
-        rememberBatch({
-          id: opId,
-          action,
-          ids,
-          payload: options.payload,
-          startedAt: Date.now(),
-          work: running,
-        });
-    });
+    const response = await work(
+      progress,
+      (running) => {
+        if (!options.silent)
+          rememberBatch({
+            id: opId,
+            action,
+            ids,
+            payload: options.payload,
+            startedAt: Date.now(),
+            work: running,
+          });
+      },
+      (operation) => {
+        if (claim && useUndo.getState().lastUndo === claim.run && operation.mutation_id) {
+          rememberUndo([operation.mutation_id], undoDeadline());
+        }
+      },
+    );
     finishProgress();
     assertCompleted(response, ids.length);
     if (claim)
       claim.settle(
-        announceSuccess(action, ids, response, claim.run, options.payload, options.name),
+        announceSuccess(
+          action,
+          ids,
+          response,
+          claim.run,
+          options.payload,
+          options.name,
+          options.conversations,
+        ),
       );
     if (!options.silent) playMailActionSound(action);
     await change.settled(ids);
@@ -183,23 +220,38 @@ async function carryOut(
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);
     const changed = (response?.result?.succeeded ?? 0) - (response?.result?.unchanged ?? 0);
+    const pendingToastId =
+      claim && !(error instanceof ArchiveUnsettledError) ? takeToast(claim) : undefined;
+    const stillShown =
+      pendingToastId !== undefined &&
+      typeof toast.getToasts === "function" &&
+      toast.getToasts().some(({ id }) => id === pendingToastId);
+    const partialToastId = stillShown ? pendingToastId : `partial-undo-${opId}`;
+    const changedIds = action === "snooze" ? response?.snoozedIds : response?.changedIds;
     const undo =
       claim && response
         ? keepPartialUndo(
             response,
             claim.run,
-            successMessage(action, changed, options.payload, options.name),
+            successMessage(
+              action,
+              changed,
+              options.payload,
+              options.name,
+              options.conversations,
+              changedIds,
+            ),
+            partialToastId,
           )
         : null;
-    const toastId =
-      claim && !(error instanceof ArchiveUnsettledError) ? takeToast(claim) : undefined;
     claim?.settle(undo);
     announceFailure(action, error, {
       payload: options.payload,
       undo,
       requested: ids.length,
       name: options.name,
-      toastId,
+      conversations: options.conversations,
+      toastId: undo ? partialToastId : pendingToastId,
     });
     const refreshed = invalidateMailQueries().catch(() => undefined);
     if (action === "archive") await refreshed;

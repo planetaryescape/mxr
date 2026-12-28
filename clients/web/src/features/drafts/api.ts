@@ -1,4 +1,4 @@
-import { mxr } from "@/api/client";
+import { BridgeRequestError, captureWorkspaceBinding, mxr, ownerOf } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -77,4 +77,48 @@ export function cancelScheduledSend(draftId: string): Promise<unknown> {
   return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
     params: { path: { draft_id: draftId } },
   });
+}
+
+export interface ScheduledSendPreview {
+  body: string;
+  from?: string;
+  attachments: string[];
+}
+
+function htmlToPlainPreview(html: string): string {
+  if (typeof DOMParser !== "undefined") {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return (doc.body.textContent ?? "").trim();
+  }
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export async function fetchScheduledSendPreview(draftId: string): Promise<ScheduledSendPreview> {
+  const binding = await captureWorkspaceBinding();
+  try {
+    const response = await mxr().post("/api/v1/mail/compose/session/restore", {
+      workspace: ownerOf(binding),
+      body: { draft_id: draftId },
+    });
+    const session = response.session;
+    return {
+      body: session.bodyMarkdown,
+      from: session.frontmatter.from || undefined,
+      attachments: session.frontmatter.attach ?? [],
+    };
+  } catch (error) {
+    if (error instanceof BridgeRequestError && error.code === "html_draft_not_editable") {
+      const payload = error.payload as { previewHtml?: unknown } | undefined;
+      if (typeof payload?.previewHtml === "string") {
+        return {
+          body: htmlToPlainPreview(payload.previewHtml),
+          attachments: [],
+        };
+      }
+    }
+    throw error;
+  }
 }

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   composeCommandOf,
+  formatComposeShortcut,
   handleComposeShortcut,
   type ComposeShortcutHandlers,
 } from "./composeShortcuts";
@@ -74,5 +75,21 @@ describe("compose shortcuts", () => {
     handleComposeShortcut(held.event, bag);
     expect(held.preventDefault).toHaveBeenCalled();
     expect(bag.requestDiscard).not.toHaveBeenCalled();
+  });
+
+  it("formats compose shortcuts with macOS symbols on Mac and Ctrl labels elsewhere", () => {
+    expect(formatComposeShortcut("Mod+Enter", true)).toBe("⌘↵");
+    expect(formatComposeShortcut("Mod+Shift+l", true)).toBe("⇧⌘L");
+    expect(formatComposeShortcut("Mod+Shift+Enter", true)).toBe("⇧⌘↵");
+    expect(formatComposeShortcut("Mod+Shift+r", true)).toBe("⇧⌘R");
+    expect(formatComposeShortcut("Mod+Shift+s", true)).toBe("⇧⌘S");
+    expect(formatComposeShortcut("Mod+Shift+f", true)).toBe("⇧⌘F");
+
+    expect(formatComposeShortcut("Mod+Enter", false)).toBe("Ctrl+Enter");
+    expect(formatComposeShortcut("Mod+Shift+l", false)).toBe("Ctrl+Shift+L");
+    expect(formatComposeShortcut("Mod+Shift+Enter", false)).toBe("Ctrl+Shift+Enter");
+    expect(formatComposeShortcut("Mod+Shift+r", false)).toBe("Ctrl+Shift+R");
+    expect(formatComposeShortcut("Mod+Shift+s", false)).toBe("Ctrl+Shift+S");
+    expect(formatComposeShortcut("Mod+Shift+f", false)).toBe("Ctrl+Shift+F");
   });
 });

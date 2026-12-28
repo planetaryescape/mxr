@@ -2,6 +2,8 @@ import type { KeyboardEvent } from "react";
 
 import { definedKeys } from "@/lib/actions/definition";
 import type { ActionBehavior } from "@/lib/actions/types";
+import { formatChord, isMacPlatform } from "@/lib/keys/chord";
+import { isComposingKey } from "@/lib/keys/overlayKeys";
 
 export interface ComposeShortcutHandlers {
   busy: boolean;
@@ -109,7 +111,10 @@ function chordOf(event: ChordEvent): string | null {
   return `${event.shiftKey ? "shift+" : ""}${event.key.toLowerCase()}`;
 }
 
-import { isComposingKey } from "@/lib/keys/overlayKeys";
+export function formatComposeShortcut(chord: string, mac = isMacPlatform()): string {
+  const normalized = mac ? chord.replace(/^Mod\+Shift\+/, "Shift+Mod+") : chord;
+  return formatChord(normalized, mac);
+}
 
 export function handleComposeShortcut(
   event: KeyboardEvent<HTMLDivElement>,

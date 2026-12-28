@@ -47,7 +47,11 @@ function deferred() {
   });
   return { promise, resolve };
 }
-function setup(path: string, uploads: Promise<void> | null = null) {
+function setup(
+  path: string,
+  uploads: Promise<void> | null = null,
+  options: { operationPaused?: boolean; recoveryPaused?: boolean } = {},
+) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -66,6 +70,8 @@ function setup(path: string, uploads: Promise<void> | null = null) {
         queryClient: client,
         draft,
         draftRef,
+        operationPaused: options.operationPaused,
+        recoveryPaused: options.recoveryPaused,
         setDraft,
         dirty,
         setDirty,
@@ -225,4 +231,47 @@ test("a letter is saved while a name in To has no address yet", async () => {
   expect(hook.result.current.saveError).toBeNull();
   hook.result.current.markSessionFinished();
   hook.unmount();
+});
+
+test("recoveryPaused skips exit and unmount saves without overwriting the saved draft", async () => {
+  update.mockResolvedValue(session("/tmp/recovery-paused.md", 2, "unsaved text"));
+  const hook = setup("/tmp/recovery-paused.md", null, { recoveryPaused: true });
+  act(() =>
+    hook.result.current.setDraft((draft) => draft && { ...draft, bodyMarkdown: "unsaved text" }),
+  );
+  act(() => {
+    window.dispatchEvent(new Event("beforeunload"));
+    hook.unmount();
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("unmounting during an attachment upload still saves typed text once the upload finishes", async () => {
+  let finishUpload!: () => void;
+  const upload = new Promise<void>((resolve) => {
+    finishUpload = resolve;
+  });
+  update.mockResolvedValue(session("/tmp/upload-exit.md", 2, "typed while uploading"));
+  const hook = setup("/tmp/upload-exit.md", upload, {
+    operationPaused: true,
+    recoveryPaused: false,
+  });
+  act(() =>
+    hook.result.current.setDraft(
+      (draft) => draft && { ...draft, bodyMarkdown: "typed while uploading" },
+    ),
+  );
+  act(() => {
+    hook.unmount();
+  });
+  expect(update).not.toHaveBeenCalled();
+  await act(async () => {
+    finishUpload();
+    await upload;
+  });
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+  expect(update.mock.calls[0]?.[0].body).toBe("typed while uploading");
 });

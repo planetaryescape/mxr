@@ -42,6 +42,7 @@ interface ComposeAutosaveInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   operationLockRef?: MutableRefObject<boolean>;
   operationPaused?: boolean;
+  recoveryPaused?: boolean;
   uploadsRef?: MutableRefObject<Promise<void> | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   dirty: boolean;
@@ -58,6 +59,7 @@ export function useComposeAutosave({
   draftRef,
   operationLockRef,
   operationPaused = false,
+  recoveryPaused = false,
   uploadsRef,
   setDraft,
   dirty,
@@ -68,6 +70,10 @@ export function useComposeAutosave({
 }: ComposeAutosaveInput) {
   const defaultOperationLockRef = useRef(false);
   const activeOperationLockRef = operationLockRef ?? defaultOperationLockRef;
+  const operationPausedRef = useRef(operationPaused);
+  operationPausedRef.current = operationPaused;
+  const recoveryPausedRef = useRef(recoveryPaused);
+  recoveryPausedRef.current = recoveryPaused;
   const recoveryTargetRef = useRef<
     | {
         sourcePath: string;
@@ -508,7 +514,15 @@ export function useComposeAutosave({
   }, [daemonDown]);
 
   useEffect(() => {
-    if (!dirty || !draft || activeOperationLockRef.current || uploadsRef?.current) return;
+    if (
+      !dirty ||
+      !draft ||
+      operationPaused ||
+      recoveryPaused ||
+      activeOperationLockRef.current ||
+      uploadsRef?.current
+    )
+      return;
     if (draft.draftId && draft.draftId === sentDraftId) return;
     if (daemonDown) {
       if (!draft.recoverySourcePath) setSaveError(DAEMON_DOWN_NOTE);
@@ -516,7 +530,13 @@ export function useComposeAutosave({
     }
     if (`${draft.draftPath}:${draftFingerprint(draft)}` === attemptedFingerprintRef.current) return;
     const handle = window.setTimeout(() => {
-      if (activeOperationLockRef.current || uploadsRef?.current) return;
+      if (
+        operationPausedRef.current ||
+        recoveryPausedRef.current ||
+        activeOperationLockRef.current ||
+        uploadsRef?.current
+      )
+        return;
       void saveCurrentDraft().catch((error: Error) => {
         if (error instanceof DaemonUnavailableError || error instanceof SentElsewhereError) return;
         toast.error("Autosave failed", { description: error.message });
@@ -528,6 +548,7 @@ export function useComposeAutosave({
     dirty,
     draft,
     operationPaused,
+    recoveryPaused,
     activeOperationLockRef,
     saveCurrentDraft,
     sentDraftId,
@@ -536,7 +557,7 @@ export function useComposeAutosave({
 
   useEffect(() => {
     const save = () => {
-      if (activeOperationLockRef.current) return;
+      if (recoveryPausedRef.current || activeOperationLockRef.current) return;
       if (!draftRef.current) return;
       void saveCurrentDraft().catch(() => {});
     };
@@ -562,7 +583,8 @@ export function useComposeAutosave({
   dropUntouchedRef.current = dropUntouched;
   useEffect(
     () => () => {
-      if (sessionFinishedRef.current || activeOperationLockRef.current) return;
+      if (sessionFinishedRef.current || recoveryPausedRef.current || activeOperationLockRef.current)
+        return;
       if (dropUntouchedRef.current?.()) return;
       void saveOnUnmountRef.current().catch((error: Error) => {
         toast.error("Couldn't save your last edits", { description: error.message });

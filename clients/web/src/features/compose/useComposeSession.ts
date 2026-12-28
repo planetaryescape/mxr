@@ -161,6 +161,8 @@ export function useComposeSession(
   const [headersOpen, setHeadersOpen] = useState(false);
   const [cursorTarget, setCursorTarget] = useState<EditorCursorTarget | null>(null);
   const [localCopyChoice, setLocalCopyChoice] = useState<LocalCopyChoice | null>(null);
+  const localCopyChoiceRef = useRef<LocalCopyChoice | null>(null);
+  localCopyChoiceRef.current = localCopyChoice;
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [changingAudience, setChangingAudience] = useState(false);
   const [audiencePreview, setAudiencePreview] = useState<ComposeSessionResponse | null>(null);
@@ -200,6 +202,7 @@ export function useComposeSession(
     draftRef,
     operationLockRef: audienceOperationLockedRef,
     operationPaused: changingAudience || discardSession.isPending || attachments.uploading > 0,
+    recoveryPaused: localCopyChoice !== null,
     uploadsRef,
     setDraft,
     dirty,
@@ -642,39 +645,54 @@ export function useComposeSession(
     field: K,
     value: ComposeFrontmatter[K],
   ) {
-    if (audienceOperationLockedRef.current) return;
-    setDraft((current) =>
-      current ? { ...current, frontmatter: { ...current.frontmatter, [field]: value } } : current,
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
+    const current = draftRef.current;
+    if (!current || current.frontmatter[field] === value) return;
+    if (localCopyChoiceRef.current?.mode === "restored") {
+      localCopyChoiceRef.current = null;
+      setLocalCopyChoice(null);
+    }
+    setDraft((prev) =>
+      prev ? { ...prev, frontmatter: { ...prev.frontmatter, [field]: value } } : prev,
     );
     setDirty(true);
   }
 
   function updateBody(value: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     const expanded = expandSnippet(value, snippets.data?.snippets ?? []);
-    setDraft((current) =>
-      current
+    const current = draftRef.current;
+    if (!current || current.bodyMarkdown === expanded) return;
+    if (localCopyChoiceRef.current?.mode === "restored") {
+      localCopyChoiceRef.current = null;
+      setLocalCopyChoice(null);
+    }
+    setDraft((prev) =>
+      prev
         ? {
-            ...current,
+            ...prev,
             bodyMarkdown: expanded,
-            modelSpans: mapModelSpans(
-              current.modelSpans ?? NO_SPANS,
-              current.bodyMarkdown,
-              expanded,
-            ),
+            modelSpans: mapModelSpans(prev.modelSpans ?? NO_SPANS, prev.bodyMarkdown, expanded),
           }
-        : current,
+        : prev,
     );
     setDirty(true);
   }
 
   function updateAccount(accountId: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     if (draftRef.current?.revision != null || autosave.saving) {
       toast.error("Saved drafts keep their account", {
         description: "Start a new draft to use another account.",
       });
       return;
+    }
+    if (localCopyChoiceRef.current?.mode === "restored") {
+      localCopyChoiceRef.current = null;
+      setLocalCopyChoice(null);
     }
     const account = runtimeAccounts.find((item) => item.account_id === accountId);
     setDraft((current) =>
@@ -693,7 +711,8 @@ export function useComposeSession(
   }
 
   function handleAttachShortcut() {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     if (attachments.uploading > 0) return;
     fileInputRef.current?.click();
   }
@@ -720,7 +739,8 @@ export function useComposeSession(
   }
 
   function addCc(email: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     const current = draftRef.current;
     if (!current) return;
     const everyone = allRecipients(current.frontmatter);
@@ -730,7 +750,8 @@ export function useComposeSession(
   }
 
   function insertSnippet(body: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     const current = draftRef.current;
     if (!current) return;
     const end =
@@ -745,7 +766,8 @@ export function useComposeSession(
   }
 
   function insertSignature(body: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     const current = draftRef.current;
     if (!current) return;
     const end =
@@ -778,7 +800,7 @@ export function useComposeSession(
   }
 
   function chooseSavedDraft() {
-    const choice = localCopyChoice;
+    const choice = localCopyChoiceRef.current;
     if (!choice) return;
     forgetAllUnsavedDraftCopies(choice.saved.draftId);
     if (choice.mode === "restored") {
@@ -788,6 +810,7 @@ export function useComposeSession(
       lastSavedFingerprintRef.current = draftFingerprint(choice.saved);
       rememberActiveDraft(intent.key, choice.saved);
     }
+    localCopyChoiceRef.current = null;
     setLocalCopyChoice(null);
     assist.focusEditor();
   }
@@ -795,22 +818,27 @@ export function useComposeSession(
   function chooseUnsavedCopy(copy: UnsavedDraftCopy) {
     const current = draftRef.current;
     if (!current) return;
-    const next: ComposeDraftState = {
-      ...current,
-      bodyMarkdown: copy.bodyMarkdown,
-      frontmatter: {
-        ...current.frontmatter,
-        to: copy.frontmatter.to,
-        cc: copy.frontmatter.cc,
-        bcc: copy.frontmatter.bcc,
-        subject: copy.frontmatter.subject,
-        from: copy.frontmatter.from,
-      },
-    };
+    const choice = localCopyChoiceRef.current;
+    const next: ComposeDraftState =
+      choice?.mode === "restored"
+        ? current
+        : {
+            ...current,
+            bodyMarkdown: copy.bodyMarkdown,
+            frontmatter: {
+              ...current.frontmatter,
+              to: copy.frontmatter.to,
+              cc: copy.frontmatter.cc,
+              bcc: copy.frontmatter.bcc,
+              subject: copy.frontmatter.subject,
+              from: copy.frontmatter.from,
+            },
+          };
     forgetAllUnsavedDraftCopies(current.draftId);
     draftRef.current = next;
     setDraft(next);
     setDirty(true);
+    localCopyChoiceRef.current = null;
     setLocalCopyChoice(null);
     setShowCc(Boolean(next.frontmatter.cc.trim()));
     setShowBcc(Boolean(next.frontmatter.bcc.trim()));
@@ -1026,7 +1054,8 @@ export function useComposeSession(
   }
 
   function removeAttachment(path: string) {
-    if (audienceOperationLockedRef.current) return;
+    if (audienceOperationLockedRef.current || localCopyChoiceRef.current?.mode === "conflict")
+      return;
     const current = draftRef.current;
     if (!current) return;
     updateFrontmatter(

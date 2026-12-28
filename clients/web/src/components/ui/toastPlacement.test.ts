@@ -63,12 +63,17 @@ test("a toast on a phone stands above the tip instead of half over it", () => {
   });
 });
 
-test("at 200% zoom (720x450) a toast moves to top-right instead of covering the letter body", () => {
+test("at 200% zoom (720x450) a toast moves to top-left to clear the letter body and compose header buttons", () => {
   const zoomed = { left: 0, width: 720, height: 450, top: 60, bottom: 40 };
   const controls = { left: 16, right: 704, top: 380, bottom: 434 };
   const editor = { left: 16, right: 704, top: 190, bottom: 380 };
+  const header = { left: 560, right: 704, top: 56, bottom: 104 };
+  expect(toastSpot("bottom-left", { row: null, controls, editor, header }, zoomed)).toEqual({
+    corner: "top-left",
+    lift: null,
+  });
   expect(toastSpot("bottom-left", { row: null, controls, editor }, zoomed)).toEqual({
-    corner: "top-right",
+    corner: "top-left",
     lift: null,
   });
 });

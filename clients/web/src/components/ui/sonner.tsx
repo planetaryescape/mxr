@@ -56,6 +56,14 @@ function letterEditorBox(): DOMRect | null {
   );
 }
 
+function letterHeaderActionsBox(): DOMRect | null {
+  return (
+    document
+      .querySelector<HTMLElement>("[data-compose-surface] [data-compose-header-actions]")
+      ?.getBoundingClientRect() ?? null
+  );
+}
+
 function mainEdge(): number {
   return document.getElementById("main")?.getBoundingClientRect().left ?? 0;
 }
@@ -152,6 +160,7 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace & { inView: number } 
         controls: controls?.getBoundingClientRect() ?? null,
         tip: tipBox(),
         editor: letterEditorBox(),
+        header: letterHeaderActionsBox(),
       };
       const next = toastSpot(preferred, keepClear, view, spot, inView);
       spot = next;
@@ -192,12 +201,16 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
         offset={
           position === "top-right"
             ? { top: topOffset, right: BESIDE_ASSISTANT }
-            : position === "bottom-left"
-              ? { bottom, left: left + 16 }
-              : { bottom, right: BESIDE_ASSISTANT }
+            : position === "top-left"
+              ? { top: topOffset, left: left + 16 }
+              : position === "bottom-left"
+                ? { bottom, left: left + 16 }
+                : { bottom, right: BESIDE_ASSISTANT }
         }
         mobileOffset={
-          position === "top-right" ? { top: topOffset } : { bottom: lift ?? ABOVE_MOBILE_TABS }
+          position === "top-right" || position === "top-left"
+            ? { top: topOffset }
+            : { bottom: lift ?? ABOVE_MOBILE_TABS }
         }
         duration={TOAST_DURATION_MS}
         visibleToasts={inView}

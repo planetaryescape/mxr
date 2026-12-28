@@ -1,4 +1,4 @@
-export type ToastCorner = "top-right" | "bottom-right" | "bottom-left";
+export type ToastCorner = "top-left" | "top-right" | "bottom-right" | "bottom-left";
 
 interface Box {
   left: number;
@@ -30,8 +30,9 @@ function toastBox({ corner, lift }: Spot, view: Viewport, count: number): Box {
   const height = count * TALLEST_TOAST + (count - 1) * TOAST_GAP;
   const width = Math.min(TOAST_WIDTH, view.width - GUTTER * 2);
   const right = view.width - GUTTER;
-  if (corner === "top-right") {
-    return { left: right - width, right, top: view.top, bottom: view.top + height };
+  if (corner === "top-left" || corner === "top-right") {
+    const left = corner === "top-left" ? view.left + GUTTER : right - width;
+    return { left, right: left + width, top: view.top, bottom: view.top + height };
   }
   const bottom = view.height - (lift ?? view.bottom);
   const left = corner === "bottom-left" ? view.left + GUTTER : right - width;
@@ -43,14 +44,24 @@ const overlaps = (a: Box, b: Box) =>
 
 export function toastSpot(
   preferred: ToastCorner,
-  keepClear: { row: Box | null; controls: Box | null; tip?: Box | null; editor?: Box | null },
+  keepClear: {
+    row: Box | null;
+    controls: Box | null;
+    tip?: Box | null;
+    editor?: Box | null;
+    header?: Box | null;
+  },
   view: Viewport,
   now?: Spot,
   count = 1,
 ): Spot {
-  const boxes = [keepClear.row, keepClear.controls, keepClear.tip, keepClear.editor].filter(
-    (box) => box !== null && box !== undefined,
-  );
+  const boxes = [
+    keepClear.row,
+    keepClear.controls,
+    keepClear.tip,
+    keepClear.editor,
+    keepClear.header,
+  ].filter((box) => box !== null && box !== undefined);
   const isFree = (spot: Spot) => {
     const box = toastBox(spot, view, count);
     return box.top >= view.top && !boxes.some((other) => overlaps(box, other));
@@ -64,15 +75,16 @@ export function toastSpot(
     .toSorted((a, b) => a - b);
   const lifts = [null, ...above];
   const corners = [...new Set<ToastCorner>([preferred, "bottom-right"])];
+  const topCorner: ToastCorner = keepClear.editor ? "top-left" : "top-right";
   const spots = [
     ...(now ? [now] : []),
     ...(keepClear.controls
       ? corners.flatMap((corner) => lifts.map((lift): Spot => ({ corner, lift })))
       : lifts.flatMap((lift) => corners.map((corner): Spot => ({ corner, lift })))),
-    { corner: "top-right", lift: null } satisfies Spot,
+    { corner: topCorner, lift: null } satisfies Spot,
   ];
   const free = spots.find(isFree);
   if (free) return free;
-  if (keepClear.editor) return { corner: "top-right", lift: null };
+  if (keepClear.editor) return { corner: "top-left", lift: null };
   return { corner: preferred, lift: null };
 }

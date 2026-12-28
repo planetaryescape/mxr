@@ -20,6 +20,7 @@ import { AccountMark } from "@/components/AccountMark";
 import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
 
 import type { RuntimeAccount } from "./api";
+import { formatComposeShortcut } from "./session/composeShortcuts";
 
 interface ComposeTopBarProps {
   title: string;
@@ -79,7 +80,9 @@ export function ComposeTopBar({
               <DropdownMenuItem disabled={busy} onSelect={() => onRefresh()}>
                 <RefreshCw className="size-3.5" />
                 {recovery ? "Open the saved draft" : "Reload draft"}
-                <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘R</DropdownMenuShortcut>
+                <DropdownMenuShortcut className="pointer-coarse:hidden">
+                  {formatComposeShortcut("Mod+Shift+r")}
+                </DropdownMenuShortcut>
               </DropdownMenuItem>
               {onRecovery ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onRecovery()}>
@@ -91,7 +94,9 @@ export function ComposeTopBar({
                 <DropdownMenuItem disabled={busy} onSelect={() => onServerSave()}>
                   <Cloud className="size-3.5" />
                   Save to your mail service
-                  <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘S</DropdownMenuShortcut>
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">
+                    {formatComposeShortcut("Mod+Shift+s")}
+                  </DropdownMenuShortcut>
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />

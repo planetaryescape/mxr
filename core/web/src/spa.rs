@@ -14,7 +14,6 @@ use axum::{
     Router,
 };
 use include_dir::{include_dir, Dir};
-use std::path::Path;
 
 #[cfg(has_spa_dist)]
 static SPA_DIST: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../clients/web/dist");
@@ -61,8 +60,24 @@ async fn fallback_handler(req: Request) -> Response {
 /// Client-side routes get the app shell. An unknown API path or a missing
 /// hashed asset is a 404: a browser would otherwise run HTML as a script, and
 /// an API caller would read a page as success.
+fn has_ascii_suffix_ignore_case(value: &str, suffix: &str) -> bool {
+    value
+        .len()
+        .checked_sub(suffix.len())
+        .and_then(|start| value.get(start..))
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
+}
+
+fn is_blocked_asset_path(path: &str) -> bool {
+    has_ascii_suffix_ignore_case(path, ".map") || has_ascii_suffix_ignore_case(path, ".br")
+}
+
 fn is_app_route(path: &str) -> bool {
-    !(path == "api" || path == "assets" || path.starts_with("api/") || path.starts_with("assets/"))
+    !(path == "api"
+        || path == "assets"
+        || path.starts_with("api/")
+        || path.starts_with("assets/")
+        || is_blocked_asset_path(path))
 }
 
 fn accepts_brotli(headers: &HeaderMap) -> bool {
@@ -87,10 +102,7 @@ fn accepts_brotli(headers: &HeaderMap) -> bool {
 /// at the highest quality. That is too slow to do for each request, and it is
 /// about a fifth smaller than what the compression layer makes.
 fn serve_path(path: &str, brotli: bool) -> Option<Response> {
-    if Path::new(path)
-        .extension()
-        .is_some_and(|extension| extension == "map" || extension == "br")
-    {
+    if is_blocked_asset_path(path) {
         return None;
     }
     let entry = SPA_DIST.get_file(path)?;
@@ -236,6 +248,29 @@ mod tests {
         assert!(CSP.contains("img-src 'self' data: blob: https:;"));
         assert!(!CSP.contains("wss:;"));
         assert!(!CSP.contains("ws:;"));
+    }
+
+    #[tokio::test]
+    async fn source_maps_and_brotli_files_return_not_found_at_any_depth() {
+        for path in [
+            "/index.js.map",
+            "/sw.js.map",
+            "/assets/index.js.map",
+            "/index.js.MAP",
+            "/index.js.br",
+            "/sw.js.br",
+            "/assets/index.js.BR",
+        ] {
+            let request = Request::builder()
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                fallback_handler(request).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
     }
 
     #[test]

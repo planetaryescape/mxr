@@ -30,6 +30,7 @@ interface RecipientFieldProps {
   inputRef?: Ref<HTMLInputElement>;
   trailing?: ReactNode;
   onBlur?: () => void;
+  disabled?: boolean;
 }
 
 export function RecipientField({
@@ -39,6 +40,7 @@ export function RecipientField({
   inputRef,
   trailing,
   onBlur,
+  disabled = false,
 }: RecipientFieldProps) {
   const id = `compose-${label.toLowerCase()}`;
   const listboxId = useId();
@@ -71,7 +73,8 @@ export function RecipientField({
     return (query.data ?? []).filter((item) => !taken.has(item.email.toLowerCase()));
   }, [query.data, chips]);
 
-  const open = focused && !closed && pending.trim().length > 0 && suggestions.length > 0;
+  const open =
+    !disabled && focused && !closed && pending.trim().length > 0 && suggestions.length > 0;
 
   function setRefs(node: HTMLInputElement | null) {
     innerRef.current = node;
@@ -183,7 +186,7 @@ export function RecipientField({
               "focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-ring/30",
             )}
             onMouseDown={(event) => {
-              if (event.target === event.currentTarget) innerRef.current?.focus();
+              if (!disabled && event.target === event.currentTarget) innerRef.current?.focus();
             }}
           >
             {chips.map((chip, index) => {
@@ -203,7 +206,8 @@ export function RecipientField({
                   </span>
                   <button
                     type="button"
-                    className="shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
+                    disabled={disabled}
+                    className="shrink-0 rounded-sm text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
                     onClick={() => removeAt(index)}
                     onKeyDown={(event) => {
                       if (event.key !== "Backspace" && event.key !== "Delete") return;
@@ -220,6 +224,7 @@ export function RecipientField({
             <input
               id={id}
               ref={setRefs}
+              disabled={disabled}
               role="combobox"
               autoCapitalize="none"
               autoCorrect="off"

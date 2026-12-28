@@ -126,6 +126,7 @@ export function ComposeEditorPanel({
   const { draft } = controller;
   if (!draft) return null;
   const draftEditorKey = draft.draftId ?? draft.draftPath ?? controller.intent.key;
+  const conflictChoice = controller.localCopyChoice?.mode === "conflict";
 
   function backToLetter(event: Event) {
     if (lockedRef.current) return;
@@ -134,25 +135,25 @@ export function ComposeEditorPanel({
   }
 
   function onDragEnter(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
     dragDepth.current += 1;
     setDragActive(true);
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
   }
 
   function onDragLeave(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (dragDepth.current === 0) setDragActive(false);
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
     dragDepth.current = 0;
     setDragActive(false);
@@ -358,6 +359,7 @@ export function ComposeEditorPanel({
                 inputRef={controller.toInputRef}
                 onChange={(value) => controller.updateFrontmatter("to", value)}
                 onBlur={controller.markRecipientsTouched}
+                disabled={conflictChoice}
                 trailing={
                   <>
                     {!controller.showCc ? (
@@ -366,6 +368,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          disabled={conflictChoice}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealCc}
                         >
@@ -379,6 +382,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          disabled={conflictChoice}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealBcc}
                         >
@@ -397,6 +401,7 @@ export function ComposeEditorPanel({
                     inputRef={controller.ccInputRef}
                     onChange={(value) => controller.updateFrontmatter("cc", value)}
                     onBlur={controller.markRecipientsTouched}
+                    disabled={conflictChoice}
                   />
                 </CollapsibleContent>
               </Collapsible>
@@ -408,6 +413,7 @@ export function ComposeEditorPanel({
                     inputRef={controller.bccInputRef}
                     onChange={(value) => controller.updateFrontmatter("bcc", value)}
                     onBlur={controller.markRecipientsTouched}
+                    disabled={conflictChoice}
                   />
                 </CollapsibleContent>
               </Collapsible>
@@ -421,6 +427,7 @@ export function ComposeEditorPanel({
                 <Input
                   id="compose-subject"
                   value={draft.frontmatter.subject}
+                  disabled={conflictChoice}
                   onChange={(event) => controller.updateFrontmatter("subject", event.target.value)}
                   placeholder="Subject"
                   className="h-9 bg-input text-md font-medium"
@@ -447,7 +454,7 @@ export function ComposeEditorPanel({
         onPolish={controller.polish}
         generating={controller.generating}
         focusNonce={controller.focusNonce}
-        disabled={controller.busy}
+        disabled={controller.busy || conflictChoice}
         model={controller.model}
         defaultModel={controller.defaultModel}
         modelChoices={controller.modelChoices}
@@ -524,7 +531,7 @@ export function ComposeEditorPanel({
                 }
                 onDiscard={controller.requestDiscard}
                 inline={inline}
-                readOnly={locked}
+                readOnly={locked || conflictChoice}
               />
             ) : (
               <CodeMirrorComposeEditor
@@ -542,7 +549,7 @@ export function ComposeEditorPanel({
                 modelSpans={draft.modelSpans}
                 quiet={quiet}
                 inline={inline}
-                readOnly={locked}
+                readOnly={locked || conflictChoice}
               />
             )}
           </Suspense>
@@ -826,7 +833,7 @@ function AttachmentList({
         <Badge
           key={upload.id}
           variant="outline"
-          className="max-w-full bg-background py-1 text-muted-foreground"
+          className="max-w-full bg-background py-0.5 pl-2 pr-0.5 text-muted-foreground"
         >
           <Loader2 className="size-3 animate-spin" />
           <span className="max-w-[220px] truncate" title={upload.name}>
@@ -835,7 +842,7 @@ function AttachmentList({
           <span className="text-2xs">uploading…</span>
           <button
             type="button"
-            className="text-muted-foreground hover:text-foreground"
+            className="inline-flex h-6 w-6 min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => onCancelUpload(upload.id)}
             aria-label={`Stop uploading ${upload.name}`}
           >
@@ -847,7 +854,7 @@ function AttachmentList({
         <Badge
           key={path}
           variant="outline"
-          className="max-w-full bg-background py-1 text-foreground"
+          className="max-w-full bg-background py-0.5 pl-2 pr-0.5 text-foreground"
         >
           <Paperclip className="size-3 text-muted-foreground" />
           <span className="max-w-[220px] truncate" title={path}>
@@ -855,7 +862,7 @@ function AttachmentList({
           </span>
           <button
             type="button"
-            className="text-muted-foreground hover:text-foreground"
+            className="inline-flex h-6 w-6 min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => onRemove(path)}
             aria-label={`Remove ${basename(path)}`}
           >

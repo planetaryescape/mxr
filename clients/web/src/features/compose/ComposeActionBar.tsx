@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import type { ComposeEditor } from "@/state/uiPrefsStore";
 
 import { OTHER_TEXT_SAVED } from "./session/composeDraft";
+import { formatComposeShortcut } from "./session/composeShortcuts";
 
 const REMIND_PRESETS = [
   { label: "1 day", input: "in 1 day" },
@@ -136,7 +137,7 @@ export function ComposeActionBar({
           <Send className="size-4" />
           Send
           <kbd className="ml-0.5 rounded-sm max-sm:hidden border border-primary-foreground/25 bg-primary-foreground/10 px-1 py-0.5 text-xs tabular-nums leading-none">
-            ⌘↵
+            {formatComposeShortcut("Mod+Enter")}
           </kbd>
         </Button>
         <DropdownMenu>
@@ -167,13 +168,17 @@ export function ComposeActionBar({
             <DropdownMenuItem onSelect={() => onSendLater()}>
               <Clock className="size-3.5" />
               Send later…
-              <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘L</DropdownMenuShortcut>
+              <DropdownMenuShortcut className="pointer-coarse:hidden">
+                {formatComposeShortcut("Mod+Shift+l")}
+              </DropdownMenuShortcut>
             </DropdownMenuItem>
             {onSendAndArchive ? (
               <DropdownMenuItem onSelect={() => onSendAndArchive()}>
                 <Archive className="size-3.5" />
                 Send and archive
-                <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘↵</DropdownMenuShortcut>
+                <DropdownMenuShortcut className="pointer-coarse:hidden">
+                  {formatComposeShortcut("Mod+Shift+Enter")}
+                </DropdownMenuShortcut>
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSub>

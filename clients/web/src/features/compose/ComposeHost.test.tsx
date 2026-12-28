@@ -264,7 +264,7 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
 
-    const send = await screen.findByRole("button", { name: "Send⌘↵" });
+    const send = await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ });
     fireEvent.click(send);
     fireEvent.keyDown(screen.getByLabelText("To"), { key: "Enter", metaKey: true });
     fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
@@ -321,7 +321,7 @@ describe("ComposeHost send safety", () => {
     const subject = await screen.findByLabelText("Subject");
     expect(fireEvent.keyDown(subject, { key: "e" })).toBe(true);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(api.checkComposeSafety).toHaveBeenCalled());
     expect(fireEvent.keyDown(subject, { key: "e" })).toBe(false);
     expect(fireEvent.keyDown(subject, { key: "Backspace" })).toBe(false);
@@ -351,7 +351,7 @@ describe("ComposeHost send safety", () => {
     api.sendComposeSession.mockRejectedValue(new Error("The provider said no"));
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -374,7 +374,7 @@ describe("ComposeHost send safety", () => {
     );
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -393,10 +393,10 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
 
-    const send = await screen.findByRole("button", { name: "Send⌘↵" });
+    const send = await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ });
     fireEvent.click(send);
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
-    expect(screen.queryByRole("button", { name: "Send⌘↵" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ })).toBeNull();
 
     act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await act(async () => {
@@ -405,7 +405,7 @@ describe("ComposeHost send safety", () => {
     expect(api.sendComposeSession).not.toHaveBeenCalled();
     expect(toasts.info).toHaveBeenCalledWith("Send cancelled");
 
-    const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
+    const sendAgain = await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ });
     await waitFor(() => expect(sendAgain).toBeEnabled());
     fireEvent.click(sendAgain);
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
@@ -424,7 +424,7 @@ describe("ComposeHost send safety", () => {
       act(() => useComposeUi.getState().openCompose({ ...reply, kind: "reply" }, "overlay"));
     renderHost();
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
 
     const archiveBack = vi.fn<() => Promise<boolean>>(async () => true);
@@ -440,7 +440,7 @@ describe("ComposeHost send safety", () => {
 
     act(() => expect(runLatestUndo()).toBe("send"));
     expect(archiveBack).not.toHaveBeenCalled();
-    const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
+    const sendAgain = await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ });
     await waitFor(() => expect(sendAgain).toBeEnabled());
     fireEvent.click(sendAgain);
     await act(async () => {
@@ -461,7 +461,7 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     act(() => useConnectionStore.getState().setState({ daemonDown: true }));
     await act(async () => {
@@ -491,7 +491,7 @@ describe("ComposeHost send safety", () => {
       renderHost();
       openNewMessage();
 
-      fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
       await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
       expect(api.holdSend).toHaveBeenCalledWith(
         expect.objectContaining({ draftId: "draft-1", expectedRevision: 1 }),
@@ -513,7 +513,7 @@ describe("ComposeHost send safety", () => {
       act(() => useComposeUi.getState().openCompose({ ...reply, kind: "reply" }, "overlay"));
     renderHost();
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     api.isSendHeld.mockRejectedValue(new DaemonUnavailableError());
     api.releaseHeldSend.mockRejectedValue(new DaemonUnavailableError());
@@ -536,7 +536,7 @@ describe("ComposeHost send safety", () => {
 
     api.isSendHeld.mockResolvedValue(false);
     open();
-    expect(await screen.findByRole("button", { name: "Send⌘↵" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ })).toBeTruthy();
     expect(toasts.info).not.toHaveBeenCalledWith("That message was sent", expect.anything());
   });
 
@@ -551,7 +551,7 @@ describe("ComposeHost send safety", () => {
     renderHost();
     openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
@@ -567,7 +567,7 @@ describe("ComposeHost send safety", () => {
     api.releaseHeldSend.mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -583,7 +583,7 @@ describe("ComposeHost send safety", () => {
     );
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(6000);
@@ -599,7 +599,7 @@ describe("ComposeHost send safety", () => {
     api.releaseHeldSend.mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     act(() => useUndo.getState().pendingSends.at(-1)!.cancel());
     await act(async () => {
@@ -622,7 +622,7 @@ describe("ComposeHost send safety", () => {
       .mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     const cancel = useUndo.getState().pendingSends.at(-1)!.cancel;
     act(() => {
@@ -696,7 +696,7 @@ test.each([
   }
   renderHost(<Shell />);
   openNewMessage();
-  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
   await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
 
   act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
@@ -741,7 +741,7 @@ describe("words typed while an Undo of a send gets no answer", () => {
     }
     renderHost(<Shell />);
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
     api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
     shortcut.mockClear();
@@ -856,7 +856,7 @@ test("a letter that comes back after Undo of a send closes the box that was open
   api.releaseHeldSend.mockReturnValue(new Promise((resolve) => (answer = () => resolve({}))));
   renderHost();
   openNewMessage();
-  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
   await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
   act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
   act(() => useModals.getState().openCommandPaletteAt("lens"));
@@ -877,7 +877,7 @@ test("Escape that closes a letter just back from Undo of a send protects mail fr
   }
   renderHost(<Shell />);
   openNewMessage();
-  fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
   await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
   api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
   act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
@@ -1358,7 +1358,7 @@ describe("ComposeHost sends a letter that closes before its last save ends", () 
     renderHost();
     openNewMessage();
     fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "One more" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(api.updateComposeSession).toHaveBeenCalledOnce());
   };
   const openAnotherLetter = () => {
@@ -1459,7 +1459,7 @@ describe("ComposeHost sends a letter that closes before its last save ends", () 
     fireEvent.change(await screen.findByRole("textbox", { name: "Message body" }), {
       target: { value: "Yes" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(api.updateComposeSession).toHaveBeenCalledOnce());
     firstEmail.remove();
     const nextEmail = placeForReplies("t2");
@@ -1493,7 +1493,7 @@ describe("ComposeHost sends a letter that closes before its last save ends", () 
           "overlay",
         ),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(api.checkComposeSafety).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
     await act(async () => checked());
@@ -1522,7 +1522,7 @@ describe("ComposeHost after a send that mxr stopped", () => {
     renderHost();
     openNewMessage();
     fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "One more" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(NOT_SENT, expect.anything()));
     failing = false;
     const options = toasts.error.mock.calls.find(([message]) => message === NOT_SENT)?.[1];
@@ -1532,7 +1532,7 @@ describe("ComposeHost after a send that mxr stopped", () => {
   test("the next Send takes the old message away", async () => {
     const id = await sendThatFailsToSave();
     expect(toasts.dismiss).not.toHaveBeenCalledWith(id);
-    fireEvent.click(screen.getByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     await waitFor(() => expect(useUndo.getState().pendingSends).toHaveLength(1));
     expect(toasts.dismiss).toHaveBeenCalledWith(id);
   });
@@ -1589,7 +1589,7 @@ describe("ComposeHost after a send that mxr stopped", () => {
     });
     renderHost();
     openNewMessage();
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     fireEvent.keyDown(await screen.findByRole("alertdialog"), { key: "Escape" });
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
@@ -1676,7 +1676,7 @@ describe("ComposeHost send confirmation", () => {
     renderHost();
     openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     const dialog = await screen.findByRole("alertdialog");
 
     expect(dialog).toHaveTextContent("Warning");
@@ -1696,7 +1696,7 @@ describe("ComposeHost send confirmation", () => {
     renderHost();
     openNewMessage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Send(⌘↵|Ctrl\+Enter)$/ }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Blocked");
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Paperclip } from "lucide-react";
 import { toast } from "sonner";
@@ -79,6 +79,7 @@ export function ScheduledSends() {
   const sends = useScheduledSends();
   const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
   const [viewing, setViewing] = useState<ScheduledSend | null>(null);
+  const returnFocusRef = useRef<HTMLButtonElement | null>(null);
   const cancel = useMutation({
     mutationFn: (send: ScheduledSend) => {
       stopSendHere(send.draft_id);
@@ -154,7 +155,10 @@ export function ScheduledSends() {
               key={send.draft_id}
               wrap
               title={subject}
-              onOpen={() => setViewing(send)}
+              onOpen={(trigger) => {
+                returnFocusRef.current = trigger;
+                setViewing(send);
+              }}
               openLabel={`Read scheduled message: ${subject}`}
               meta={
                 <>
@@ -189,14 +193,15 @@ export function ScheduledSends() {
           );
         })}
       </RuledList>
-      {viewing ? (
-        <ScheduledSendPreviewDialog
-          send={viewing}
-          cancelling={cancel.isPending || stopped.has(sendKey(viewing))}
-          onClose={() => setViewing(null)}
-          onCancelSend={() => cancelSend(viewing)}
-        />
-      ) : null}
+      <ScheduledSendPreviewDialog
+        send={viewing}
+        cancelling={viewing ? cancel.isPending || stopped.has(sendKey(viewing)) : false}
+        returnFocusRef={returnFocusRef}
+        onClose={() => setViewing(null)}
+        onCancelSend={() => {
+          if (viewing) cancelSend(viewing);
+        }}
+      />
     </PageSection>
   );
 }
@@ -204,106 +209,124 @@ export function ScheduledSends() {
 function ScheduledSendPreviewDialog({
   send,
   cancelling,
+  returnFocusRef,
   onClose,
   onCancelSend,
 }: {
-  send: ScheduledSend;
+  send: ScheduledSend | null;
   cancelling: boolean;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onCancelSend: () => void;
 }) {
-  const subject = send.subject.trim() || "(no subject)";
+  const lastSendRef = useRef<ScheduledSend | null>(null);
+  if (send) lastSendRef.current = send;
+  const shown = send ?? lastSendRef.current;
+  const subject = shown ? shown.subject.trim() || "(no subject)" : "";
   const preview = useQuery({
-    queryKey: ["scheduled-send-preview", send.draft_id],
-    queryFn: () => fetchScheduledSendPreview(send.draft_id),
+    queryKey: ["scheduled-send-preview", shown?.draft_id ?? ""],
+    queryFn: () => fetchScheduledSendPreview(shown!.draft_id),
+    enabled: Boolean(send),
     retry: false,
   });
-  const toText = formatAddressList(send.to);
-  const ccText = formatAddressList(send.cc);
-  const bccText = formatAddressList(send.bcc);
+  const toText = shown ? formatAddressList(shown.to) : "";
+  const ccText = shown ? formatAddressList(shown.cc) : "";
+  const bccText = shown ? formatAddressList(shown.bcc) : "";
   const body = preview.data?.body.trim() ?? "";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="wrap-anywhere pr-8">{subject}</DialogTitle>
-          <DialogDescription>
-            Scheduled for {formatDayTime(send.send_at)} ({formatRelative(send.send_at)}).
-            {send.last_attempt_outcome
-              ? ` ${
-                  OUTCOME_TEXT[send.last_attempt_outcome] ??
-                  `Last attempt: ${send.last_attempt_outcome.replaceAll("_", " ")}`
-                }.`
-              : ""}
-          </DialogDescription>
-        </DialogHeader>
-        <dl className="space-y-1.5 border-y border-rule-soft py-3 text-xs">
-          {preview.data?.from ? (
+    <Dialog open={Boolean(send)} onOpenChange={(open) => !open && onClose()}>
+      {shown ? (
+        <DialogContent
+          className="max-w-xl"
+          onCloseAutoFocus={(event) => {
+            const trigger = returnFocusRef.current;
+            returnFocusRef.current = null;
+            if (trigger?.isConnected) {
+              event.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle className="wrap-anywhere pr-8">{subject}</DialogTitle>
+            <DialogDescription>
+              Scheduled for {formatDayTime(shown.send_at)} ({formatRelative(shown.send_at)}).
+              {shown.last_attempt_outcome
+                ? ` ${
+                    OUTCOME_TEXT[shown.last_attempt_outcome] ??
+                    `Last attempt: ${shown.last_attempt_outcome.replaceAll("_", " ")}`
+                  }.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <dl className="space-y-1.5 border-y border-rule-soft py-3 text-xs">
+            {preview.data?.from ? (
+              <div className="flex gap-2">
+                <dt className="w-12 shrink-0 text-text-3">From</dt>
+                <dd className="min-w-0 wrap-anywhere text-text-1">{preview.data.from}</dd>
+              </div>
+            ) : null}
             <div className="flex gap-2">
-              <dt className="w-12 shrink-0 text-text-3">From</dt>
-              <dd className="min-w-0 wrap-anywhere text-text-1">{preview.data.from}</dd>
+              <dt className="w-12 shrink-0 text-text-3">To</dt>
+              <dd className="min-w-0 wrap-anywhere text-text-1">{toText || "No recipients"}</dd>
             </div>
-          ) : null}
-          <div className="flex gap-2">
-            <dt className="w-12 shrink-0 text-text-3">To</dt>
-            <dd className="min-w-0 wrap-anywhere text-text-1">{toText || "No recipients"}</dd>
-          </div>
-          {ccText ? (
-            <div className="flex gap-2">
-              <dt className="w-12 shrink-0 text-text-3">Cc</dt>
-              <dd className="min-w-0 wrap-anywhere text-text-1">{ccText}</dd>
-            </div>
-          ) : null}
-          {bccText ? (
-            <div className="flex gap-2">
-              <dt className="w-12 shrink-0 text-text-3">Bcc</dt>
-              <dd className="min-w-0 wrap-anywhere text-text-1">{bccText}</dd>
-            </div>
-          ) : null}
-        </dl>
-        <div className="max-h-72 overflow-y-auto text-sm leading-relaxed text-text-1">
-          {preview.isPending ? (
-            <p role="status" className="type-meta text-text-2">
-              Loading message…
-            </p>
-          ) : preview.isError ? (
-            <div role="alert" className="space-y-2">
-              <p className="type-meta text-danger">
-                Could not load the message text. {preview.error.message}
+            {ccText ? (
+              <div className="flex gap-2">
+                <dt className="w-12 shrink-0 text-text-3">Cc</dt>
+                <dd className="min-w-0 wrap-anywhere text-text-1">{ccText}</dd>
+              </div>
+            ) : null}
+            {bccText ? (
+              <div className="flex gap-2">
+                <dt className="w-12 shrink-0 text-text-3">Bcc</dt>
+                <dd className="min-w-0 wrap-anywhere text-text-1">{bccText}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="max-h-72 overflow-y-auto text-sm leading-relaxed text-text-1">
+            {preview.isPending ? (
+              <p role="status" className="type-meta text-text-2">
+                Loading message…
               </p>
-              <Button variant="outline" size="sm" onClick={() => void preview.refetch()}>
-                Try again
-              </Button>
-            </div>
-          ) : body ? (
-            <div className="whitespace-pre-wrap wrap-anywhere">{body}</div>
-          ) : (
-            <p className="type-meta text-text-3">(no message text)</p>
-          )}
-        </div>
-        {preview.data && preview.data.attachments.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5 border-t border-rule-soft pt-3 text-xs text-text-2">
-            {preview.data.attachments.map((file) => (
-              <span
-                key={file}
-                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5"
-              >
-                <Paperclip className="size-3 shrink-0" aria-hidden="true" />
-                <span className="wrap-anywhere">{file}</span>
-              </span>
-            ))}
+            ) : preview.isError ? (
+              <div role="alert" className="space-y-2">
+                <p className="type-meta text-danger">
+                  Could not load the message text. {preview.error.message}
+                </p>
+                <Button variant="outline" size="sm" onClick={() => void preview.refetch()}>
+                  Try again
+                </Button>
+              </div>
+            ) : body ? (
+              <div className="whitespace-pre-wrap wrap-anywhere">{body}</div>
+            ) : (
+              <p className="type-meta text-text-3">(no message text)</p>
+            )}
           </div>
-        ) : null}
-        <DialogFooter>
-          <Button variant="outline" size="sm" disabled={cancelling} onClick={onCancelSend}>
-            Cancel send
-          </Button>
-          <Button variant="secondary" size="sm" onClick={onClose}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          {preview.data && preview.data.attachments.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 border-t border-rule-soft pt-3 text-xs text-text-2">
+              {preview.data.attachments.map((file) => (
+                <span
+                  key={file}
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5"
+                >
+                  <Paperclip className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="wrap-anywhere">{file}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" size="sm" disabled={cancelling} onClick={onCancelSend}>
+              Cancel send
+            </Button>
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : null}
     </Dialog>
   );
 }

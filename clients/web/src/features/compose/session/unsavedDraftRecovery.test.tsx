@@ -264,6 +264,83 @@ test("newer saved revision protects saved text and lets the user choose between 
   expect(body).toHaveTextContent("Newer saved text");
 });
 
+test("restored unsaved recovery banner stays visible past 2s and pauses autosave until user chooses", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-restored-pause",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({
+      frontmatter: baseFm,
+      bodyMarkdown: "Saved v1",
+    }),
+    baseBody: "Saved v1",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Unsaved local edit",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(makeSession("draft-restored-pause", 1, "Saved v1"));
+  api.updateComposeSession.mockResolvedValue(
+    makeSession("draft-restored-pause", 2, "Unsaved local edit"),
+  );
+
+  vi.useFakeTimers();
+  try {
+    act(() => useComposeUi.getState().openCompose(draftIntent("draft-restored-pause"), "overlay"));
+    renderWithClient(<ComposeHost />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByTestId("unsaved-copy-choice")).toBeVisible();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(screen.getByTestId("unsaved-copy-choice")).toBeVisible();
+    expect(api.updateComposeSession).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Use unsaved copy" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull();
+    expect(api.updateComposeSession).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("attachment stop upload and remove buttons meet the 24x24px minimum target size", async () => {
+  const saved = makeSession("draft-attach-size", 1, "Body");
+  saved.session.frontmatter.attach = ["/tmp/report.pdf"];
+  api.restoreComposeSession.mockResolvedValue(saved);
+  api.uploadComposeAttachment.mockReturnValue(new Promise(() => undefined));
+
+  act(() => useComposeUi.getState().openCompose(draftIntent("draft-attach-size"), "overlay"));
+  renderWithClient(<ComposeHost />);
+
+  const removeButton = await screen.findByRole("button", { name: "Remove report.pdf" });
+  expect(removeButton).toHaveClass("h-6", "w-6", "min-h-6", "min-w-6");
+
+  const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const file = new File([new Uint8Array([1, 2, 3])], "big.bin");
+  Object.defineProperty(file, "arrayBuffer", {
+    value: async () => new Uint8Array([1, 2, 3]).buffer,
+  });
+  fireEvent.change(fileInput, { target: { files: [file] } });
+
+  const stopButton = await screen.findByRole("button", { name: "Stop uploading big.bin" });
+  expect(stopButton).toHaveClass("h-6", "w-6", "min-h-6", "min-w-6");
+});
+
 test("Plain text Enter after Dear <First Last> does not insert two extra spaces", async () => {
   const onChange = vi.fn<(value: string) => void>();
   render(

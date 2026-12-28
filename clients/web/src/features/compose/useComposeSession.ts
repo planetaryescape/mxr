@@ -199,7 +199,11 @@ export function useComposeSession(
     draft,
     draftRef,
     operationLockRef: audienceOperationLockedRef,
-    operationPaused: changingAudience || discardSession.isPending || attachments.uploading > 0,
+    operationPaused:
+      changingAudience ||
+      discardSession.isPending ||
+      attachments.uploading > 0 ||
+      localCopyChoice !== null,
     uploadsRef,
     setDraft,
     dirty,

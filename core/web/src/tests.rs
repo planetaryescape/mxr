@@ -3489,3 +3489,69 @@ async fn local_token_handshake_fails_closed_when_bound_local_addr_is_missing() {
         .status();
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn local_token_handshake_does_not_reflect_acao_on_cross_port_loopback_rejection() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = AppState::with_local_addr_and_verifier(
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into())
+            .with_cors_allowlist(vec!["http://localhost:5173".into()]),
+        Some(addr),
+        std::sync::Arc::new(StubPeerVerifier(true)),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            router::app_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await;
+    });
+
+    let client = reqwest::Client::new();
+    let rejected = client
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .header("origin", "http://127.0.0.1:9999")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), reqwest::StatusCode::NOT_FOUND);
+    assert!(rejected
+        .headers()
+        .get("access-control-allow-origin")
+        .is_none());
+
+    let same_origin = client
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .header("origin", format!("http://{addr}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(same_origin.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        same_origin
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|value| value.to_str().ok()),
+        Some(format!("http://{addr}").as_str())
+    );
+
+    let allowlisted = client
+        .get(format!("http://{addr}/api/v1/auth/local-token"))
+        .header("origin", "http://localhost:5173")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowlisted.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        allowlisted
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|value| value.to_str().ok()),
+        Some("http://localhost:5173")
+    );
+}

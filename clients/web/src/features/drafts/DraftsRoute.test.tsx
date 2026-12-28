@@ -185,6 +185,36 @@ describe("DraftsRoute", () => {
     expect(screen.getByText("summary.pdf")).toBeVisible();
   });
 
+  test("returns keyboard focus to the scheduled message trigger when pressing Escape", async () => {
+    api.fetchDrafts.mockResolvedValue({ drafts: [] });
+    api.fetchScheduledSends.mockResolvedValue([
+      {
+        draft_id: "draft-read-esc",
+        account_id: "account-1",
+        send_at: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+        subject: "Board update",
+        to: [{ name: "Ada", email: "ada@example.com" }],
+        cc: [],
+        bcc: [],
+      },
+    ]);
+    renderWithClient(<DraftsRoute />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "Read scheduled message: Board update",
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", { name: "Board update" });
+    expect(dialog).toBeVisible();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Board update" })).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
   test("cancelling a send that counts down in this window also ends its countdown", async () => {
     const onUndo = vi.fn<() => void>();
     const deadline = Date.now() + 10_000;

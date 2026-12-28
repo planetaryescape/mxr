@@ -826,7 +826,7 @@ function AttachmentList({
         <Badge
           key={upload.id}
           variant="outline"
-          className="max-w-full bg-background py-1 text-muted-foreground"
+          className="max-w-full bg-background py-0.5 pl-2 pr-0.5 text-muted-foreground"
         >
           <Loader2 className="size-3 animate-spin" />
           <span className="max-w-[220px] truncate" title={upload.name}>
@@ -835,7 +835,7 @@ function AttachmentList({
           <span className="text-2xs">uploading…</span>
           <button
             type="button"
-            className="text-muted-foreground hover:text-foreground"
+            className="inline-flex h-6 w-6 min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => onCancelUpload(upload.id)}
             aria-label={`Stop uploading ${upload.name}`}
           >
@@ -847,7 +847,7 @@ function AttachmentList({
         <Badge
           key={path}
           variant="outline"
-          className="max-w-full bg-background py-1 text-foreground"
+          className="max-w-full bg-background py-0.5 pl-2 pr-0.5 text-foreground"
         >
           <Paperclip className="size-3 text-muted-foreground" />
           <span className="max-w-[220px] truncate" title={path}>
@@ -855,7 +855,7 @@ function AttachmentList({
           </span>
           <button
             type="button"
-            className="text-muted-foreground hover:text-foreground"
+            className="inline-flex h-6 w-6 min-h-6 min-w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => onRemove(path)}
             aria-label={`Remove ${basename(path)}`}
           >

@@ -83,10 +83,14 @@ pub fn cors_layer(extra_origins: &[String]) -> CorsLayer {
             allowed.push(value);
         }
     }
-    let allow_predicate = move |origin: &HeaderValue, _req: &_| {
+    let allowed_strings = extra_origins.to_vec();
+    let allow_predicate = move |origin: &HeaderValue, req: &axum::http::request::Parts| {
         let Ok(origin_str) = origin.to_str() else {
             return false;
         };
+        if req.uri.path().trim_end_matches('/') == "/api/v1/auth/local-token" {
+            return is_local_token_origin_allowed_with_allowlist(&req.headers, &allowed_strings);
+        }
         is_loopback_origin(origin_str) || allowed.iter().any(|v| v.as_bytes() == origin.as_bytes())
     };
     CorsLayer::new()
@@ -218,6 +222,13 @@ pub(crate) fn is_local_token_origin_allowed(
     headers: &axum::http::HeaderMap,
     config: &crate::WebServerConfig,
 ) -> bool {
+    is_local_token_origin_allowed_with_allowlist(headers, &config.cors_allowlist)
+}
+
+fn is_local_token_origin_allowed_with_allowlist(
+    headers: &axum::http::HeaderMap,
+    allowlist: &[String],
+) -> bool {
     let origin = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
@@ -225,11 +236,7 @@ pub(crate) fn is_local_token_origin_allowed(
         .get("sec-fetch-site")
         .and_then(|value| value.to_str().ok());
     if let Some(origin) = origin {
-        if config
-            .cors_allowlist
-            .iter()
-            .any(|allowed| allowed.as_str() == origin)
-        {
+        if allowlist.iter().any(|allowed| allowed.as_str() == origin) {
             return true;
         }
         let Some(host) = headers

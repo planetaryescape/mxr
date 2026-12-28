@@ -291,7 +291,7 @@ export function RuledRow({
   meta?: ReactNode;
   aside?: ReactNode;
   actions?: ReactNode;
-  onOpen?: () => void;
+  onOpen?: (trigger: HTMLButtonElement) => void;
   openLabel?: string;
   current?: boolean;
   wrap?: boolean;
@@ -333,7 +333,7 @@ export function RuledRow({
       {onOpen ? (
         <button
           type="button"
-          onClick={onOpen}
+          onClick={(event) => onOpen(event.currentTarget)}
           aria-label={openLabel}
           className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >

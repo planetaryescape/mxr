@@ -18,7 +18,7 @@ import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
 import { showStillSending } from "./SendCountdown";
-import { isComposeActionChord } from "./session/composeShortcuts";
+import { formatComposeShortcut, isComposeActionChord } from "./session/composeShortcuts";
 import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
 
@@ -260,7 +260,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-rule px-5">
         <h2 className="type-title min-w-0 truncate text-text-1">{surfaceTitle}</h2>
-        <span className="-mr-2 flex items-center gap-1">
+        <span data-compose-header-actions className="-mr-2 flex items-center gap-1">
           {inlineAvailable ? (
             <SurfaceButton
               label="Inline"
@@ -276,7 +276,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
             icon={<PictureInPicture2 className="size-3.5" />}
           />
           <SurfaceButton
-            label="Fullscreen (⇧⌘F)"
+            label={`Fullscreen (${formatComposeShortcut("Mod+Shift+f")})`}
             active={surface === "fullscreen"}
             onClick={() => changeSurface("fullscreen")}
             icon={<Maximize2 className="size-3.5" />}

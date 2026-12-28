@@ -328,7 +328,8 @@ function displayParty(
   }
   const parsed = parseAddress(row.sender);
   const label = parsed.name ?? row.sender ?? parsed.email ?? "Unknown sender";
-  return { label, avatarName: label, title: row.sender_detail ?? row.sender };
+  const avatarName = label.startsWith("To: ") ? label.slice(4).trim() || label : label;
+  return { label, avatarName, title: row.sender_detail ?? row.sender };
 }
 
 function firstName(value: string): string {

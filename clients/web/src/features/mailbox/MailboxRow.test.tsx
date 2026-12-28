@@ -121,3 +121,61 @@ test("incoming messages still show the sender name", () => {
   expect(screen.getByText("Ada Lovelace")).toBeVisible();
   expect(screen.queryByText(/^To: /)).toBeNull();
 });
+
+test("To: Ada Lovelace rows show AL avatar initials on both Sent and All Mail", () => {
+  const identities = identitiesFrom([ownAccount], false);
+  const allMailRow = sentRow({
+    sender: "To: Ada Lovelace",
+    sender_detail: "ada@example.com",
+    to: [{ name: "Ada Lovelace", email: "ada@example.com" }],
+  });
+  const { rerender } = render(
+    <AccountIdentitiesContext.Provider value={identities}>
+      <ul>
+        <MailboxRow
+          row={allMailRow}
+          domId="row-3"
+          selected={false}
+          position={1}
+          setSize={1}
+          lit={false}
+          via="key"
+          selecting={false}
+          sentLens
+          onOpen={() => undefined}
+          onToggleSelection={() => undefined}
+          onQuickAction={() => undefined}
+        />
+      </ul>
+    </AccountIdentitiesContext.Provider>,
+  );
+
+  expect(screen.getByText("To: Ada Lovelace")).toBeVisible();
+  expect(screen.getByText("AL")).toBeInTheDocument();
+  expect(screen.queryByText("TL")).toBeNull();
+
+  rerender(
+    <AccountIdentitiesContext.Provider value={identities}>
+      <ul>
+        <MailboxRow
+          row={allMailRow}
+          domId="row-3"
+          selected={false}
+          position={1}
+          setSize={1}
+          lit={false}
+          via="key"
+          selecting={false}
+          sentLens={false}
+          onOpen={() => undefined}
+          onToggleSelection={() => undefined}
+          onQuickAction={() => undefined}
+        />
+      </ul>
+    </AccountIdentitiesContext.Provider>,
+  );
+
+  expect(screen.getByText("To: Ada Lovelace")).toBeVisible();
+  expect(screen.getByText("AL")).toBeInTheDocument();
+  expect(screen.queryByText("TL")).toBeNull();
+});

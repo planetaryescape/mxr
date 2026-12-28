@@ -323,6 +323,7 @@ fn partial_archive_error_keeps_undo_for_confirmed_completed_items() {
         accepted: true,
         undo_available: true,
         running: false,
+        stop_requested: false,
         started_at: 0,
         items: vec![completed, unknown],
     };

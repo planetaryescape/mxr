@@ -6071,6 +6071,7 @@ export interface components {
             running?: boolean;
             /** Format: int64 */
             started_at: number;
+            stop_requested?: boolean;
             undo_available?: boolean;
         };
         ArchivePreviewBody: {
@@ -11973,8 +11974,12 @@ export interface components {
                   thread: components["schemas"]["Thread"];
               }
             | {
+                  degraded?: components["schemas"]["SearchDegraded"] | null;
+                  has_more?: boolean | null;
                   /** @enum {string} */
                   kind: "Threads";
+                  scope_message_ids?:
+                      components["schemas"]["MessageId"][] | null;
                   threads: components["schemas"]["Thread"][];
               }
             | {

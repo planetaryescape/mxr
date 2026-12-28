@@ -71,6 +71,7 @@ async fn archive_helpers_forward_events_in_order_without_resubmitting() {
                         accepted: false,
                         undo_available: false,
                         running: false,
+                        stop_requested: false,
                         started_at: 1,
                         items: vec![],
                     };

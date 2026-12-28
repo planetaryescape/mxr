@@ -304,6 +304,88 @@ impl super::Store {
         ))
     }
 
+    pub async fn list_threads_by_category(
+        &self,
+        category_id: &CategoryId,
+        account_id: Option<&mxr_core::AccountId>,
+        limit: u32,
+        offset: u32,
+        sort: mxr_core::types::SortOrder,
+    ) -> Result<(Vec<mxr_core::Thread>, Vec<MessageId>), String> {
+        let account_filter = account_id.map_or("", |_| " AND m.account_id = ?");
+        let order = match sort {
+            mxr_core::types::SortOrder::DateAsc => "ASC",
+            _ => "DESC",
+        };
+        let sql = format!(
+            "SELECT m.thread_id
+             FROM messages m
+             JOIN effective_category_memberships cm ON cm.message_id = m.id
+             WHERE cm.category_id = ? AND cm.assigned = 1{account_filter}
+             GROUP BY m.thread_id
+             ORDER BY MAX(m.sort_date) {order}, m.thread_id {order}
+             LIMIT ? OFFSET ?"
+        );
+        let mut query =
+            sqlx::query_scalar::<_, String>(AssertSqlSafe(sql.as_str())).bind(category_id.as_str());
+        if let Some(account_id) = account_id {
+            query = query.bind(account_id.as_str());
+        }
+        let raw_ids = query
+            .bind(limit.min(500))
+            .bind(offset)
+            .fetch_all(self.reader())
+            .await
+            .map_err(|e| e.to_string())?;
+        let thread_ids: Vec<mxr_core::ThreadId> = raw_ids
+            .iter()
+            .map(|id| crate::decode_id::<mxr_core::ThreadId>(id))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        if thread_ids.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut threads = self
+            .get_threads_batch(&thread_ids)
+            .await
+            .map_err(|e| e.to_string())?;
+        threads.sort_by_key(|thread| {
+            thread_ids
+                .iter()
+                .position(|id| id == &thread.id)
+                .unwrap_or(usize::MAX)
+        });
+        let thread_ids_json = serde_json::to_string(
+            &thread_ids
+                .iter()
+                .map(mxr_core::ThreadId::as_str)
+                .collect::<Vec<_>>(),
+        )
+        .map_err(|e| e.to_string())?;
+        let scope_sql = format!(
+            "SELECT m.id
+             FROM messages m
+             JOIN effective_category_memberships cm ON cm.message_id = m.id
+             WHERE cm.category_id = ? AND cm.assigned = 1
+               AND m.thread_id IN (SELECT value FROM json_each(?)){account_filter}
+             ORDER BY m.sort_date DESC, m.id DESC"
+        );
+        let mut scope_query = sqlx::query_scalar::<_, String>(AssertSqlSafe(scope_sql.as_str()))
+            .bind(category_id.as_str())
+            .bind(thread_ids_json);
+        if let Some(account_id) = account_id {
+            scope_query = scope_query.bind(account_id.as_str());
+        }
+        let scope_ids = scope_query
+            .fetch_all(self.reader())
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter_map(|id| id.parse().ok())
+            .collect();
+        Ok((threads, scope_ids))
+    }
+
     pub async fn apply_category_membership_changes(
         &self,
         changes: &[CategoryMembershipChange],

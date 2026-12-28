@@ -16,25 +16,46 @@ const HTML_TEMPLATE: &str = r#"<!DOCTYPE html>
 </body>
 </html>"#;
 
+const DELIM_SENTINELS: &[char] = &['\u{E000}', '\u{E001}', '\u{E002}', '\u{E003}'];
+
 pub struct RenderedMessage {
     pub plain: String,
     pub html: String,
 }
 
-pub fn render_markdown(markdown: &str) -> RenderedMessage {
+fn markdown_options() -> Options<'static> {
     let mut options = Options::default();
     options.extension.strikethrough = true;
     options.extension.table = true;
-    options.extension.autolink = true;
+    options.extension.autolink = false;
     options.extension.tasklist = true;
     options.render.r#unsafe = false;
+    options
+}
 
+fn render_html_fragment(markdown: &str) -> String {
+    let options = markdown_options();
+    let sentinel = DELIM_SENTINELS
+        .iter()
+        .copied()
+        .find(|ch| !markdown.contains(*ch));
+    let prepared = prepare_markdown(markdown, sentinel);
     let arena = Arena::new();
-    let document = parse_document(&arena, markdown, &options);
-    let html_content = format_typed(&arena, document, &options);
+    let document = parse_document(&arena, &prepared, &options);
+    if let Some(sentinel) = sentinel {
+        strip_sentinel(document, sentinel);
+    }
+    format_typed(&arena, document, &options)
+}
+
+pub fn render_markdown(markdown: &str) -> RenderedMessage {
+    let html_content = render_html_fragment(markdown);
     let html = HTML_TEMPLATE.replace("{content}", &html_content);
 
-    let code: Vec<Sourcepos> = document
+    let options = markdown_options();
+    let arena = Arena::new();
+    let original_doc = parse_document(&arena, markdown, &options);
+    let code: Vec<Sourcepos> = original_doc
         .descendants()
         .filter(|node| {
             matches!(
@@ -76,6 +97,12 @@ pub fn render_draft(draft: &Draft) -> RenderedMessage {
 
 /// Render a note as an HTML fragment.
 pub fn render_fragment(markdown: &str) -> String {
+    render_html_fragment(markdown)
+}
+
+/// Legacy fragment renderer kept only to reopen stored forwards written before
+/// `render_fragment` adopted the full Markdown options (D308).
+pub fn render_fragment_legacy(markdown: &str) -> String {
     let options = Options::default();
     let arena = Arena::new();
     let document = parse_document(&arena, markdown, &options);
@@ -91,6 +118,18 @@ fn format_typed<'a>(
     let mut html = String::new();
     format_html(document, options, &mut html).expect("writing to a string cannot fail");
     html
+}
+
+fn strip_sentinel<'a>(document: &'a AstNode<'a>, sentinel: char) {
+    for node in document.descendants() {
+        let mut data = node.data_mut();
+        if let NodeValue::Text(ref mut text) = data.value {
+            if text.contains(sentinel) {
+                let cleaned = text.replace(sentinel, "");
+                *text = cleaned.into();
+            }
+        }
+    }
 }
 
 fn show_typed_html<'a>(arena: &'a Arena<'a>, document: &'a AstNode<'a>) {
@@ -112,6 +151,489 @@ fn show_typed_html<'a>(arena: &'a Arena<'a>, document: &'a AstNode<'a>) {
             _ => {}
         }
     }
+}
+
+fn fence_marker(line: &str) -> Option<(char, usize)> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && i < 3 && bytes[i] == b' ' {
+        i += 1;
+    }
+    let ch = *bytes.get(i)? as char;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let start = i;
+    while i < bytes.len() && bytes[i] == ch as u8 {
+        i += 1;
+    }
+    let len = i - start;
+    (len >= 3).then_some((ch, len))
+}
+
+fn is_closing_fence(line: &str, ch: char, min_len: usize) -> bool {
+    let trimmed = line.trim_end_matches(['\r', '\n']);
+    let Some((marker, len)) = fence_marker(trimmed) else {
+        return false;
+    };
+    if marker != ch || len < min_len {
+        return false;
+    }
+    let after = trimmed.trim_start_matches(' ');
+    after[len..].trim().is_empty()
+}
+
+fn prepare_markdown(markdown: &str, sentinel: Option<char>) -> String {
+    let mut out = String::with_capacity(markdown.len() + 32);
+    let mut active_fence: Option<(char, usize)> = None;
+    let mut paragraph = String::new();
+
+    let flush_paragraph = |buf: &mut String, out: &mut String| {
+        if buf.is_empty() {
+            return;
+        }
+        let processed = prepare_inline_chunk(buf, sentinel);
+        out.push_str(&processed);
+        buf.clear();
+    };
+
+    for line in markdown.split_inclusive('\n') {
+        if let Some((ch, min_len)) = active_fence {
+            out.push_str(line);
+            if is_closing_fence(line, ch, min_len) {
+                active_fence = None;
+            }
+            continue;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if let Some((ch, len)) = fence_marker(trimmed) {
+            let after_marker = &trimmed.trim_start_matches(' ')[len..];
+            if ch == '~' || !after_marker.contains('`') {
+                flush_paragraph(&mut paragraph, &mut out);
+                active_fence = Some((ch, len));
+                out.push_str(line);
+                continue;
+            }
+        }
+        if trimmed.trim().is_empty() {
+            flush_paragraph(&mut paragraph, &mut out);
+            out.push_str(line);
+            continue;
+        }
+        paragraph.push_str(line);
+    }
+    flush_paragraph(&mut paragraph, &mut out);
+    out
+}
+
+fn prepare_inline_chunk(chunk: &str, sentinel: Option<char>) -> String {
+    let escaped = escape_html_and_linkify(chunk);
+    match sentinel {
+        Some(s) => guard_punctuation_emphasis(&escaped, s),
+        None => escaped,
+    }
+}
+
+fn escape_html_and_linkify(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len() + 32);
+    let mut i = 0;
+
+    while let Some(ch) = input[i..].chars().next() {
+        if ch == '\\' {
+            if let Some(next) = input[i + 1..].chars().next() {
+                out.push(ch);
+                out.push(next);
+                i += 1 + next.len_utf8();
+                continue;
+            }
+        }
+
+        if ch == '`' {
+            let tick_len = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+            if let Some(end) = find_closing_ticks(input, i + tick_len, tick_len) {
+                out.push_str(&input[i..end]);
+                i = end;
+                continue;
+            }
+            out.push_str(&input[i..i + tick_len]);
+            i += tick_len;
+            continue;
+        }
+
+        if ch == '[' {
+            if let Some(end) = skip_markdown_link(input, i) {
+                out.push_str(&input[i..end]);
+                i = end;
+                continue;
+            }
+        }
+
+        if ch == '<' {
+            if let Some(end) = match_angle_autolink(input, i) {
+                out.push_str(&input[i..end]);
+                i = end;
+                continue;
+            }
+            out.push_str("&lt;");
+            i += 1;
+            continue;
+        }
+
+        let prev_char = input[..i].chars().next_back();
+        if prev_char.is_none_or(|c| !c.is_alphanumeric()) {
+            if let Some((raw_url, href, consumed)) = match_bare_url(input, i) {
+                out.push('[');
+                out.push_str(&escape_link_label(raw_url));
+                out.push_str("](<");
+                out.push_str(&href);
+                out.push_str(">)");
+                i += consumed;
+                continue;
+            }
+            if prev_char.is_none_or(|c| !matches!(c, '/' | ':' | '@')) {
+                if let Some((email, consumed)) = match_bare_email(input, i) {
+                    out.push('[');
+                    out.push_str(&escape_link_label(email));
+                    out.push_str("](<mailto:");
+                    out.push_str(email);
+                    out.push_str(">)");
+                    i += consumed;
+                    continue;
+                }
+            }
+        }
+
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    out
+}
+
+fn find_closing_ticks(input: &str, start: usize, tick_len: usize) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut j = start;
+    while j < bytes.len() {
+        if bytes[j] == b'`' {
+            let run = bytes[j..].iter().take_while(|&&b| b == b'`').count();
+            if run == tick_len {
+                return Some(j + run);
+            }
+            j += run;
+        } else {
+            j += 1;
+        }
+    }
+    None
+}
+
+fn skip_markdown_link(input: &str, start: usize) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut j = start + 1;
+    let mut depth = 1usize;
+    while j < bytes.len() && depth > 0 {
+        match bytes[j] {
+            b'\\' => j = (j + 2).min(bytes.len()),
+            b'`' => {
+                let tick_len = bytes[j..].iter().take_while(|&&b| b == b'`').count();
+                j = find_closing_ticks(input, j + tick_len, tick_len).unwrap_or(j + tick_len);
+            }
+            b'[' => {
+                depth += 1;
+                j += 1;
+            }
+            b']' => {
+                depth -= 1;
+                j += 1;
+            }
+            b'\n' => return None,
+            _ => j += 1,
+        }
+    }
+    if depth != 0 || bytes.get(j) != Some(&b'(') {
+        return None;
+    }
+    j += 1;
+    let mut paren_depth = 1usize;
+    while j < bytes.len() && paren_depth > 0 {
+        match bytes[j] {
+            b'\\' => j = (j + 2).min(bytes.len()),
+            b'(' => {
+                paren_depth += 1;
+                j += 1;
+            }
+            b')' => {
+                paren_depth -= 1;
+                j += 1;
+            }
+            b'\n' => return None,
+            _ => j += 1,
+        }
+    }
+    (paren_depth == 0).then_some(j)
+}
+
+fn match_angle_autolink(input: &str, start: usize) -> Option<usize> {
+    let rest = &input[start + 1..];
+    let close = rest.find('>')?;
+    let inner = &rest[..close];
+    if inner.is_empty()
+        || inner
+            .chars()
+            .any(|c| c.is_whitespace() || c == '<' || c == '>')
+    {
+        return None;
+    }
+    let lower = inner.to_ascii_lowercase();
+    let is_uri = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:");
+    let is_email = !is_uri && is_valid_email(inner);
+    (is_uri || is_email).then_some(start + 1 + close + 1)
+}
+
+fn match_bare_url(input: &str, start: usize) -> Option<(&str, String, usize)> {
+    let rest = &input[start..];
+    let lower_prefix: String = rest
+        .chars()
+        .take(8)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let (scheme_len, prepend_http) = if lower_prefix.starts_with("https://") {
+        (8, false)
+    } else if lower_prefix.starts_with("http://") {
+        (7, false)
+    } else if lower_prefix.starts_with("www.") {
+        (4, true)
+    } else {
+        return None;
+    };
+
+    let mut end = scheme_len;
+    while let Some(ch) = rest[end..].chars().next() {
+        if ch.is_whitespace() || matches!(ch, '<' | '>' | '"' | '\'' | '`') {
+            break;
+        }
+        if rest[end..].starts_with("**") || rest[end..].starts_with("~~") {
+            break;
+        }
+        if named_sign(&rest[end..]).is_some() {
+            break;
+        }
+        end += ch.len_utf8();
+    }
+
+    let mut candidate = &rest[..end];
+    while let Some(last) = candidate.chars().next_back() {
+        if matches!(
+            last,
+            '.' | ',' | ':' | ';' | '!' | '?' | '\u{2014}' | '\u{2013}'
+        ) {
+            candidate = &candidate[..candidate.len() - last.len_utf8()];
+            continue;
+        }
+        if last == ')' && unmatched_closer(candidate, '(', ')') {
+            candidate = &candidate[..candidate.len() - 1];
+            continue;
+        }
+        if last == ']' && unmatched_closer(candidate, '[', ']') {
+            candidate = &candidate[..candidate.len() - 1];
+            continue;
+        }
+        if last == '}' && unmatched_closer(candidate, '{', '}') {
+            candidate = &candidate[..candidate.len() - 1];
+            continue;
+        }
+        break;
+    }
+
+    if candidate.len() <= scheme_len {
+        return None;
+    }
+    let after_scheme = &candidate[scheme_len..];
+    let host_end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let host = &after_scheme[..host_end];
+    if !host.contains('.') || host.starts_with('.') || host.ends_with('.') {
+        return None;
+    }
+    let href = if prepend_http {
+        format!("http://{candidate}")
+    } else {
+        candidate.to_string()
+    };
+    Some((candidate, href, candidate.len()))
+}
+
+fn unmatched_closer(s: &str, open: char, close: char) -> bool {
+    let opens = s.chars().filter(|&c| c == open).count();
+    let closes = s.chars().filter(|&c| c == close).count();
+    closes > opens
+}
+
+fn match_bare_email(input: &str, start: usize) -> Option<(&str, usize)> {
+    let rest = &input[start..];
+    let first = rest.chars().next()?;
+    if !first.is_ascii_alphanumeric() {
+        return None;
+    }
+    let mut end = 0;
+    while let Some(ch) = rest[end..].chars().next() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '%' | '+' | '-' | '@') {
+            end += 1;
+        } else {
+            break;
+        }
+    }
+    let mut candidate = &rest[..end];
+    while candidate.ends_with(['.', '-', '_']) {
+        candidate = &candidate[..candidate.len() - 1];
+    }
+    if !is_valid_email(candidate) {
+        return None;
+    }
+    Some((candidate, candidate.len()))
+}
+
+fn is_valid_email(candidate: &str) -> bool {
+    let Some((local, domain)) = candidate.split_once('@') else {
+        return false;
+    };
+    if local.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || domain.contains("..")
+    {
+        return false;
+    }
+    let tld = domain.rsplit('.').next().unwrap_or("");
+    tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic())
+}
+
+fn escape_link_label(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    for ch in label.chars() {
+        match ch {
+            '*' => out.push_str("&#0042;"),
+            '_' => out.push_str("&#0095;"),
+            '~' => out.push_str("&#0126;"),
+            '[' => out.push_str("&#0091;"),
+            ']' => out.push_str("&#0093;"),
+            '\\' => out.push_str("&#0092;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn is_md_punctuation(ch: char) -> bool {
+    ch.is_ascii_punctuation() || matches!(ch, '\u{2013}' | '\u{2014}')
+}
+
+fn guard_punctuation_emphasis(input: &str, sentinel: char) -> String {
+    #[derive(Clone, Copy)]
+    struct StarRun {
+        start: usize,
+        len: usize,
+    }
+
+    let bytes = input.as_bytes();
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i = (i + 2).min(bytes.len()),
+            b'`' => {
+                let tick_len = bytes[i..].iter().take_while(|&&b| b == b'`').count();
+                i = find_closing_ticks(input, i + tick_len, tick_len).unwrap_or(i + tick_len);
+            }
+            b'[' => {
+                if let Some(end) = skip_markdown_link(input, i) {
+                    i = end;
+                } else {
+                    i += 1;
+                }
+            }
+            b'*' => {
+                let start = i;
+                while i < bytes.len() && bytes[i] == b'*' {
+                    i += 1;
+                }
+                let len = i - start;
+                if len == 1 || len == 2 {
+                    runs.push(StarRun { start, len });
+                }
+            }
+            _ => {
+                if let Some(ch) = input[i..].chars().next() {
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    if runs.len() < 2 {
+        return input.to_string();
+    }
+
+    let mut insertions: Vec<(usize, char)> = Vec::new();
+    for target_len in [2usize, 1usize] {
+        let matching: Vec<StarRun> = runs
+            .iter()
+            .copied()
+            .filter(|run| run.len == target_len)
+            .collect();
+        if matching.len() < 2 {
+            continue;
+        }
+        let mut idx = 0;
+        while idx + 1 < matching.len() {
+            let open = matching[idx];
+            let close = matching[idx + 1];
+            let open_after = input[open.start + open.len..].chars().next();
+            let close_before = input[..close.start].chars().next_back();
+            let valid_interior = open_after.is_some_and(|c| !c.is_whitespace())
+                && close_before.is_some_and(|c| !c.is_whitespace());
+            if !valid_interior {
+                idx += 1;
+                continue;
+            }
+            let open_before = input[..open.start].chars().next_back();
+            let close_after = input[close.start + close.len..].chars().next();
+            if open_before.is_some_and(char::is_alphanumeric)
+                && open_after.is_some_and(is_md_punctuation)
+            {
+                insertions.push((open.start + open.len, sentinel));
+            }
+            if close_before.is_some_and(is_md_punctuation)
+                && close_after.is_some_and(char::is_alphanumeric)
+            {
+                insertions.push((close.start, sentinel));
+            }
+            idx += 2;
+        }
+    }
+
+    if insertions.is_empty() {
+        return input.to_string();
+    }
+    insertions.sort_by_key(|(pos, _)| *pos);
+    let mut out = String::with_capacity(input.len() + insertions.len() * sentinel.len_utf8());
+    let mut cursor = 0;
+    for (pos, ch) in insertions {
+        out.push_str(&input[cursor..pos]);
+        out.push(ch);
+        cursor = pos;
+    }
+    out.push_str(&input[cursor..]);
+    out
 }
 
 fn with_signs(markdown: &str, code: &[Sourcepos]) -> String {
@@ -203,6 +725,70 @@ mod tests {
             assert!(rendered.html.contains(shown), "{}", rendered.html);
             assert_eq!(rendered.plain, source);
         }
+    }
+
+    #[test]
+    fn paragraph_starting_with_html_block_tag_keeps_markdown_and_decodes_named_signs() {
+        let with_address = "<address>\n**123 Main St** and *Suite 4*";
+        let html = render_fragment(with_address);
+        assert_eq!(
+            html,
+            "<p>&lt;address&gt;\n<strong>123 Main St</strong> and <em>Suite 4</em></p>\n"
+        );
+
+        let wrapped_entity = "<div>4&#0042;5</div>";
+        assert_eq!(
+            render_fragment(wrapped_entity),
+            "<p>&lt;div&gt;4*5&lt;/div&gt;</p>\n"
+        );
+    }
+
+    #[test]
+    fn web_addresses_keep_trailing_underscores_stars_and_surrounding_formatting() {
+        assert_eq!(
+            render_fragment("See https://x.io/a_b_ now"),
+            "<p>See <a href=\"https://x.io/a_b_\">https://x.io/a_b_</a> now</p>\n"
+        );
+        assert_eq!(
+            render_fragment("Files *.js at https://cdn.x.io/v*/app.js"),
+            "<p>Files *.js at <a href=\"https://cdn.x.io/v*/app.js\">https://cdn.x.io/v*/app.js</a></p>\n"
+        );
+        assert_eq!(
+            render_fragment("**https://a.b**- and **https://a.b**—ok"),
+            "<p><strong><a href=\"https://a.b\">https://a.b</a></strong>- and <strong><a href=\"https://a.b\">https://a.b</a></strong>—ok</p>\n"
+        );
+        assert_eq!(
+            render_fragment("&#0095;5https://a.b/c.x&#0095;&#0093;"),
+            "<p>_5https://a.b/c.x_]</p>\n"
+        );
+    }
+
+    #[test]
+    fn bold_and_italic_touching_angle_brackets_or_bang_before_letter_render_cleanly() {
+        assert_eq!(
+            render_fragment("**Hi!**there"),
+            "<p><strong>Hi!</strong>there</p>\n"
+        );
+        assert_eq!(
+            render_fragment("a**<b** and **a>**b"),
+            "<p>a<strong>&lt;b</strong> and <strong>a&gt;</strong>b</p>\n"
+        );
+        assert_eq!(
+            render_fragment("<b>**bold**</b> and *italic*<x>"),
+            "<p>&lt;b&gt;<strong>bold</strong>&lt;/b&gt; and <em>italic</em>&lt;x&gt;</p>\n"
+        );
+    }
+
+    #[test]
+    fn render_fragment_supports_strikethrough_tables_and_autolinks() {
+        let source = "~~old~~ see https://x.test\n\n| A | B |\n| - | - |\n| 1 | 2 |";
+        let html = render_fragment(source);
+        assert!(html.contains("<del>old</del>"), "{html}");
+        assert!(
+            html.contains("<a href=\"https://x.test\">https://x.test</a>"),
+            "{html}"
+        );
+        assert!(html.contains("<table>"), "{html}");
     }
 
     #[test]

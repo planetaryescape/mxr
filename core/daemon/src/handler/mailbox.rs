@@ -1706,6 +1706,7 @@ pub(super) async fn get_thread(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn list_threads(
     state: &AppState,
     account_id: Option<&AccountId>,
@@ -1714,8 +1715,36 @@ pub(super) async fn list_threads(
     offset: u32,
     sort: Option<mxr_core::types::SortOrder>,
     label_role: Option<&str>,
+    category_id: Option<&mxr_core::CategoryId>,
+    subscription_sender: Option<&str>,
+    subscriptions: bool,
 ) -> HandlerResult {
     let sort = sort.unwrap_or(mxr_core::types::SortOrder::DateDesc);
+    if let Some(category_id) = category_id {
+        state.store.get_personal_category(category_id).await?;
+        let (threads, scope_message_ids) = state
+            .store
+            .list_threads_by_category(category_id, account_id, limit, offset, sort)
+            .await?;
+        return Ok(ResponseData::Threads {
+            threads,
+            scope_message_ids: Some(scope_message_ids),
+            has_more: None,
+            degraded: None,
+        });
+    }
+    if subscriptions || subscription_sender.is_some() {
+        let (threads, scope_message_ids) = state
+            .store
+            .list_threads_by_subscription(account_id, subscription_sender, limit, offset, sort)
+            .await?;
+        return Ok(ResponseData::Threads {
+            threads,
+            scope_message_ids: Some(scope_message_ids),
+            has_more: None,
+            degraded: None,
+        });
+    }
     let threads =
         if let Some((role, accounts)) = resolve_role_scope(state, account_id, label_role).await? {
             state
@@ -1728,7 +1757,12 @@ pub(super) async fn list_threads(
                 .list_threads(account_id, label_id, limit, offset, sort)
                 .await?
         };
-    Ok(ResponseData::Threads { threads })
+    Ok(ResponseData::Threads {
+        threads,
+        scope_message_ids: None,
+        has_more: None,
+        degraded: None,
+    })
 }
 
 pub(super) async fn list_named_threads(
@@ -1754,6 +1788,9 @@ pub(super) async fn list_named_threads(
             .iter()
             .filter_map(|id| found.remove(id))
             .collect(),
+        scope_message_ids: None,
+        has_more: None,
+        degraded: None,
     })
 }
 

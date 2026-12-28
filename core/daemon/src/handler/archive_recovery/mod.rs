@@ -228,6 +228,7 @@ pub(super) async fn preview(
         accepted: false,
         undo_available: false,
         running: false,
+        stop_requested: false,
         started_at: chrono::Utc::now().timestamp_millis(),
         items,
     };
@@ -246,7 +247,10 @@ pub(super) async fn preview(
 
 pub(super) async fn get(state: &AppState, identity: &ArchiveIdentityData) -> HandlerResult {
     validate_identity(state, identity).await?;
-    let running = state.archive_runners.lock().contains(&job_key(identity));
+    let running = state
+        .archive_runners
+        .lock()
+        .contains_key(&job_key(identity));
     let (_, mut operation) = load(state, identity).await?;
     operation.running = running;
     operation.undo_available = state
@@ -255,6 +259,92 @@ pub(super) async fn get(state: &AppState, identity: &ArchiveIdentityData) -> Han
         .await?
         .is_some_and(|entry| entry.expires_at >= chrono::Utc::now().timestamp());
     Ok(ResponseData::ArchiveOperation { operation })
+}
+
+struct RunnerGuard {
+    state: Arc<AppState>,
+    key: String,
+    done: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for RunnerGuard {
+    fn drop(&mut self) {
+        self.state.archive_runners.lock().remove(&self.key);
+        self.done.notify_waiters();
+    }
+}
+
+pub(super) const STOPPED_REASON: &str = "Stopped because you undid this archive";
+
+pub(super) enum StopForUndo {
+    NotArchive,
+    Stopped { has_undo_items: bool },
+}
+
+pub(super) async fn stop_for_undo(
+    state: &AppState,
+    mutation_id: &str,
+) -> Result<StopForUndo, HandlerError> {
+    let Some((key, _)) = state
+        .store
+        .find_archive_job_by_mutation_id(mutation_id)
+        .await?
+    else {
+        return Ok(StopForUndo::NotArchive);
+    };
+    let was_running = state.archive_runners.lock().contains_key(&key);
+    let (identity, had_pending, was_already_stopped) = loop {
+        let Some(json) = state.store.get_mutation_job(&key).await? else {
+            return Ok(StopForUndo::NotArchive);
+        };
+        let mut operation: ArchiveOperationData = serde_json::from_str(&json)?;
+        let identity = operation.identity.clone();
+        let was_already_stopped = operation.stop_requested;
+        let mut had_pending = false;
+        operation.stop_requested = true;
+        for item in &mut operation.items {
+            if item.state == ItemState::Pending {
+                item.state = ItemState::NotExecuted;
+                item.reason = Some(STOPPED_REASON.into());
+                had_pending = true;
+            }
+        }
+        if was_already_stopped && !had_pending {
+            break (identity, false, true);
+        }
+        let next = serde_json::to_string(&operation)?;
+        if state
+            .store
+            .compare_exchange_archive_job(&key, &json, &next)
+            .await?
+        {
+            break (identity, had_pending, was_already_stopped);
+        }
+    };
+
+    if was_already_stopped && !had_pending && !was_running {
+        return Ok(StopForUndo::NotArchive);
+    }
+
+    loop {
+        let active = state.archive_runners.lock().get(&key).cloned();
+        let Some(done) = active else {
+            break;
+        };
+        let notified = done.notified();
+        if !state.archive_runners.lock().contains_key(&key) {
+            break;
+        }
+        notified.await;
+    }
+
+    if !was_running && !had_pending {
+        return Ok(StopForUndo::NotArchive);
+    }
+
+    let mut inboxes = HashMap::new();
+    let has_undo_items = runner::sync_undo_entry(state, &identity, &mut inboxes).await?;
+    Ok(StopForUndo::Stopped { has_undo_items })
 }
 
 pub(super) async fn submit(
@@ -308,21 +398,33 @@ pub(super) async fn submit(
             break operation;
         }
     };
-    if !operation
-        .items
-        .iter()
-        .any(|item| item.state == ItemState::Pending)
+    if operation.stop_requested
+        || !operation
+            .items
+            .iter()
+            .any(|item| item.state == ItemState::Pending)
     {
         return get(&state, identity).await;
     }
     let mut operation = operation;
-    if !state.archive_runners.lock().insert(job_key(identity)) {
-        operation.running = true;
-        return Ok(ResponseData::ArchiveOperation { operation });
+    let key = job_key(identity);
+    let done = Arc::new(tokio::sync::Notify::new());
+    {
+        let mut runners = state.archive_runners.lock();
+        if runners.contains_key(&key) {
+            operation.running = true;
+            return Ok(ResponseData::ArchiveOperation { operation });
+        }
+        runners.insert(key.clone(), Arc::clone(&done));
     }
     operation.running = true;
     let identity = identity.clone();
     tokio::spawn(async move {
+        let _guard = RunnerGuard {
+            state: Arc::clone(&state),
+            key,
+            done,
+        };
         match runner::run(&state, &identity).await {
             Ok(completed) => {
                 crate::chimes::play_for_archive_completion(&state, source, completed);
@@ -331,7 +433,6 @@ pub(super) async fn submit(
                 tracing::warn!(operation_id = %identity.operation_id, %error, "Archive receipt processing stopped; query retained state before retry");
             }
         }
-        state.archive_runners.lock().remove(&job_key(&identity));
     });
     Ok(ResponseData::ArchiveOperation { operation })
 }

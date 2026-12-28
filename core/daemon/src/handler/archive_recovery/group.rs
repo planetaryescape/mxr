@@ -117,6 +117,24 @@ impl<'a> Group<'a> {
     ) -> Result<Vec<ArchiveItemData>, HandlerError> {
         loop {
             let (json, mut operation) = load(self.state, self.identity).await?;
+            if operation.stop_requested {
+                let mut changed = false;
+                for item in &mut operation.items {
+                    if item.state == ItemState::Pending {
+                        item.state = ItemState::NotExecuted;
+                        item.reason = Some(super::STOPPED_REASON.to_string());
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    return Ok(Vec::new());
+                }
+                let next = serde_json::to_string(&operation)?;
+                if self.exchange(&json, &next, &[]).await? {
+                    return Ok(Vec::new());
+                }
+                continue;
+            }
             let mut sending = Vec::new();
             let mut finished = Vec::new();
             for item in &mut operation.items {

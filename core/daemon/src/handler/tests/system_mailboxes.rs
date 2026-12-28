@@ -121,6 +121,10 @@ fn list_threads(
         sort: None,
         label_role: label_role.map(str::to_string),
         thread_ids: Vec::new(),
+        category_id: None,
+        saved_search: None,
+        subscription_sender: None,
+        subscriptions: false,
     }
 }
 
@@ -132,7 +136,7 @@ async fn envelope_subjects(a: &Accounts, req: Request) -> Vec<String> {
 }
 
 async fn thread_subjects(a: &Accounts, req: Request) -> Vec<String> {
-    let ResponseData::Threads { threads } = request(&a.fx, req).await else {
+    let ResponseData::Threads { threads, .. } = request(&a.fx, req).await else {
         panic!("expected threads")
     };
     threads.into_iter().map(|t| t.subject).collect()
@@ -231,7 +235,7 @@ async fn a_disabled_accounts_message_in_a_shared_thread_never_reaches_a_merged_r
         )
         .await
         .unwrap();
-    let ResponseData::Threads { threads } = request(
+    let ResponseData::Threads { threads, .. } = request(
         &a.fx,
         list_threads(None, Some(a.first_inbox.clone()), Some("inbox")),
     )
@@ -278,8 +282,12 @@ async fn named_threads_come_back_in_order_with_every_message_and_without_unknown
         sort: None,
         label_role: None,
         thread_ids,
+        category_id: None,
+        saved_search: None,
+        subscription_sender: None,
+        subscriptions: false,
     };
-    let ResponseData::Threads { threads } = request(
+    let ResponseData::Threads { threads, .. } = request(
         &a.fx,
         named(vec![first.clone(), ThreadId::new(), second.clone()]),
     )
@@ -292,4 +300,328 @@ async fn named_threads_come_back_in_order_with_every_message_and_without_unknown
         .map(|thread| (thread.id, thread.message_ids))
         .collect();
     assert_eq!(got, vec![(first, vec![older]), (second, vec![newer])]);
+}
+
+#[tokio::test]
+async fn category_saved_search_and_subscription_thread_queries_include_all_scope_messages_across_pages(
+) {
+    let a = accounts().await;
+    let store = &a.fx.state.store;
+    let now = chrono::Utc::now();
+
+    let thread_a = ThreadId::new();
+    let thread_b = ThreadId::new();
+
+    let make_msg = |thread_id: &ThreadId,
+                    provider_id: &str,
+                    from: &str,
+                    subject: &str,
+                    minutes_ago: i64,
+                    unsubscribe: mxr_core::types::UnsubscribeMethod,
+                    flags: mxr_core::MessageFlags| {
+        let mut env = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(a.first.clone())
+            .thread_id(thread_id.clone())
+            .provider_id(provider_id)
+            .sender_address("Sender", from)
+            .subject(subject)
+            .date(now - chrono::Duration::minutes(minutes_ago))
+            .flags(flags)
+            .build();
+        env.unsubscribe = unsubscribe;
+        env
+    };
+
+    let unsub = mxr_core::types::UnsubscribeMethod::HttpLink {
+        url: "https://example.test/unsub".into(),
+    };
+    let a_newest = make_msg(
+        &thread_a,
+        "scope-a-newest",
+        "digest@example.test",
+        "Quarterly scope report 2",
+        1,
+        unsub.clone(),
+        mxr_core::MessageFlags::empty(),
+    );
+    let b_middle = make_msg(
+        &thread_b,
+        "scope-b-middle",
+        "digest@example.test",
+        "Quarterly scope report B",
+        5,
+        unsub.clone(),
+        mxr_core::MessageFlags::empty(),
+    );
+    let a_unrelated = make_msg(
+        &thread_a,
+        "scope-a-unrelated",
+        "colleague@example.test",
+        "Side note",
+        8,
+        mxr_core::types::UnsubscribeMethod::None,
+        mxr_core::MessageFlags::empty(),
+    );
+    let a_older = make_msg(
+        &thread_a,
+        "scope-a-older",
+        "digest@example.test",
+        "Quarterly scope report 1",
+        15,
+        unsub.clone(),
+        mxr_core::MessageFlags::empty(),
+    );
+    let a_trashed = make_msg(
+        &thread_a,
+        "scope-a-trashed",
+        "digest@example.test",
+        "Quarterly scope report old",
+        20,
+        unsub,
+        mxr_core::MessageFlags::TRASH,
+    );
+
+    for env in [&a_newest, &b_middle, &a_unrelated, &a_older, &a_trashed] {
+        store
+            .upsert_envelope_with_direction(env, MessageDirection::Inbound)
+            .await
+            .unwrap();
+        store
+            .set_message_labels(
+                &env.id,
+                std::slice::from_ref(&a.first_inbox),
+                EventSource::Sync,
+            )
+            .await
+            .unwrap();
+    }
+    crate::handler::search_reindex::reindex_messages_in_search(
+        &a.fx.state,
+        &[
+            a_newest.id.clone(),
+            b_middle.id.clone(),
+            a_unrelated.id.clone(),
+            a_older.id.clone(),
+            a_trashed.id.clone(),
+        ],
+    )
+    .await
+    .unwrap();
+
+    let category = store.create_personal_category("Reports").await.unwrap();
+    let versions = store
+        .category_membership_versions(
+            Some(&a.first),
+            &[a_newest.id.clone(), b_middle.id.clone(), a_older.id.clone()],
+            std::slice::from_ref(&category.id),
+        )
+        .await
+        .unwrap();
+    let changes: Vec<_> = versions
+        .into_iter()
+        .map(|before| mxr_store::CategoryMembershipChange {
+            before,
+            assigned: true,
+        })
+        .collect();
+    store
+        .apply_category_membership_changes(&changes)
+        .await
+        .unwrap();
+
+    let ResponseData::Threads {
+        threads: cat_page_1,
+        scope_message_ids: cat_scope_1,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 0,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: Some(category.id.clone()),
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
+        },
+    )
+    .await
+    else {
+        panic!("expected category threads")
+    };
+    assert_eq!(cat_page_1.len(), 1);
+    assert_eq!(cat_page_1[0].id, thread_a);
+    let cat_scope_1 = cat_scope_1.unwrap();
+    assert!(cat_scope_1.contains(&a_newest.id));
+    assert!(cat_scope_1.contains(&a_older.id));
+    assert!(!cat_scope_1.contains(&a_unrelated.id));
+
+    let ResponseData::Threads {
+        threads: cat_page_2,
+        scope_message_ids: cat_scope_2,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 1,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: Some(category.id),
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
+        },
+    )
+    .await
+    else {
+        panic!("expected second category page")
+    };
+    assert_eq!(cat_page_2.len(), 1);
+    assert_eq!(cat_page_2[0].id, thread_b);
+    assert_eq!(cat_scope_2.unwrap(), vec![b_middle.id.clone()]);
+
+    store
+        .insert_saved_search(&mxr_core::types::SavedSearch {
+            id: mxr_core::id::SavedSearchId::new(),
+            name: "Quarterly".into(),
+            query: "Quarterly".into(),
+            account_id: Some(a.first.clone()),
+            search_mode: mxr_core::types::SearchMode::Lexical,
+            sort: mxr_core::types::SortOrder::DateDesc,
+            icon: None,
+            position: 0,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    let ResponseData::Threads {
+        threads: search_page_1,
+        scope_message_ids: search_scope_1,
+        has_more: search_more_1,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 0,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: None,
+            saved_search: Some("Quarterly".into()),
+            subscription_sender: None,
+            subscriptions: false,
+        },
+    )
+    .await
+    else {
+        panic!("expected saved search threads")
+    };
+    assert_eq!(search_page_1.len(), 1);
+    assert_eq!(search_page_1[0].id, thread_a);
+    assert_eq!(search_more_1, Some(true));
+    let search_scope_1 = search_scope_1.unwrap();
+    assert!(search_scope_1.contains(&a_newest.id));
+    assert!(search_scope_1.contains(&a_older.id));
+    assert!(!search_scope_1.contains(&a_unrelated.id));
+
+    let ResponseData::Threads {
+        threads: search_page_2,
+        scope_message_ids: search_scope_2,
+        has_more: search_more_2,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 1,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: None,
+            saved_search: Some("Quarterly".into()),
+            subscription_sender: None,
+            subscriptions: false,
+        },
+    )
+    .await
+    else {
+        panic!("expected second saved search page")
+    };
+    assert_eq!(search_page_2.len(), 1);
+    assert_eq!(search_page_2[0].id, thread_b);
+    assert_eq!(search_scope_2.unwrap(), vec![b_middle.id.clone()]);
+    assert_eq!(search_more_2, Some(false));
+
+    let ResponseData::Threads {
+        threads: sub_page_1,
+        scope_message_ids: sub_scope_1,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 0,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: Some("digest@example.test".into()),
+            subscriptions: true,
+        },
+    )
+    .await
+    else {
+        panic!("expected subscription sender threads")
+    };
+    assert_eq!(sub_page_1.len(), 1);
+    assert_eq!(sub_page_1[0].id, thread_a);
+    let sub_scope_1 = sub_scope_1.unwrap();
+    assert!(sub_scope_1.contains(&a_newest.id));
+    assert!(sub_scope_1.contains(&a_older.id));
+    assert!(!sub_scope_1.contains(&a_unrelated.id));
+    assert!(!sub_scope_1.contains(&a_trashed.id));
+
+    let ResponseData::Threads {
+        threads: all_sub_page_2,
+        scope_message_ids: all_sub_scope_2,
+        ..
+    } = request(
+        &a.fx,
+        Request::ListThreads {
+            account_id: Some(a.first.clone()),
+            label_id: None,
+            limit: 1,
+            offset: 1,
+            sort: Some(mxr_core::types::SortOrder::DateDesc),
+            label_role: None,
+            thread_ids: Vec::new(),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: true,
+        },
+    )
+    .await
+    else {
+        panic!("expected all-subscriptions second page")
+    };
+    assert_eq!(all_sub_page_2.len(), 1);
+    assert_eq!(all_sub_page_2[0].id, thread_b);
+    assert_eq!(all_sub_scope_2.unwrap(), vec![b_middle.id]);
 }

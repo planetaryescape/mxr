@@ -1345,9 +1345,27 @@ pub(super) async fn scope_response(
             messages,
             summary,
         } => scope_thread(state, profile, thread, messages, summary).await,
-        ResponseData::Threads { threads } => Ok(ResponseData::Threads {
-            threads: scope_threads(state, profile, threads).await?,
-        }),
+        ResponseData::Threads {
+            threads,
+            scope_message_ids,
+            has_more,
+            degraded,
+        } => {
+            let threads = scope_threads(state, profile, threads).await?;
+            let scope_message_ids = scope_message_ids.map(|ids| {
+                let allowed: std::collections::HashSet<&MessageId> = threads
+                    .iter()
+                    .flat_map(|thread| thread.message_ids.iter())
+                    .collect();
+                ids.into_iter().filter(|id| allowed.contains(id)).collect()
+            });
+            Ok(ResponseData::Threads {
+                threads,
+                scope_message_ids,
+                has_more,
+                degraded,
+            })
+        }
         ResponseData::Signatures { signatures } => {
             let mut hidden = Vec::new();
             for default in state

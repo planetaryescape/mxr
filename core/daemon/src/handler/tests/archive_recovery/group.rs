@@ -238,3 +238,143 @@ async fn archive_group_that_cannot_store_its_result_keeps_receipts_and_never_rep
     assert_eq!(states(&replayed), vec![ItemState::ProviderSucceeded; 4]);
     assert_eq!(provider.label_group_calls(), vec![4]);
 }
+
+#[tokio::test]
+async fn undo_mid_archive_stops_remaining_batches_undoes_ran_subset_and_stays_stopped_after_restart(
+) {
+    let (state, provider, operation) = fixture_of(12).await;
+    provider.group_label_changes(4);
+    let (batch2_started, batch2_release) = provider.set_label_group_gate(2);
+
+    submit(&state, &operation).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), batch2_started.notified())
+        .await
+        .expect("second batch should start");
+
+    let mid_undo = state
+        .store
+        .read_undo_entry(&operation.mutation_id)
+        .await
+        .unwrap()
+        .expect("undo entry must exist incrementally after first batch");
+    assert_eq!(mid_undo.snapshots.len(), 4);
+
+    let undo_state = Arc::clone(&state);
+    let undo_op = operation.clone();
+    let undo_task = tokio::spawn(async move {
+        undo(&undo_state, &undo_op).await;
+    });
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let current = query(&state, &operation).await;
+        if current.stop_requested {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "stop_requested should be persisted promptly"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    batch2_release.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), undo_task)
+        .await
+        .expect("undo should finish once the in-flight batch ends")
+        .unwrap();
+
+    let stopped = query(&state, &operation).await;
+    assert!(stopped.stop_requested);
+    assert!(!stopped.running);
+    assert!(stopped.settled());
+    assert_eq!(
+        states(&stopped),
+        vec![
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::Completed,
+            ItemState::NotExecuted,
+            ItemState::NotExecuted,
+            ItemState::NotExecuted,
+            ItemState::NotExecuted,
+        ]
+    );
+    for item in &stopped.items {
+        assert!(in_inbox(&state, &item.message_id).await);
+    }
+
+    let calls_before_resubmit = provider.label_group_calls().len();
+    submit(&state, &operation).await.unwrap();
+    let after_resubmit = wait(&state, &operation).await;
+    assert!(after_resubmit.stop_requested);
+    assert_eq!(states(&after_resubmit), states(&stopped));
+    assert_eq!(provider.label_group_calls().len(), calls_before_resubmit);
+
+    let second_undo = IpcMessage {
+        expected_workspace: None,
+        id: 2,
+        source: ::mxr_protocol::ClientKind::default(),
+        payload: IpcPayload::Request(Request::UndoMutation {
+            mutation_id: operation.mutation_id.clone(),
+        }),
+    };
+    let answer = handle_request(&state, &second_undo).await.payload;
+    assert!(
+        matches!(answer, IpcPayload::Response(Response::Error { .. })),
+        "a second undo must not re-create a consumed undo entry: {answer:?}"
+    );
+}
+
+#[tokio::test]
+async fn crash_mid_archive_keeps_incremental_undo_entry_for_completed_subset() {
+    let (state, provider, operation) = fixture_of(12).await;
+    provider.group_label_changes(4);
+    let (batch2_started, _batch2_release) = provider.set_label_group_gate(2);
+
+    let runner_state = Arc::clone(&state);
+    let identity = operation.identity.clone();
+    let runner_handle = tokio::spawn(async move {
+        let _ = crate::handler::archive_recovery::run_for_test(&runner_state, &identity).await;
+    });
+    tokio::time::timeout(Duration::from_secs(5), batch2_started.notified())
+        .await
+        .expect("second batch should start after first batch finishes");
+
+    runner_handle.abort();
+    let _ = runner_handle.await;
+
+    let after_restart = query(&state, &operation).await;
+    assert!(
+        after_restart.undo_available,
+        "restart after mid-archive crash must preserve undo for completed subset"
+    );
+    let stored_undo = state
+        .store
+        .read_undo_entry(&operation.mutation_id)
+        .await
+        .unwrap()
+        .expect("incremental undo entry must survive mid-archive crash");
+    assert_eq!(stored_undo.snapshots.len(), 4);
+    for item in &after_restart.items[..4] {
+        assert!(!in_inbox(&state, &item.message_id).await);
+    }
+    for item in &after_restart.items[8..] {
+        assert!(in_inbox(&state, &item.message_id).await);
+    }
+
+    undo(&state, &operation).await;
+    for item in &after_restart.items {
+        assert!(in_inbox(&state, &item.message_id).await);
+    }
+    let after_undo = query(&state, &operation).await;
+    assert!(after_undo.stop_requested);
+    for item in &after_undo.items[8..] {
+        assert_eq!(item.state, ItemState::NotExecuted);
+    }
+}

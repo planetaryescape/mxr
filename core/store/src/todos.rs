@@ -608,6 +608,70 @@ impl super::Store {
         Ok(())
     }
 
+    pub async fn find_open_todo_for_message(
+        &self,
+        account_id: &AccountId,
+        message_id: &MessageId,
+        thread_id: &ThreadId,
+        title: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT id FROM todos
+             WHERE account_id = ?1
+               AND state = 'open'
+               AND (
+                   source_message_id = ?2
+                   OR (thread_id = ?3 AND lower(trim(title)) = lower(trim(?4)))
+               )
+             ORDER BY created_at ASC, id ASC
+             LIMIT 1",
+        )
+        .bind(account_id.as_str())
+        .bind(message_id.as_str())
+        .bind(thread_id.as_str())
+        .bind(title)
+        .fetch_optional(self.reader())
+        .await
+    }
+
+    pub async fn insert_manual_todo_if_absent(
+        &self,
+        record: &TodoRecord,
+    ) -> Result<Option<String>, sqlx::Error> {
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM todos
+             WHERE account_id = ?1
+               AND state = 'open'
+               AND (
+                   (?2 IS NOT NULL AND source_message_id = ?2)
+                   OR (?3 IS NOT NULL AND thread_id = ?3 AND lower(trim(title)) = lower(trim(?4)))
+               )
+             ORDER BY created_at ASC, id ASC
+             LIMIT 1",
+        )
+        .bind(record.account_id.as_str())
+        .bind(record.source_message_id.as_ref().map(MessageId::as_str))
+        .bind(record.thread_id.as_ref().map(ThreadId::as_str))
+        .bind(&record.title)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(existing_id) = existing {
+            tx.rollback().await?;
+            return Ok(Some(existing_id));
+        }
+        let sql = format!(
+            "INSERT INTO todos ({COLUMNS})
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        );
+        bind_record(sqlx::query(sqlx::AssertSqlSafe(sql)), record)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(None)
+    }
+
     pub async fn get_todo(&self, id: &str) -> Result<Option<TodoRecord>, sqlx::Error> {
         let sql = format!("SELECT {SELECT_COLUMNS} FROM todos WHERE id = ?");
         sqlx::query(sqlx::AssertSqlSafe(sql))

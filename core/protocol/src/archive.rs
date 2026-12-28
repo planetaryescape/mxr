@@ -56,6 +56,8 @@ pub struct ArchiveOperationData {
     pub undo_available: bool,
     #[serde(default)]
     pub running: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stop_requested: bool,
     pub started_at: i64,
     pub items: Vec<ArchiveItemData>,
 }
@@ -64,10 +66,11 @@ impl ArchiveOperationData {
     pub fn settled(&self) -> bool {
         self.accepted
             && !self.running
-            && self
-                .items
-                .iter()
-                .all(|item| item.state != ArchiveItemStateData::Pending)
+            && (self.stop_requested
+                || self
+                    .items
+                    .iter()
+                    .all(|item| item.state != ArchiveItemStateData::Pending))
     }
 }
 

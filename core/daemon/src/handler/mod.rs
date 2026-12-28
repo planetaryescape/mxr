@@ -656,17 +656,36 @@ async fn dispatch(
             sort,
             label_role,
             thread_ids,
+            category_id,
+            saved_search,
+            subscription_sender,
+            subscriptions,
         } if thread_ids.is_empty() => {
-            mailbox::list_threads(
-                state,
-                account_id.as_ref(),
-                label_id.as_ref(),
-                *limit,
-                *offset,
-                sort.clone(),
-                label_role.as_deref(),
-            )
-            .await
+            if let Some(name) = saved_search.as_deref() {
+                diagnostics::list_saved_search_threads(
+                    state,
+                    name,
+                    account_id.as_ref(),
+                    *limit,
+                    *offset,
+                    sort.clone().unwrap_or(mxr_core::types::SortOrder::DateDesc),
+                )
+                .await
+            } else {
+                mailbox::list_threads(
+                    state,
+                    account_id.as_ref(),
+                    label_id.as_ref(),
+                    *limit,
+                    *offset,
+                    sort.clone(),
+                    label_role.as_deref(),
+                    category_id.as_ref(),
+                    subscription_sender.as_deref(),
+                    *subscriptions,
+                )
+                .await
+            }
         }
         Request::ListThreads {
             account_id,
@@ -1330,7 +1349,15 @@ async fn dispatch(
             .map_err(|error| archive_recovery::with_identity_error(identity, error)),
         Request::ListJobs => mutations::list_jobs(state).await,
         Request::GetJob { job_id } => mutations::get_job(state, job_id).await,
-        Request::UndoMutation { mutation_id } => mutations::undo_mutation(state, mutation_id).await,
+        Request::UndoMutation { mutation_id } => {
+            match archive_recovery::stop_for_undo(state, mutation_id).await {
+                Ok(archive_recovery::StopForUndo::Stopped {
+                    has_undo_items: false,
+                }) => Ok(ResponseData::Ack),
+                Ok(_) => mutations::undo_mutation(state, mutation_id).await,
+                Err(error) => Err(error),
+            }
+        }
         Request::UndoPreview { mutation_id } => mutations::undo_preview(state, mutation_id).await,
         Request::Snooze {
             message_id,

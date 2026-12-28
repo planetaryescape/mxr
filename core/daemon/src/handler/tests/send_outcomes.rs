@@ -553,3 +553,33 @@ async fn a_cancel_that_comes_after_the_send_says_it_is_too_late() {
     error_contains(cancel_hold(&state, &draft).await, "Too late to stop it");
     assert_eq!(fake.sent_drafts().len(), 1);
 }
+
+#[tokio::test]
+async fn due_scheduled_send_after_restart_emits_completion_and_mail_changed_events() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let mut events = state.event_tx.subscribe();
+
+    assert_eq!(send_long_after_the_hold(&state).await, 1);
+    assert_eq!(fake.sent_drafts().len(), 1);
+
+    let mut saw_completed = false;
+    let mut saw_mail_changed = false;
+    while let Ok(msg) = events.try_recv() {
+        match msg.payload {
+            mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::OperationCompleted {
+                operation_id,
+                operation,
+                ..
+            }) if operation == "scheduled_send" && operation_id == draft.id.to_string() => {
+                saw_completed = true;
+            }
+            mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::MailChanged) => {
+                saw_mail_changed = true;
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_completed, "scheduled send must emit OperationCompleted");
+    assert!(saw_mail_changed, "scheduled send must emit MailChanged");
+}

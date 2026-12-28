@@ -1,16 +1,14 @@
 //! Thread-aware mailbox paging for `/mail/mailbox?view=threads`.
 //!
 //! Paging envelopes and grouping them by thread in the bridge splits one
-//! thread across pages and makes `message_count` page-local. For the lenses
-//! the daemon can filter server-side (Inbox, All Mail, Label) the bridge pages
+//! thread across pages and makes `message_count` page-local. The bridge pages
 //! whole threads with `Request::ListThreads` and hydrates each row from the
-//! thread's envelopes. Search results and saved searches start from matched
-//! messages, so their threads are fetched by id. Category and subscription
-//! lenses keep the envelope path.
+//! thread's envelopes. Ad-hoc search results start from matched messages, so
+//! their threads are fetched by id.
 
 use super::chrome::{derived_counts, lens_label_name, unscoped_label_role, BridgeChrome};
 use super::chrome::{MessageRowView, THREAD_ROW_PARTICIPANT_LIMIT};
-use super::envelope_list::{list_envelopes_by_message_ids, message_row_view};
+use super::envelope_list::{list_envelopes_by_message_ids, list_row_view};
 use super::row_labels::{annotate_row_labels, LabelCatalog};
 use super::*;
 use mxr_core::{MessageFlags, Role, Thread};
@@ -28,6 +26,8 @@ pub(crate) struct ThreadPage {
     pub(crate) row_envelopes: Vec<Envelope>,
     /// Threads the daemon returned; drives `has_more` in thread units.
     pub(crate) thread_count: usize,
+    pub(crate) has_more: Option<bool>,
+    pub(crate) degraded: Option<mxr_protocol::SearchDegraded>,
 }
 
 /// Which of a thread's messages sit in the lens, for choosing a row's
@@ -47,6 +47,11 @@ pub(crate) enum Membership<'a> {
         role: Role,
         labels: &'a [Label],
     },
+    Subscription {
+        sender_email: Option<&'a str>,
+        labels: &'a [Label],
+    },
+    MessageSet(HashSet<MessageId>),
 }
 
 impl Membership<'_> {
@@ -73,6 +78,31 @@ impl Membership<'_> {
                         && envelope_has_label(envelope, label)
                 })
             }
+            Membership::Subscription {
+                sender_email,
+                labels,
+            } => {
+                if envelope.is_trash_or_spam()
+                    || labels.iter().any(|label| {
+                        label.account_id == envelope.account_id
+                            && matches!(label.system_mailbox_role(), Some(Role::Trash | Role::Spam))
+                            && envelope_has_label(envelope, label)
+                    })
+                {
+                    return false;
+                }
+                match sender_email {
+                    Some(email) => envelope.from.email.eq_ignore_ascii_case(email),
+                    None => {
+                        !envelope.from.email.is_empty()
+                            && !matches!(
+                                envelope.unsubscribe,
+                                mxr_core::types::UnsubscribeMethod::None
+                            )
+                    }
+                }
+            }
+            Membership::MessageSet(ids) => ids.contains(&envelope.id),
         }
     }
 }
@@ -83,6 +113,10 @@ struct ThreadLens<'a> {
     /// System mailbox to list across every account; set only without an
     /// account scope.
     label_role: Option<String>,
+    category_id: Option<mxr_core::CategoryId>,
+    saved_search: Option<String>,
+    subscription_sender: Option<String>,
+    subscriptions: bool,
     membership: Membership<'a>,
     /// Unread and total to show; `None` falls back to the page.
     counts: Option<(u32, u32)>,
@@ -91,7 +125,7 @@ struct ThreadLens<'a> {
 
 fn thread_lens<'a>(
     chrome: &'a BridgeChrome,
-    lens: &MailboxLensRequest,
+    lens: &'a MailboxLensRequest,
     account_id: Option<&AccountId>,
 ) -> Result<Option<ThreadLens<'a>>, BridgeError> {
     let role_membership = |role: Role| {
@@ -111,6 +145,10 @@ fn thread_lens<'a>(
                 .is_none()
                 .then(|| Role::Inbox.system_mailbox_wire_name().map(str::to_string))
                 .flatten(),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
             membership: role_membership(Role::Inbox),
             counts: chrome.role_counts(Role::Inbox),
             lens_label: "Inbox".to_string(),
@@ -118,6 +156,10 @@ fn thread_lens<'a>(
         MailboxLensKind::AllMail => ThreadLens {
             label_filter: None,
             label_role: Role::AllMail.system_mailbox_wire_name().map(str::to_string),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
             membership: Membership::AllMail(&chrome.scope_labels),
             counts: Some(
                 chrome
@@ -144,6 +186,10 @@ fn thread_lens<'a>(
             ThreadLens {
                 label_filter: Some(label_id),
                 label_role,
+                category_id: None,
+                saved_search: None,
+                subscription_sender: None,
+                subscriptions: false,
                 membership,
                 counts: label.map(|label| chrome.label_counts(label)),
                 lens_label: label.map_or_else(|| "Label".to_string(), lens_label_name),
@@ -152,6 +198,10 @@ fn thread_lens<'a>(
         MailboxLensKind::Starred => ThreadLens {
             label_filter: None,
             label_role: Role::Starred.system_mailbox_wire_name().map(str::to_string),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
             membership: Membership::Role {
                 role: Role::Starred,
                 labels: &chrome.scope_labels,
@@ -159,9 +209,92 @@ fn thread_lens<'a>(
             counts: chrome.role_counts(Role::Starred),
             lens_label: "Starred".to_string(),
         },
-        MailboxLensKind::Category
-        | MailboxLensKind::SavedSearch
-        | MailboxLensKind::Subscription => return Ok(None),
+        MailboxLensKind::Category => {
+            let category_id: mxr_core::CategoryId = lens
+                .category_id
+                .as_deref()
+                .ok_or_else(|| BridgeError::BadRequest("category lens missing category_id".into()))?
+                .parse()
+                .map_err(|_| BridgeError::BadRequest("invalid category_id".into()))?;
+            let category = chrome
+                .categories
+                .iter()
+                .find(|item| item.id == category_id)
+                .ok_or_else(|| {
+                    BridgeError::BadRequest("category not found in this account".into())
+                })?;
+            ThreadLens {
+                label_filter: None,
+                label_role: None,
+                category_id: Some(category_id),
+                saved_search: None,
+                subscription_sender: None,
+                subscriptions: false,
+                membership: Membership::AllMail(&chrome.scope_labels),
+                counts: Some((category.unread_count, category.total_count)),
+                lens_label: category.name.clone(),
+            }
+        }
+        MailboxLensKind::SavedSearch => {
+            let name = lens.saved_search.as_deref().ok_or_else(|| {
+                BridgeError::BadRequest("saved search lens missing saved_search".into())
+            })?;
+            ThreadLens {
+                label_filter: None,
+                label_role: None,
+                category_id: None,
+                saved_search: Some(name.to_string()),
+                subscription_sender: None,
+                subscriptions: false,
+                membership: Membership::AllMail(&chrome.scope_labels),
+                counts: None,
+                lens_label: chrome
+                    .searches
+                    .iter()
+                    .find(|search| search.name == name)
+                    .map_or_else(|| name.to_string(), |search| search.name.clone()),
+            }
+        }
+        MailboxLensKind::Subscription => {
+            let (lens_label, counts) = match lens.sender_email.as_deref() {
+                Some(sender_email) => (
+                    chrome
+                        .subscriptions
+                        .iter()
+                        .find(|subscription| subscription.sender_email == sender_email)
+                        .and_then(|subscription| subscription.sender_name.clone())
+                        .unwrap_or_else(|| sender_email.to_string()),
+                    None,
+                ),
+                None => (
+                    "Subscriptions".to_string(),
+                    Some((
+                        chrome
+                            .subscriptions
+                            .iter()
+                            .filter(|subscription| {
+                                !subscription.latest_flags.contains(MessageFlags::READ)
+                            })
+                            .count() as u32,
+                        chrome.subscriptions.len() as u32,
+                    )),
+                ),
+            };
+            ThreadLens {
+                label_filter: None,
+                label_role: None,
+                category_id: None,
+                saved_search: None,
+                subscription_sender: lens.sender_email.clone(),
+                subscriptions: true,
+                membership: Membership::Subscription {
+                    sender_email: lens.sender_email.as_deref(),
+                    labels: &chrome.scope_labels,
+                },
+                counts,
+                lens_label,
+            }
+        }
     }))
 }
 
@@ -178,7 +311,7 @@ pub(crate) async fn load_thread_page(
     let Some(thread_lens) = thread_lens(chrome, lens, account_id)? else {
         return Ok(None);
     };
-    let threads = match ipc_request(
+    let (threads, scope_message_ids, has_more, degraded) = match ipc_request(
         socket_path,
         Request::ListThreads {
             account_id: account_id.cloned(),
@@ -188,21 +321,34 @@ pub(crate) async fn load_thread_page(
             sort: Some(SortOrder::DateDesc),
             label_role: thread_lens.label_role.clone(),
             thread_ids: Vec::new(),
+            category_id: thread_lens.category_id.clone(),
+            saved_search: thread_lens.saved_search.clone(),
+            subscription_sender: thread_lens.subscription_sender.clone(),
+            subscriptions: thread_lens.subscriptions,
         },
     )
     .await?
     {
-        ResponseData::Threads { threads } => threads,
+        ResponseData::Threads {
+            threads,
+            scope_message_ids,
+            has_more,
+            degraded,
+        } => (threads, scope_message_ids, has_more, degraded),
         _ => return Err(BridgeError::UnexpectedResponse),
     };
 
     let envelopes_by_id = thread_envelopes(socket_path, &threads).await?;
+    let membership = match scope_message_ids {
+        Some(ids) => Membership::MessageSet(ids.into_iter().collect()),
+        None => thread_lens.membership,
+    };
 
     let ThreadRows {
         mut rows,
         row_envelopes,
         dropped,
-    } = thread_rows(&threads, &envelopes_by_id, &thread_lens.membership);
+    } = thread_rows(&threads, &envelopes_by_id, &membership);
     if !dropped.is_empty() {
         tracing::debug!(
             dropped = dropped.len(),
@@ -225,6 +371,8 @@ pub(crate) async fn load_thread_page(
         rows,
         row_envelopes,
         thread_count: threads.len(),
+        has_more,
+        degraded,
     }))
 }
 
@@ -275,11 +423,15 @@ pub(crate) async fn matched_thread_rows(
                 sort: None,
                 label_role: None,
                 thread_ids: batch.to_vec(),
+                category_id: None,
+                saved_search: None,
+                subscription_sender: None,
+                subscriptions: false,
             },
         )
         .await?
         {
-            ResponseData::Threads { threads: found } => {
+            ResponseData::Threads { threads: found, .. } => {
                 threads.extend(found.into_iter().map(|thread| (thread.id.clone(), thread)));
             }
             _ => return Err(BridgeError::UnexpectedResponse),
@@ -306,7 +458,7 @@ pub(crate) async fn matched_thread_rows(
         .map(|envelope| {
             let Some(thread) = threads.get(&envelope.thread_id) else {
                 let matches = &hits[&envelope.thread_id];
-                let mut row = message_row_view(envelope);
+                let mut row = list_row_view(envelope);
                 row.kind = "thread";
                 row.message_ids = Some(matches.iter().map(|hit| hit.id.to_string()).collect());
                 row.message_count = Some(matches.len() as u32);
@@ -425,7 +577,7 @@ fn conversation_row(
     targets: &[&Envelope],
     shown: &Envelope,
 ) -> MessageRowView {
-    let mut row = message_row_view(shown);
+    let mut row = list_row_view(shown);
     row.kind = "thread";
     row.message_count = Some(thread.message_count);
     row.message_ids = Some(

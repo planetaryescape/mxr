@@ -267,7 +267,7 @@ pub(crate) async fn prepare_draft_edit(
     bg: &Mxr,
     draft: Draft,
 ) -> Result<DraftEditReadyData, MxrError> {
-    if draft.content.is_html() {
+    if draft.content.is_html() && mxr_compose::forward::stored_source(&draft).is_none() {
         return Err(MxrError::Ipc(
             mxr_compose::frontmatter::ComposeError::HtmlDraftNotEditable.to_string(),
         ));

@@ -15,8 +15,8 @@ import { isInInbox } from "./inboxLabel";
 import type { MessageRowView } from "./types";
 import { Chip } from "@/components/Chip";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
-import { gistText, RowGistLine } from "@/features/gists/RowGistLine";
-import { useRowGist, type RowGist } from "@/features/gists/rowGists";
+import { RowGistLine } from "@/features/gists/RowGistLine";
+import { useRowGist } from "@/features/gists/rowGists";
 import { notePointerUse } from "@/lib/actions/keyHints";
 import { parseAddress, plural } from "@/lib/format";
 import { Avatar } from "@/components/Avatar";
@@ -24,7 +24,7 @@ import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 import { useWhen } from "@/components/When";
 import { ModeChip } from "@/features/arrivals/ModeChip";
-import { useAccountIdentities, useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
 import type { RuntimeAccount } from "@/features/compose/api";
 import { useKeymapVersion } from "@/state/keymapStore";
 
@@ -88,7 +88,6 @@ export const MailboxRow = memo(function MailboxRow({
   const who = party.label;
   const gist = useRowGist(row.thread_id);
   const when = useWhen(row.date);
-  const mark = useRowAccountMark(row.account_id);
   const inInbox = inboxMark && isInInbox(row);
   const userLabels = (row.labels ?? []).filter((label) => label.kind === "user").slice(0, 2);
 
@@ -105,7 +104,8 @@ export const MailboxRow = memo(function MailboxRow({
       aria-selected={selected}
       aria-posinset={position}
       aria-setsize={setSize}
-      aria-label={rowLabel(row, who, count, gist, when, mark?.name, inInbox)}
+      data-starred={row.starred ? "true" : undefined}
+      data-thread-id={row.thread_id}
       data-focused={lit ? "true" : undefined}
       lit={lit}
       via={via}
@@ -159,12 +159,18 @@ export const MailboxRow = memo(function MailboxRow({
       }
       primary={
         <>
+          {row.starred ? <span className="sr-only">Starred. </span> : null}
           <span title={party.title}>{who}</span>
           {count ? (
-            <span className="type-meta ml-1.5 text-text-3" aria-hidden>
-              {count}
-            </span>
+            <>
+              <span className="type-meta ml-1.5 text-text-3" aria-hidden>
+                {count}
+              </span>
+              <span className="sr-only">, {plural(count, "message")} in conversation</span>
+            </>
           ) : null}
+          {row.has_attachments ? <span className="sr-only">, Has attachments</span> : null}
+          {inInbox ? <span className="sr-only">, In Inbox</span> : null}
         </>
       }
       secondary={
@@ -203,7 +209,11 @@ export const MailboxRow = memo(function MailboxRow({
           {row.starred ? <Star className="size-3.5 fill-text-2 text-text-2" aria-hidden /> : null}
           {/* Where it went (Inbox only; elsewhere no chip scope is mounted). */}
           <ModeChip messageId={row.id} />
-          {inInbox ? <span className="type-meta text-text-3">Inbox</span> : null}
+          {inInbox ? (
+            <span aria-hidden="true" className="type-meta text-text-3">
+              Inbox
+            </span>
+          ) : null}
         </>
       }
       time={
@@ -356,31 +366,6 @@ function isGeneratedRecipientSender(row: MessageRowView, sentLens: boolean): boo
 function firstName(value: string): string {
   if (value.includes("@")) return value.split("@")[0] ?? value;
   return value.split(/\s+/)[0] ?? value;
-}
-
-function rowLabel(
-  row: MessageRowView,
-  who: string,
-  count: number | null,
-  gist: RowGist | undefined,
-  when: string,
-  account: string | undefined,
-  inInbox: boolean,
-): string {
-  return [
-    row.unread ? "Unread." : null,
-    row.starred ? "Starred." : null,
-    who,
-    account ?? null,
-    row.subject || "(no subject)",
-    gist ? gistText(gist) : null,
-    count ? `${plural(count, "message")} in conversation` : null,
-    row.has_attachments ? "Has attachments" : null,
-    inInbox ? "In Inbox" : null,
-    when,
-  ]
-    .filter(Boolean)
-    .join(", ");
 }
 
 function LabelChip({ name }: { name: string }) {

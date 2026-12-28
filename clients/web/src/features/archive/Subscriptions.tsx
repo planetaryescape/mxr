@@ -184,7 +184,7 @@ export function SubscriptionCard({
                       className="type-meta inline-flex min-h-6 items-center gap-1 rounded-sm px-1 text-text-2 hover:bg-ink-lamp hover:text-text-1"
                     >
                       <Copy aria-hidden className="size-3" />
-                      <ActionKey id="archive.copy-amount" className="h-4 px-1" />
+                      <ActionKey id="archive.copy-amount" decorative className="h-4 px-1" />
                     </button>
                   ) : null}
                   <Provenance field={field} />

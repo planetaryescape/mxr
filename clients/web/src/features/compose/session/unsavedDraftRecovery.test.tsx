@@ -28,7 +28,20 @@ import {
   unsavedComparableFingerprint,
 } from "./unsavedDraftText";
 import { useComposeSession } from "../useComposeSession";
-import { useKeepTypedWhileOpening, useTypedWhileOpening } from "../typedWhileOpening";
+import {
+  EDITOR_MOUNT_WAIT_MS,
+  useKeepTypedWhileOpening,
+  useTypedWhileOpening,
+} from "../typedWhileOpening";
+
+const assistApi = vi.hoisted(() => ({
+  requestComposeAssist: vi.fn<typeof import("../assist/api").requestComposeAssist>(),
+}));
+
+vi.mock("../assist/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../assist/api")>()),
+  ...assistApi,
+}));
 
 const api = vi.hoisted(() => ({
   startComposeSession: vi.fn<typeof import("../api").startComposeSession>(),
@@ -154,6 +167,7 @@ beforeEach(() => {
   useLeavingDrafts.setState({ drafts: new Map(), byMessage: new Map() });
   useUiPrefs.setState({ composeEditor: "markdown", composeEditorByDraft: {}, undoSendSeconds: 0 });
   for (const fn of Object.values(api)) fn.mockReset();
+  assistApi.requestComposeAssist.mockReset();
   api.fetchAccounts.mockResolvedValue({
     accounts: [
       {
@@ -683,4 +697,240 @@ test("slow compose open buffers Tab and moves focus to Subject", async () => {
   fireEvent.keyDown(document.body, { key: "S" });
 
   expect(useTypedWhileOpening.getState().typed).toBe("a\tS");
+});
+
+test("pressing Escape during restored recovery closes without overwriting the saved draft", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-restored-escape",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({
+      frontmatter: baseFm,
+      bodyMarkdown: "Saved server text",
+    }),
+    baseBody: "Saved server text",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Unsaved local text",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(
+    makeSession("draft-restored-escape", 1, "Saved server text"),
+  );
+  api.updateComposeSession.mockResolvedValue(
+    makeSession("draft-restored-escape", 2, "Unsaved local text"),
+  );
+
+  act(() => useComposeUi.getState().openCompose(draftIntent("draft-restored-escape"), "overlay"));
+  renderWithClient(<ComposeHost />);
+
+  const banner = await screen.findByTestId("unsaved-copy-choice");
+  expect(banner).toBeVisible();
+
+  const dialog = screen.getByRole("dialog", { name: "Saved draft" });
+  fireEvent.keyDown(dialog, { key: "Escape" });
+
+  await waitFor(() => expect(useComposeUi.getState().intent).toBeNull());
+  expect(api.updateComposeSession).not.toHaveBeenCalled();
+  expect(readUnsavedDraftCopies("draft-restored-escape")).toHaveLength(1);
+});
+
+test.each([
+  ["Keep saved draft", "Newer saved text"],
+  ["Use unsaved copy", "Older unsaved edit"],
+] as const)(
+  "typing while conflict recovery is open does not inject buffered text after clicking %s",
+  async (buttonLabel, expectedBody) => {
+    const baseFm = {
+      to: "alice@example.com",
+      cc: "",
+      bcc: "",
+      subject: "Subject line",
+      from: "me@example.com",
+    };
+    const draftId = `draft-conflict-typing-${buttonLabel.toLowerCase().replaceAll(" ", "-")}`;
+    keepUnsavedDraftCopy({
+      draftId,
+      baseRevision: 1,
+      baseFingerprint: unsavedComparableFingerprint({ frontmatter: baseFm, bodyMarkdown: "v1" }),
+      baseBody: "v1",
+      accountId: "acc-1",
+      frontmatter: baseFm,
+      bodyMarkdown: "Older unsaved edit",
+    });
+
+    resetTabIdForTest("tab-after-reload");
+    let resolveSession!: (value: ComposeSessionResponse) => void;
+    api.restoreComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        resolveSession = resolve;
+      }),
+    );
+
+    function Shell() {
+      useKeepTypedWhileOpening();
+      return <ComposeHost />;
+    }
+
+    renderWithClient(<Shell />);
+    act(() => useComposeUi.getState().openCompose(draftIntent(draftId), "overlay"));
+
+    fireEvent.keyDown(document.body, { key: "X" });
+    expect(useTypedWhileOpening.getState().typed).toBe("X");
+
+    act(() => resolveSession(makeSession(draftId, 2, "Newer saved text")));
+
+    expect(await screen.findByTestId("unsaved-copy-choice")).toBeVisible();
+    await waitFor(() => expect(useTypedWhileOpening.getState().phase).toBe("cancelled"));
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+
+    for (const key of ["Y", "Z"]) fireEvent.keyDown(document.body, { key });
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: buttonLabel }));
+    await waitFor(() => expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull());
+
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(body).toHaveTextContent(expectedBody);
+    expect(body.textContent).not.toContain("X");
+    expect(body.textContent).not.toContain("Y");
+    expect(body.textContent).not.toContain("Z");
+  },
+);
+
+test("5-second editor-mount timeout without conflict preserves buffered input for delayed delivery", async () => {
+  vi.useFakeTimers();
+  try {
+    function Shell() {
+      useKeepTypedWhileOpening();
+      return (
+        <div data-compose-surface>
+          <textarea aria-label="Message body" defaultValue="" />
+        </div>
+      );
+    }
+
+    renderWithClient(<Shell />);
+    act(() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay"));
+
+    for (const key of ["H", "i"]) fireEvent.keyDown(document.body, { key });
+    expect(useTypedWhileOpening.getState().typed).toBe("Hi");
+
+    act(() => useTypedWhileOpening.getState().opened());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EDITOR_MOUNT_WAIT_MS + 50);
+    });
+    expect(useTypedWhileOpening.getState().phase).toBe("over");
+    expect(useTypedWhileOpening.getState().typed).toBe("Hi");
+
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message body" });
+    act(() => {
+      fireEvent.focusIn(field);
+    });
+    await act(async () => {
+      await vi.runAllTimersAsync();
+    });
+
+    expect(field.value).toBe("Hi");
+    expect(useTypedWhileOpening.getState().typed).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("accepting draft-assist edits in restored mode clears the banner and saves on close", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-restored-assist",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({
+      frontmatter: baseFm,
+      bodyMarkdown: "Saved server text",
+    }),
+    baseBody: "Saved server text",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Unsaved local text",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(
+    makeSession("draft-restored-assist", 1, "Saved server text"),
+  );
+  api.updateComposeSession.mockResolvedValue(
+    makeSession("draft-restored-assist", 2, "Polished draft text"),
+  );
+  assistApi.requestComposeAssist.mockResolvedValue({
+    proposal: {
+      proposal_id: "prop-1",
+      action: "polish",
+      text: "Polished draft text",
+      changes: [{ kind: "added", text: "Polished draft text" }],
+      gaps: [],
+      provenance: { model: "test-model" },
+    },
+  } as never);
+
+  const onClose = vi.fn<() => void>();
+  function Harness() {
+    const [intent] = useState(() => draftIntent("draft-restored-assist"));
+    const controller = useComposeSession(intent, { onClose });
+    return (
+      <div
+        data-testid="assist-harness"
+        data-ready={controller.draft ? "yes" : "no"}
+        data-choice={controller.localCopyChoice?.mode ?? "none"}
+        data-proof={controller.proofOpen ? "open" : "closed"}
+      >
+        <button type="button" onClick={() => controller.polish()}>
+          Polish
+        </button>
+        <button type="button" onClick={() => controller.accept()}>
+          Accept
+        </button>
+        <button type="button" onClick={() => void controller.requestClose()}>
+          Close
+        </button>
+      </div>
+    );
+  }
+
+  renderWithClient(<Harness />);
+  await waitFor(() =>
+    expect(screen.getByTestId("assist-harness")).toHaveAttribute("data-ready", "yes"),
+  );
+  expect(screen.getByTestId("assist-harness")).toHaveAttribute("data-choice", "restored");
+
+  fireEvent.click(screen.getByRole("button", { name: "Polish" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("assist-harness")).toHaveAttribute("data-proof", "open"),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("assist-harness")).toHaveAttribute("data-choice", "none"),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.updateComposeSession).toHaveBeenCalledTimes(1);
+  expect(api.updateComposeSession.mock.calls[0]?.[0]).toMatchObject({
+    body: "Polished draft text",
+  });
 });

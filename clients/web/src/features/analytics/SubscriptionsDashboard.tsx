@@ -103,10 +103,9 @@ export function SubscriptionsDashboard() {
                     <button
                       type="button"
                       className={className}
-                      aria-label={`${row.sender_name || row.sender_email}, see mail`}
                       onClick={() => drill(`from:${row.sender_email}`)}
                     >
-                      {content}
+                      <span className="sr-only">See mail from:</span> {content}
                     </button>
                   )}
                 />

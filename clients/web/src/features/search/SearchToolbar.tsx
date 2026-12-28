@@ -147,7 +147,6 @@ export function SearchToolbar({
             variant="ghost"
             size="sm"
             aria-expanded={filtersOpen}
-            aria-label={`Filters${narrowed > 0 ? ` · ${narrowed}` : ""}`}
             ref={filterButtonRef}
             aria-keyshortcuts="g f"
             title={withKey("Filters", "list.filter")}
@@ -156,7 +155,7 @@ export function SearchToolbar({
           >
             <ListFilter aria-hidden className="size-4" strokeWidth={1.75} />
             Filters{narrowed > 0 ? ` · ${narrowed}` : ""}
-            <ActionKey id="list.filter" />
+            <ActionKey id="list.filter" decorative />
           </Button>
         </div>
       </div>

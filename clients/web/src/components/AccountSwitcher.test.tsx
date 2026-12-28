@@ -83,7 +83,7 @@ describe("AccountSwitcher", () => {
   test("All accounts clears the scope", async () => {
     act(() => useUiPrefs.getState().setAccountScope("account-1"));
     renderWithQueryClient(<AccountSwitcher />);
-    await screen.findByRole("button", { name: "Account: Work. Switch account" });
+    await screen.findByRole("button", { name: "Switch account: Work work@example.com" });
 
     openMenu();
     fireEvent.click(await screen.findByRole("menuitem", { name: /All accounts/ }));

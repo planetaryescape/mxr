@@ -9,7 +9,6 @@ import {
   reader,
   renderedRowIds,
   rowById,
-  stableRowName,
 } from "./helpers/mail";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -26,7 +25,8 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(page).toHaveURL(/\/m\/inbox\/[^/]+$/);
   const openedUrl = page.url();
   await expect(reader(page)).toHaveAttribute("data-active-pane", "true");
-  const archivedName = stableRowName((await rowById(page, first!).getAttribute("aria-label"))!);
+  const archivedThreadId = (await rowById(page, first!).getAttribute("data-thread-id"))!;
+  expect(archivedThreadId).toBeTruthy();
 
   const reviewResponse = page.waitForResponse((response) =>
     response.url().endsWith("/archive-operations/preview"),
@@ -61,9 +61,7 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await pressSequence(page, "g", "a");
   await expect(page).toHaveURL(/\/m\/archive$/);
   await expect(
-    mailList(page)
-      .getByRole("option", { name: conversationPattern(archivedName) })
-      .first(),
+    mailList(page).locator(`[role="option"][data-thread-id="${archivedThreadId}"]`).first(),
   ).toBeVisible();
 
   await pressSequence(page, "g", "i");
@@ -101,10 +99,3 @@ test("an email opened from a search for unread mail stays open after it is read"
   await expect(page).not.toHaveURL(openedUrl);
   await expect(page).toHaveURL(/\/search\/[^/?]+\?/);
 });
-
-function conversationPattern(stableName: string): RegExp {
-  const parts = stableName.split(", ");
-  const subject = parts.pop()!.replace(/^Re: /, "");
-  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`${escape(parts.join(", "))}, (Re: )?${escape(subject)},`);
-}

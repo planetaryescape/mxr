@@ -243,7 +243,10 @@ export function RowVerb({
   const content = (
     <>
       {keys ? (
-        <KeyChip className={cn("h-4 px-1 pointer-coarse:hidden", Icon && shows.keyBesideIcon)}>
+        <KeyChip
+          decorative
+          className={cn("h-4 px-1 pointer-coarse:hidden", Icon && shows.keyBesideIcon)}
+        >
           {keys}
         </KeyChip>
       ) : null}

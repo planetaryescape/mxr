@@ -31,11 +31,10 @@ export interface RowHandlers {
 
 const TOUCH_PHONE_HIDDEN = "max-sm:pointer-coarse:hidden";
 
-function readLink(key: string, handlers: RowHandlers, label: string) {
+function readLink(key: string, handlers: RowHandlers, prefix?: string) {
   return (content: ReactNode, className: string) => (
     <a
       href={`/newsletters/item/${encodeURIComponent(key)}`}
-      aria-label={label}
       onFocus={() => handlers.onFocus(key)}
       onClick={(event) => {
         event.preventDefault();
@@ -43,7 +42,7 @@ function readLink(key: string, handlers: RowHandlers, label: string) {
       }}
       className={cn(className, "focus-visible:ring-2 focus-visible:ring-signal")}
     >
-      {content}
+      {prefix ? <span className="sr-only">{prefix}:</span> : null} {content}
     </a>
   );
 }
@@ -102,7 +101,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           item.standfirst || item.engagement || undefined
         )
       }
-      renderMain={readLink(item.item_key, handlers, `${item.source}: ${item.title}`)}
+      renderMain={readLink(item.item_key, handlers, item.source)}
       secondaryDesktopOnly={!item.standfirst && !item.engagement}
       trail={
         <>
@@ -224,7 +223,7 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
       wrap="phone"
       verbsKeepPlace
       secondary={link.blurb || undefined}
-      renderMain={readLink(link.item_key, handlers, link.title)}
+      renderMain={readLink(link.item_key, handlers)}
       trail={
         <>
           {link.on_later ? (

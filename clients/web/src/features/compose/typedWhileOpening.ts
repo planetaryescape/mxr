@@ -19,7 +19,7 @@ const OTHER_OWNERS =
 const TAB_FIELDS =
   'input:not([type="hidden"]):not([tabindex="-1"]):not(:disabled), textarea:not([tabindex="-1"]):not(:disabled), [contenteditable="true"]';
 
-type Phase = "opening" | "opened" | "delivering" | "over";
+type Phase = "opening" | "opened" | "delivering" | "over" | "cancelled";
 
 interface TypedWhileOpening {
   phase: Phase;
@@ -29,6 +29,7 @@ interface TypedWhileOpening {
   opened: () => void;
   deliver: () => void;
   over: () => void;
+  cancel: () => void;
   keep: (typed: string) => void;
 }
 
@@ -40,6 +41,7 @@ export const useTypedWhileOpening = create<TypedWhileOpening>((set) => ({
   opened: () => set((state) => (state.phase === "opening" ? { phase: "opened" } : state)),
   deliver: () => set({ phase: "delivering" }),
   over: () => set({ phase: "over", returning: false }),
+  cancel: () => set({ phase: "cancelled", typed: "", returning: false }),
   keep: (typed) => set({ typed }),
 }));
 
@@ -144,7 +146,12 @@ function deliverNext(field: HTMLElement): void {
 
 function keepKey(event: KeyboardEvent): void {
   const state = useTypedWhileOpening.getState();
-  if (inserting || state.phase === "over" || isComposingKey(event)) return;
+  if (inserting || state.phase === "over" || state.phase === "cancelled" || isComposingKey(event))
+    return;
+  if (document.querySelector('[data-testid="unsaved-copy-choice"][data-choice-mode="conflict"]')) {
+    state.cancel();
+    return;
+  }
   if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
   const typed = typesCharacter(event, undefined, event.getModifierState("AltGraph"));
   if (!typed && (event.metaKey || event.ctrlKey || event.altKey)) {
@@ -187,9 +194,13 @@ function keepKey(event: KeyboardEvent): void {
 }
 
 function deliver(event: FocusEvent): void {
-  const { phase, typed, deliver: begin, over } = useTypedWhileOpening.getState();
+  const { phase, typed, deliver: begin, over, cancel } = useTypedWhileOpening.getState();
   const field = composerField(event.target);
-  if (!field || phase === "delivering") return;
+  if (!field || phase === "delivering" || phase === "cancelled") return;
+  if (document.querySelector('[data-testid="unsaved-copy-choice"][data-choice-mode="conflict"]')) {
+    cancel();
+    return;
+  }
   if (!typed) {
     over();
     return;

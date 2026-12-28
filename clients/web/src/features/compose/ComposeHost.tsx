@@ -151,11 +151,16 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
 
   const sessionLoading = controller.sessionLoading;
   const failed = controller.sessionError !== null;
+  const conflictLocked = controller.localCopyChoice?.mode === "conflict";
   useEffect(() => {
-    if (sessionLoading) return;
+    if (conflictLocked) {
+      useTypedWhileOpening.getState().cancel();
+      return;
+    }
+    if (sessionLoading || (!failed && controller.draft === null)) return;
     if (failed) useTypedWhileOpening.getState().over();
     else useTypedWhileOpening.getState().opened();
-  }, [failed, sessionLoading]);
+  }, [conflictLocked, controller.draft, failed, sessionLoading]);
   useEffect(() => {
     if (!slot) return;
     const show = () => slot.scrollIntoView({ block: "nearest" });

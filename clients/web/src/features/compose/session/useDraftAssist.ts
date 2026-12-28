@@ -43,6 +43,7 @@ interface DraftAssistInput {
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
   onCursorTarget?: (offset: number) => void;
+  onDraftEdited?: () => void;
 }
 
 export interface AssistVersion {
@@ -152,6 +153,7 @@ export function useDraftAssist({
   setDraft,
   setDirty,
   onCursorTarget,
+  onDraftEdited,
 }: DraftAssistInput) {
   const [helpOpen, setHelpOpen] = useState(intent.openAssist === true);
   const [focusNonce, setFocusNonce] = useState(intent.openAssist === true ? 1 : 0);
@@ -368,6 +370,7 @@ export function useDraftAssist({
       inserted,
     );
     const modelSpans = added.length > 0 ? [...spans, ...added] : spans;
+    onDraftEdited?.();
     setUndo({ before: current.bodyMarkdown, beforeSpans: current.modelSpans, after: body });
     setDraft((draft) => (draft ? { ...draft, bodyMarkdown: body, modelSpans } : draft));
     setDirty(true);
@@ -388,6 +391,7 @@ export function useDraftAssist({
   function undoAccept(): boolean {
     const current = draftRef.current;
     if (!undo || !current || current.bodyMarkdown !== undo.after) return false;
+    onDraftEdited?.();
     setDraft((draft) =>
       draft ? { ...draft, bodyMarkdown: undo.before, modelSpans: undo.beforeSpans } : draft,
     );

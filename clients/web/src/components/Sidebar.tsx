@@ -446,11 +446,12 @@ function SidebarActions({ collapsed }: { collapsed: boolean }) {
         size="sm"
         className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-text-2"
         onClick={() => setSearchOpen(true)}
-        aria-label="Search mail"
       >
-        <Search className="size-3.5" />
-        <span className="min-w-0 flex-1 truncate text-left">Search</span>
-        <ActionKey id="shell.search-palette" />
+        <Search aria-hidden="true" className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate text-left">
+          Search<span className="sr-only"> mail</span>
+        </span>
+        <ActionKey id="shell.search-palette" decorative />
       </Button>
       {compose}
     </div>

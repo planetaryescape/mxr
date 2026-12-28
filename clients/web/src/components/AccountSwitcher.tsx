@@ -71,30 +71,44 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
             "h-10 w-full justify-start gap-2 px-2 text-left",
             collapsed && "justify-center px-0",
           )}
-          aria-label={`Account: ${title}. Switch account`}
         >
+          <span className="sr-only">Switch account:</span>{" "}
           {triggerIdentity ? (
             <AccountMark
               identity={triggerIdentity}
               size="header"
+              decorative={!collapsed}
               className="h-7 min-w-7 justify-center"
             />
           ) : (
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary-muted text-xs font-semibold text-primary">
+            <span
+              aria-hidden="true"
+              className="grid size-7 shrink-0 place-items-center rounded-md bg-primary-muted text-xs font-semibold text-primary"
+            >
               {scoped || rows.length === 1 ? initials(title) : <Layers className="size-3.5" />}
             </span>
           )}
-          {!collapsed && (
+          {collapsed ? (
+            triggerIdentity ? null : (
+              <span className="sr-only">{title}</span>
+            )
+          ) : (
             <>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold leading-tight">{title}</span>
                 {subtitle ? (
-                  <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                    {subtitle}
-                  </span>
+                  <>
+                    {" "}
+                    <span className="block truncate text-xs tabular-nums text-muted-foreground">
+                      {subtitle}
+                    </span>
+                  </>
                 ) : null}
               </span>
-              <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
             </>
           )}
         </Button>
@@ -126,9 +140,12 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
           return (
             <DropdownMenuItem key={row.account_id} onSelect={() => setScope(row.account_id)}>
               {chip ? (
-                <AccountMark identity={chip} />
+                <AccountMark identity={chip} decorative />
               ) : (
-                <span className="grid size-5 place-items-center rounded-sm bg-muted text-xs tabular-nums">
+                <span
+                  aria-hidden="true"
+                  className="grid size-5 place-items-center rounded-sm bg-muted text-xs tabular-nums"
+                >
                   {initials(row.name || row.email)}
                 </span>
               )}

@@ -364,7 +364,6 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
                 <button
                   type="button"
                   className={className}
-                  aria-label={`${name} (${entry.sender_email})`}
                   onClick={() => {
                     via.current = "pointer";
                     setFocused(index);

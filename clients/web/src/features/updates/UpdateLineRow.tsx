@@ -275,7 +275,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               label="to-do"
               className={PHONE_HIDDEN}
               ariaLabel={
-                line.todo_suggestion ? `Add to Todos: ${line.todo_title}` : "This needs me: to-do"
+                line.todo_suggestion ? `Add to-do: ${line.todo_title}` : "This needs me: to-do"
               }
               onClick={() => onNeedsMe(line)}
             />

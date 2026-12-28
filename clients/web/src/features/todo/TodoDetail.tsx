@@ -206,7 +206,7 @@ function ActionKey({
 }) {
   const keys = shownShortcut(id);
   return keys ? (
-    <KeyChip className={onAction ? "bg-white/20 text-action-foreground" : undefined}>
+    <KeyChip decorative className={onAction ? "bg-white/20 text-action-foreground" : undefined}>
       {keys}
     </KeyChip>
   ) : null;

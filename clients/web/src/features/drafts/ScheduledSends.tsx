@@ -159,7 +159,7 @@ export function ScheduledSends() {
                 returnFocusRef.current = trigger;
                 setViewing(send);
               }}
-              openLabel={`Read scheduled message: ${subject}`}
+              openLabel="Read scheduled message:"
               meta={
                 <>
                   <span className="inline-flex items-center gap-1">

@@ -56,7 +56,6 @@ const FIRST: BulkButton[] = [
   {
     command: "readArchive",
     label: "Read and archive",
-    short: "Read, archive",
     action: "mail.read-archive",
     Icon: MailCheck,
   },
@@ -189,7 +188,7 @@ export function BulkActionBar({
                   >
                     <Icon className="size-4" aria-hidden />
                     {label}
-                    <ActionKey id={action} className="ml-auto" />
+                    <ActionKey id={action} decorative className="ml-auto" />
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>

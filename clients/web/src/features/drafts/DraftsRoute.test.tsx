@@ -175,7 +175,7 @@ describe("DraftsRoute", () => {
     renderWithClient(<DraftsRoute />);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Read scheduled message: Board update" }),
+      await screen.findByRole("button", { name: /^Read scheduled message: Board update/ }),
     );
 
     expect(await screen.findByRole("dialog", { name: "Board update" })).toBeVisible();
@@ -201,7 +201,7 @@ describe("DraftsRoute", () => {
     renderWithClient(<DraftsRoute />);
 
     const trigger = await screen.findByRole("button", {
-      name: "Read scheduled message: Board update",
+      name: /^Read scheduled message: Board update/,
     });
     trigger.focus();
     fireEvent.click(trigger);

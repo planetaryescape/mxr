@@ -55,7 +55,8 @@ export function rowStates(label: string): string[] {
 }
 
 export async function rowLabel(page: Page, rowId: string): Promise<string> {
-  return (await rowById(page, rowId).getAttribute("aria-label")) ?? "";
+  const row = rowById(page, rowId);
+  return (await row.getAttribute("aria-label")) ?? (await row.textContent()) ?? "";
 }
 
 export async function cursorTo(page: Page, test: (label: string) => boolean): Promise<string> {

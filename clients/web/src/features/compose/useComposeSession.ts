@@ -193,8 +193,21 @@ export function useComposeSession(
     },
   });
 
+  function resolveRestoredChoice() {
+    if (localCopyChoiceRef.current?.mode === "restored") {
+      localCopyChoiceRef.current = null;
+      setLocalCopyChoice(null);
+    }
+  }
+
   const uploadsRef = useRef<Promise<void> | null>(null);
-  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty, uploadsRef });
+  const attachments = useComposeAttachments({
+    draftRef,
+    setDraft,
+    setDirty,
+    uploadsRef,
+    onDraftEdited: resolveRestoredChoice,
+  });
   const autosave = useComposeAutosave({
     intentKey: intent.key,
     queryClient,
@@ -260,6 +273,7 @@ export function useComposeSession(
     setDraft,
     setDirty,
     onCursorTarget: placeCursorAt,
+    onDraftEdited: resolveRestoredChoice,
   });
 
   const { handleSaveClick, handleServerSaveClick, handleRefreshClick, handleRecoveryClick } =
@@ -385,13 +399,7 @@ export function useComposeSession(
       setSaveError(
         "Browser storage cannot retain private edits across reload. Keep this editor open until they are saved or copied.",
       );
-    if (
-      !dirty ||
-      !draft.draftId ||
-      draft.recoverySourcePath ||
-      localCopyChoice?.mode === "conflict"
-    )
-      return;
+    if (!dirty || !draft.draftId || draft.recoverySourcePath || localCopyChoice !== null) return;
     const base =
       confirmedBaseRef.current?.draftId === draft.draftId ? confirmedBaseRef.current : null;
     keepUnsavedDraftCopy({
@@ -409,16 +417,11 @@ export function useComposeSession(
       },
       bodyMarkdown: draft.bodyMarkdown,
     });
-  }, [draft, dirty, intent.key, localCopyChoice?.mode, setSaveError]);
+  }, [draft, dirty, intent.key, localCopyChoice, setSaveError]);
 
   const persistUnsavedOnLeave = useEffectEvent(() => {
     const current = draftRef.current;
-    if (
-      !dirty ||
-      !current?.draftId ||
-      current.recoverySourcePath ||
-      localCopyChoice?.mode === "conflict"
-    )
+    if (!dirty || !current?.draftId || current.recoverySourcePath || localCopyChoice !== null)
       return;
     const base =
       confirmedBaseRef.current?.draftId === current.draftId ? confirmedBaseRef.current : null;
@@ -649,10 +652,7 @@ export function useComposeSession(
       return;
     const current = draftRef.current;
     if (!current || current.frontmatter[field] === value) return;
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     setDraft((prev) =>
       prev ? { ...prev, frontmatter: { ...prev.frontmatter, [field]: value } } : prev,
     );
@@ -665,10 +665,7 @@ export function useComposeSession(
     const expanded = expandSnippet(value, snippets.data?.snippets ?? []);
     const current = draftRef.current;
     if (!current || current.bodyMarkdown === expanded) return;
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     setDraft((prev) =>
       prev
         ? {
@@ -690,10 +687,7 @@ export function useComposeSession(
       });
       return;
     }
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     const account = runtimeAccounts.find((item) => item.account_id === accountId);
     setDraft((current) =>
       current
@@ -981,6 +975,11 @@ export function useComposeSession(
       return;
     }
     const current = draftRef.current;
+    if (localCopyChoiceRef.current !== null) {
+      if (current) forgetActiveDraft(intent.key, current.binding);
+      closeLetter();
+      return;
+    }
     if (current && nothingToKeep()) {
       autosave.markSessionFinished();
       closeLetter();

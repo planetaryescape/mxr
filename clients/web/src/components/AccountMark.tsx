@@ -18,16 +18,19 @@ export type AccountMarkSize = "row" | "header";
 export function AccountMark({
   identity,
   size = "row",
+  decorative = false,
   className,
 }: {
   identity: Pick<AccountIdentity, "name" | "email" | "tag" | "slot">;
   size?: AccountMarkSize;
+  decorative?: boolean;
   className?: string;
 }) {
   return (
     <span
-      role="img"
-      aria-label={identity.name}
+      role={decorative ? undefined : "img"}
+      aria-hidden={decorative ? "true" : undefined}
+      aria-label={decorative ? undefined : identity.name}
       title={`${identity.name} · ${identity.email}`}
       data-account-slot={identity.slot}
       className={cn(
@@ -37,7 +40,7 @@ export function AccountMark({
         className,
       )}
     >
-      {identity.tag}
+      <span aria-hidden="true">{identity.tag}</span>
     </span>
   );
 }

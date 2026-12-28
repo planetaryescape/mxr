@@ -31,7 +31,6 @@ export function ModelMenu() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={name ? `Model: ${name}. Change it` : "Choose a model"}
         title={
           name && modelId && leavesMachine !== undefined
             ? leavesMachine
@@ -41,10 +40,12 @@ export function ModelMenu() {
         }
         className="type-meta -mx-1 inline-flex min-h-6 max-w-full items-center gap-0.5 rounded-sm px-1 text-text-2 pointer-coarse:min-h-11 outline-none hover:text-text-1 focus-visible:text-text-1 focus-visible:ring-1 focus-visible:ring-signal"
       >
+        {name ? <span className="sr-only">Model:</span> : null}{" "}
         <span className="truncate">
           {name ?? "Choose a model"}
           {name && where ? ` · ${where}` : null}
         </span>
+        {name ? <span className="sr-only">. Change it</span> : null}
         <ChevronDown className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-72">

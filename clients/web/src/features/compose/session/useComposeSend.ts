@@ -489,13 +489,13 @@ export function useComposeSend({
               toast.success("Scheduled send cancelled", {
                 description: "The message is kept in Drafts.",
               });
-              refreshWaiting();
             })
             .catch((error: unknown) =>
               toast.error("Couldn't cancel the scheduled send", {
                 description: errorMessage(error),
               }),
-            );
+            )
+            .finally(refreshWaiting);
         },
       },
     });

@@ -391,3 +391,75 @@ test("scheduling a send and cancelling from the toast both refresh drafts, sched
     stopHearing();
   }
 });
+
+test("a failed cancel from the schedule toast still refreshes drafts, scheduled sends, and other windows", async () => {
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  vi.mocked(scheduleComposeSession).mockResolvedValue({
+    ok: true,
+    draft_id: "waiting-draft",
+    send_at: tomorrow.toISOString(),
+    cleanup_warnings: [],
+  });
+  vi.mocked(cancelScheduledSend).mockRejectedValue(new Error("Send is not scheduled"));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+  const heard = vi.fn<(news: SendNews) => void>();
+  const stopHearing = hearOtherWindows(heard);
+  try {
+    const hook = renderHook(
+      () => {
+        const [draft, setDraft] = useState<ComposeDraftState | null>(approvedDraft);
+        return useComposeSend({
+          intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+          options: { onSent: () => undefined },
+          navigate: async () => undefined,
+          queryClient: client,
+          draftRef: useRef(draft),
+          setDraft,
+          saveCurrentDraft: async () => undefined,
+          isCurrentDraftSaved: () => true,
+          markSessionFinished: () => undefined,
+          markSendAttempted: () => undefined,
+          onValidationBlocked: () => undefined,
+          uploadsRef: { current: null },
+        });
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+
+    await act(async () => {
+      await hook.result.current.scheduleSend(tomorrow, "tomorrow at 9:00");
+    });
+
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    const action = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
+
+    invalidateQueries.mockClear();
+    heard.mockClear();
+
+    await act(async () => {
+      if (action && typeof action === "object" && "onClick" in action) {
+        action.onClick(new MouseEvent("click") as never);
+      }
+    });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't cancel the scheduled send",
+        expect.objectContaining({ description: "Send is not scheduled" }),
+      ),
+    );
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["drafts"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["scheduled-sends"] });
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    expect(heard).toHaveBeenCalledWith({});
+  } finally {
+    stopHearing();
+  }
+});

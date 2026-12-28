@@ -251,6 +251,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
                   In focus mode the reply takes the whole column. */}
               <div
                 id="inline-composer-slot"
+                data-thread-id={current?.threadId}
                 className="flex min-h-[320px] flex-1 flex-col empty:hidden [&_[data-compose-surface]]:max-h-none [&_[data-compose-surface]]:flex-1"
               />
               {current && !replyOpen ? (

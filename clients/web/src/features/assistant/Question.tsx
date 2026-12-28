@@ -1,5 +1,5 @@
 import { Circle, CircleCheck, Square, SquareCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import type { AssistantDecision, AssistantPending, AssistantQuestion } from "./api";
 import { onBareKey, PENDING_CARD_ATTRIBUTE } from "./cardKeys";
@@ -46,6 +46,7 @@ export function QuestionCard({
   onDecide: (decision: AssistantDecision) => void;
 }) {
   useKeymapVersion();
+  const sectionRef = useRef<HTMLElement>(null);
   const [answers, setAnswers] = useState<Draft[]>(() =>
     item.questions.map(() => ({ selected: [], other: "" })),
   );
@@ -54,9 +55,16 @@ export function QuestionCard({
   );
   const update = (index: number, next: Draft) =>
     setAnswers((current) => current.map((answer, i) => (i === index ? next : answer)));
+  const focusAssistantInput = () => {
+    const aside = sectionRef.current?.closest('aside[aria-label="Assistant"]');
+    aside
+      ?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message the assistant"]')
+      ?.focus({ preventScroll: true });
+  };
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!complete || busy) return;
+    focusAssistantInput();
     onDecide({
       call_id: item.call_id,
       decision: "answer",
@@ -76,6 +84,7 @@ export function QuestionCard({
 
   return (
     <section
+      ref={sectionRef}
       aria-label="A question for you"
       tabIndex={-1}
       {...{ [PENDING_CARD_ATTRIBUTE]: "", "data-keys-owner": "" }}

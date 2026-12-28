@@ -24,6 +24,7 @@ import type { RuntimeAccount } from "./api";
 interface ComposeTopBarProps {
   title: string;
   busy: boolean;
+  locked?: boolean;
   canServerSave: boolean;
   recovery?: boolean;
   onRecovery?: () => void;
@@ -41,6 +42,7 @@ interface ComposeTopBarProps {
 export function ComposeTopBar({
   title,
   busy,
+  locked = busy,
   canServerSave,
   recovery,
   onRecovery,
@@ -94,7 +96,7 @@ export function ComposeTopBar({
               ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                disabled={busy}
+                disabled={locked}
                 onSelect={() => onDiscard()}
                 className="text-destructive focus:text-destructive"
               >

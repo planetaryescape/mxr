@@ -11,8 +11,44 @@ const OUTCOME_WORDS = {
 } satisfies Record<SendOutcome, string>;
 
 const STILL_SENDING = "This message is still sending. Undo the send to change it.";
+const CLICK_THROUGH_MS = 400;
+const CLICK_THROUGH_PX = 24;
 
 let lastId = 0;
+
+function suppressClickThrough(event?: { clientX?: number; clientY?: number }): void {
+  if (typeof window === "undefined" || !event) return;
+  const { clientX, clientY } = event;
+  if (typeof clientX !== "number" || typeof clientY !== "number") return;
+  if (clientX === 0 && clientY === 0) return;
+  const until = Date.now() + CLICK_THROUGH_MS;
+  const stop = (next: Event) => {
+    if (Date.now() > until) {
+      cleanup();
+      return;
+    }
+    if (!(next instanceof MouseEvent)) return;
+    if (
+      next.target instanceof Element &&
+      next.target.closest("[data-sonner-toaster], [data-compose-surface]")
+    )
+      return;
+    if (
+      Math.abs(next.clientX - clientX) <= CLICK_THROUGH_PX &&
+      Math.abs(next.clientY - clientY) <= CLICK_THROUGH_PX
+    ) {
+      next.preventDefault();
+      next.stopImmediatePropagation();
+    }
+  };
+  const events = ["pointerdown", "mousedown", "mouseup", "click", "dblclick"] as const;
+  const cleanup = () => {
+    window.clearTimeout(timer);
+    for (const type of events) window.removeEventListener(type, stop, true);
+  };
+  for (const type of events) window.addEventListener(type, stop, true);
+  const timer = window.setTimeout(cleanup, CLICK_THROUGH_MS);
+}
 
 function useSecondsLeft(deadline: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -62,7 +98,10 @@ function WaitingRow({ send }: { send: WaitingSend }) {
         type="button"
         data-button
         aria-label={`Undo send. ${send.label ?? send.summary}`}
-        onClick={send.onUndo}
+        onClick={(event) => {
+          suppressClickThrough(event);
+          send.onUndo();
+        }}
       >
         <SendUndoLabel onUndo={send.onUndo} />
       </button>
@@ -108,7 +147,13 @@ function present(toastId: string): void {
           <SendCountdownBar seconds={only.seconds} />
         </>
       ),
-      action: { label: <SendUndoLabel onUndo={only.onUndo} />, onClick: only.onUndo },
+      action: {
+        label: <SendUndoLabel onUndo={only.onUndo} />,
+        onClick: (event) => {
+          suppressClickThrough(event);
+          only.onUndo();
+        },
+      },
     });
     return;
   }
@@ -149,6 +194,7 @@ export function showSendCountdown({
   summary,
   label,
   draftId,
+  replyToMessageId,
   deadline = Date.now() + seconds * 1000,
   onUndo,
   onAskedFor,
@@ -157,6 +203,7 @@ export function showSendCountdown({
   summary: string;
   label?: string;
   draftId: string;
+  replyToMessageId?: string;
   deadline?: number;
   onUndo: () => void;
   onAskedFor: () => void;
@@ -165,7 +212,17 @@ export function showSendCountdown({
   const before = useWaitingSends.getState();
   const toastId = `waiting-sends-${id}`;
   if (before.toastId) toast.dismiss(before.toastId);
-  const send = { id, summary, label, draftId, seconds, deadline, onUndo, onAskedFor };
+  const send = {
+    id,
+    summary,
+    label,
+    draftId,
+    replyToMessageId,
+    seconds,
+    deadline,
+    onUndo,
+    onAskedFor,
+  };
   useWaitingSends.setState({
     toastId,
     waiting: [...before.waiting, send].toSorted((a, b) => a.deadline - b.deadline),

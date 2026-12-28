@@ -180,7 +180,9 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
           <MessageAction
             label="Reply to this message"
             onClick={() =>
-              useComposeUi.getState().openCompose(replyIntent(message.id, "single"), "inline")
+              useComposeUi
+                .getState()
+                .openCompose(replyIntent(message.id, "single", message.thread_id), "inline")
             }
           >
             <Reply className="size-3.5 text-muted-foreground" />
@@ -521,7 +523,7 @@ function MessageMenu({
   appearance?: EmailAppearance;
 }) {
   const open = (mode: "single" | "all" | "forward") =>
-    useComposeUi.getState().openCompose(replyIntent(message.id, mode), "inline");
+    useComposeUi.getState().openCompose(replyIntent(message.id, mode, message.thread_id), "inline");
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

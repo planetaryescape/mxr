@@ -1,16 +1,25 @@
 import Placeholder from "@tiptap/extension-placeholder";
+import { TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { Bold, Italic, List, ListOrdered, RemoveFormatting } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/Tip";
+import { splitTextRegion } from "@/features/compose/assist/textRegion";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
+import type { EditorCursorTarget } from "@/features/compose/session/composeController";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 import { TAKE_CURSOR, typesOutsideLetter } from "@/lib/keys/letterFocus";
 
-import { ForwardedOriginal, KeepsOriginal, Letter, NO_LINE_AFTER } from "./forwardedOriginal";
+import {
+  ForwardedOriginal,
+  KeepsOriginal,
+  Letter,
+  NO_LINE_AFTER,
+  noteEndPosition,
+} from "./forwardedOriginal";
 import { LetterLink } from "./LetterLink";
 import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
 import { PASTED_RULES, TYPED_RULES, TypedFormatting } from "./typedFormatting";
@@ -23,15 +32,98 @@ interface TiptapComposeEditorProps {
   onChange: (value: string) => void;
   onSave: () => void;
   onSend: () => void;
+  onSendAndArchive?: () => void;
   onDiscard: () => void;
   autoFocus?: boolean;
   inline?: boolean;
   focusNonce?: number;
+  cursorTarget?: EditorCursorTarget | null;
   readOnly?: boolean;
 }
 
 const EDGE = 5;
 const SEND_IN_VIEW = { top: 5, right: 5, bottom: 170, left: 5 };
+
+export function normalizePastedTables(html: string): string {
+  if (!/<table\b/i.test(html) || typeof DOMParser === "undefined") return html;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const tables = [...doc.body.querySelectorAll("table")].filter(
+    (table) => !table.parentElement?.closest("table"),
+  );
+  for (const table of tables) {
+    const fragment = doc.createDocumentFragment();
+    const rows = table.querySelectorAll("tr");
+    for (const row of rows) {
+      const cells = [...row.children]
+        .filter((cell) => cell.tagName === "TD" || cell.tagName === "TH")
+        .map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      if (cells.length === 0) continue;
+      const paragraph = doc.createElement("p");
+      paragraph.textContent = cells.join(" | ");
+      fragment.appendChild(paragraph);
+    }
+    table.replaceWith(fragment);
+  }
+  return doc.body.innerHTML;
+}
+
+function defaultEndSelection(editor: Editor, source: string): number {
+  const { doc } = editor.state;
+  const noteEnd = Math.max(1, noteEndPosition(doc) - 1);
+  const region = splitTextRegion(source);
+  if (!region.text) return 1;
+  if (!region.suffix.trim()) return noteEnd;
+  return positionForMarkdownOffset(editor, region.prefix.length + region.text.length) ?? noteEnd;
+}
+
+function positionForMarkdownOffset(editor: Editor, offset: number): number | null {
+  const { doc } = editor.state;
+  const noteEnd = Math.max(1, noteEndPosition(doc) - 1);
+  const full = letterSource(editor.getJSON());
+  const clamped = Math.max(0, Math.min(offset, full.length));
+  if (clamped >= full.trimEnd().length) return noteEnd;
+  const targetPrefix = full.slice(0, clamped);
+  const plainTarget = targetPrefix
+    .replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*#{1,6}\s+/gm, "")
+    .replace(/^[ \t]*(?:[-*+]|\d+[.)])\s+/gm, "")
+    .replace(/[*_~`]/g, "")
+    .replace(/\n+/g, "\n")
+    .trimEnd();
+  if (!plainTarget) return 1;
+  let collected = "";
+  let foundPos: number | null = null;
+  doc.nodesBetween(0, noteEndPosition(doc), (node, pos) => {
+    if (foundPos !== null) return false;
+    if (node.type.name === "forwardedOriginal") return false;
+    if (node.isText && node.text) {
+      const next = collected + node.text;
+      if (next.length >= plainTarget.length) {
+        foundPos = Math.min(noteEnd, pos + (plainTarget.length - collected.length));
+        return false;
+      }
+      collected = next;
+    } else if (node.type.name === "hardBreak" || (node.isBlock && collected.length > 0)) {
+      if (!collected.endsWith("\n")) collected += "\n";
+      if (collected.length >= plainTarget.length) {
+        foundPos = Math.min(noteEnd, pos);
+        return false;
+      }
+    }
+    return true;
+  });
+  return foundPos ?? noteEnd;
+}
+
+function clampSelectionToNote(editor: Editor): void {
+  const { doc, selection } = editor.state;
+  if (doc.lastChild?.type.name !== "forwardedOriginal") return;
+  const maxPos = Math.max(1, noteEndPosition(doc) - 1);
+  if (selection.to <= maxPos) return;
+  const from = Math.min(selection.from, maxPos);
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(doc, from, maxPos)));
+}
 
 export function TiptapComposeEditor({
   value,
@@ -39,13 +131,18 @@ export function TiptapComposeEditor({
   onChange,
   onSave,
   onSend,
+  onSendAndArchive,
   onDiscard,
   autoFocus = false,
   inline = false,
   focusNonce = 0,
+  cursorTarget = null,
   readOnly = false,
 }: TiptapComposeEditorProps) {
   const [echoes] = useState(createEditorEchoes);
+  const callbacksRef = useRef({ onSave, onSend, onSendAndArchive, onDiscard });
+  callbacksRef.current = { onSave, onSend, onSendAndArchive, onDiscard };
+  const lastCursorNonceRef = useRef(0);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -66,6 +163,7 @@ export function TiptapComposeEditor({
     content: letterDoc(value, forwards),
     editable: !readOnly,
     editorProps: {
+      transformPastedHTML: normalizePastedTables,
       scrollMargin: inline ? SEND_IN_VIEW : EDGE,
       scrollThreshold: inline ? SEND_IN_VIEW : 0,
       attributes: {
@@ -89,14 +187,22 @@ export function TiptapComposeEditor({
           event.preventDefault();
           return true;
         }
+        const {
+          onDiscard: discard,
+          onSave: save,
+          onSend: send,
+          onSendAndArchive: sendAndArchive,
+        } = callbacksRef.current;
         const run =
           command === "requestDiscard"
-            ? onDiscard
+            ? discard
             : command === "handleSaveClick"
-              ? onSave
+              ? save
               : command === "requestSend"
-                ? onSend
-                : null;
+                ? send
+                : command === "requestSendAndArchive"
+                  ? sendAndArchive
+                  : null;
         if (!run) return false;
         event.preventDefault();
         run();
@@ -111,30 +217,50 @@ export function TiptapComposeEditor({
   });
 
   useEffect(() => {
-    if (!editor) return;
-    if (left.caret > 1 && letterSource(editor.getJSON()) === left.text)
+    if (!editor || editor.isDestroyed) return;
+    const initialText = letterSource(editor.getJSON());
+    if (left.caret > 1 && initialText === left.text) {
       editor.commands.setTextSelection(left.caret);
+    } else {
+      editor.commands.setTextSelection(defaultEndSelection(editor, initialText));
+    }
     return () => {
-      left = { text: letterSource(editor.getJSON()), caret: editor.state.selection.from };
+      if (!editor.isDestroyed)
+        left = { text: letterSource(editor.getJSON()), caret: editor.state.selection.from };
     };
   }, [editor]);
 
   useEffect(() => {
-    if (!editor || editor.isDestroyed || echoes.isEcho(value)) return;
-    if (letterSource(editor.getJSON()) !== value) {
+    if (!editor || editor.isDestroyed) return;
+    const textChanged = !echoes.isEcho(value) && letterSource(editor.getJSON()) !== value;
+    const cursorChanged =
+      cursorTarget !== null && cursorTarget.nonce !== lastCursorNonceRef.current;
+    if (!textChanged && !cursorChanged) return;
+    if (textChanged) {
       editor.commands.setContent(letterDoc(value, forwards), { emitUpdate: false });
     }
-  }, [echoes, editor, forwards, value]);
+    if (cursorChanged && cursorTarget) {
+      lastCursorNonceRef.current = cursorTarget.nonce;
+      const pos = positionForMarkdownOffset(editor, cursorTarget.offset);
+      if (pos !== null) editor.commands.setTextSelection(pos);
+    }
+  }, [cursorTarget, echoes, editor, forwards, value]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || !autoFocus) return;
-    window.setTimeout(() => editor.commands.focus("end"), 0);
+    window.setTimeout(() => {
+      const pos = defaultEndSelection(editor, letterSource(editor.getJSON()));
+      editor.commands.focus(pos);
+    }, 0);
   }, [autoFocus, editor]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || focusNonce === 0 || typesOutsideLetter()) return;
     const caretIsPlaced = editor.state.selection.from > 1;
-    editor.commands.focus(caretIsPlaced ? null : "end");
+    const targetPos = caretIsPlaced
+      ? null
+      : defaultEndSelection(editor, letterSource(editor.getJSON()));
+    editor.commands.focus(targetPos);
   }, [editor, focusNonce]);
 
   useLayoutEffect(() => {
@@ -198,7 +324,10 @@ function TiptapToolbar({ editor, readOnly }: { editor: Editor | null; readOnly: 
         disabled={readOnly}
         label="Bullet list"
         active={active?.bulletList}
-        onClick={() => editor.chain().focus().toggleBulletList().run()}
+        onClick={() => {
+          clampSelectionToNote(editor);
+          editor.chain().focus().toggleBulletList().run();
+        }}
       >
         <List className="size-3.5" />
       </ToolbarButton>
@@ -206,7 +335,10 @@ function TiptapToolbar({ editor, readOnly }: { editor: Editor | null; readOnly: 
         disabled={readOnly}
         label="Ordered list"
         active={active?.orderedList}
-        onClick={() => editor.chain().focus().toggleOrderedList().run()}
+        onClick={() => {
+          clampSelectionToNote(editor);
+          editor.chain().focus().toggleOrderedList().run();
+        }}
       >
         <ListOrdered className="size-3.5" />
       </ToolbarButton>
@@ -214,7 +346,10 @@ function TiptapToolbar({ editor, readOnly }: { editor: Editor | null; readOnly: 
       <ToolbarButton
         disabled={readOnly}
         label="Clear formatting"
-        onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}
+        onClick={() => {
+          clampSelectionToNote(editor);
+          editor.chain().focus().clearNodes().unsetAllMarks().run();
+        }}
       >
         <RemoveFormatting className="size-3.5" />
       </ToolbarButton>

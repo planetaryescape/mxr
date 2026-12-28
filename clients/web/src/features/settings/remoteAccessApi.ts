@@ -1,6 +1,7 @@
 import "webauthn-polyfills";
 
 import { mxr } from "@/api/client";
+import { clearAllUnsavedDraftCopies } from "@/features/compose/session/unsavedDraftText";
 import { isBridgeRequestError, type Schemas } from "mxr-sdk";
 
 export type PasskeyRecord = Schemas["RemotePasskeyRecord"];
@@ -82,6 +83,7 @@ export function revokeDeviceClient(clientId: string): Promise<{ client: Register
 }
 
 export function signOutBrowserSession(): Promise<{ ok: boolean }> {
+  clearAllUnsavedDraftCopies();
   return mxr().post("/api/v1/remote/access/sign-out");
 }
 

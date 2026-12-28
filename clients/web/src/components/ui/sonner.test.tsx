@@ -86,6 +86,16 @@ test("the last two failures stay, and an older one makes room", async () => {
   await waitFor(() => expect(shown()).toEqual(["Three", "Two"]));
 });
 
+test("two newer errors do not evict a Not sent Retry toast", async () => {
+  render(<Toaster />);
+  act(() => void toast.error("Not sent, because it isn't saved", { id: "not-sent-draft-1" }));
+  act(() => void toast.error("Error one"));
+  act(() => void toast.error("Error two"));
+  await waitFor(() =>
+    expect(shown()).toEqual(["Error one", "Error two", "Not sent, because it isn't saved"]),
+  );
+});
+
 test("a toast that had the focus does not take it back from the field that got it later", async () => {
   render(
     <>

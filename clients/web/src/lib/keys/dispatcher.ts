@@ -68,6 +68,7 @@ export interface DispatcherOptions {
   onDeadEnd?: (sequence: string) => void;
   onMoved?: (action: Action, key: string | null) => void;
   isSuspended?: () => boolean;
+  allowWhileSuspended?: (action: Action) => boolean;
   singleKeysOff?: () => boolean;
   early?: EarlyKeys;
   opening?: OpeningEmail;
@@ -193,7 +194,8 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
         isModifierChord(token) && !EDITING_CHORDS.has(token)
           ? registry.resolve(token, ["global"])
           : undefined;
-      if (!global || options.isSuspended?.()) return;
+      if (!global || (options.isSuspended?.() && !options.allowWhileSuspended?.(global.action)))
+        return;
       event.preventDefault();
       if (event.repeat) return;
       clear();

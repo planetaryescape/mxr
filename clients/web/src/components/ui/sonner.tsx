@@ -2,6 +2,7 @@ import { CircleCheck, CircleX, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast, Toaster as SonnerToaster, useSonner } from "sonner";
 
+import { isNotSentToastId } from "@/features/compose/session/notSent";
 import { useBulkProgress } from "@/state/bulkProgressStore";
 import { useLetterControls } from "@/state/letterControlsStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -45,6 +46,16 @@ function tipBox(): DOMRect | null {
   );
 }
 
+function letterEditorBox(): DOMRect | null {
+  return (
+    document
+      .querySelector<HTMLElement>(
+        '[data-compose-surface] [role="group"][aria-label="Message body"]',
+      )
+      ?.getBoundingClientRect() ?? null
+  );
+}
+
 function mainEdge(): number {
   return document.getElementById("main")?.getBoundingClientRect().left ?? 0;
 }
@@ -69,12 +80,19 @@ const KEPT_FAILURES = 2;
 type ShownToast = ReturnType<typeof useSonner>["toasts"][number];
 
 function failuresToKeep(toasts: readonly ShownToast[]): ReadonlySet<ShownToast["id"]> {
-  return new Set(
-    toasts
-      .filter(({ type }) => type === "error" || type === "warning")
-      .slice(0, KEPT_FAILURES)
-      .map(({ id }) => id),
-  );
+  const kept = new Set<ShownToast["id"]>();
+  for (const { id } of toasts) {
+    if (isNotSentToastId(id)) kept.add(id);
+  }
+  let regular = 0;
+  for (const { id, type } of toasts) {
+    if (kept.has(id)) continue;
+    if (type !== "error" && type !== "warning") continue;
+    kept.add(id);
+    regular += 1;
+    if (regular >= KEPT_FAILURES) break;
+  }
+  return kept;
 }
 
 function toastsInView(toasts: readonly ShownToast[]): number {
@@ -133,6 +151,7 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace & { inView: number } 
         row: litRowBox(),
         controls: controls?.getBoundingClientRect() ?? null,
         tip: tipBox(),
+        editor: letterEditorBox(),
       };
       const next = toastSpot(preferred, keepClear, view, spot, inView);
       spot = next;
@@ -162,6 +181,8 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
   const bottom = lift ?? ABOVE_STATUSBAR;
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => (container.current ? tendToasts(container.current) : undefined), []);
+  const shortWindow = typeof window !== "undefined" && window.innerHeight <= 500;
+  const topOffset = shortWindow ? "0.5rem" : BELOW_TOPBAR;
   return (
     <div ref={container} className="contents">
       <SonnerToaster
@@ -170,13 +191,13 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
         richColors
         offset={
           position === "top-right"
-            ? { top: BELOW_TOPBAR, right: BESIDE_ASSISTANT }
+            ? { top: topOffset, right: BESIDE_ASSISTANT }
             : position === "bottom-left"
               ? { bottom, left: left + 16 }
               : { bottom, right: BESIDE_ASSISTANT }
         }
         mobileOffset={
-          position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: lift ?? ABOVE_MOBILE_TABS }
+          position === "top-right" ? { top: topOffset } : { bottom: lift ?? ABOVE_MOBILE_TABS }
         }
         duration={TOAST_DURATION_MS}
         visibleToasts={inView}

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { mxr } from "@/api/client";
@@ -37,10 +38,22 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./session/composeDraft";
-import { addToOwnText } from "./assist/textRegion";
+import { addToOwnText, originalOffset } from "./assist/textRegion";
 import { forgetNotSent } from "./session/notSent";
+import { pendingSendForMessage } from "./session/resumeSend";
 import { forgetUnfinished, withUnfinished } from "./session/unfinishedRecipients";
-import type { ComposeController } from "./session/composeController";
+import {
+  forgetAllUnsavedDraftCopies,
+  keepUnsavedDraftCopy,
+  readUnsavedDraftCopies,
+  unsavedComparableFingerprint,
+  type UnsavedDraftCopy,
+} from "./session/unsavedDraftText";
+import type {
+  ComposeController,
+  EditorCursorTarget,
+  LocalCopyChoice,
+} from "./session/composeController";
 import { handleComposeShortcut } from "./session/composeShortcuts";
 import { useCollaboratorSuggestions } from "./session/useCollaboratorSuggestions";
 import { useComposeAttachments } from "./session/useComposeAttachments";
@@ -55,8 +68,8 @@ import { useComposeAutosave } from "./session/useComposeAutosave";
 import { useComposeSend, type ComposeSessionOptions } from "./session/useComposeSend";
 import { useDraftAssist } from "./session/useDraftAssist";
 import { useOpenElsewhere } from "./session/useOpenElsewhere";
-import type { WorkspaceBinding } from "@/lib/workspaceOwner";
-import { leavingAs, notLeaving, type Leaving } from "@/state/waitingSendsStore";
+import { WorkspaceConflictError, type WorkspaceBinding } from "@/lib/workspaceOwner";
+import { leavingAs, leavingForMessage, notLeaving, type Leaving } from "@/state/waitingSendsStore";
 import { mapModelSpans, NO_SPANS } from "./assist/modelSpans";
 import { useDraftSaveActions } from "./session/useDraftSaveActions";
 import { useSenderAccounts } from "./session/useSenderAccounts";
@@ -93,10 +106,20 @@ export function useComposeSession(
   const canonicalReopenRef = useRef(false);
   const audienceOperationRef = useRef(0);
   const audienceOperationLockedRef = useRef(false);
-  const [opening] = useState(() => crypto.randomUUID());
+  const [opening, setOpening] = useState(() => crypto.randomUUID());
+  const waitingReply =
+    (intent.kind === "reply" || intent.kind === "reply_all") && intent.messageId
+      ? (() => {
+          const leaving = leavingForMessage(intent.messageId);
+          if (leaving && leaving.how !== "handed") return leaving;
+          const pending = pendingSendForMessage(intent.messageId);
+          return pending ? { draftId: pending.draftId, how: "sending" as Leaving } : undefined;
+        })()
+      : undefined;
   const sessionQuery = useQuery({
     queryKey: ["compose-session", intent.key, opening],
     queryFn: () => loadInitialComposeSession(intent, canonicalReopenRef.current),
+    enabled: !waitingReply,
     retry: false,
     staleTime: Infinity,
     gcTime: 0,
@@ -135,16 +158,29 @@ export function useComposeSession(
   });
   const [showCc, setShowCc] = useState(false);
   const [showBcc, setShowBcc] = useState(false);
+  const [headersOpen, setHeadersOpen] = useState(false);
+  const [cursorTarget, setCursorTarget] = useState<EditorCursorTarget | null>(null);
+  const [localCopyChoice, setLocalCopyChoice] = useState<LocalCopyChoice | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [changingAudience, setChangingAudience] = useState(false);
   const [audiencePreview, setAudiencePreview] = useState<ComposeSessionResponse | null>(null);
   const audiencePreviewFingerprintRef = useRef<string | null>(null);
   const [sendAttempted, setSendAttempted] = useState(false);
   const [recipientsTouched, setRecipientsTouched] = useState(false);
+  const confirmedBaseRef = useRef<{
+    draftId: string;
+    revision: number | null;
+    fingerprint: string;
+    bodyMarkdown: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
   const ccInputRef = useRef<HTMLInputElement>(null);
   const bccInputRef = useRef<HTMLInputElement>(null);
+
+  function placeCursorAt(offset: number) {
+    setCursorTarget((previous) => ({ offset, nonce: (previous?.nonce ?? 0) + 1 }));
+  }
 
   const discardSession = useMutation({
     mutationFn: async (opened: ComposeDraftState) => {
@@ -175,6 +211,16 @@ export function useComposeSession(
       return true;
     },
     replaceGone: (current, evenIfSent) => replaceGoneDraft(current, intent, evenIfSent),
+    onSavedBase: (saved) => {
+      if (!saved.draftId) return;
+      confirmedBaseRef.current = {
+        draftId: saved.draftId,
+        revision: saved.revision ?? null,
+        fingerprint: unsavedComparableFingerprint(saved),
+        bodyMarkdown: saved.bodyMarkdown,
+      };
+      setLocalCopyChoice(null);
+    },
   });
   const openElsewhere = useOpenElsewhere(draft?.draftId);
   const {
@@ -205,7 +251,13 @@ export function useComposeSession(
     },
     uploadsRef,
   });
-  const assist = useDraftAssist({ intent, draftRef, setDraft, setDirty });
+  const assist = useDraftAssist({
+    intent,
+    draftRef,
+    setDraft,
+    setDirty,
+    onCursorTarget: placeCursorAt,
+  });
 
   const { handleSaveClick, handleServerSaveClick, handleRefreshClick, handleRecoveryClick } =
     useDraftSaveActions({
@@ -221,6 +273,11 @@ export function useComposeSession(
       setLastSavedAt,
       focusEditor: assist.focusEditor,
     });
+  useEffect(() => {
+    if (!waitingReply) return;
+    sayLeaving(waitingReply.draftId, waitingReply.how);
+  }, [waitingReply]);
+
   useEffect(() => {
     const session = sessionQuery.data?.session;
     if (!session) return;
@@ -239,15 +296,69 @@ export function useComposeSession(
     if (session.draftId) forgetNotSent(session.draftId);
     const baseDraft = withUnfinished(draftFromSession(session));
     const { draft: loaded, changed } = applyPrefill(baseDraft, intent);
-    const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };
+    let next: ComposeDraftState = {
+      ...loaded,
+      preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath,
+    };
+    const savedComparable = unsavedComparableFingerprint(baseDraft);
+    confirmedBaseRef.current = baseDraft.draftId
+      ? {
+          draftId: baseDraft.draftId,
+          revision: baseDraft.revision ?? null,
+          fingerprint: savedComparable,
+          bodyMarkdown: baseDraft.bodyMarkdown,
+        }
+      : null;
+
+    let restoredDirty = false;
+    let choice: LocalCopyChoice | null = null;
+    if (!sessionQuery.data?.retainedSnapshot && !next.recoverySourcePath && baseDraft.draftId) {
+      const copies = readUnsavedDraftCopies(baseDraft.draftId).filter(
+        (copy) => unsavedComparableFingerprint(copy) !== savedComparable,
+      );
+      if (copies.length > 0) {
+        const [latestCopy] = copies;
+        const sameBase =
+          copies.length === 1 &&
+          latestCopy != null &&
+          latestCopy.baseRevision === (baseDraft.revision ?? null) &&
+          latestCopy.baseFingerprint === savedComparable &&
+          !openElsewhere();
+        if (sameBase) {
+          next = {
+            ...next,
+            bodyMarkdown: latestCopy.bodyMarkdown,
+            frontmatter: {
+              ...next.frontmatter,
+              to: latestCopy.frontmatter.to,
+              cc: latestCopy.frontmatter.cc,
+              bcc: latestCopy.frontmatter.bcc,
+              subject: latestCopy.frontmatter.subject,
+              from: latestCopy.frontmatter.from,
+            },
+          };
+          restoredDirty = true;
+          if (
+            baseDraft.bodyMarkdown.trim() !== "" &&
+            baseDraft.bodyMarkdown !== latestCopy.bodyMarkdown
+          ) {
+            choice = { mode: "restored", saved: baseDraft, copies };
+          }
+        } else {
+          choice = { mode: "conflict", saved: baseDraft, copies };
+        }
+      }
+    }
+
+    setLocalCopyChoice(choice);
     setDraft(next);
-    setDirty(changed || Boolean(sessionQuery.data?.retainedSnapshot));
+    setDirty(changed || restoredDirty || Boolean(sessionQuery.data?.retainedSnapshot));
     setSaveError(next.recoverySourcePath ? OTHER_TEXT_SAVED : null);
     setLastSavedAt(null);
     lastSavedFingerprintRef.current =
       sessionQuery.data?.retainedSnapshot || next.recoverySourcePath
         ? null
-        : changed
+        : changed || restoredDirty
           ? draftFingerprint(baseDraft)
           : draftFingerprint(next);
     setShowCc(Boolean(next.frontmatter.cc.trim()));
@@ -256,6 +367,7 @@ export function useComposeSession(
   }, [
     intent,
     checks,
+    openElsewhere,
     sessionQuery.data?.session,
     sessionQuery.data?.retainedSnapshot,
     sessionQuery.data?.preservedRecoveryPath,
@@ -265,14 +377,81 @@ export function useComposeSession(
   ]);
 
   useEffect(() => {
-    if (draft && !rememberActiveDraft(intent.key, draft))
+    if (!draft) return;
+    if (!rememberActiveDraft(intent.key, draft))
       setSaveError(
         "Browser storage cannot retain private edits across reload. Keep this editor open until they are saved or copied.",
       );
-  }, [draft, intent.key, setSaveError]);
+    if (
+      !dirty ||
+      !draft.draftId ||
+      draft.recoverySourcePath ||
+      localCopyChoice?.mode === "conflict"
+    )
+      return;
+    const base =
+      confirmedBaseRef.current?.draftId === draft.draftId ? confirmedBaseRef.current : null;
+    keepUnsavedDraftCopy({
+      draftId: draft.draftId,
+      baseRevision: base ? base.revision : (draft.revision ?? null),
+      baseFingerprint: base ? base.fingerprint : "",
+      baseBody: base ? base.bodyMarkdown : "",
+      accountId: draft.accountId,
+      frontmatter: {
+        to: draft.frontmatter.to,
+        cc: draft.frontmatter.cc,
+        bcc: draft.frontmatter.bcc,
+        subject: draft.frontmatter.subject,
+        from: draft.frontmatter.from,
+      },
+      bodyMarkdown: draft.bodyMarkdown,
+    });
+  }, [draft, dirty, intent.key, localCopyChoice?.mode, setSaveError]);
+
+  const persistUnsavedOnLeave = useEffectEvent(() => {
+    const current = draftRef.current;
+    if (
+      !dirty ||
+      !current?.draftId ||
+      current.recoverySourcePath ||
+      localCopyChoice?.mode === "conflict"
+    )
+      return;
+    const base =
+      confirmedBaseRef.current?.draftId === current.draftId ? confirmedBaseRef.current : null;
+    keepUnsavedDraftCopy({
+      draftId: current.draftId,
+      baseRevision: base ? base.revision : (current.revision ?? null),
+      baseFingerprint: base ? base.fingerprint : "",
+      baseBody: base ? base.bodyMarkdown : "",
+      accountId: current.accountId,
+      frontmatter: {
+        to: current.frontmatter.to,
+        cc: current.frontmatter.cc,
+        bcc: current.frontmatter.bcc,
+        subject: current.frontmatter.subject,
+        from: current.frontmatter.from,
+      },
+      bodyMarkdown: current.bodyMarkdown,
+    });
+  });
+
+  useEffect(() => {
+    window.addEventListener("beforeunload", persistUnsavedOnLeave);
+    window.addEventListener("pagehide", persistUnsavedOnLeave);
+    return () => {
+      window.removeEventListener("beforeunload", persistUnsavedOnLeave);
+      window.removeEventListener("pagehide", persistUnsavedOnLeave);
+    };
+  }, []);
 
   const hasUnsavedWork =
-    dirty || autosave.saving || send.pendingSends > 0 || attachments.uploading > 0;
+    dirty ||
+    autosave.saving ||
+    send.pendingSends > 0 ||
+    send.checkingSafety ||
+    send.sendLocked ||
+    attachments.uploading > 0;
   useEffect(() => {
     if (!hasUnsavedWork) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -554,7 +733,14 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    updateBody(addToOwnText(current, (own) => (own.trim() ? `${own}\n\n${body}` : body)));
+    const end =
+      current.draftIntent === "forward"
+        ? originalOffset(current.bodyMarkdown)
+        : current.bodyMarkdown.length;
+    const own = current.bodyMarkdown.slice(0, end).replace(/\n*$/, "");
+    const inserted = own.trim() ? `${own}\n\n${body}` : body;
+    updateBody(addToOwnText(current, () => inserted));
+    placeCursorAt(inserted.length);
     setSnippetPickerOpen(false);
   }
 
@@ -562,18 +748,99 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    updateBody(addToOwnText(current, (own) => `${own}\n\n--\n${body}`));
+    const end =
+      current.draftIntent === "forward"
+        ? originalOffset(current.bodyMarkdown)
+        : current.bodyMarkdown.length;
+    const own = current.bodyMarkdown.slice(0, end).replace(/\n*$/, "");
+    const inserted = `${own}\n\n--\n${body}`;
+    updateBody(addToOwnText(current, () => inserted));
+    placeCursorAt(inserted.length);
     setSignaturePickerOpen(false);
   }
 
   function revealCc() {
-    setShowCc(true);
-    window.setTimeout(() => ccInputRef.current?.focus(), 0);
+    flushSync(() => {
+      setHeadersOpen(true);
+      setShowCc(true);
+    });
+    if (ccInputRef.current) ccInputRef.current.focus();
+    else requestAnimationFrame(() => ccInputRef.current?.focus());
   }
 
   function revealBcc() {
-    setShowBcc(true);
-    window.setTimeout(() => bccInputRef.current?.focus(), 0);
+    flushSync(() => {
+      setHeadersOpen(true);
+      setShowBcc(true);
+    });
+    if (bccInputRef.current) bccInputRef.current.focus();
+    else requestAnimationFrame(() => bccInputRef.current?.focus());
+  }
+
+  function chooseSavedDraft() {
+    const choice = localCopyChoice;
+    if (!choice) return;
+    forgetAllUnsavedDraftCopies(choice.saved.draftId);
+    if (choice.mode === "restored") {
+      draftRef.current = choice.saved;
+      setDraft(choice.saved);
+      setDirty(false);
+      lastSavedFingerprintRef.current = draftFingerprint(choice.saved);
+      rememberActiveDraft(intent.key, choice.saved);
+    }
+    setLocalCopyChoice(null);
+    assist.focusEditor();
+  }
+
+  function chooseUnsavedCopy(copy: UnsavedDraftCopy) {
+    const current = draftRef.current;
+    if (!current) return;
+    const next: ComposeDraftState = {
+      ...current,
+      bodyMarkdown: copy.bodyMarkdown,
+      frontmatter: {
+        ...current.frontmatter,
+        to: copy.frontmatter.to,
+        cc: copy.frontmatter.cc,
+        bcc: copy.frontmatter.bcc,
+        subject: copy.frontmatter.subject,
+        from: copy.frontmatter.from,
+      },
+    };
+    forgetAllUnsavedDraftCopies(current.draftId);
+    draftRef.current = next;
+    setDraft(next);
+    setDirty(true);
+    setLocalCopyChoice(null);
+    setShowCc(Boolean(next.frontmatter.cc.trim()));
+    setShowBcc(Boolean(next.frontmatter.bcc.trim()));
+    rememberActiveDraft(intent.key, next);
+    assist.focusEditor();
+  }
+
+  function copyStaleText() {
+    const text = draftRef.current?.bodyMarkdown ?? "";
+    if (!text) return;
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => toast.success("Text copied"))
+      .catch(() => toast.error("Couldn't copy the text"));
+  }
+
+  function startAgain() {
+    const current = draftRef.current;
+    autosave.markSessionFinished();
+    if (current) {
+      forgetActiveDraft(intent.key, current.binding);
+      forgetAllUnsavedDraftCopies(current.draftId);
+      forgetUnfinished(current.draftId);
+    }
+    canonicalReopenRef.current = false;
+    setDraft(null);
+    setDirty(false);
+    setSaveError(null);
+    setLocalCopyChoice(null);
+    setOpening(crypto.randomUUID());
   }
 
   function nothingToKeep(): boolean {
@@ -586,6 +853,7 @@ export function useComposeSession(
   function dropUntouched(untouched: ComposeDraftState) {
     if (openElsewhere()) return;
     forgetActiveDraft(intent.key, untouched.binding);
+    forgetAllUnsavedDraftCopies(untouched.draftId);
     void discardComposeSession(untouched.draftPath, untouched.revision)
       .then(() => queryClient.invalidateQueries({ queryKey: ["drafts"] }))
       .catch(() => undefined);
@@ -605,6 +873,13 @@ export function useComposeSession(
   }, []);
 
   function requestDiscard() {
+    if (uploadsRef.current) {
+      toast.info("Not discarded yet", {
+        id: "files-still-uploading",
+        description: "Your files are still uploading. Stop them or wait until they are attached.",
+      });
+      return;
+    }
     if (!nothingToKeep()) {
       setDiscardConfirmOpen(true);
       return;
@@ -615,17 +890,29 @@ export function useComposeSession(
   async function discardDraft() {
     const current = draftRef.current;
     if (!current) return;
-    audienceOperationLockedRef.current = true;
-    send.takeNotSentAway();
-    try {
-      await discardSession.mutateAsync(current);
-    } catch (error) {
-      audienceOperationLockedRef.current = false;
-      toast.error("Discard failed", { description: errorMessage(error) });
+    if (uploadsRef.current) {
+      toast.info("Not discarded yet", {
+        id: "files-still-uploading",
+        description: "Your files are still uploading. Stop them or wait until they are attached.",
+      });
       return;
     }
+    audienceOperationLockedRef.current = true;
+    send.setNotSentPending(true);
+    try {
+      if (!autosave.staleWorkspace) await discardSession.mutateAsync(current);
+    } catch (error) {
+      if (!(error instanceof WorkspaceConflictError)) {
+        audienceOperationLockedRef.current = false;
+        send.setNotSentPending(false);
+        toast.error("Discard failed", { description: errorMessage(error) });
+        return;
+      }
+    }
+    send.takeNotSentAway();
     autosave.markSessionFinished();
     forgetActiveDraft(intent.key, current.binding);
+    forgetAllUnsavedDraftCopies(current.draftId);
     forgetUnfinished(current.draftId);
     setDiscardConfirmOpen(false);
     toast.success("Draft discarded");
@@ -642,6 +929,7 @@ export function useComposeSession(
     send.takeNotSentAway();
     if (current) {
       forgetActiveDraft(intent.key, current.binding);
+      forgetAllUnsavedDraftCopies(current.draftId);
     }
     setDiscardConfirmOpen(false);
     if (options.onDiscarded) {
@@ -698,7 +986,12 @@ export function useComposeSession(
           () => false,
         ));
       if (!kept) {
-        toast.error("Draft not saved, composer kept open", { description: errorMessage(error) });
+        toast.error("Draft not saved, composer kept open", {
+          description:
+            error instanceof WorkspaceConflictError
+              ? "This reply belongs to earlier mail data."
+              : errorMessage(error),
+        });
         return;
       }
     }
@@ -770,6 +1063,7 @@ export function useComposeSession(
     accountAddresses,
     canServerSave,
     busy,
+    locked,
     sendLocked: send.sendLocked,
     uploading: attachments.uploading,
     sending: send.sendPending || autosave.saving,
@@ -787,8 +1081,11 @@ export function useComposeSession(
     setShowCc,
     showBcc,
     setShowBcc,
+    headersOpen,
+    setHeadersOpen,
     revealCc,
     revealBcc,
+    cursorTarget,
 
     toInputRef,
     ccInputRef,
@@ -842,8 +1139,15 @@ export function useComposeSession(
     retrySave,
     keepThisText,
     sentElsewhere: autosave.sentElsewhere,
+    staleWorkspace: autosave.staleWorkspace,
+    copyStaleText,
+    startAgain,
+    localCopyChoice,
+    chooseSavedDraft,
+    chooseUnsavedCopy,
     keepAsNewDraft,
     addFiles: attachments.addFiles,
+    cancelUpload: attachments.cancelUpload,
     uploadProgress: attachments.uploadProgress,
     removeAttachment,
 

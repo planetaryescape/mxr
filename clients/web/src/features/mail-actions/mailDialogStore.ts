@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { registerBoxCloser } from "@/state/modalStore";
+
 import type { MoveSubject } from "@/features/arrivals/moves";
 import type { RecordData, RecordFilter } from "@/features/archive/api";
 import type { MailKind, SweepScope } from "@/features/places/api";
@@ -70,3 +72,5 @@ export const useMailDialogs = create<MailDialogState>((set) => ({
 export function openMailDialog(dialog: MailDialog): void {
   useMailDialogs.getState().open(dialog);
 }
+
+registerBoxCloser(() => useMailDialogs.getState().close());

@@ -43,19 +43,22 @@ const overlaps = (a: Box, b: Box) =>
 
 export function toastSpot(
   preferred: ToastCorner,
-  keepClear: { row: Box | null; controls: Box | null; tip?: Box | null },
+  keepClear: { row: Box | null; controls: Box | null; tip?: Box | null; editor?: Box | null },
   view: Viewport,
   now?: Spot,
   count = 1,
 ): Spot {
-  const boxes = [keepClear.row, keepClear.controls, keepClear.tip].filter(
+  const boxes = [keepClear.row, keepClear.controls, keepClear.tip, keepClear.editor].filter(
     (box) => box !== null && box !== undefined,
   );
   const isFree = (spot: Spot) => {
     const box = toastBox(spot, view, count);
     return box.top >= view.top && !boxes.some((other) => overlaps(box, other));
   };
-  const above = boxes
+  const liftable = [keepClear.row, keepClear.controls, keepClear.tip].filter(
+    (box) => box !== null && box !== undefined,
+  );
+  const above = liftable
     .map((box) => Math.round(view.height - box.top + LIFT_GAP))
     .filter((lift) => lift > view.bottom)
     .toSorted((a, b) => a - b);
@@ -68,5 +71,8 @@ export function toastSpot(
       : lifts.flatMap((lift) => corners.map((corner): Spot => ({ corner, lift })))),
     { corner: "top-right", lift: null } satisfies Spot,
   ];
-  return spots.find(isFree) ?? { corner: preferred, lift: null };
+  const free = spots.find(isFree);
+  if (free) return free;
+  if (keepClear.editor) return { corner: "top-right", lift: null };
+  return { corner: preferred, lift: null };
 }

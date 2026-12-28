@@ -4,12 +4,15 @@ import { toast } from "sonner";
 import { prepareReviewedSend, retainSendReference } from "@/features/drafts/sendOutcomes";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useUndo } from "@/state/undoStore";
-import { markLeaving, notLeaving } from "@/state/waitingSendsStore";
+import { markLeaving, notLeaving, useWaitingSends } from "@/state/waitingSendsStore";
 
 import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../api";
+import { draftIntent, useComposeUi } from "../composeUiStore";
 import { showSendCountdown } from "../SendCountdown";
+import { takeWordsForReturn, typeWhenOpen } from "../typedWhileOpening";
 import { asSentence, errorMessage } from "./composeDraft";
 import {
   askToStop,
@@ -19,6 +22,7 @@ import {
   wasStopped,
   type Released,
 } from "./heldSend";
+import { forgetAllUnsavedDraftCopies } from "./unsavedDraftText";
 
 const KEY = "mxr.pendingSend.";
 export const CHANGED_IN_ANOTHER_TAB = "You changed this message in another tab. It is in Drafts.";
@@ -32,6 +36,7 @@ const STOP_ANSWER_MS = 20_000;
 export interface PendingSend {
   draftPath: string;
   draftId: string;
+  replyToMessageId?: string;
   accountId: string;
   expectedRevision: number;
   operationId: string;
@@ -133,6 +138,29 @@ export function tellNotStopped(released: Released): void {
     });
 }
 
+export function showLostWords(words: string): void {
+  if (words.trim())
+    toast.warning("These words are not in the letter", { description: words, duration: Infinity });
+}
+
+export function isTypingInSearch(): boolean {
+  const modals = useModals.getState();
+  if (!modals.searchPaletteOpen) return false;
+  const active = document.activeElement;
+  return (
+    active instanceof HTMLInputElement &&
+    active.closest('[role="dialog"]') !== null &&
+    (active.value.trim().length > 0 ||
+      active.type === "search" ||
+      active.placeholder.toLowerCase().includes("search"))
+  );
+}
+
+export function isSearchOrPaletteOpen(): boolean {
+  const modals = useModals.getState();
+  return modals.searchPaletteOpen || modals.commandPaletteOpen;
+}
+
 export function forgetPendingSend(draftId: string): void {
   stopping.delete(draftId);
   try {
@@ -152,6 +180,7 @@ function isPendingSend(value: unknown): value is PendingSend {
   return (
     texts.every((text) => typeof text === "string") &&
     (send.label === undefined || typeof send.label === "string") &&
+    (send.replyToMessageId === undefined || typeof send.replyToMessageId === "string") &&
     (send.stopping === undefined || typeof send.stopping === "boolean") &&
     typeof send.expectedRevision === "number" &&
     typeof send.deadline === "number" &&
@@ -178,6 +207,17 @@ function waitingDraftIds(): string[] {
   } catch {
     return [];
   }
+}
+
+export function pendingSendForMessage(messageId: string | undefined): PendingSend | null {
+  if (!messageId) return null;
+  const now = Date.now();
+  for (const draftId of waitingDraftIds()) {
+    const send = recallPendingSend(draftId);
+    if (!send || send.stopping) continue;
+    if (send.replyToMessageId === messageId && send.deadline - now >= -LATE_MS) return send;
+  }
+  return null;
 }
 
 export function resumeSend(queryClient: QueryClient): void {
@@ -253,18 +293,56 @@ async function stopAgain(
   queryClient: QueryClient,
   send: PendingSend,
   tellBesideOthers: (outcome: "stopped") => boolean = () => false,
+  reopenWhenStopped = false,
 ): Promise<void> {
   rememberStop(send);
-  markLeaving(send.draftId, "sending");
-  const done = sayWhileStopping(send.draftId);
+  markLeaving(send.draftId, "sending", send.replyToMessageId);
+  let kept = "";
+  let late = false;
+  const done = sayWhileStopping(
+    send.draftId,
+    () =>
+      reopenWhenStopped && useComposeUi.getState().expected === "returning"
+        ? "What you type goes into the letter."
+        : undefined,
+    () => {
+      late = true;
+      kept = takeWordsForReturn();
+    },
+  );
   const released = await askUntilAnswered(() => askToStop(send.draftId, send.binding));
   done();
+  const wasLast = useComposeUi.getState().finishReturning(send.draftId);
   forgetPendingSend(send.draftId);
   notLeaving(send.draftId);
   refreshDrafts(queryClient);
-  if (!isStopped(released)) tellNotStopped(released);
-  else if (!tellBesideOthers("stopped"))
+  if (!isStopped(released)) {
+    const typed = wasLast ? takeWordsForReturn() : "";
+    if (wasLast) useComposeUi.getState().loseExpected({ typed: Boolean((kept || typed).trim()) });
+    tellNotStopped(released);
+    showLostWords(kept || typed);
+    return;
+  }
+  if (tellBesideOthers("stopped")) {
+    const typed = wasLast ? takeWordsForReturn() : "";
+    if (wasLast) useComposeUi.getState().loseExpected({ typed: Boolean((kept || typed).trim()) });
+    showLostWords(kept || typed);
+    return;
+  }
+  const anotherIsOpen = useComposeUi.getState().intent !== null;
+  const keepInDrafts =
+    !reopenWhenStopped || anotherIsOpen || isTypingInSearch() || (late && isSearchOrPaletteOpen());
+  if (keepInDrafts) {
+    const typed = wasLast ? takeWordsForReturn() : "";
+    if (wasLast) useComposeUi.getState().loseExpected({ typed: true });
+    showLostWords(kept || typed);
     toast.info("Send cancelled", { description: "The message is in Drafts." });
+    return;
+  }
+  useModals.getState().closeBoxes();
+  useComposeUi.getState().reopenCompose(draftIntent(send.draftId), "overlay");
+  if (kept && !typeWhenOpen(kept)) showLostWords(kept);
+  toast.info("Send cancelled");
 }
 
 function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
@@ -278,7 +356,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     return;
   }
   rememberComposeBinding(send.draftPath, send.binding);
-  markLeaving(send.draftId, "sending");
+  markLeaving(send.draftId, "sending", send.replyToMessageId);
 
   let askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
   const stopCounting = () => {
@@ -287,8 +365,11 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     useUndo.getState().dropPendingSend(cancel);
   };
   const cancel = () => {
+    const alone = useWaitingSends.getState().waiting.length <= 1;
     stopCounting();
-    void stopAgain(queryClient, send, countdown.tellBesideOthers);
+    if (alone && !useComposeUi.getState().intent)
+      useComposeUi.getState().startReturning(send.draftId);
+    void stopAgain(queryClient, send, countdown.tellBesideOthers, alone);
   };
   const finish = async () => {
     stopCounting();
@@ -318,7 +399,8 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
           description: "mxr sends your message when the server is back. Do not send it again.",
         });
       else {
-        markLeaving(send.draftId, "sent");
+        forgetAllUnsavedDraftCopies(send.draftId);
+        markLeaving(send.draftId, "sent", send.replyToMessageId);
         useUndo.getState().noteSent(askedAt);
         if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
       }
@@ -346,6 +428,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     summary: send.summary,
     label: send.label,
     draftId: send.draftId,
+    replyToMessageId: send.replyToMessageId,
     deadline: send.deadline,
     onUndo: cancel,
     onAskedFor: () => {

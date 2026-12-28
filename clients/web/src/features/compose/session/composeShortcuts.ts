@@ -63,13 +63,13 @@ const WAITS_WHILE_BUSY = new Set<Command>([
   "handleRefreshClick",
   "handleServerSaveClick",
   "handleSaveClick",
-  "requestDiscard",
 ]);
 
 const WAITS_WHILE_LOCKED = new Set<Command>([
   "requestSendLater",
   "requestSendAndArchive",
   "requestSend",
+  "requestDiscard",
 ]);
 
 interface ChordEvent {

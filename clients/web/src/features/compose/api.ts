@@ -333,14 +333,15 @@ export async function discardComposeSession(
   }
 }
 
-export async function supportsDraftAttachmentUpload(): Promise<boolean> {
-  const status = await mxr().get("/api/v1/admin/status");
+export async function supportsDraftAttachmentUpload(signal?: AbortSignal): Promise<boolean> {
+  const status = await mxr().get("/api/v1/admin/status", { signal });
   return status.draft_attachment_upload_supported === true;
 }
 
 interface ComposeAttachmentOwnerRequest {
   draftPath: string;
   accountId: string;
+  signal?: AbortSignal;
 }
 interface ComposeAttachmentBeginRequest extends ComposeAttachmentOwnerRequest {
   operation: "begin";
@@ -408,6 +409,7 @@ export function uploadComposeAttachment(
           };
   return mxr().post("/api/v1/mail/compose/session/attachment", {
     timeoutMs: UPLOAD_ANSWER_MS,
+    signal: input.signal,
     workspace: composeOwner(input.draftPath),
     body: { ...body, ...declaration },
   });

@@ -837,7 +837,11 @@ describe("words typed while an Undo of a send gets no answer", () => {
     act(() => useComposeUi.getState().openCompose(newMessageIntent()));
     const open = useComposeUi.getState().intent;
     await act(async () => answer());
-    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+    await waitFor(() =>
+      expect(toasts.info).toHaveBeenCalledWith("Send cancelled", {
+        description: "The message is in Drafts.",
+      }),
+    );
     expect(toasts.warning).toHaveBeenCalledWith(
       "These words are not in the letter",
       expect.objectContaining({ description: "bring it" }),

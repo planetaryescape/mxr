@@ -17,11 +17,15 @@ export interface ComposeCommands {
 export interface ComposeUiState {
   intent: ComposeIntent | null;
   expected: (() => void) | "returning" | null;
+  returningDraftIds: ReadonlySet<string>;
+  openKind: "open" | "reopen" | null;
   lostLetter: LostLetter | null;
   surface: ComposeSurface;
   commands: ComposeCommands | null;
   openCompose: (intent: ComposeIntent, surface?: ComposeSurface) => void;
   reopenCompose: (intent: ComposeIntent, surface: ComposeSurface) => void;
+  startReturning: (draftId: string) => void;
+  finishReturning: (draftId: string) => boolean;
   setSurface: (surface: ComposeSurface) => void;
   closeCompose: () => void;
   expectLetter: (cancel: () => void) => void;
@@ -34,6 +38,8 @@ export interface ComposeUiState {
 export const useComposeUi = create<ComposeUiState>((set, get) => ({
   intent: null,
   expected: null,
+  returningDraftIds: new Set(),
+  openKind: null,
   lostLetter: null,
   surface: "overlay",
   commands: null,
@@ -42,14 +48,31 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     surface = intent.kind === "reply" || intent.kind === "reply_all" ? "inline" : "overlay",
   ) => {
     if (get().intent?.key !== intent.key && refuseWhileDaemonDown("open the composer")) {
-      set({ expected: null });
+      set({ expected: null, returningDraftIds: new Set(), openKind: null });
       return;
     }
-    set({ intent, surface, expected: null });
+    set({ intent, surface, expected: null, returningDraftIds: new Set(), openKind: "open" });
   },
-  reopenCompose: (intent, surface) => set({ intent, surface, expected: null }),
+  reopenCompose: (intent, surface) =>
+    set({ intent, surface, expected: null, returningDraftIds: new Set(), openKind: "reopen" }),
+  startReturning: (draftId) => {
+    const state = get();
+    const nextIds = new Set(state.returningDraftIds);
+    nextIds.add(draftId);
+    if (state.intent) {
+      set({ returningDraftIds: nextIds });
+      return;
+    }
+    set({ expected: "returning", returningDraftIds: nextIds });
+  },
+  finishReturning: (draftId) => {
+    const nextIds = new Set(get().returningDraftIds);
+    nextIds.delete(draftId);
+    set({ returningDraftIds: nextIds });
+    return nextIds.size === 0;
+  },
   setSurface: (surface) => set({ surface }),
-  closeCompose: () => set({ intent: null }),
+  closeCompose: () => set({ intent: null, openKind: null }),
   expectLetter: (cancel) => {
     if (refuseWhileDaemonDown("open the composer")) cancel();
     else set({ expected: cancel });
@@ -61,7 +84,8 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     expected?.();
     set({ expected: null });
   },
-  loseExpected: (lost = {}) => set({ expected: null, lostLetter: { ...lost } }),
+  loseExpected: (lost = {}) =>
+    set({ expected: null, returningDraftIds: new Set(), lostLetter: { ...lost } }),
   setCommands: (commands) => set({ commands }),
 }));
 
@@ -130,7 +154,11 @@ export function replyWithBodyIntent(messageId: string, body: string): ComposeInt
   };
 }
 
-export function replyIntent(messageId: string, mode: "single" | "all" | "forward"): ComposeIntent {
+export function replyIntent(
+  messageId: string,
+  mode: "single" | "all" | "forward",
+  contextThreadId?: string,
+): ComposeIntent {
   const kind: ComposeKind = mode === "forward" ? "forward" : mode === "all" ? "reply_all" : "reply";
   const title =
     kind === "forward" ? "Forward message" : kind === "reply_all" ? "Reply all" : "Reply";
@@ -139,6 +167,7 @@ export function replyIntent(messageId: string, mode: "single" | "all" | "forward
     title,
     kind,
     messageId,
+    ...(contextThreadId ? { contextThreadId } : {}),
     quiet: kind !== "forward",
   };
 }

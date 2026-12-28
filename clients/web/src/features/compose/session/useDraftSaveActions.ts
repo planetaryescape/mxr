@@ -25,6 +25,7 @@ import {
   type ComposeIntent,
 } from "./composeDraft";
 import { SentElsewhereError } from "./goneDraft";
+import { forgetUnsavedDraftCopy, unsavedComparableFingerprint } from "./unsavedDraftText";
 
 const CHANGED_ELSEWHERE = "draft_revision_conflict";
 
@@ -158,6 +159,7 @@ export function useDraftSaveActions({
         draftRef.current = next;
         lastSavedFingerprintRef.current = draftFingerprint(next);
         rememberActiveDraft(intent.key, next);
+        forgetUnsavedDraftCopy(next.draftId, undefined, unsavedComparableFingerprint(next));
         setDraft(next);
         setDirty(false);
         setSaveError(null);

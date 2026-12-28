@@ -11,6 +11,18 @@ import type {
 import type { ComposeDraftState, ComposeIntent, Snippet } from "./composeDraft";
 import type { useDraftAssist } from "./useDraftAssist";
 import type { ComposeUploadProgress } from "./useComposeAttachments";
+import type { UnsavedDraftCopy } from "./unsavedDraftText";
+
+export interface LocalCopyChoice {
+  mode: "conflict" | "restored";
+  saved: ComposeDraftState;
+  copies: readonly UnsavedDraftCopy[];
+}
+
+export interface EditorCursorTarget {
+  offset: number;
+  nonce: number;
+}
 
 export interface Signature {
   id: string;
@@ -39,6 +51,7 @@ export interface ComposeController extends DraftAssistController {
   accountAddresses: string[];
   canServerSave: boolean;
   busy: boolean;
+  locked: boolean;
   sendLocked: boolean;
   uploading: number;
   sending: boolean;
@@ -53,8 +66,11 @@ export interface ComposeController extends DraftAssistController {
   setShowCc: Dispatch<SetStateAction<boolean>>;
   showBcc: boolean;
   setShowBcc: Dispatch<SetStateAction<boolean>>;
+  headersOpen: boolean;
+  setHeadersOpen: Dispatch<SetStateAction<boolean>>;
   revealCc: () => void;
   revealBcc: () => void;
+  cursorTarget: EditorCursorTarget | null;
 
   toInputRef: RefObject<HTMLInputElement | null>;
   ccInputRef: RefObject<HTMLInputElement | null>;
@@ -112,8 +128,15 @@ export interface ComposeController extends DraftAssistController {
   retrySave: () => void;
   keepThisText: () => void;
   sentElsewhere: boolean;
+  staleWorkspace: boolean;
+  copyStaleText: () => void;
+  startAgain: () => void;
+  localCopyChoice: LocalCopyChoice | null;
+  chooseSavedDraft: () => void;
+  chooseUnsavedCopy: (copy: UnsavedDraftCopy) => void;
   keepAsNewDraft: () => void;
   addFiles: (files: FileList | File[], folders?: readonly string[]) => Promise<void>;
+  cancelUpload: (id: string) => void;
   uploadProgress: ComposeUploadProgress[];
   removeAttachment: (path: string) => void;
 }

@@ -75,11 +75,24 @@ export function useKeyDispatcher(): void {
             .getState()
             .showMoved((action.shortLabel ?? action.label).replace(/…$/, ""), key),
         isSuspended: shortcutsSuspended,
+        allowWhileSuspended: (action) => {
+          if (action.id !== "shell.command-palette") return false;
+          const modals = useModals.getState();
+          if (modals.commandPaletteOpen || modals.searchPaletteOpen || modals.helpOpen)
+            return false;
+          if (useMailDialogs.getState().dialog) return false;
+          return true;
+        },
         singleKeysOff: () => !useKeymapStore.getState().singleKeys,
         early: {
           ready: isKeyCatalogLoaded,
           load: bootActionCatalog,
           isBound: (token) => isBoundKey(token, isMacPlatform()),
+          onLostWords: (words) =>
+            toast.warning("These words are not in the letter", {
+              description: words,
+              duration: Infinity,
+            }),
         },
         opening: {
           startsALetter,

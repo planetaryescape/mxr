@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.406](https://github.com/planetaryescape/mxr/compare/v0.6.405...v0.6.406) (2026-12-28)
+
+
+### Bug Fixes
+
+* daemon list scope, Now stability, archive stop/undo, and outbound polish ([#1531](https://github.com/planetaryescape/mxr/issues/1531)) ([4f91a79](https://github.com/planetaryescape/mxr/commit/4f91a79dc9c57ec85aba2badf1f99e227ca6cdfe))
+* polish non-compose web UI, undo, drafts, and layout ([#1533](https://github.com/planetaryescape/mxr/issues/1533)) ([9ec7081](https://github.com/planetaryescape/mxr/commit/9ec708138590b75424c8bb6230004f970556f4a4))
+* skip retry check on transient GitHub API errors ([#1530](https://github.com/planetaryescape/mxr/issues/1530)) ([94a496a](https://github.com/planetaryescape/mxr/commit/94a496a0a4626894049cd8d619850e7caf9c80dc))
+
 ## [0.6.405](https://github.com/planetaryescape/mxr/compare/v0.6.404...v0.6.405) (2026-12-27)
 
 

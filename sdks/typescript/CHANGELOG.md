@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.18...mxr-sdk-v0.1.19) (2026-12-28)
+
+
+### Bug Fixes
+
+* daemon list scope, Now stability, archive stop/undo, and outbound polish ([#1531](https://github.com/planetaryescape/mxr/issues/1531)) ([4f91a79](https://github.com/planetaryescape/mxr/commit/4f91a79dc9c57ec85aba2badf1f99e227ca6cdfe))
+
 ## [0.1.18](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.17...mxr-sdk-v0.1.18) (2026-12-27)
 
 

@@ -368,7 +368,7 @@ mod tests {
         }
     }
 
-    fn make_empty_body(message_id: &MessageId) -> MessageBody {
+    pub(crate) fn make_empty_body(message_id: &MessageId) -> MessageBody {
         MessageBody {
             message_id: message_id.clone(),
             text_plain: Some("test body".to_string()),
@@ -460,7 +460,7 @@ mod tests {
         }
     }
 
-    fn make_test_envelope(
+    pub(crate) fn make_test_envelope(
         account_id: &AccountId,
         provider_id: &str,
         label_provider_ids: Vec<String>,

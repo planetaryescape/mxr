@@ -201,4 +201,41 @@ mod tests {
         let err = GmailCursor::decode(&garbage).unwrap_err();
         assert!(matches!(err, MxrError::SyncCursorExpired { .. }));
     }
+
+    #[test]
+    fn empty_and_legacy_initial_cursors_decode_to_none_and_unknown_string_expires() {
+        assert!(GmailCursor::decode(&SyncCursor::empty())
+            .expect("empty cursor")
+            .is_none());
+
+        let legacy_initial = SyncCursor::from_bytes(br#""Initial""#.to_vec());
+        assert!(GmailCursor::decode(&legacy_initial)
+            .expect("legacy initial")
+            .is_none());
+
+        let unknown_string = SyncCursor::from_bytes(br#""SomethingElse""#.to_vec());
+        let err = GmailCursor::decode(&unknown_string).expect_err("unknown string must expire");
+        assert!(matches!(err, MxrError::SyncCursorExpired { .. }));
+    }
+
+    #[test]
+    fn describe_formats_delta_and_truncates_long_backfill_tokens() {
+        let delta = GmailCursor::delta(42);
+        assert!(!delta.is_backfill());
+        assert_eq!(delta.describe(), "gmail history_id=42");
+
+        let short_backfill = GmailCursor::backfill(99, "short-token".into());
+        assert!(short_backfill.is_backfill());
+        assert_eq!(
+            short_backfill.describe(),
+            "gmail_backfill history_id=99 page_token=short-token"
+        );
+
+        let long_token = "0123456789abcdefghijklmno_extra";
+        let long_backfill = GmailCursor::backfill(100, long_token.into());
+        assert_eq!(
+            long_backfill.describe(),
+            "gmail_backfill history_id=100 page_token=0123456789abcdefghijklmn..."
+        );
+    }
 }

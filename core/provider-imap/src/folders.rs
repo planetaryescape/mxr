@@ -226,4 +226,64 @@ mod tests {
         assert_eq!(mailbox, "INBOX");
         assert_eq!(uid, 12345);
     }
+
+    #[test]
+    fn folder_mapping_aliases_and_provider_id_parsing_handle_special_uses_delimiters_and_errors() {
+        let aid = AccountId::new();
+
+        let drafts = map_folder_to_label("Drafts", Some("\\Drafts"), &aid);
+        assert_eq!(drafts.role, Some(Role::Drafts));
+        let trash = map_folder_to_label("Trash", Some("\\Trash"), &aid);
+        assert_eq!(trash.role, Some(Role::Trash));
+        let flagged = map_folder_to_label("Starred", Some("\\Flagged"), &aid);
+        assert_eq!(flagged.role, Some(Role::Starred));
+        let inbox_by_name = map_folder_to_label("inbox", None, &aid);
+        assert_eq!(inbox_by_name.role, Some(Role::Inbox));
+        let custom = map_folder_to_label("Projects/Alpha", None, &aid);
+        assert_eq!(custom.kind, LabelKind::Folder);
+        assert_eq!(custom.role, None);
+
+        let gmail_sent = map_gmail_folder_to_label("[Gmail]/Sent Mail", Some("\\Sent"), &aid);
+        assert_eq!(gmail_sent.provider_id, "SENT");
+        let gmail_inbox = map_gmail_folder_to_label("inbox", None, &aid);
+        assert_eq!(gmail_inbox.provider_id, "INBOX");
+        let gmail_custom = map_gmail_folder_to_label("Work/Urgent", None, &aid);
+        assert_eq!(gmail_custom.provider_id, "Work/Urgent");
+
+        assert!(is_top_level_folder("Archive", Some("/")));
+        assert!(!is_top_level_folder("Work/Archive", Some("/")));
+        assert!(is_top_level_folder("Archive", None));
+        assert!(!is_top_level_folder("INBOX.Archive", None));
+
+        assert!(is_archive_folder_alias("INBOX.Archives", None));
+        assert!(is_trash_folder_alias("Mail/Deleted Items", Some("/")));
+        assert!(is_sent_folder_alias("Mail/Sent Mail", Some("/")));
+        assert!(is_spam_folder_alias("Bulk Mail", None));
+        assert!(is_draft_folder_alias("Folder/Draft", Some("/")));
+
+        assert_eq!(
+            normalize_gmail_label_provider_id("\\Inbox"),
+            Some("INBOX".to_string())
+        );
+        assert_eq!(
+            normalize_gmail_label_provider_id("\\Draft"),
+            Some("DRAFT".to_string())
+        );
+        assert_eq!(
+            normalize_gmail_label_provider_id("\\Trash"),
+            Some("TRASH".to_string())
+        );
+        assert_eq!(
+            normalize_gmail_label_provider_id("\\Flagged"),
+            Some("STARRED".to_string())
+        );
+        assert_eq!(
+            normalize_gmail_label_provider_id("\\AllMail"),
+            Some("ALL".to_string())
+        );
+        assert_eq!(normalize_gmail_label_provider_id("  \"\" "), None);
+
+        assert!(parse_provider_id("INBOX-no-colon").is_err());
+        assert!(parse_provider_id("INBOX:not-a-uid").is_err());
+    }
 }

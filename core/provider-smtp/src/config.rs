@@ -423,4 +423,93 @@ mod tests {
         let other = CertFingerprint::of_der(b"different-smtp-cert-der");
         assert!(!fp.matches(&other));
     }
+
+    #[test]
+    fn loopback_host_handles_ipv4_mapped_ipv6_and_rejects_non_loopback() {
+        assert!(is_loopback_host("::ffff:127.0.0.1"));
+        assert!(is_loopback_host("[::ffff:127.0.0.1]"));
+        assert!(is_loopback_host("localhost."));
+        assert!(!is_loopback_host("::ffff:192.0.2.1"));
+        assert!(!is_loopback_host("example.com"));
+    }
+
+    #[test]
+    fn validate_rejects_empty_host_zero_port_and_non_hex_fingerprint_digits() {
+        let empty_host = SmtpConfig::new(
+            "   ".into(),
+            587,
+            "user".into(),
+            "mxr/test".into(),
+            false,
+            true,
+        );
+        assert!(matches!(
+            empty_host.validate(),
+            Err(SmtpError::Transport(msg)) if msg.contains("host must not be empty")
+        ));
+
+        let zero_port = SmtpConfig::new(
+            "smtp.example.com".into(),
+            0,
+            "user".into(),
+            "mxr/test".into(),
+            false,
+            true,
+        );
+        assert!(matches!(
+            zero_port.validate(),
+            Err(SmtpError::Transport(msg)) if msg.contains("port must not be 0")
+        ));
+
+        let non_hex_64 = "z".repeat(64);
+        assert!(matches!(
+            CertFingerprint::parse(&non_hex_64),
+            Err(SmtpError::Transport(msg)) if msg.contains("64 hex digits")
+        ));
+
+        let fp = CertFingerprint::of_der(b"debug-der");
+        assert!(format!("{fp:?}").starts_with("CertFingerprint("));
+    }
+
+    #[test]
+    fn resolve_password_uses_default_error_and_caches_reader_after_transient_failure() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let unconfigured = SmtpConfig::new(
+            "smtp.example.com".into(),
+            587,
+            "user".into(),
+            "mxr/smtp-ref".into(),
+            true,
+            true,
+        );
+        assert!(matches!(
+            unconfigured.resolve_password(),
+            Err(SmtpError::Keyring(msg)) if msg.contains("mxr/smtp-ref")
+        ));
+        assert!(format!("{unconfigured:?}").contains("smtp.example.com"));
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let reader_calls = calls.clone();
+        let configured = unconfigured.with_password_reader(Arc::new(move |_, _| {
+            if reader_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err(SmtpError::Keyring("locked".into()))
+            } else {
+                Ok("smtp-secret".into())
+            }
+        }));
+        assert!(matches!(
+            configured.resolve_password(),
+            Err(SmtpError::Keyring(msg)) if msg == "locked"
+        ));
+        assert_eq!(
+            configured.resolve_password().expect("second attempt"),
+            "smtp-secret"
+        );
+        assert_eq!(
+            configured.resolve_password().expect("cached attempt"),
+            "smtp-secret"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
 }

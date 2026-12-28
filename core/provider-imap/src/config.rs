@@ -286,4 +286,57 @@ mod tests {
         assert_eq!(config.resolve_password().unwrap(), "app-password");
         assert_eq!(lookup_count.load(Ordering::SeqCst), 2);
     }
+
+    #[test]
+    fn builder_methods_validate_pins_clamp_connections_normalize_folders_and_format_debug() {
+        let valid_pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let default_config = ImapConfig::new(
+            "imap.example.com".into(),
+            993,
+            "user@example.com".into(),
+            "mxr/imap-ref".into(),
+            true,
+            true,
+        );
+        let keyring_err = default_config
+            .resolve_password()
+            .expect_err("default password reader must error");
+        assert!(matches!(
+            keyring_err,
+            ImapProviderError::Keyring(msg) if msg.contains("mxr/imap-ref")
+        ));
+
+        let bad_pin_err = default_config
+            .clone()
+            .with_tls_cert_sha256(Some("bad-pin".into()))
+            .expect_err("malformed pin must be rejected");
+        assert!(matches!(bad_pin_err, ImapProviderError::Connection(_)));
+
+        let configured = default_config
+            .with_tls_mode(Some(TlsMode::Starttls))
+            .with_tls_cert_sha256(Some(valid_pin.into()))
+            .expect("valid pin")
+            .with_password("inline-secret".into())
+            .with_max_connections(0)
+            .with_archive_folder(Some("  Archive  ".into()))
+            .with_trash_folder(Some("   ".into()));
+
+        assert_eq!(configured.tls_mode, Some(TlsMode::Starttls));
+        assert_eq!(configured.max_connections, 1);
+        assert_eq!(configured.archive_folder.as_deref(), Some("Archive"));
+        assert_eq!(configured.trash_folder, None);
+        assert_eq!(
+            configured.resolve_password().expect("inline password"),
+            "inline-secret"
+        );
+        let parsed_pin = configured
+            .pinned_fingerprint()
+            .expect("pin parses")
+            .expect("pin present");
+        assert_eq!(parsed_pin.to_string(), valid_pin);
+
+        let debug = format!("{configured:?}");
+        assert!(debug.contains("imap.example.com"));
+        assert!(!debug.contains("inline-secret"));
+    }
 }

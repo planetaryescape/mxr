@@ -104,3 +104,85 @@ fn flags_with(push: &ProviderPush, mut flags: MessageFlags) -> MessageFlags {
     }
     flags
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{make_empty_body, make_test_envelope};
+    use mxr_core::id::AccountId;
+    use mxr_core::types::MessageDirection;
+
+    #[test]
+    fn lay_over_message_flags_and_labels_preserves_waiting_add_remove_and_star_state() {
+        let account_id = AccountId::new();
+        let envelope = make_test_envelope(
+            &account_id,
+            "prov-1",
+            vec!["INBOX".into(), "STARRED".into()],
+        );
+        let msg_id = envelope.id.clone();
+        let inbox_id = LabelId::from_scoped_provider_id(&account_id, "gmail", "INBOX");
+        let work_id = LabelId::from_scoped_provider_id(&account_id, "gmail", "WORK");
+        let star_id = LabelId::from_scoped_provider_id(&account_id, "gmail", "STARRED");
+
+        let mut label_ids = HashMap::new();
+        label_ids.insert("INBOX".to_string(), inbox_id.clone());
+        label_ids.insert("WORK".to_string(), work_id.clone());
+        label_ids.insert("STARRED".to_string(), star_id.clone());
+
+        let push = ProviderPush {
+            message_id: msg_id.clone(),
+            account_id: account_id.clone(),
+            read: Some(true),
+            add: vec!["WORK".into()],
+            remove: vec!["INBOX".into(), "STARRED".into()],
+            back_to: None,
+        };
+        let mut by_message = HashMap::new();
+        by_message.insert(msg_id.clone(), push);
+        let waiting = WaitingChanges { by_message };
+
+        let mut upsert = SyncUpsert {
+            body: make_empty_body(&msg_id),
+            envelope,
+            direction: MessageDirection::Inbound,
+            label_ids: vec![inbox_id.clone(), star_id.clone()],
+            arrival: Default::default(),
+        };
+        upsert.envelope.flags = MessageFlags::STARRED;
+
+        waiting.lay_over_message(&msg_id, &mut upsert, &label_ids);
+        assert!(upsert.envelope.flags.contains(MessageFlags::READ));
+        assert!(!upsert.envelope.flags.contains(MessageFlags::STARRED));
+        assert_eq!(upsert.envelope.label_provider_ids, vec!["WORK".to_string()]);
+        assert_eq!(upsert.label_ids, vec![work_id.clone()]);
+
+        let star_add_push = ProviderPush {
+            message_id: msg_id.clone(),
+            account_id,
+            read: Some(false),
+            add: vec!["STARRED".into()],
+            remove: vec![],
+            back_to: None,
+        };
+        let mut star_map = HashMap::new();
+        star_map.insert(msg_id.clone(), star_add_push);
+        let waiting_star = WaitingChanges {
+            by_message: star_map,
+        };
+        let flags = waiting_star.lay_over_flags(&msg_id, MessageFlags::READ);
+        assert!(!flags.contains(MessageFlags::READ));
+        assert!(flags.contains(MessageFlags::STARRED));
+
+        let filtered = waiting.lay_over_labels(
+            &msg_id,
+            LabelChange {
+                provider_message_id: "prov-1".into(),
+                added_labels: vec!["UNREAD".into(), "INBOX".into(), "OTHER".into()],
+                removed_labels: vec!["WORK".into(), "OTHER2".into()],
+            },
+        );
+        assert_eq!(filtered.added_labels, vec!["OTHER".to_string()]);
+        assert_eq!(filtered.removed_labels, vec!["OTHER2".to_string()]);
+    }
+}

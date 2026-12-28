@@ -86,6 +86,29 @@ async fn dispatch_intent(
 ) -> Result<bool, HandlerError> {
     loop {
         let (json, mut operation) = load(state, identity).await?;
+        if operation.stop_requested {
+            let mut changed = false;
+            for entry in &mut operation.items {
+                if entry.state == ItemState::Pending {
+                    entry.state = ItemState::NotExecuted;
+                    entry.reason = Some(STOPPED_REASON.into());
+                    changed = true;
+                }
+            }
+            if !changed
+                || state
+                    .store
+                    .compare_exchange_archive_job(
+                        &job_key(identity),
+                        &json,
+                        &serde_json::to_string(&operation)?,
+                    )
+                    .await?
+            {
+                return Ok(false);
+            }
+            continue;
+        }
         let Some(retained) = operation
             .items
             .iter_mut()
@@ -339,13 +362,22 @@ async fn archive_all(
     identity: &ArchiveIdentityData,
     mutation_id: &str,
     items: Vec<ArchiveItemData>,
+    inboxes: &mut HashMap<AccountId, String>,
 ) -> Result<u32, HandlerError> {
     let mut completed = 0;
     for (account_id, items) in pending_by_account(items) {
         let mut rest = items.as_slice();
         while !rest.is_empty() {
+            let (_, current_operation) = load(state, identity).await?;
+            if current_operation.stop_requested {
+                return Ok(completed);
+            }
             let guard = state.acquire_provider_operation(&account_id).await;
             validate_identity(state, identity).await?;
+            let (_, current_operation) = load(state, identity).await?;
+            if current_operation.stop_requested {
+                return Ok(completed);
+            }
             let group = group::Group::open(state, identity, &account_id).await?;
             let size = group.as_ref().map_or(1, group::Group::size);
             let (now, later) = rest.split_at(size.min(rest.len()));
@@ -355,11 +387,19 @@ async fn archive_all(
                 }
                 None => {
                     for item in now {
+                        let (_, current_operation) = load(state, identity).await?;
+                        if current_operation.stop_requested {
+                            return Ok(completed);
+                        }
                         completed += u32::from(
                             archive_one(state, identity, mutation_id, &guard, item).await?,
                         );
                     }
                 }
+            }
+            drop(guard);
+            if let Err(error) = sync_undo_entry(state, identity, inboxes).await {
+                tracing::warn!(%error, "Archive batch succeeded but incremental undo update failed");
             }
             rest = later;
         }
@@ -367,33 +407,19 @@ async fn archive_all(
     Ok(completed)
 }
 
-pub(in crate::handler) async fn run(
+pub(super) async fn sync_undo_entry(
     state: &AppState,
     identity: &ArchiveIdentityData,
-) -> Result<u32, HandlerError> {
-    state
-        .ensure_effects_allowed()
-        .map_err(HandlerError::Message)?;
+    inboxes: &mut HashMap<AccountId, String>,
+) -> Result<bool, HandlerError> {
     let (_, operation) = load(state, identity).await?;
-    if !operation
-        .items
-        .iter()
-        .any(|item| item.state == ItemState::Pending)
-    {
-        return Ok(0);
-    }
-    let archived = archive_all(state, identity, &operation.mutation_id, operation.items).await;
-    search_reindex::drain_search_reindex_pending(state).await;
-    let completed = archived?;
-    let (_, final_operation) = load(state, identity).await?;
-    let mut inboxes: HashMap<AccountId, String> = HashMap::new();
-    for item in &final_operation.items {
+    for item in &operation.items {
         if !inboxes.contains_key(&item.account_id) {
             let inbox = inbox_id(state, &item.account_id).await?;
             inboxes.insert(item.account_id.clone(), inbox);
         }
     }
-    let snapshots = final_operation
+    let snapshots = operation
         .items
         .iter()
         .filter(|item| {
@@ -416,25 +442,51 @@ pub(in crate::handler) async fn run(
             waiting: None,
         })
         .collect::<Vec<_>>();
-    if !snapshots.is_empty()
-        && state
-            .store
-            .read_undo_entry(&final_operation.mutation_id)
-            .await?
-            .is_none()
-    {
-        let now = chrono::Utc::now().timestamp();
-        let entry = mxr_store::UndoEntry {
-            mutation_id: final_operation.mutation_id,
-            kind: mxr_store::UndoableMutationKind::Archive,
-            snapshots,
-            desk: None,
-            applied_at: now,
-            expires_at: now + crate::handler::mutations::UNDO_WINDOW_SECS,
-        };
-        if let Err(error) = state.store.write_undo_entry(&entry).await {
-            tracing::warn!(%error, "Archive provider outcomes retained but undo unavailable");
-        }
+    if snapshots.is_empty() {
+        return Ok(false);
     }
+    let now = chrono::Utc::now().timestamp();
+    let entry = mxr_store::UndoEntry {
+        mutation_id: operation.mutation_id,
+        kind: mxr_store::UndoableMutationKind::Archive,
+        snapshots,
+        desk: None,
+        applied_at: now,
+        expires_at: now + crate::handler::mutations::UNDO_WINDOW_SECS,
+    };
+    if let Err(error) = state.store.write_undo_entry(&entry).await {
+        tracing::warn!(%error, "Archive provider outcomes retained but undo unavailable");
+    }
+    Ok(true)
+}
+
+pub(in crate::handler) async fn run(
+    state: &AppState,
+    identity: &ArchiveIdentityData,
+) -> Result<u32, HandlerError> {
+    state
+        .ensure_effects_allowed()
+        .map_err(HandlerError::Message)?;
+    let (_, operation) = load(state, identity).await?;
+    if operation.stop_requested
+        || !operation
+            .items
+            .iter()
+            .any(|item| item.state == ItemState::Pending)
+    {
+        return Ok(0);
+    }
+    let mut inboxes: HashMap<AccountId, String> = HashMap::new();
+    let archived = archive_all(
+        state,
+        identity,
+        &operation.mutation_id,
+        operation.items,
+        &mut inboxes,
+    )
+    .await;
+    search_reindex::drain_search_reindex_pending(state).await;
+    let completed = archived?;
+    let _ = sync_undo_entry(state, identity, &mut inboxes).await?;
     Ok(completed)
 }

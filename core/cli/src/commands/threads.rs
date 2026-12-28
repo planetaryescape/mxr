@@ -179,11 +179,15 @@ async fn fetch_threads(
             sort,
             label_role: selection.label_role,
             thread_ids: Vec::new(),
+            category_id: None,
+            saved_search: None,
+            subscription_sender: None,
+            subscriptions: false,
         })
         .await?;
     expect_response(resp, |r| match r {
         Response::Ok {
-            data: ResponseData::Threads { threads },
+            data: ResponseData::Threads { threads, .. },
         } => Some(threads),
         _ => None,
     })

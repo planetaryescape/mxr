@@ -9,6 +9,8 @@ pub mod conformance;
 pub mod fixtures;
 mod spool;
 
+pub const FAKE_ATTACHMENT_CONTENT: &[u8] = b"fake attachment content";
+
 use async_trait::async_trait;
 use mail_builder::MessageBuilder;
 use mxr_core::id::*;
@@ -129,6 +131,12 @@ fn number_from_env<T: std::str::FromStr>(name: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
+struct LabelGroupGate {
+    call_number: usize,
+    started: Arc<Notify>,
+    released: Arc<Notify>,
+}
+
 pub struct FakeProvider {
     account_id: AccountId,
     dataset: Dataset,
@@ -145,6 +153,7 @@ pub struct FakeProvider {
     mutations: Mutex<Vec<RecordedMutation>>,
     attachment_fetch_count: AtomicUsize,
     attachment_fetch_gate: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    label_group_gate: Mutex<Option<LabelGroupGate>>,
     exclusive_session: AtomicBool,
     failing_attachment: Mutex<Option<String>>,
     attachment_rate_limits: Mutex<(u32, u64)>,
@@ -389,6 +398,7 @@ impl FakeProvider {
             mutations: Mutex::new(Vec::new()),
             attachment_fetch_count: AtomicUsize::new(0),
             attachment_fetch_gate: Mutex::new(None),
+            label_group_gate: Mutex::new(None),
             exclusive_session: AtomicBool::new(false),
             failing_attachment: Mutex::new(None),
             attachment_rate_limits: Mutex::new((0, 0)),
@@ -430,6 +440,21 @@ impl FakeProvider {
             .lock()
             .expect("fake provider label group mutex should not be poisoned")
             .clone()
+    }
+
+    pub fn set_label_group_gate(&self, call_number: usize) -> (Arc<Notify>, Arc<Notify>) {
+        let started = Arc::new(Notify::new());
+        let released = Arc::new(Notify::new());
+        *self
+            .label_group_gate
+            .lock()
+            .expect("fake provider label group gate mutex should not be poisoned") =
+            Some(LabelGroupGate {
+                call_number,
+                started: Arc::clone(&started),
+                released: Arc::clone(&released),
+            });
+        (started, released)
     }
 
     /// Make every subsequent label change fail, or succeed again.
@@ -807,7 +832,7 @@ impl MailSyncProvider for FakeProvider {
             started.notify_one();
             released.notified().await;
         }
-        Ok(b"fake attachment content".to_vec())
+        Ok(FAKE_ATTACHMENT_CONTENT.to_vec())
     }
 
     async fn apply_mutation(
@@ -832,10 +857,32 @@ impl MailSyncProvider for FakeProvider {
         remove: &[String],
     ) -> Vec<Result<(), mxr_core::MutationFailure>> {
         tokio::time::sleep(self.mutation_delay).await;
-        self.label_group_calls
-            .lock()
-            .expect("fake provider label group mutex should not be poisoned")
-            .push(provider_message_ids.len());
+        let call_number = {
+            let mut calls = self
+                .label_group_calls
+                .lock()
+                .expect("fake provider label group mutex should not be poisoned");
+            calls.push(provider_message_ids.len());
+            calls.len()
+        };
+        let gate = {
+            let mut guard = self
+                .label_group_gate
+                .lock()
+                .expect("fake provider label group gate mutex should not be poisoned");
+            if guard
+                .as_ref()
+                .is_some_and(|gate| gate.call_number == call_number)
+            {
+                guard.take().map(|gate| (gate.started, gate.released))
+            } else {
+                None
+            }
+        };
+        if let Some((started, released)) = gate {
+            started.notify_one();
+            released.notified().await;
+        }
         let limited = self.check_rate_limit().err();
         provider_message_ids
             .iter()

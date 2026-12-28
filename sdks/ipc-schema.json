@@ -1682,6 +1682,9 @@
           "format": "int64",
           "type": "integer"
         },
+        "stop_requested": {
+          "type": "boolean"
+        },
         "undo_available": {
           "type": "boolean"
         }
@@ -19618,6 +19621,16 @@
                 }
               ]
             },
+            "category_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CategoryId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "cmd": {
               "enum": [
                 "ListThreads"
@@ -19651,6 +19664,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "saved_search": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "sort": {
               "oneOf": [
                 {
@@ -19660,6 +19679,15 @@
                   "type": "null"
                 }
               ]
+            },
+            "subscription_sender": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subscriptions": {
+              "type": "boolean"
             },
             "thread_ids": {
               "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out,\nexcept under an account allowlist, where they are an error.",
@@ -28987,11 +29015,36 @@
         },
         {
           "properties": {
+            "degraded": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/SearchDegraded"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "has_more": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "kind": {
               "enum": [
                 "Threads"
               ],
               "type": "string"
+            },
+            "scope_message_ids": {
+              "items": {
+                "$ref": "#/$defs/MessageId"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
             },
             "threads": {
               "items": {

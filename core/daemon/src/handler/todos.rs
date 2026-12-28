@@ -1359,8 +1359,29 @@ pub(super) async fn create(
         state.snooze_time_prefs().morning_hour,
     );
     record.field_sources = fields.to_json();
-    if !dry_run {
-        state.store.insert_todo(&record).await?;
+    let existing = if dry_run {
+        state
+            .store
+            .find_open_todo_for_message(&row.account_id, &row.id, &row.thread_id, &record.title)
+            .await?
+    } else {
+        state.store.insert_manual_todo_if_absent(&record).await?
+    };
+    if let Some(existing_id) = existing {
+        return Ok(ResponseData::TodoChange {
+            change: TodoChangeData {
+                correction_undo: None,
+                dry_run,
+                action: "create".to_string(),
+                changed: Vec::new(),
+                unchanged: vec![existing_id],
+                summary: if dry_run {
+                    "Already in Todos. Nothing would change.".to_string()
+                } else {
+                    "Already in Todos.".to_string()
+                },
+            },
+        });
     }
     Ok(change(
         dry_run,

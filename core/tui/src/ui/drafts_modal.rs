@@ -144,7 +144,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &DraftsModalState, theme: &The
                 ),
             ]));
         }
-        if draft.content.is_html() {
+        if draft.content.is_html() && mxr_compose::forward::stored_source(draft).is_none() {
             lines.push(Line::from(Span::styled(
                 "HTML body — not editable here",
                 Style::default().fg(theme.warning),

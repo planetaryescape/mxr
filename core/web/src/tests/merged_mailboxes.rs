@@ -184,12 +184,26 @@ async fn serve_world_recording(
                 Request::ListSubscriptions { .. } => ResponseData::Subscriptions {
                     subscriptions: Vec::new(),
                 },
-                Request::ListThreads { thread_ids, .. } => ResponseData::Threads {
+                Request::ListThreads {
+                    thread_ids,
+                    saved_search,
+                    offset,
+                    ..
+                } => ResponseData::Threads {
                     threads: threads
                         .iter()
                         .filter(|t| thread_ids.is_empty() || thread_ids.contains(&t.id))
                         .cloned()
                         .collect(),
+                    scope_message_ids: saved_search.as_ref().map(|_| {
+                        envelopes
+                            .iter()
+                            .filter(|e| e.subject.contains("match"))
+                            .map(|e| e.id.clone())
+                            .collect()
+                    }),
+                    has_more: saved_search.as_ref().map(|_| offset == 0),
+                    degraded: None,
                 },
                 Request::ListEnvelopes { .. } => ResponseData::Envelopes {
                     envelopes: envelopes.clone(),
@@ -531,7 +545,11 @@ async fn a_saved_search_pages_past_its_first_page() {
         .unwrap()
         .iter()
         .filter_map(|request| match request {
-            Request::RunSavedSearch { offset, .. } => Some(*offset),
+            Request::ListThreads {
+                saved_search: Some(name),
+                offset,
+                ..
+            } if name == "Receipts" => Some(*offset),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -561,6 +579,36 @@ async fn a_search_row_whose_thread_is_unknown_still_covers_its_matches() {
     assert_eq!(rows[0]["message_ids"], ids(&[&found, &older]));
     assert_eq!(rows[0]["message_count"], 2);
     assert_eq!(rows[0]["unread"], true);
+}
+
+#[tokio::test]
+async fn sent_and_all_mail_list_rows_show_recipient_instead_of_own_name() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let mut sent = envelope(&world.gmail, &ThreadId::new(), "Quarterly update", 2);
+    sent.from = mxr_core::Address {
+        name: Some("Alex Demo".into()),
+        email: "alex@demo.mxr.local".into(),
+    };
+    sent.to = vec![mxr_core::Address {
+        name: Some("Pat Morgan".into()),
+        email: "pat@example.com".into(),
+    }];
+    sent.flags = MessageFlags::SENT | MessageFlags::READ;
+    sent.label_provider_ids = vec!["SENT".into()];
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![sent.clone()],
+        vec![thread_of(&world.gmail, &[&sent])],
+        Vec::new(),
+    )
+    .await;
+
+    let all_mail = get_json(addr, "lens_kind=all_mail&view=threads&limit=50&offset=0").await;
+    let row = &all_mail["mailbox"]["groups"][0]["rows"][0];
+    assert_eq!(row["sender"], "To: Pat Morgan");
+    assert_eq!(row["sender_detail"], "pat@example.com");
 }
 
 fn search_rows(json: &serde_json::Value) -> Vec<serde_json::Value> {

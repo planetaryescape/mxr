@@ -166,7 +166,7 @@ pub(super) async fn thread_turn(
             .desk_reminders(account_id, now - Duration::days(DESK_WINDOW_DAYS))
             .await?,
     );
-    let senders = Senders::load(state, account_id, &messages).await?;
+    let senders = Senders::load_for_view(state, account_id, &messages).await?;
     let is_self = self_matcher(state, account_id).await?;
     let dismissed = super::mode_marks::messages_dismissals(state, account_id).await?;
     let lanes = thread_lanes(&AccountInputs {
@@ -232,6 +232,50 @@ impl Senders {
         }
         Ok(senders)
     }
+
+    pub(super) async fn load_for_view(
+        state: &AppState,
+        account_id: &AccountId,
+        messages: &[DeskMessage],
+    ) -> Result<Self, super::HandlerError> {
+        let mut senders = Self::load(state, account_id, messages).await?;
+        let own = self_matcher(state, account_id).await?;
+        let pending = senders.pending_threads(messages, &own);
+        if !pending.is_empty() {
+            let fallback_ids: Vec<_> = messages
+                .iter()
+                .filter(|m| pending.contains(&m.thread_id))
+                .filter(|m| {
+                    !senders.asks.contains_key(&m.id)
+                        || (!super::desk_lanes::is_outbound(m, &own)
+                            && !senders.assessments.contains_key(&m.id))
+                })
+                .map(|m| m.id.clone())
+                .collect();
+            let (prior_homes, prior_asks) = state
+                .store
+                .prior_assessment_facets_for_messages(account_id, &fallback_ids)
+                .await?;
+            for (id, home) in prior_homes {
+                senders.assessments.entry(id).or_insert(home);
+            }
+            for (id, ask) in prior_asks {
+                senders.asks.entry(id).or_insert(ask);
+            }
+            for message in messages {
+                if senders
+                    .assessments
+                    .get(&message.id)
+                    .is_some_and(|a| a.facts.written_to)
+                {
+                    senders
+                        .written_to
+                        .insert(message.from.email.to_ascii_lowercase());
+                }
+            }
+        }
+        Ok(senders)
+    }
 }
 
 struct AccountDesk {
@@ -269,7 +313,7 @@ async fn account_desk(
     back.sort_by_key(ThreadId::as_str);
     messages.extend(store.desk_messages_in_threads(account_id, &back).await?);
 
-    let senders = Senders::load(state, account_id, &messages).await?;
+    let senders = Senders::load_for_view(state, account_id, &messages).await?;
     let is_self = self_matcher(state, account_id).await?;
     let dismissed = super::mode_marks::messages_dismissals(state, account_id).await?;
     let mut lanes = thread_lanes(&AccountInputs {

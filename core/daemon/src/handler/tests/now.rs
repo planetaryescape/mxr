@@ -465,3 +465,94 @@ async fn breakthrough_dismiss_reply_and_instant_fast_path_work_end_to_end() {
         "replying to a breakthrough thread clears it automatically"
     );
 }
+
+#[tokio::test]
+async fn now_does_not_drop_conversations_when_a_sync_page_bumps_senders_and_adds_a_backlog() {
+    let fx = Fixture::new().await;
+    let at = Utc::now();
+    let people = [
+        "alice@example.com",
+        "bob@example.com",
+        "carol@example.com",
+        "dave@example.com",
+        "erin@example.com",
+    ];
+    let mut initial_threads = Vec::new();
+    for sender in people {
+        let msg = owed(&fx, sender).await;
+        initial_threads.push(msg.thread_id);
+    }
+    crate::handler::assessments::reconcile_account_at(&fx.state, &fx.account, at)
+        .await
+        .unwrap();
+
+    let before = now_at(&fx, at).await;
+    assert_eq!(before.people.total, 5);
+    assert_eq!(before.people.rows.len(), mxr_protocol::NOW_SECTION_CAP);
+    let initial_visible: Vec<_> = before
+        .people
+        .rows
+        .iter()
+        .map(|person| person.row.thread_id.clone())
+        .collect();
+
+    for sender in &people[..4] {
+        let older_thread = ThreadId::new();
+        let older = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(fx.account.clone())
+            .thread_id(older_thread)
+            .provider_id(format!("page2-history-{sender}"))
+            .sender_address("Sender", sender)
+            .recipient_address(None, ME)
+            .subject("Older note from earlier page")
+            .date(at - Duration::days(45))
+            .build();
+        fx.state
+            .store
+            .upsert_envelope_with_direction(&older, MessageDirection::Inbound)
+            .await
+            .unwrap();
+    }
+    for idx in 0..110 {
+        let backlog_thread = ThreadId::new();
+        let backlog = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(fx.account.clone())
+            .thread_id(backlog_thread)
+            .provider_id(format!("page2-backlog-{idx}"))
+            .sender_address("Backlog", &format!("backlog{idx}@example.net"))
+            .recipient_address(None, ME)
+            .subject("Backlog thread")
+            .date(at - Duration::days(10))
+            .build();
+        fx.state
+            .store
+            .upsert_envelope_with_direction(&backlog, MessageDirection::Inbound)
+            .await
+            .unwrap();
+    }
+
+    let during_sync = now_at(&fx, at).await;
+    assert_eq!(
+        during_sync.people.total, 5,
+        "already-present people on Now must not drop while page 2 awaits reconciliation"
+    );
+    assert_eq!(during_sync.people.rows.len(), mxr_protocol::NOW_SECTION_CAP);
+    for thread_id in &initial_visible {
+        assert!(
+            during_sync
+                .people
+                .rows
+                .iter()
+                .any(|person| &person.row.thread_id == thread_id),
+            "expected thread {thread_id} to remain on Now during first sync"
+        );
+    }
+
+    crate::handler::assessments::reconcile_account_at(&fx.state, &fx.account, at)
+        .await
+        .unwrap();
+    let after = now_at(&fx, at).await;
+    assert!(after.people.total >= 5);
+    assert_eq!(after.people.rows.len(), mxr_protocol::NOW_SECTION_CAP);
+    let _ = initial_threads;
+}

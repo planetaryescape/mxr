@@ -263,6 +263,98 @@ impl super::Store {
         Ok(threads)
     }
 
+    pub async fn list_threads_by_subscription(
+        &self,
+        account_id: Option<&AccountId>,
+        sender_email: Option<&str>,
+        limit: u32,
+        offset: u32,
+        sort: SortOrder,
+    ) -> Result<(Vec<Thread>, Vec<MessageId>), sqlx::Error> {
+        let started_at = std::time::Instant::now();
+        let none_unsubscribe = crate::encode_json(&mxr_core::types::UnsubscribeMethod::None)?;
+        let hidden_flags = i64::from((MessageFlags::TRASH | MessageFlags::SPAM).bits());
+        let account_filter = account_id.map(AccountId::as_str);
+        let sender_filter = sender_email.map(str::to_ascii_lowercase);
+        let order = match sort {
+            SortOrder::DateAsc => "ASC",
+            _ => "DESC",
+        };
+        let predicate = "(m.flags & ?1) = 0
+            AND NOT EXISTS (
+                SELECT 1 FROM message_labels ml
+                JOIN labels l ON l.id = ml.label_id
+                WHERE ml.message_id = m.id
+                  AND (l.role IN ('trash', 'spam') OR l.provider_id IN ('TRASH', 'SPAM'))
+            )
+            AND (?2 IS NULL OR m.account_id = ?2)
+            AND (
+                (?3 IS NOT NULL AND LOWER(m.from_email) = ?3)
+                OR (?3 IS NULL AND m.from_email != ''
+                    AND m.unsubscribe_method IS NOT NULL
+                    AND m.unsubscribe_method != ?4)
+            )";
+        let sql = format!(
+            "SELECT m.thread_id
+             FROM messages m
+             WHERE {predicate}
+             GROUP BY m.thread_id
+             ORDER BY MAX(m.sort_date) {order}, m.thread_id {order}
+             LIMIT ?5 OFFSET ?6"
+        );
+        let raw_ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(hidden_flags)
+            .bind(&account_filter)
+            .bind(&sender_filter)
+            .bind(&none_unsubscribe)
+            .bind(i64::from(limit))
+            .bind(i64::from(offset))
+            .fetch_all(self.reader())
+            .await?;
+        trace_query(
+            "thread.list_threads_by_subscription.ids",
+            started_at,
+            raw_ids.len(),
+        );
+        let thread_ids: Vec<ThreadId> = raw_ids
+            .iter()
+            .map(|id| decode_id::<ThreadId>(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        if thread_ids.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut threads = self.get_threads_batch(&thread_ids).await?;
+        threads.sort_by_key(|thread| {
+            thread_ids
+                .iter()
+                .position(|id| id == &thread.id)
+                .unwrap_or(usize::MAX)
+        });
+        let thread_ids_json =
+            serde_json::to_string(&thread_ids.iter().map(ThreadId::as_str).collect::<Vec<_>>())
+                .map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+        let scope_sql = format!(
+            "SELECT m.id
+             FROM messages m
+             WHERE m.thread_id IN (SELECT value FROM json_each(?5))
+               AND {predicate}
+             ORDER BY m.sort_date DESC, m.id DESC"
+        );
+        let scope_raw: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(scope_sql))
+            .bind(hidden_flags)
+            .bind(&account_filter)
+            .bind(&sender_filter)
+            .bind(&none_unsubscribe)
+            .bind(thread_ids_json)
+            .fetch_all(self.reader())
+            .await?;
+        let scope_ids: Vec<MessageId> = scope_raw
+            .iter()
+            .map(|id| decode_id::<MessageId>(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((threads, scope_ids))
+    }
+
     /// The thread's messages a model may read: Trash and Spam left out.
     /// A thread that is all Trash or Spam comes back whole, because asking
     /// about one is an explicit choice, as `in:trash` is in search;

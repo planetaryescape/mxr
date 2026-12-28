@@ -51,6 +51,16 @@ const FACETS_FOR_MESSAGES: &str = "WITH requested AS (
         JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = s.input_revision
         WHERE s.policy_version = ?3";
 
+const PRIOR_FACETS_FOR_MESSAGES: &str = "WITH requested AS (
+            SELECT DISTINCT value AS message_id, ?1 AS account_id FROM json_each(?4)
+        )
+        SELECT a.policy_version, a.input_revision, a.assessment_json
+        FROM requested CROSS JOIN mail_assessments a USING (message_id, account_id)
+        WHERE a.policy_version = ?2
+        UNION ALL SELECT s.policy_version, s.input_revision, s.summary_json
+        FROM requested CROSS JOIN ask_view_summaries s USING (message_id, account_id)
+        WHERE s.policy_version = ?3";
+
 const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), m.from_name, m.from_email, m.date, a.assessment_json
         FROM messages m
         CROSS JOIN ask_view_summaries s ON s.message_id = m.id AND s.account_id = m.account_id AND s.policy_version = ?2
@@ -440,6 +450,65 @@ impl super::Store {
 
     pub fn evict_facets(&self) {
         self.facets.clear();
+    }
+
+    pub async fn prior_assessment_facets_for_messages(
+        &self,
+        account: &AccountId,
+        ids: &[MessageId],
+    ) -> Result<
+        (
+            HashMap<MessageId, mxr_core::assessment::MailAssessment>,
+            HashMap<MessageId, AskSummary>,
+        ),
+        sqlx::Error,
+    > {
+        if ids.is_empty() {
+            return Ok((HashMap::new(), HashMap::new()));
+        }
+        let context = asks_context_token().map_err(sqlx::Error::Io)?;
+        let started_at = std::time::Instant::now();
+        let mut homes_by_id: HashMap<MessageId, (i64, mxr_core::assessment::MailAssessment)> =
+            HashMap::new();
+        let mut asks_by_id: HashMap<MessageId, (i64, AskSummary)> = HashMap::new();
+        let mut found = 0;
+        let mut tx = self.reader().begin().await?;
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let mut rows = sqlx::query_as::<_, (String, i64, String)>(PRIOR_FACETS_FOR_MESSAGES)
+                .bind(account.as_str())
+                .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+                .bind(ASKS_POLICY_VERSION)
+                .bind(encode_json(&chunk)?)
+                .fetch(&mut *tx);
+            while let Some((policy, revision, json)) = rows.try_next().await? {
+                found += 1;
+                if policy == ASKS_POLICY_VERSION {
+                    let answer: AskSummary = decode_json(&json)?;
+                    if answer.context_token == context {
+                        asks_by_id.insert(answer.message_id.clone(), (revision, answer));
+                    }
+                } else {
+                    let answer: mxr_core::assessment::MailAssessment = decode_json(&json)?;
+                    homes_by_id.insert(answer.message_id.clone(), (revision, answer));
+                }
+            }
+        }
+        tx.commit().await?;
+        trace_query("assessment.prior_facets_for_messages", started_at, found);
+
+        let mut homes = HashMap::new();
+        let mut asks = HashMap::new();
+        for (id, (asks_rev, answer)) in asks_by_id {
+            if answer.owner_authored {
+                asks.insert(id, answer);
+            } else if let Some((home_rev, home)) = homes_by_id.remove(&id) {
+                if home_rev == asks_rev {
+                    homes.insert(id.clone(), home);
+                    asks.insert(id, answer);
+                }
+            }
+        }
+        Ok((homes, asks))
     }
 
     /// [`Self::asks_for_messages`] reduced to what to-do freshness reads. A

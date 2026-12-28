@@ -2,7 +2,7 @@
 use crate::body_regions::FORWARD_HEADER;
 use crate::frontmatter::{ComposeError, ComposeFrontmatter};
 use mxr_core::{Draft, DraftContent, DraftIntent, ForwardSource, MessageId};
-use mxr_outbound::render::render_fragment;
+use mxr_outbound::render::{render_fragment, render_fragment_legacy};
 
 /// Separate authored text from the original without interpreting the original
 /// as markdown, snippets, or a compose context marker.
@@ -15,7 +15,9 @@ pub fn introduction<'a>(source: &ForwardSource, body: &'a str) -> Result<&'a str
     for expected in original.lines().rev() {
         let (prefix, actual) = remainder.rsplit_once('\n').unwrap_or(("", remainder));
         if actual.trim_end_matches('\r') != expected {
-            return Err(ComposeError::InvalidFrontmatter("Forwarded original was changed or removed; edit the introduction above the forwarded message instead".into()));
+            return Err(ComposeError::ForwardedOriginalChanged(
+                "The forwarded message below was changed or removed. Only edit the note above it, or undo your changes (or start the forward again) to restore the original.".into(),
+            ));
         }
         remainder = prefix;
     }
@@ -110,19 +112,38 @@ pub fn stored_source(draft: &Draft) -> Option<ForwardSource> {
         .take(32)
         .filter_map(|(before, original)| {
             let intro = before.trim_end();
-            let original_html = if intro.is_empty() {
-                html.clone()
+            let (original_html, matched_prefix) = if intro.is_empty() {
+                (html.clone(), None)
             } else {
-                remove_prefix(html, &render_fragment(intro))?
+                let current = render_fragment(intro);
+                if let Some(stripped) = remove_prefix(html, &current) {
+                    (stripped, Some(current))
+                } else {
+                    let legacy = render_fragment_legacy(intro);
+                    let stripped = remove_prefix(html, &legacy)?;
+                    (stripped, Some(legacy))
+                }
             };
             let source = ForwardSource {
                 draft_id: draft.id.clone(),
                 account_id: draft.account_id.clone(),
                 message_id: MessageId::from_uuid(uuid::Uuid::nil()),
-                content: DraftContent::html(original_html, Some(original.to_owned())),
+                content: DraftContent::html(original_html.clone(), Some(original.to_owned())),
                 attachments: draft.managed_attachments.clone().unwrap_or_default(),
             };
-            (content(&source, text).ok()? == draft.content).then_some(source)
+            let expected_html = match &matched_prefix {
+                Some(prefix) => prepend_html(&original_html, prefix),
+                None => original_html,
+            };
+            let expected_text = if intro.is_empty() {
+                original.to_owned()
+            } else {
+                format!("{intro}\n\n{original}")
+            };
+            (expected_html == *html
+                && expected_text == *text
+                && introduction(&source, text).ok() == Some(intro))
+            .then_some(source)
         })
         .last()
 }
@@ -310,12 +331,90 @@ mod tests {
     #[test]
     fn edited_or_missing_original_is_an_error() {
         let source = source();
-        assert!(introduction(&source, "Only an introduction").is_err());
-        assert!(introduction(
+        let missing = introduction(&source, "Only an introduction").unwrap_err();
+        assert!(
+            !missing.to_string().starts_with("Invalid frontmatter"),
+            "{missing}"
+        );
+        assert!(
+            missing.to_string().contains("restore the original"),
+            "{missing}"
+        );
+        let edited = introduction(
             &source,
-            &source.content.analysis_text().replace("literal", "edited")
+            &source.content.analysis_text().replace("literal", "edited"),
         )
-        .is_err());
+        .unwrap_err();
+        assert!(
+            !edited.to_string().starts_with("Invalid frontmatter"),
+            "{edited}"
+        );
+        assert!(
+            edited.to_string().contains("restore the original"),
+            "{edited}"
+        );
+    }
+
+    #[test]
+    fn legacy_saved_forward_with_strikethrough_and_url_reopens_and_upgrades_in_draft_codec() {
+        let mut src = source();
+        let text = "---------- Forwarded message ----------\nFrom: a\n\nHello";
+        let orig_html = "<!DOCTYPE html><html><body><p>Hello</p></body></html>";
+        src.content = DraftContent::html(orig_html, Some(text.into()));
+        let note = "Check ~~old~~ https://example.test";
+        let legacy_html = prepend_html(orig_html, &render_fragment_legacy(note));
+        let legacy_draft = Draft {
+            revision: Some(1),
+            id: src.draft_id.clone(),
+            account_id: src.account_id.clone(),
+            from: None,
+            intent: DraftIntent::Forward,
+            reply_headers: None,
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Fwd: Report".into(),
+            content: DraftContent::html(legacy_html, Some(format!("{note}\n\n{text}"))),
+            attachments: vec![],
+            managed_attachments: Some(vec![]),
+            inline_assets: vec![],
+            inline_calendar_reply: None,
+            created_at: chrono::DateTime::UNIX_EPOCH,
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+        };
+        let recovered = stored_source(&legacy_draft).expect("legacy forward must reopen");
+        assert_eq!(recovered.content, src.content);
+
+        let compose_file =
+            crate::draft_codec::draft_to_compose_file(&legacy_draft, "me@example.com")
+                .expect("saved forward must open for editing in CLI/TUI");
+        let updated = crate::draft_codec::apply_edited_compose_file(
+            &legacy_draft,
+            &compose_file,
+            chrono::DateTime::UNIX_EPOCH,
+        )
+        .unwrap();
+        let DraftContent::Html { html, .. } = updated.content else {
+            panic!("expected html forward")
+        };
+        assert!(html.contains("<del>old</del>"), "{html}");
+        assert!(
+            html.contains("<a href=\"https://example.test\">https://example.test</a>"),
+            "{html}"
+        );
+
+        let empty_note_forward = Draft {
+            content: src.content.clone(),
+            ..legacy_draft
+        };
+        let empty_file =
+            crate::draft_codec::draft_to_compose_file(&empty_note_forward, "me@example.com")
+                .unwrap();
+        let (_, body) = crate::frontmatter::parse_compose_file(&empty_file).unwrap();
+        assert!(
+            body.starts_with("\n\n---------- Forwarded message ----------"),
+            "saved empty-note forward must open with a blank line above the original: {body:?}"
+        );
     }
 
     #[test]

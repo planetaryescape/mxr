@@ -199,9 +199,9 @@ fn build_draft_file(
                 ..Default::default()
             };
             let body = if original_context.starts_with(body_regions::FORWARD_HEADER) {
-                original_context
+                format!("\n\n{original_context}")
             } else {
-                format!("{}\n{original_context}", body_regions::FORWARD_HEADER)
+                format!("\n\n{}\n{original_context}", body_regions::FORWARD_HEADER)
             };
             (fm, body, None)
         }

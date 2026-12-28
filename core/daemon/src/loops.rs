@@ -2333,6 +2333,13 @@ pub async fn process_due_scheduled_sends(
     let count = due.len() as u32;
     for draft_id in due {
         let _draft_guard = state.acquire_draft_operation(&draft_id).await;
+        let draft_account_id = state
+            .store
+            .get_draft(&draft_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|draft| draft.account_id);
         let identity = match state.store.claim_due_scheduled_send(&draft_id, now).await {
             Ok(Some(identity)) => identity,
             Ok(None) => {
@@ -2347,32 +2354,33 @@ pub async fn process_due_scheduled_sends(
                 continue;
             }
         };
-        let outcome =
+        let (outcome, error_detail) =
             match crate::handler::send_stored_draft_reviewed_locked(state, &draft_id, &identity)
                 .await
             {
                 Ok(mxr_protocol::ResponseData::SendOutcome {
                     outcome: Some(outcome),
-                }) if outcome.state == mxr_core::SendOutcomeState::Waiting => "waiting",
+                }) if outcome.state == mxr_core::SendOutcomeState::Waiting => ("waiting", None),
                 Ok(_) => {
                     tracing::debug!(draft_id = %draft_id, "scheduled-send: sent");
-                    "sent"
+                    ("sent", None)
                 }
                 Err(e) => {
-                    if e.to_string().contains("Send outcome uncertain")
+                    let message = e.to_string();
+                    if message.contains("Send outcome uncertain")
                         || state.store.get_draft_status(&draft_id).await.ok().flatten()
                             == Some(mxr_core::DraftStatus::Sending)
                     {
-                        "uncertain"
-                    } else if e.to_string().contains("draft safety blocked send") {
+                        ("uncertain", Some(message))
+                    } else if message.contains("draft safety blocked send") {
                         tracing::warn!(
                             draft_id = %draft_id,
                             "scheduled-send: blocked by safety pipeline; schedule cleared. {e}"
                         );
-                        "blocked"
+                        ("blocked", Some(message))
                     } else {
                         tracing::warn!(draft_id = %draft_id, "scheduled-send: send failed: {e}");
-                        "failed"
+                        ("failed", Some(message))
                     }
                 }
             };
@@ -2385,6 +2393,34 @@ pub async fn process_due_scheduled_sends(
                 draft_id = %draft_id,
                 "scheduled-send: failed to record outcome '{outcome}': {e}"
             );
+        }
+        match outcome {
+            "sent" => {
+                crate::chimes::emit_daemon_event(
+                    state,
+                    mxr_protocol::DaemonEvent::OperationCompleted {
+                        operation_id: draft_id.to_string(),
+                        operation: "scheduled_send".to_string(),
+                        account_id: draft_account_id,
+                        message: "Message sent".to_string(),
+                    },
+                );
+                crate::chimes::emit_daemon_event(state, mxr_protocol::DaemonEvent::MailChanged);
+            }
+            "blocked" | "failed" | "uncertain" => {
+                crate::chimes::emit_daemon_event(
+                    state,
+                    mxr_protocol::DaemonEvent::OperationFailed {
+                        operation_id: draft_id.to_string(),
+                        operation: "scheduled_send".to_string(),
+                        account_id: draft_account_id,
+                        error: error_detail.unwrap_or_else(|| format!("Scheduled send {outcome}")),
+                        retryable: outcome == "failed",
+                    },
+                );
+                crate::chimes::emit_daemon_event(state, mxr_protocol::DaemonEvent::MailChanged);
+            }
+            _ => {}
         }
     }
     Ok(count)

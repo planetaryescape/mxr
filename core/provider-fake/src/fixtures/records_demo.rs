@@ -87,7 +87,7 @@ pub(super) fn records_demo_messages(
         if let Some(html) = html {
             body.text_html = Some(html);
         }
-        if let Some((filename, size_bytes)) = pdf {
+        if let Some((filename, _size_bytes)) = pdf {
             let provider_id = format!("demo-record-att-{num}");
             body.attachments.push(AttachmentMeta {
                 id: AttachmentId::from_scoped_provider_id(account_id, "fake", &provider_id),
@@ -97,7 +97,7 @@ pub(super) fn records_demo_messages(
                 disposition: AttachmentDisposition::Attachment,
                 content_id: None,
                 content_location: None,
-                size_bytes,
+                size_bytes: crate::FAKE_ATTACHMENT_CONTENT.len() as u64,
                 local_path: None,
                 provider_id,
             });

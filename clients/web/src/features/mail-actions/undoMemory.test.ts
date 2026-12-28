@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { claimUndo, registerUndo, resumeUndo } from "./mailUndo";
-import { recallUndo, rememberUndo } from "./undoMemory";
+import { recallUndo, rememberPendingUndo, rememberSnoozeUndo, rememberUndo } from "./undoMemory";
 
 const undone = vi.fn<(url: string, body: string) => void>();
 
@@ -58,5 +58,41 @@ describe("undo after the page reloads", () => {
     claimUndo();
     reloadPage();
     expect(runLatestUndo()).toBeNull();
+  });
+
+  test("snooze undo persists across reload and restores prior wake times", async () => {
+    const priorWake = "2027-02-01T09:00:00Z";
+    rememberSnoozeUndo(["msg-1", "msg-2"], new Map([["msg-1", priorWake]]), Date.now() + 60_000);
+
+    reloadPage();
+    expect(runLatestUndo()).toBe("mail");
+
+    await vi.waitFor(() => expect(undone).toHaveBeenCalledTimes(2));
+    const paths = undone.mock.calls.map(([path]) => path);
+    expect(paths.some((path) => path.endsWith("/snooze"))).toBe(true);
+    expect(paths.some((path) => path.includes("/snoozed/msg-2/wake"))).toBe(true);
+  });
+
+  test("an archive or trash reloaded before its response resolves undo via activity", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      undone(url, String(init?.body ?? ""));
+      if (url.includes("/admin/activity")) {
+        return Response.json({
+          entries: [{ id: 1, action: "mail.trash", mutation_id: "mut-trash-fast", ts: Date.now() }],
+        });
+      }
+      return Response.json({ ok: true });
+    });
+    rememberPendingUndo("trash", Date.now(), Date.now() + 60_000);
+
+    reloadPage();
+    expect(runLatestUndo()).toBe("mail");
+
+    await vi.waitFor(() =>
+      expect(undone.mock.calls.some(([path]) => path.endsWith("/undo"))).toBe(true),
+    );
+    const undoCall = undone.mock.calls.find(([path]) => path.endsWith("/undo"));
+    expect(undoCall?.[1]).toContain("mut-trash-fast");
   });
 });

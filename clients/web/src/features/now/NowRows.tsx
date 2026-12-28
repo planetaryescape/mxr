@@ -252,11 +252,21 @@ export const UpdatesRow = memo(function UpdatesRow({
   useKeymapVersion();
   const card = item.card;
   const lines = card.lines ?? [];
-  const [first, ...rest] = lines;
-  const others = [...new Set(rest.map(sourceName))].filter(
-    (name) => !first || name !== sourceName(first),
-  );
-  const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
+  const lookLines = lines.filter((line) => line.section === "needs_a_look");
+  const otherLines = lines.filter((line) => line.section !== "needs_a_look");
+  const needsLook = lookLines.length;
+  const first = needsLook > 0 ? lookLines[0] : lines[0];
+  const firstName = first ? sourceName(first) : undefined;
+  const lookOthers =
+    needsLook > 1
+      ? [...new Set(lookLines.slice(1).map(sourceName))].filter((name) => name !== firstName)
+      : [];
+  const otherSources =
+    needsLook > 0
+      ? [...new Set(otherLines.map(sourceName))].filter(
+          (name) => name !== firstName && !lookOthers.includes(name),
+        )
+      : [...new Set(lines.slice(1).map(sourceName))].filter((name) => name !== firstName);
   const headlineCountsLook = /\bneeds?\s+a\s+look\b/i.test(card.headline || card.line);
   return (
     <NowRow
@@ -268,15 +278,11 @@ export const UpdatesRow = memo(function UpdatesRow({
       secondary={
         lines.length > 0 ? (
           <span className="block whitespace-normal">
-            {needsLook > 0 && !headlineCountsLook ? (
+            {needsLook > 0 ? (
               <span data-testid="now-updates-look" className="text-cue">
-                {needsLook} need{needsLook === 1 ? "s" : ""} a look
-                {" · "}
-              </span>
-            ) : needsLook > 0 ? (
-              <span data-testid="now-updates-look" className="text-cue">
-                Needs a look
-                {" · "}
+                {headlineCountsLook
+                  ? "Needs a look: "
+                  : `${needsLook} need${needsLook === 1 ? "s" : ""} a look: `}
               </span>
             ) : null}
             {first ? (
@@ -284,13 +290,35 @@ export const UpdatesRow = memo(function UpdatesRow({
                 <span className="text-text-1">{sourceName(first)}</span>: {first.fact}
               </span>
             ) : null}
-            {others.length > 0 ? (
-              <span data-testid="now-updates-others" className="text-text-1">
+            {lookOthers.length > 0 ? (
+              <span className="text-text-1">
                 {" · "}
-                {others.join(", ")}
+                {lookOthers.join(", ")}
               </span>
             ) : null}
-            {card.more_line ? ` · ${card.more_line}` : null}
+            {needsLook > 0 ? (
+              otherSources.length > 0 || card.more_line ? (
+                <span data-testid="now-updates-others">
+                  {" · Also in Notices: "}
+                  {otherSources.length > 0 ? (
+                    <span className="text-text-1">{otherSources.join(", ")}</span>
+                  ) : null}
+                  {otherSources.length > 0 && card.more_line
+                    ? ` (${card.more_line})`
+                    : card.more_line}
+                </span>
+              ) : null
+            ) : (
+              <>
+                {otherSources.length > 0 ? (
+                  <span data-testid="now-updates-others" className="text-text-1">
+                    {" · "}
+                    {otherSources.join(", ")}
+                  </span>
+                ) : null}
+                {card.more_line ? ` · ${card.more_line}` : null}
+              </>
+            )}
           </span>
         ) : (
           card.more_line || undefined

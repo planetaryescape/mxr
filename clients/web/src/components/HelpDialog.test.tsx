@@ -83,4 +83,22 @@ describe("HelpDialog", () => {
     await act(() => new Promise((done) => setTimeout(done, 50)));
     expect(document.activeElement).toHaveAccessibleName(name);
   });
+
+  test("clicking an Undo button inside a toast does not close Help", () => {
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+    render(
+      <>
+        <HelpDialog open onOpenChange={onOpenChange} />
+        <div data-sonner-toaster="">
+          <button type="button">Undo</button>
+        </div>
+      </>,
+    );
+
+    const undoButton = screen.getByText("Undo");
+    fireEvent.pointerDown(undoButton);
+    fireEvent.click(undoButton);
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
 });

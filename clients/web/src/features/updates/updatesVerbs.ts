@@ -212,14 +212,25 @@ export function letGoSmallSource(line: UpdateLine, digest: UpdatesDigest, ask: (
   });
 }
 
+const inFlightTodos = new Set<string>();
+
 export async function needsMe(line: UpdateLine): Promise<void> {
   const messageId = line.fact_message_id ?? line.latest_message_id;
   if (!messageId) {
     toast.info("This one has no email to make a to-do from");
     return;
   }
-  await makeTodo({ messageId, title: line.todo_title });
-  await refreshUpdates();
+  if (line.in_todo || line.todo_id || inFlightTodos.has(messageId)) {
+    toast.info("Already in Todos", { id: `updates-todo-${messageId}` });
+    return;
+  }
+  inFlightTodos.add(messageId);
+  try {
+    await makeTodo({ messageId, title: line.todo_title });
+    await refreshUpdates();
+  } finally {
+    inFlightTodos.delete(messageId);
+  }
 }
 
 export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Promise<void> {

@@ -78,15 +78,15 @@ export function PageSkeleton({
   const visible = shown ?? delayed;
   return (
     <StateColumn framed={framed} className={cn("overflow-hidden", framed && "px-0 pt-0")}>
-      <ul
+      <div
         role="status"
         aria-busy="true"
         aria-label={label}
         data-testid={visible ? "page-skeleton" : undefined}
-        className={cn(!framed && "-mx-2")}
       >
-        {visible
-          ? Array.from({ length: rows }, (_, index) => (
+        {visible ? (
+          <ul aria-hidden className={cn(!framed && "-mx-2")}>
+            {Array.from({ length: rows }, (_, index) => (
               <Row
                 key={index}
                 lit={false}
@@ -103,9 +103,10 @@ export function PageSkeleton({
                 }
                 trail={<Bar className="w-10 opacity-60" delay={index * 40} />}
               />
-            ))
-          : null}
-      </ul>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </StateColumn>
   );
 }
@@ -282,6 +283,7 @@ export function RuledRow({
   onOpen,
   openLabel,
   current,
+  wrap = false,
   className,
   children,
 }: {
@@ -292,13 +294,30 @@ export function RuledRow({
   onOpen?: () => void;
   openLabel?: string;
   current?: boolean;
+  wrap?: boolean;
   className?: string;
   children?: ReactNode;
 }) {
   const text = (
     <>
-      <div className="type-body truncate text-text-1">{title}</div>
-      {meta ? <div className="type-meta truncate text-text-2">{meta}</div> : null}
+      <div
+        className={cn(
+          "type-body text-text-1",
+          wrap ? "truncate max-sm:whitespace-normal max-sm:wrap-anywhere" : "truncate",
+        )}
+      >
+        {title}
+      </div>
+      {meta ? (
+        <div
+          className={cn(
+            "type-meta text-text-2",
+            wrap ? "truncate max-sm:whitespace-normal max-sm:wrap-anywhere" : "truncate",
+          )}
+        >
+          {meta}
+        </div>
+      ) : null}
     </>
   );
   return (
@@ -306,6 +325,7 @@ export function RuledRow({
       aria-current={current ? "true" : undefined}
       className={cn(
         "group relative flex items-center gap-3 px-3 py-2.5",
+        wrap && "max-sm:flex-wrap",
         current ? "bg-ink-lamp" : "hover:bg-ink-lamp/50",
         className,
       )}

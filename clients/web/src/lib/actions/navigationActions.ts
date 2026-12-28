@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { MODE_GLYPHS } from "@/components/ModeMark";
 import { archiveResumeHref } from "@/features/archive/archiveNavigation";
 import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { activeUndoingToast, hasRunningUndo } from "@/features/mail-actions/undosRunning";
 import { holdTypeAhead } from "@/lib/keys/typeAhead";
 import { readSelectedText, searchForSelection } from "@/lib/selectedText";
 import { useModals } from "@/state/modalStore";
@@ -39,6 +40,8 @@ import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { getRuntimeNavigate } from "./runtime";
 import type { ActionBehavior } from "./types";
+
+const PALETTE_WAIT_MS = 10_000;
 
 function go(to: string): () => void {
   return () => getRuntimeNavigate().navigate(to);
@@ -54,6 +57,10 @@ function undoLast(): void {
         : undefined,
     });
   } else if (!undone) {
+    if (hasRunningUndo()) {
+      toast.loading("Undoing…", { id: activeUndoingToast() });
+      return;
+    }
     toast.info("Nothing to undo", { description: "mxr can undo the changes of the last minute." });
   }
 }
@@ -62,7 +69,7 @@ export const navigationActions: ActionBehavior[] = [
   {
     id: "shell.command-palette",
     run: () => {
-      holdTypeAhead();
+      holdTypeAhead(PALETTE_WAIT_MS);
       useModals.getState().setCommandPaletteOpen(true);
     },
   },
@@ -70,7 +77,7 @@ export const navigationActions: ActionBehavior[] = [
     id: "shell.search-palette",
     icon: Search,
     run: () => {
-      holdTypeAhead();
+      holdTypeAhead(PALETTE_WAIT_MS);
       useModals.getState().openSearchPalette(searchForSelection(readSelectedText()?.text ?? ""));
     },
   },
@@ -107,7 +114,7 @@ export const navigationActions: ActionBehavior[] = [
     id: "nav.labels",
     icon: Tag,
     run: () => {
-      holdTypeAhead();
+      holdTypeAhead(PALETTE_WAIT_MS);
       useModals.getState().openCommandPaletteAt("lens");
     },
   },

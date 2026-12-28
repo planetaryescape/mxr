@@ -129,4 +129,50 @@ describe("SearchPalette", () => {
       params: { mailbox: "inbox", threadId: "thread-1" },
     });
   });
+
+  test("clicking an Undo button inside a toast keeps the search palette open", async () => {
+    renderWithQueryClient(
+      <>
+        <SearchPalette />
+        <div data-sonner-toaster="">
+          <button type="button">Undo</button>
+        </div>
+      </>,
+    );
+
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
+    const undoButton = screen.getByText("Undo");
+    fireEvent.pointerDown(undoButton);
+    fireEvent.click(undoButton);
+
+    expect(useModals.getState().searchPaletteOpen).toBe(true);
+    expect(input).toBeVisible();
+  });
+
+  test("clicking a toast while search is open does not select all search input text", async () => {
+    renderWithQueryClient(
+      <>
+        <SearchPalette />
+        <div data-sonner-toaster="">
+          <div tabIndex={0}>Starred</div>
+        </div>
+      </>,
+    );
+
+    const input = (await screen.findByRole("combobox", {
+      name: "Search mail",
+    })) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "budget" } });
+    input.focus();
+    input.setSelectionRange(6, 6);
+
+    const toastItem = screen.getByText("Starred");
+    fireEvent.blur(input, { relatedTarget: toastItem });
+    fireEvent.focusIn(toastItem);
+    await Promise.resolve();
+
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(6);
+    expect(input.selectionEnd).toBe(6);
+  });
 });

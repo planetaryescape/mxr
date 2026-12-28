@@ -58,17 +58,19 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
     <div
       data-testid="attachment-actions"
       className={cn(
-        "flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs",
+        "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs",
         className,
       )}
     >
-      <Paperclip className="size-3 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <div title={filename} className="line-clamp-2 wrap-anywhere font-medium text-foreground">
-          {filename}
-        </div>
-        <div className="text-xs tabular-nums text-muted-foreground">
-          {fileKind(attachment.mime_type)} · {formatBytes(attachment.size_bytes ?? 0)}
+      <div className="flex min-w-0 flex-1 basis-44 items-center gap-2">
+        <Paperclip className="size-3 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <div title={filename} className="wrap-anywhere font-medium text-foreground">
+            {filename}
+          </div>
+          <div className="truncate whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+            {fileKind(attachment.mime_type)} · {formatBytes(attachment.size_bytes ?? 0)}
+          </div>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">

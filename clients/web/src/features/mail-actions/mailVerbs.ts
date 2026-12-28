@@ -22,7 +22,7 @@ import { useModals } from "@/state/modalStore";
 import { openMailDialog } from "./mailDialogStore";
 import { performMailAction, refuseMailActionWhileDaemonDown } from "./mailMutations";
 import type { MailMutationOutcome } from "./mailMutations";
-import type { MailAction } from "./pendingMailOps";
+import { rowMessageIds, type MailAction } from "./pendingMailOps";
 import { otherPersonEmail, otherPersonFirstName } from "./otherPerson";
 import { ensureThread, type MailTarget } from "./target";
 
@@ -64,6 +64,19 @@ export function toggleStar(target: MailTarget): void {
   }
 }
 
+function targetConversations(target: MailTarget): string[][] | undefined {
+  if (target.conversations <= 1) return undefined;
+  const groups = new Map<string, string[]>();
+  for (const row of target.rows) {
+    const existing = groups.get(row.thread_id) ?? [];
+    for (const id of rowMessageIds(row)) {
+      if (!existing.includes(id)) existing.push(id);
+    }
+    groups.set(row.thread_id, existing);
+  }
+  return [...groups.values()];
+}
+
 export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
   const mutate = (action: MailAction) => () => {
     const requested = hooks.getTarget();
@@ -78,7 +91,10 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     const run = () => {
       commit?.();
       const operation = () =>
-        performMailAction(action, target.messageIds, { name: targetName(target) });
+        performMailAction(action, target.messageIds, {
+          name: targetName(target),
+          conversations: targetConversations(target),
+        });
       if (action === "archive" && hooks.afterArchive) {
         hooks.afterArchive(operation);
         return;

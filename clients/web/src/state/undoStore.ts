@@ -73,12 +73,15 @@ export const useUndo = create<UndoState>((set, get) => ({
   },
   replaceUndo: (claim, run, mutationId, expiresAt) => {
     setDeadline(run, expiresAt);
-    if (get().lastUndo === claim) {
-      set({ lastUndo: run, lastUndoAt: Date.now(), lastMutationId: mutationId ?? null });
+    const { lastUndo, lastUndoAt, earlier } = get();
+    if (lastUndo === claim) {
+      const originalAt = broughtBackFrom.get(claim);
+      if (originalAt !== undefined) broughtBackFrom.set(run, originalAt);
+      set({ lastUndo: run, lastUndoAt, lastMutationId: mutationId ?? null });
       return;
     }
     set({
-      earlier: get().earlier.map((entry) =>
+      earlier: earlier.map((entry) =>
         entry.run === claim
           ? {
               at: entry.at,
@@ -155,6 +158,17 @@ function nextUndo({ lastUndo, lastUndoAt, pendingSends, sentAt }: UndoState): Ne
   }
   if (send && (!run || send.at >= undoAt)) return { kind: "send", cancel: send.cancel };
   return run ? { kind: "mail", run } : null;
+}
+
+export function isOvertakenBySend(state: UndoState, claim: UndoRun): boolean {
+  const claimAt =
+    state.lastUndo === claim
+      ? (broughtBackFrom.get(claim) ?? state.lastUndoAt)
+      : state.earlier.find((entry) => entry.run === claim)?.at;
+  if (claimAt === undefined) return false;
+  const send = state.pendingSends.at(-1);
+  if (send && send.at >= claimAt) return true;
+  return Date.now() - state.sentAt < EARLIER_UNDO_MS && state.sentAt >= claimAt;
 }
 
 export function undoStopsSend(state: UndoState, cancel: () => void): boolean {

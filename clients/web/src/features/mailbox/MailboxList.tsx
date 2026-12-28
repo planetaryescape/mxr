@@ -65,6 +65,7 @@ export interface MailboxListProps {
   rowGists?: boolean;
   modeChips?: boolean;
   inboxMark?: boolean;
+  sentLens?: boolean;
   neverArchives?: boolean;
   selectAllLabel?: string;
 }
@@ -157,6 +158,7 @@ export function MailboxList({
   rowGists = false,
   modeChips = false,
   inboxMark = false,
+  sentLens = false,
   neverArchives = false,
   selectAllLabel,
 }: MailboxListProps) {
@@ -799,6 +801,7 @@ export function MailboxList({
                       onQuickAction={onQuickAction}
                       rowAction={rowAction}
                       inboxMark={inboxMark}
+                      sentLens={sentLens}
                     />
                   )}
                 </div>

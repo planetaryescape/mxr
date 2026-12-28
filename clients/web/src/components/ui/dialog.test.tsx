@@ -51,17 +51,19 @@ test("a dialog that did its work gives the keys to the page", async () => {
   await waitFor(() => expect(screen.getByLabelText("Inbox")).toHaveFocus());
 });
 
-test.each(["Undo", "Search"])(
-  "a click on the words of a message leaves the dialog open, and one on %s closes it",
-  async (outside) => {
-    openFromSearch();
-    await new Promise((resolve) => setTimeout(resolve));
-    fireEvent.pointerDown(screen.getByText("Archived"));
-    fireEvent.click(screen.getByText("Archived"));
-    expect(screen.getByLabelText("Command")).toBeInTheDocument();
-    const place = outside === "Undo" ? screen.getByText("Undo") : screen.getByLabelText("Search");
-    fireEvent.pointerDown(place);
-    fireEvent.click(place);
-    await waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
-  },
-);
+test("clicking inside a toast leaves the dialog open, while clicking the page closes it", async () => {
+  openFromSearch();
+  await new Promise((resolve) => setTimeout(resolve));
+  fireEvent.pointerDown(screen.getByText("Archived"));
+  fireEvent.click(screen.getByText("Archived"));
+  expect(screen.getByLabelText("Command")).toBeInTheDocument();
+
+  fireEvent.pointerDown(screen.getByText("Undo"));
+  fireEvent.click(screen.getByText("Undo"));
+  expect(screen.getByLabelText("Command")).toBeInTheDocument();
+
+  const outside = screen.getByLabelText("Search");
+  fireEvent.pointerDown(outside);
+  fireEvent.click(outside);
+  await waitFor(() => expect(screen.queryByLabelText("Command")).toBeNull());
+});

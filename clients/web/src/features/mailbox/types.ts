@@ -253,4 +253,6 @@ export interface MutationResponse {
   unexpected?: string | null;
   snoozedIds?: string[];
   snoozedBefore?: ReadonlyMap<string, string>;
+  snoozedBeforeLost?: boolean;
+  changedIds?: string[];
 }

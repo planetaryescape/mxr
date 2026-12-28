@@ -21,3 +21,14 @@ test("a command is found by its name before any description, and never by scatte
   expect(labels("mra")).toEqual(["Mark read and archive"]);
   expect(labels("dark")).toEqual([]);
 });
+
+test("an exact command name ranks strictly above prefix and substring matches", () => {
+  const replyCommands = [
+    { label: "Reply later…" },
+    { label: "Reply all" },
+    { label: "Reply" },
+    { label: "Quick reply template" },
+  ];
+  expect(rankCommands(replyCommands, "reply").map((item) => item.label)[0]).toBe("Reply");
+  expect(rankCommands(replyCommands, "reply all").map((item) => item.label)[0]).toBe("Reply all");
+});

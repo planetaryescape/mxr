@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   resetOrphanedDraft: vi.fn<(draftId: string) => Promise<unknown>>(),
   sendStoredDraft: vi.fn<(draftId: string) => Promise<unknown>>(),
   fetchScheduledSends: vi.fn<(account: string | null) => Promise<unknown[]>>(),
+  fetchScheduledSendPreview: vi.fn<(draftId: string) => Promise<unknown>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   retryDraftSync: vi.fn<(draftId: string) => Promise<unknown>>(),
   resolveDraftConflict:
@@ -32,7 +33,11 @@ vi.mock("./sendOutcomes", () => ({
   readSendReferences: () => [],
 }));
 vi.mock("sonner", () => ({
-  toast: { error: vi.fn<() => void>(), success: vi.fn<() => void>() },
+  toast: {
+    error: vi.fn<() => void>(),
+    info: vi.fn<() => void>(),
+    success: vi.fn<() => void>(),
+  },
 }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
@@ -80,6 +85,12 @@ describe("DraftsRoute", () => {
     api.sendStoredDraft.mockResolvedValue({ kind: "SendReceipt" });
     api.fetchScheduledSends.mockReset();
     api.fetchScheduledSends.mockResolvedValue([]);
+    api.fetchScheduledSendPreview.mockReset();
+    api.fetchScheduledSendPreview.mockResolvedValue({
+      body: "Scheduled letter body",
+      from: "alex@example.com",
+      attachments: [],
+    });
     api.cancelScheduledSend.mockReset();
     api.cancelScheduledSend.mockResolvedValue({ ok: true });
     api.retryDraftSync.mockReset();
@@ -113,6 +124,65 @@ describe("DraftsRoute", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel send" }));
 
     await waitFor(() => expect(api.cancelScheduledSend).toHaveBeenCalledWith("draft-9"));
+  });
+
+  test("removes a stale scheduled send row when another window already cancelled it", async () => {
+    const staleError = Object.assign(new Error("Send is not scheduled"), {
+      status: 404,
+      code: "send_not_scheduled",
+    });
+    api.cancelScheduledSend.mockRejectedValueOnce(staleError);
+    api.fetchDrafts.mockResolvedValue({ drafts: [] });
+    api.fetchScheduledSends
+      .mockResolvedValueOnce([
+        {
+          draft_id: "draft-stale",
+          account_id: "account-1",
+          send_at: new Date(Date.now() + 3_600_000).toISOString(),
+          subject: "Already stopped",
+          to: [{ name: "Ada", email: "ada@example.com" }],
+          cc: [],
+          bcc: [],
+        },
+      ])
+      .mockResolvedValue([]);
+    renderWithClient(<DraftsRoute />);
+
+    expect(await screen.findByText("Already stopped")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel send" }));
+
+    await waitFor(() => expect(screen.queryByText("Already stopped")).not.toBeInTheDocument());
+  });
+
+  test("opens a scheduled letter to read its subject, recipients, time, and body", async () => {
+    api.fetchDrafts.mockResolvedValue({ drafts: [] });
+    api.fetchScheduledSends.mockResolvedValue([
+      {
+        draft_id: "draft-read",
+        account_id: "account-1",
+        send_at: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+        subject: "Board update",
+        to: [{ name: "Ada", email: "ada@example.com" }],
+        cc: [{ name: "Grace", email: "grace@example.com" }],
+        bcc: [],
+      },
+    ]);
+    api.fetchScheduledSendPreview.mockResolvedValue({
+      body: "Here are the quarterly numbers.",
+      from: "alex@example.com",
+      attachments: ["summary.pdf"],
+    });
+    renderWithClient(<DraftsRoute />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read scheduled message: Board update" }),
+    );
+
+    expect(await screen.findByRole("dialog", { name: "Board update" })).toBeVisible();
+    expect(screen.getByText("Ada <ada@example.com>")).toBeVisible();
+    expect(screen.getByText("Grace <grace@example.com>")).toBeVisible();
+    expect(await screen.findByText("Here are the quarterly numbers.")).toBeVisible();
+    expect(screen.getByText("summary.pdf")).toBeVisible();
   });
 
   test("cancelling a send that counts down in this window also ends its countdown", async () => {

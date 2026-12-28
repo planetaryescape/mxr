@@ -328,8 +328,29 @@ function displayParty(
   }
   const parsed = parseAddress(row.sender);
   const label = parsed.name ?? row.sender ?? parsed.email ?? "Unknown sender";
-  const avatarName = label.startsWith("To: ") ? label.slice(4).trim() || label : label;
+  const avatarName =
+    isGeneratedRecipientSender(row, sentLens) && label.startsWith("To: ")
+      ? label.slice(4).trim() || label
+      : label;
   return { label, avatarName, title: row.sender_detail ?? row.sender };
+}
+
+function isGeneratedRecipientSender(row: MessageRowView, sentLens: boolean): boolean {
+  if (!row.sender.startsWith("To: ")) return false;
+  if (sentLens) return true;
+  const firstRecipient = rowRecipients(row)[0];
+  if (!firstRecipient) {
+    return (row.labels ?? []).some(
+      (label) =>
+        label.kind === "system" &&
+        (label.id.toUpperCase() === "SENT" || label.name.toLowerCase() === "sent"),
+    );
+  }
+  const expectedLabel = `To: ${firstRecipient.name?.trim() || firstRecipient.email}`;
+  const detailMatches =
+    !row.sender_detail ||
+    row.sender_detail.trim().toLowerCase() === firstRecipient.email.trim().toLowerCase();
+  return row.sender === expectedLabel && detailMatches;
 }
 
 function firstName(value: string): string {

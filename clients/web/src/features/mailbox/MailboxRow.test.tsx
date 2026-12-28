@@ -179,3 +179,36 @@ test("To: Ada Lovelace rows show AL avatar initials on both Sent and All Mail", 
   expect(screen.getByText("AL")).toBeInTheDocument();
   expect(screen.queryByText("TL")).toBeNull();
 });
+
+test("incoming sender literally named To: Sales Support keeps TS avatar initials", () => {
+  const identities = identitiesFrom([ownAccount], false);
+  const incomingRow = sentRow({
+    sender: "To: Sales Support",
+    sender_detail: "sales@vendor.example",
+    to: [{ name: "Alex Demo", email: "alex@demo.mxr.local" }],
+  });
+  render(
+    <AccountIdentitiesContext.Provider value={identities}>
+      <ul>
+        <MailboxRow
+          row={incomingRow}
+          domId="row-4"
+          selected={false}
+          position={1}
+          setSize={1}
+          lit={false}
+          via="key"
+          selecting={false}
+          sentLens={false}
+          onOpen={() => undefined}
+          onToggleSelection={() => undefined}
+          onQuickAction={() => undefined}
+        />
+      </ul>
+    </AccountIdentitiesContext.Provider>,
+  );
+
+  expect(screen.getByText("To: Sales Support")).toBeVisible();
+  expect(screen.getByText("TS")).toBeInTheDocument();
+  expect(screen.queryByText("SS")).toBeNull();
+});

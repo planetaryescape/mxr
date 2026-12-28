@@ -318,6 +318,97 @@ test("restored unsaved recovery banner stays visible past 2s and pauses autosave
   }
 });
 
+test("conflict recovery locks editing until the user chooses which version to keep", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-conflict-lock",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({ frontmatter: baseFm, bodyMarkdown: "v1" }),
+    baseBody: "v1",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Older unsaved edit",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(
+    makeSession("draft-conflict-lock", 2, "Newer saved text"),
+  );
+
+  act(() => useComposeUi.getState().openCompose(draftIntent("draft-conflict-lock"), "overlay"));
+  renderWithClient(<ComposeHost />);
+
+  expect(await screen.findByTestId("unsaved-copy-choice")).toBeVisible();
+  expect(screen.getByLabelText("Subject")).toBeDisabled();
+  expect(document.querySelector(".cm-content")).toHaveAttribute("contenteditable", "false");
+
+  fireEvent.click(screen.getByRole("button", { name: "Keep saved draft" }));
+  await waitFor(() => expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull());
+  expect(screen.getByLabelText("Subject")).not.toBeDisabled();
+  expect(document.querySelector(".cm-content")).toHaveAttribute("contenteditable", "true");
+});
+
+test("editing a draft in restored mode resolves the banner and preserves newly typed text", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-restored-edit",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({
+      frontmatter: baseFm,
+      bodyMarkdown: "Saved v1",
+    }),
+    baseBody: "Saved v1",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Unsaved local edit",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(makeSession("draft-restored-edit", 1, "Saved v1"));
+  api.updateComposeSession.mockResolvedValue(
+    makeSession("draft-restored-edit", 2, "Unsaved local edit"),
+  );
+
+  vi.useFakeTimers();
+  try {
+    act(() => useComposeUi.getState().openCompose(draftIntent("draft-restored-edit"), "overlay"));
+    renderWithClient(<ComposeHost />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByTestId("unsaved-copy-choice")).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Updated subject line" },
+    });
+    expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(api.updateComposeSession).toHaveBeenCalledTimes(1);
+    expect(api.updateComposeSession.mock.calls[0]?.[0]).toMatchObject({
+      body: "Unsaved local edit",
+      frontmatter: expect.objectContaining({ subject: "Updated subject line" }),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("attachment stop upload and remove buttons meet the 24x24px minimum target size", async () => {
   const saved = makeSession("draft-attach-size", 1, "Body");
   saved.session.frontmatter.attach = ["/tmp/report.pdf"];

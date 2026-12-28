@@ -126,6 +126,7 @@ export function ComposeEditorPanel({
   const { draft } = controller;
   if (!draft) return null;
   const draftEditorKey = draft.draftId ?? draft.draftPath ?? controller.intent.key;
+  const conflictChoice = controller.localCopyChoice?.mode === "conflict";
 
   function backToLetter(event: Event) {
     if (lockedRef.current) return;
@@ -134,25 +135,25 @@ export function ComposeEditorPanel({
   }
 
   function onDragEnter(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
     dragDepth.current += 1;
     setDragActive(true);
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
   }
 
   function onDragLeave(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (dragDepth.current === 0) setDragActive(false);
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
-    if (!hasFiles(event.dataTransfer)) return;
+    if (conflictChoice || !hasFiles(event.dataTransfer)) return;
     event.preventDefault();
     dragDepth.current = 0;
     setDragActive(false);
@@ -358,6 +359,7 @@ export function ComposeEditorPanel({
                 inputRef={controller.toInputRef}
                 onChange={(value) => controller.updateFrontmatter("to", value)}
                 onBlur={controller.markRecipientsTouched}
+                disabled={conflictChoice}
                 trailing={
                   <>
                     {!controller.showCc ? (
@@ -366,6 +368,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          disabled={conflictChoice}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealCc}
                         >
@@ -379,6 +382,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          disabled={conflictChoice}
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealBcc}
                         >
@@ -397,6 +401,7 @@ export function ComposeEditorPanel({
                     inputRef={controller.ccInputRef}
                     onChange={(value) => controller.updateFrontmatter("cc", value)}
                     onBlur={controller.markRecipientsTouched}
+                    disabled={conflictChoice}
                   />
                 </CollapsibleContent>
               </Collapsible>
@@ -408,6 +413,7 @@ export function ComposeEditorPanel({
                     inputRef={controller.bccInputRef}
                     onChange={(value) => controller.updateFrontmatter("bcc", value)}
                     onBlur={controller.markRecipientsTouched}
+                    disabled={conflictChoice}
                   />
                 </CollapsibleContent>
               </Collapsible>
@@ -421,6 +427,7 @@ export function ComposeEditorPanel({
                 <Input
                   id="compose-subject"
                   value={draft.frontmatter.subject}
+                  disabled={conflictChoice}
                   onChange={(event) => controller.updateFrontmatter("subject", event.target.value)}
                   placeholder="Subject"
                   className="h-9 bg-input text-md font-medium"
@@ -447,7 +454,7 @@ export function ComposeEditorPanel({
         onPolish={controller.polish}
         generating={controller.generating}
         focusNonce={controller.focusNonce}
-        disabled={controller.busy}
+        disabled={controller.busy || conflictChoice}
         model={controller.model}
         defaultModel={controller.defaultModel}
         modelChoices={controller.modelChoices}
@@ -524,7 +531,7 @@ export function ComposeEditorPanel({
                 }
                 onDiscard={controller.requestDiscard}
                 inline={inline}
-                readOnly={locked}
+                readOnly={locked || conflictChoice}
               />
             ) : (
               <CodeMirrorComposeEditor
@@ -542,7 +549,7 @@ export function ComposeEditorPanel({
                 modelSpans={draft.modelSpans}
                 quiet={quiet}
                 inline={inline}
-                readOnly={locked}
+                readOnly={locked || conflictChoice}
               />
             )}
           </Suspense>

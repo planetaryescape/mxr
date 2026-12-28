@@ -394,14 +394,17 @@ mod tests {
             chrono::DateTime::UNIX_EPOCH,
         )
         .unwrap();
-        let DraftContent::Html { html, .. } = updated.content else {
-            panic!("expected html forward")
-        };
-        assert!(html.contains("<del>old</del>"), "{html}");
         assert!(
-            html.contains("<a href=\"https://example.test\">https://example.test</a>"),
-            "{html}"
+            matches!(updated.content, DraftContent::Html { .. }),
+            "expected html forward"
         );
+        if let DraftContent::Html { html, .. } = updated.content {
+            assert!(html.contains("<del>old</del>"), "{html}");
+            assert!(
+                html.contains("<a href=\"https://example.test\">https://example.test</a>"),
+                "{html}"
+            );
+        }
 
         let empty_note_forward = Draft {
             content: src.content.clone(),

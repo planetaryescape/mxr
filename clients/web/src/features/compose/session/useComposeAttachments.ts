@@ -18,6 +18,7 @@ interface ComposeAttachmentsInput {
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
   uploadsRef: MutableRefObject<Promise<void> | null>;
+  onDraftEdited?: () => void;
 }
 
 interface FailedFile {
@@ -95,6 +96,7 @@ export function useComposeAttachments({
   setDraft,
   setDirty,
   uploadsRef,
+  onDraftEdited,
 }: ComposeAttachmentsInput) {
   const [uploading, setUploading] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<ComposeUploadProgress[]>([]);
@@ -250,6 +252,7 @@ export function useComposeAttachments({
         },
       }));
       if (!attached) return false;
+      onDraftEdited?.();
       setDirty(true);
       finishUploadSlot(id);
       return true;

@@ -640,7 +640,7 @@ function Ledger({
       className="type-body ml-auto h-7 shrink-0 gap-1.5 px-2 font-normal text-text-2 hover:bg-ink-lamp hover:text-text-1"
     >
       <SlidersHorizontal aria-hidden className="size-4" strokeWidth={1.75} /> Filters
-      <ActionKey id="archive.filter" />
+      <ActionKey id="archive.filter" decorative />
     </Button>
   );
 

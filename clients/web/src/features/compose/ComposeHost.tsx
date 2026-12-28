@@ -154,7 +154,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const conflictLocked = controller.localCopyChoice?.mode === "conflict";
   useEffect(() => {
     if (conflictLocked) {
-      useTypedWhileOpening.getState().over();
+      useTypedWhileOpening.getState().cancel();
       return;
     }
     if (sessionLoading || (!failed && controller.draft === null)) return;

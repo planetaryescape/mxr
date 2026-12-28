@@ -451,7 +451,7 @@ function SidebarActions({ collapsed }: { collapsed: boolean }) {
         <span className="min-w-0 flex-1 truncate text-left">
           Search<span className="sr-only"> mail</span>
         </span>
-        <ActionKey id="shell.search-palette" />
+        <ActionKey id="shell.search-palette" decorative />
       </Button>
       {compose}
     </div>

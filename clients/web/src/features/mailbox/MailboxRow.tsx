@@ -105,7 +105,7 @@ export const MailboxRow = memo(function MailboxRow({
       aria-posinset={position}
       aria-setsize={setSize}
       data-starred={row.starred ? "true" : undefined}
-      data-subject={row.subject || "(no subject)"}
+      data-thread-id={row.thread_id}
       data-focused={lit ? "true" : undefined}
       lit={lit}
       via={via}
@@ -159,6 +159,7 @@ export const MailboxRow = memo(function MailboxRow({
       }
       primary={
         <>
+          {row.starred ? <span className="sr-only">Starred. </span> : null}
           <span title={party.title}>{who}</span>
           {count ? (
             <>
@@ -168,6 +169,8 @@ export const MailboxRow = memo(function MailboxRow({
               <span className="sr-only">, {plural(count, "message")} in conversation</span>
             </>
           ) : null}
+          {row.has_attachments ? <span className="sr-only">, Has attachments</span> : null}
+          {inInbox ? <span className="sr-only">, In Inbox</span> : null}
         </>
       }
       secondary={
@@ -202,23 +205,13 @@ export const MailboxRow = memo(function MailboxRow({
             </span>
           ) : null}
           {row.link_density === "heavy" ? <Link2 className="size-3.5" aria-hidden /> : null}
-          {row.has_attachments ? (
-            <>
-              <Paperclip className="size-3.5" aria-hidden />
-              <span className="sr-only">Has attachments</span>
-            </>
-          ) : null}
-          {row.starred ? (
-            <>
-              <Star className="size-3.5 fill-text-2 text-text-2" aria-hidden />
-              <span className="sr-only">Starred.</span>
-            </>
-          ) : null}
+          {row.has_attachments ? <Paperclip className="size-3.5" aria-hidden /> : null}
+          {row.starred ? <Star className="size-3.5 fill-text-2 text-text-2" aria-hidden /> : null}
           {/* Where it went (Inbox only; elsewhere no chip scope is mounted). */}
           <ModeChip messageId={row.id} />
           {inInbox ? (
-            <span className="type-meta text-text-3">
-              <span className="sr-only">In </span>Inbox
+            <span aria-hidden="true" className="type-meta text-text-3">
+              Inbox
             </span>
           ) : null}
         </>

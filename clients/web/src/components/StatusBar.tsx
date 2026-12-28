@@ -119,7 +119,7 @@ export function StatusBar() {
           onClick={() => setHelpOpen(true)}
           className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 hover:bg-muted hover:text-foreground"
         >
-          <ActionKey id="shell.help" />
+          <ActionKey id="shell.help" decorative />
           <span>All keys</span>
         </button>
       </span>

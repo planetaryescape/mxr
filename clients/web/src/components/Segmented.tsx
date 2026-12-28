@@ -52,7 +52,11 @@ export function Segmented({
           )}
         >
           {text}
-          {keys?.[id] ? <KeyChip className="ml-1.5 h-4 px-1">{keys[id]}</KeyChip> : null}
+          {keys?.[id] ? (
+            <KeyChip decorative className="ml-1.5 h-4 px-1">
+              {keys[id]}
+            </KeyChip>
+          ) : null}
         </button>
       ))}
     </div>

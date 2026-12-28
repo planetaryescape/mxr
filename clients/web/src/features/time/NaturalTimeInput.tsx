@@ -196,7 +196,9 @@ export function NaturalTimeInput({
                 )}
               >
                 {inReaderClock(choice.label, [{ text: choice.time_label, at: choice.at }])}
-                <KeyChip className="h-4 px-1">{index + 1}</KeyChip>
+                <KeyChip decorative className="h-4 px-1">
+                  {index + 1}
+                </KeyChip>
               </button>
             );
           })}

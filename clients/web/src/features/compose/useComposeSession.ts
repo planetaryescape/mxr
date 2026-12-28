@@ -193,8 +193,21 @@ export function useComposeSession(
     },
   });
 
+  function resolveRestoredChoice() {
+    if (localCopyChoiceRef.current?.mode === "restored") {
+      localCopyChoiceRef.current = null;
+      setLocalCopyChoice(null);
+    }
+  }
+
   const uploadsRef = useRef<Promise<void> | null>(null);
-  const attachments = useComposeAttachments({ draftRef, setDraft, setDirty, uploadsRef });
+  const attachments = useComposeAttachments({
+    draftRef,
+    setDraft,
+    setDirty,
+    uploadsRef,
+    onDraftEdited: resolveRestoredChoice,
+  });
   const autosave = useComposeAutosave({
     intentKey: intent.key,
     queryClient,
@@ -260,6 +273,7 @@ export function useComposeSession(
     setDraft,
     setDirty,
     onCursorTarget: placeCursorAt,
+    onDraftEdited: resolveRestoredChoice,
   });
 
   const { handleSaveClick, handleServerSaveClick, handleRefreshClick, handleRecoveryClick } =
@@ -638,10 +652,7 @@ export function useComposeSession(
       return;
     const current = draftRef.current;
     if (!current || current.frontmatter[field] === value) return;
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     setDraft((prev) =>
       prev ? { ...prev, frontmatter: { ...prev.frontmatter, [field]: value } } : prev,
     );
@@ -654,10 +665,7 @@ export function useComposeSession(
     const expanded = expandSnippet(value, snippets.data?.snippets ?? []);
     const current = draftRef.current;
     if (!current || current.bodyMarkdown === expanded) return;
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     setDraft((prev) =>
       prev
         ? {
@@ -679,10 +687,7 @@ export function useComposeSession(
       });
       return;
     }
-    if (localCopyChoiceRef.current?.mode === "restored") {
-      localCopyChoiceRef.current = null;
-      setLocalCopyChoice(null);
-    }
+    resolveRestoredChoice();
     const account = runtimeAccounts.find((item) => item.account_id === accountId);
     setDraft((current) =>
       current

@@ -5,18 +5,26 @@ import { useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { toast } from "sonner";
 import { observeWorkspace, resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
+import { hearOtherWindows, type SendNews } from "@/state/sendNews";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { archiveMessages } from "@/features/mailbox/api";
 import { draftFromSession, type ComposeDraftState } from "./composeDraft";
 import { useComposeSend } from "./useComposeSend";
-import { checkComposeSafety, sendComposeSession } from "../api";
+import {
+  cancelScheduledSend,
+  checkComposeSafety,
+  scheduleComposeSession,
+  sendComposeSession,
+} from "../api";
 import { emitSendEvent } from "./sendEvents";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  cancelScheduledSend: vi.fn<typeof import("../api").cancelScheduledSend>(),
   checkComposeSafety: vi
     .fn<typeof import("../api").checkComposeSafety>()
     .mockResolvedValue({ report: { allowed: true, verdict: "safe", issues: [] } }),
+  scheduleComposeSession: vi.fn<typeof import("../api").scheduleComposeSession>(),
   sendComposeSession: vi.fn<typeof import("../api").sendComposeSession>(),
 }));
 vi.mock("@/features/drafts/sendOutcomes", () => ({
@@ -300,4 +308,86 @@ test("beforeunload warns while safety check runs after Send", async () => {
   await act(async () => {
     finishCheck({ report: { allowed: true, verdict: "safe", issues: [] } });
   });
+});
+
+test("scheduling a send and cancelling from the toast both refresh drafts, scheduled sends, and other windows", async () => {
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  vi.mocked(scheduleComposeSession).mockResolvedValue({
+    ok: true,
+    draft_id: "waiting-draft",
+    send_at: tomorrow.toISOString(),
+    cleanup_warnings: [],
+  });
+  vi.mocked(cancelScheduledSend).mockResolvedValue({ ok: true });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const invalidateQueries = vi.spyOn(client, "invalidateQueries");
+  const heard = vi.fn<(news: SendNews) => void>();
+  const stopHearing = hearOtherWindows(heard);
+  try {
+    const onSent = vi.fn<() => void>();
+    const hook = renderHook(
+      () => {
+        const [draft, setDraft] = useState<ComposeDraftState | null>(approvedDraft);
+        return useComposeSend({
+          intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+          options: { onSent },
+          navigate: async () => undefined,
+          queryClient: client,
+          draftRef: useRef(draft),
+          setDraft,
+          saveCurrentDraft: async () => undefined,
+          isCurrentDraftSaved: () => true,
+          markSessionFinished: () => undefined,
+          markSendAttempted: () => undefined,
+          onValidationBlocked: () => undefined,
+          uploadsRef: { current: null },
+        });
+      },
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+
+    await act(async () => {
+      await hook.result.current.scheduleSend(tomorrow, "tomorrow at 9:00");
+    });
+
+    expect(scheduleComposeSession).toHaveBeenCalledOnce();
+    expect(onSent).toHaveBeenCalledOnce();
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["drafts"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["scheduled-sends"] });
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    expect(heard).toHaveBeenCalledWith({});
+
+    const action = vi.mocked(toast.success).mock.calls[0]?.[1]?.action;
+    expect(action).toEqual(expect.objectContaining({ label: "Cancel" }));
+
+    invalidateQueries.mockClear();
+    heard.mockClear();
+    vi.mocked(toast.success).mockClear();
+
+    await act(async () => {
+      if (action && typeof action === "object" && "onClick" in action) {
+        action.onClick(new MouseEvent("click") as never);
+      }
+    });
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Scheduled send cancelled",
+        expect.objectContaining({ description: "The message is kept in Drafts." }),
+      ),
+    );
+    expect(cancelScheduledSend).toHaveBeenCalledExactlyOnceWith("waiting-draft");
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["drafts"] });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["scheduled-sends"] });
+    await waitFor(() => expect(heard).toHaveBeenCalledTimes(1));
+    expect(heard).toHaveBeenCalledWith({});
+  } finally {
+    stopHearing();
+  }
 });

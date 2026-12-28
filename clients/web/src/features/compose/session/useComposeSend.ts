@@ -459,6 +459,12 @@ export function useComposeSend({
     }
   }
 
+  function refreshWaiting() {
+    void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+    void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
+    tellOtherWindows({});
+  }
+
   async function runScheduleSend(at: Date, label?: string) {
     if (!(await savedBefore("schedule", () => void scheduleSend(at, label)))) return;
     const current = draftRef.current;
@@ -483,7 +489,7 @@ export function useComposeSend({
               toast.success("Scheduled send cancelled", {
                 description: "The message is kept in Drafts.",
               });
-              void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+              refreshWaiting();
             })
             .catch((error: unknown) =>
               toast.error("Couldn't cancel the scheduled send", {
@@ -493,7 +499,7 @@ export function useComposeSend({
         },
       },
     });
-    void queryClient.invalidateQueries({ queryKey: ["drafts"] });
+    refreshWaiting();
     if (options.onSent) {
       options.onSent();
     } else {
@@ -616,11 +622,6 @@ export function useComposeSend({
     let tellBesideOthers: SendCountdown["tellBesideOthers"] | undefined;
     let held: HeldSend | null = null;
     let cancelAsked = false;
-    const refreshWaiting = () => {
-      void queryClient.invalidateQueries({ queryKey: ["drafts"] });
-      void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
-      tellOtherWindows({});
-    };
     const stoppedElsewhere = () => {
       if (cancelAsked) return;
       releaseSendLock();

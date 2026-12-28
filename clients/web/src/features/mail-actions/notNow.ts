@@ -1,6 +1,7 @@
 import { deferThreadsAt, isWaitingOn } from "@/features/desk/deskLater";
 import { setReplyLater } from "@/features/reply-queue/api";
 
+import { rowMessageIds } from "./pendingMailOps";
 import { announceChangeFailure } from "./changeFailure";
 import { performMailAction } from "./mailMutations";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
@@ -56,8 +57,32 @@ const REPLY_LATER = {
   hint: "No time to pick: it joins your Reply later list and stays in the inbox",
 } as const;
 
-function snooze(messageIds: string[], until: string, label: string, name: string) {
-  return performMailAction("snooze", messageIds, { name, until, payload: { untilLabel: label } });
+function snooze(
+  messageIds: string[],
+  until: string,
+  label: string,
+  name?: string,
+  conversations?: readonly (readonly string[])[],
+) {
+  return performMailAction("snooze", messageIds, {
+    name,
+    until,
+    conversations,
+    payload: { untilLabel: label },
+  });
+}
+
+function conversationGroups(target: MailTarget): string[][] | undefined {
+  if (target.conversations <= 1) return undefined;
+  const groups = new Map<string, string[]>();
+  for (const row of target.rows) {
+    const existing = groups.get(row.thread_id) ?? [];
+    for (const id of rowMessageIds(row)) {
+      if (!existing.includes(id)) existing.push(id);
+    }
+    groups.set(row.thread_id, existing);
+  }
+  return [...groups.values()];
 }
 
 export function mailNotNow(
@@ -75,6 +100,7 @@ export function mailNotNow(
     replyLaterId: waiting ? undefined : messageId,
     subject,
     several: target.conversations > 1,
+    conversations: conversationGroups(target),
     ...hooks,
   });
 }
@@ -84,6 +110,7 @@ export function messageNotNow({
   replyLaterId,
   subject,
   several = false,
+  conversations,
   onSnoozed,
   onLater,
 }: {
@@ -91,6 +118,7 @@ export function messageNotNow({
   replyLaterId?: string;
   subject: string;
   several?: boolean;
+  conversations?: readonly (readonly string[])[];
   onSnoozed?: () => void;
   onLater?: () => void;
 }): NotNowPicker {
@@ -111,7 +139,7 @@ export function messageNotNow({
     timeVerb: "Snooze",
     at: (until, label) => {
       onSnoozed?.();
-      return snooze(messageIds, until, label, subject);
+      return snooze(messageIds, until, label, several ? undefined : subject, conversations);
     },
   };
 }

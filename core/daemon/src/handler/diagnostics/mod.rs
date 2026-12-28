@@ -1408,6 +1408,99 @@ pub(crate) async fn run_saved_search(
     })
 }
 
+pub(crate) async fn list_saved_search_threads(
+    state: &AppState,
+    name: &str,
+    account_id: Option<&AccountId>,
+    limit: u32,
+    offset: u32,
+    sort: SortOrder,
+) -> HandlerResult {
+    const SEARCH_BATCH: usize = 500;
+    const MAX_SCANNED_RESULTS: usize = 10_000;
+
+    let saved = state
+        .store
+        .get_saved_search_by_name(name)
+        .await?
+        .ok_or_else(|| format!("Saved search '{name}' not found"))?;
+    let effective_account = account_id.or(saved.account_id.as_ref());
+    let target_threads = (offset as usize).saturating_add(limit as usize);
+
+    let mut ordered_threads: Vec<mxr_core::ThreadId> = Vec::new();
+    let mut seen_threads: std::collections::HashSet<mxr_core::ThreadId> =
+        std::collections::HashSet::new();
+    let mut matched_by_thread: HashMap<mxr_core::ThreadId, Vec<mxr_core::MessageId>> =
+        HashMap::new();
+    let mut search_offset: usize = 0;
+    let mut last_degraded = None;
+    let mut scan_has_more = false;
+
+    while search_offset < MAX_SCANNED_RESULTS {
+        let execution = execute_search_or_fallback(
+            state,
+            &saved.query,
+            SEARCH_BATCH,
+            search_offset,
+            effective_account,
+            saved.search_mode,
+            sort.clone(),
+            false,
+        )
+        .await?;
+        last_degraded = last_degraded.or(execution.degraded);
+        let batch_len = execution.results.len();
+        for item in search_result_items(execution.results, execution.executed_mode) {
+            if seen_threads.insert(item.thread_id.clone()) {
+                ordered_threads.push(item.thread_id.clone());
+            }
+            let ids = matched_by_thread.entry(item.thread_id).or_default();
+            if !ids.contains(&item.message_id) {
+                ids.push(item.message_id);
+            }
+        }
+        if !execution.has_more || batch_len == 0 {
+            scan_has_more = false;
+            break;
+        }
+        scan_has_more = true;
+        search_offset = execution
+            .next_offset
+            .unwrap_or_else(|| search_offset.saturating_add(batch_len));
+    }
+
+    let page_thread_ids: Vec<mxr_core::ThreadId> = ordered_threads
+        .iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .cloned()
+        .collect();
+    let has_more = ordered_threads.len() > target_threads || scan_has_more;
+
+    let mut threads = if page_thread_ids.is_empty() {
+        Vec::new()
+    } else {
+        state.store.get_threads_batch(&page_thread_ids).await?
+    };
+    threads.sort_by_key(|thread| {
+        page_thread_ids
+            .iter()
+            .position(|id| id == &thread.id)
+            .unwrap_or(usize::MAX)
+    });
+    let scope_message_ids: Vec<mxr_core::MessageId> = page_thread_ids
+        .iter()
+        .flat_map(|tid| matched_by_thread.remove(tid).unwrap_or_default())
+        .collect();
+
+    Ok(ResponseData::Threads {
+        threads,
+        scope_message_ids: Some(scope_message_ids),
+        has_more: Some(has_more),
+        degraded: last_degraded,
+    })
+}
+
 const STATUS_SNAPSHOT_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
 pub(crate) async fn get_status(state: &AppState) -> HandlerResult {

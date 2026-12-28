@@ -88,6 +88,26 @@ test("two files that finish together are both named", async () => {
   expect(screen.getByText("a.pdf, b (1).pdf are in Downloads")).toBeVisible();
 });
 
+test("many files saved within five seconds show the count and first names instead of listing every file", async () => {
+  window.mxrDesktop = shell;
+  render(<App />);
+  download("quarterly-report-2026-final.pdf");
+  download("appendix-tables-2026.pdf");
+  download("third-long-file-name.pdf");
+  download("fourth-long-file-name.pdf");
+  report("quarterly-report-2026-final.pdf", "saved");
+  report("appendix-tables-2026.pdf", "saved");
+  report("third-long-file-name.pdf", "saved");
+  report("fourth-long-file-name.pdf", "saved");
+  expect(await screen.findByText("4 attachments downloaded")).toBeVisible();
+  expect(
+    screen.getByText(
+      "quarterly-report-2026-final.pdf, appendix-tables-2026.pdf and 2 more are in Downloads",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/third-long-file-name/)).toBeNull();
+});
+
 test("a good download leaves the failure of another file on the screen", async () => {
   window.mxrDesktop = shell;
   render(<App />);

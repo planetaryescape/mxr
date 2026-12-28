@@ -72,7 +72,14 @@ pub fn parse_compose_file(content: &str) -> Result<(ComposeFrontmatter, String),
         rest.to_string()
     };
 
-    let body = body.trim().to_string();
+    let trimmed = body.trim();
+    let body = if frontmatter.intent == DraftIntent::Forward
+        && trimmed.starts_with(crate::body_regions::FORWARD_HEADER)
+    {
+        format!("\n\n{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
 
     Ok((frontmatter, body))
 }
@@ -105,6 +112,8 @@ pub enum ComposeError {
     MissingFrontmatter,
     #[error("Invalid frontmatter: {0}")]
     InvalidFrontmatter(String),
+    #[error("{0}")]
+    ForwardedOriginalChanged(String),
     #[error("Invalid from address: {0}")]
     InvalidFrom(String),
     #[error("Attachment not found: {0}")]

@@ -121,4 +121,25 @@ describe("undo, one step at a time", () => {
     vi.advanceTimersByTime(61_000);
     expect(runLatestUndo()).toBeNull();
   });
+
+  test("a late answer to an earlier action does not hijack u from an active send countdown", () => {
+    const undone: string[] = [];
+    const starClaim = change("star pending", undone);
+    vi.advanceTimersByTime(500);
+    const cancel = () => {
+      useUndo.getState().dropPendingSend(cancel);
+      undone.push("send");
+    };
+    useUndo.getState().addPendingSend(cancel);
+    vi.advanceTimersByTime(500);
+    const starUndo = async () => {
+      useUndo.getState().retireUndo(starUndo);
+      undone.push("star answered");
+      return true;
+    };
+    useUndo.getState().replaceUndo(starClaim, starUndo, "mut-star", Date.now() + 60_000);
+
+    expect([runLatestUndo(), runLatestUndo()]).toEqual(["send", "mail"]);
+    expect(undone).toEqual(["send", "star answered"]);
+  });
 });

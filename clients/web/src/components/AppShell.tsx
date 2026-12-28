@@ -233,7 +233,7 @@ export function AppShell() {
             >
               <aside className="app-shell-sidebar relative" aria-label="Mailboxes">
                 <Sidebar collapsed={collapsed} canExpand={!narrow} />
-                {narrow ? null : (
+                {collapsed ? null : (
                   <SidebarResizeHandle
                     label="Resize sidebar"
                     minPx={200}

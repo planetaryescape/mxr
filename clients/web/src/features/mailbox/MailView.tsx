@@ -134,6 +134,7 @@ function LensView({ lens }: { lens: MailLens }) {
       modeChips={lens.key === "inbox"}
       neverArchives={["archive", "drafts", "sent", "spam", "trash"].includes(lens.key)}
       inboxMark={!["inbox", "trash", "spam"].includes(lens.identity.kind)}
+      sentLens={lens.key === "sent"}
       empty={<EmptyLens lens={lens} />}
       purpose={lensPurpose(lens)}
       toolbar={

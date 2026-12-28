@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.405"
+    "version": "0.6.406"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -16000,6 +16000,9 @@
           "started_at": {
             "type": "integer",
             "format": "int64"
+          },
+          "stop_requested": {
+            "type": "boolean"
           },
           "undo_available": {
             "type": "boolean"
@@ -41544,6 +41547,16 @@
                   }
                 ]
               },
+              "category_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CategoryId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "cmd": {
                 "type": "string",
                 "enum": [
@@ -41577,6 +41590,12 @@
                 "format": "int32",
                 "minimum": 0
               },
+              "saved_search": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "sort": {
                 "oneOf": [
                   {
@@ -41586,6 +41605,15 @@
                     "type": "null"
                   }
                 ]
+              },
+              "subscription_sender": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subscriptions": {
+                "type": "boolean"
               },
               "thread_ids": {
                 "type": "array",
@@ -50923,11 +50951,36 @@
               "kind"
             ],
             "properties": {
+              "degraded": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SearchDegraded"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "has_more": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "kind": {
                 "type": "string",
                 "enum": [
                   "Threads"
                 ]
+              },
+              "scope_message_ids": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/MessageId"
+                }
               },
               "threads": {
                 "type": "array",

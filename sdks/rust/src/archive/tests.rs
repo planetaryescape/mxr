@@ -28,6 +28,7 @@ fn caller_survives_restart_and_operations_do_not_overwrite_each_other() {
             accepted: false,
             undo_available: false,
             running: false,
+            stop_requested: false,
             started_at: 1,
             items: vec![],
         };
@@ -70,7 +71,7 @@ async fn submission_response_loss_retains_exact_review_for_reconnected_query() {
                     Request::GetStatus => serde_json::from_value(serde_json::json!({"kind":"Status","archive_recovery_supported":true,"uptime_secs":0,"accounts":[],"total_messages":0})).unwrap(),
                     Request::GetArchiveWorkspace => ResponseData::ArchiveWorkspace { workspace: workspace.clone() },
                     Request::PreviewArchive { identity, .. } => {
-                        let operation = ArchiveOperationData { identity, review_id: uuid::Uuid::now_v7().to_string(), mutation_id: uuid::Uuid::now_v7().to_string(), accepted: false, undo_available: false, running: false, started_at: 1, items: vec![] };
+                        let operation = ArchiveOperationData { identity, review_id: uuid::Uuid::now_v7().to_string(), mutation_id: uuid::Uuid::now_v7().to_string(), accepted: false, undo_available: false, running: false, stop_requested: false, started_at: 1, items: vec![] };
                         retained = Some(operation.clone());
                         ResponseData::ArchiveOperation { operation }
                     }

@@ -276,8 +276,8 @@ async fn mailbox(
             page.rows,
             page.row_envelopes,
             page.thread_count as u32,
-            None,
-            None,
+            page.degraded,
+            page.has_more,
         ),
         None => {
             let mailbox = load_mailbox_selection(
@@ -336,7 +336,7 @@ async fn mailbox(
             | MailboxLensKind::Category
             | MailboxLensKind::SavedSearch
     ) || (lens.kind == MailboxLensKind::Subscription
-        && lens.sender_email.is_some());
+        && (view == MailboxView::Threads || lens.sender_email.is_some()));
     let has_more = supports_pagination && more.unwrap_or(page_size == query.limit);
     let next_offset = has_more.then(|| query.offset.saturating_add(query.limit));
     Ok(Json(MailboxResponse {
@@ -3831,7 +3831,16 @@ async fn restore_saved_draft_session(
                 preview_html: html.clone(),
             });
         }
-        content => content.analysis_text().to_owned(),
+        content => {
+            let text = content.analysis_text();
+            if forward_source.is_some()
+                && text.starts_with(mxr_compose::body_regions::FORWARD_HEADER)
+            {
+                format!("\n\n{text}")
+            } else {
+                text.to_owned()
+            }
+        }
     };
     if draft.revision.is_none() {
         return Err(BridgeError::BadRequest(

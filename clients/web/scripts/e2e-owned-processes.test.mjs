@@ -5,7 +5,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "no
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { OwnedProcesses, cleanupManifest, identity } from "./e2e-owned-processes.mjs";
+import {
+  OwnedProcesses,
+  SIGKILL_WAIT_MS,
+  cleanupManifest,
+  identity,
+} from "./e2e-owned-processes.mjs";
 
 let owned;
 let root;
@@ -126,4 +131,8 @@ it("counts a group that has finished but is not collected yet as stopped", async
   } finally {
     holder.kill("SIGKILL");
   }
+});
+
+it("gives SIGKILL at least 5 seconds for busy machines to reap process groups", () => {
+  expect(SIGKILL_WAIT_MS).toBeGreaterThanOrEqual(5_000);
 });

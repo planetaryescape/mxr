@@ -16,12 +16,16 @@ import { cn } from "@/lib/utils";
 
 import {
   ARCHIVE_JOURNAL_CHANGED,
+  archiveOperationResponse,
   awaitsPerson,
   queryArchive,
   retainedArchives,
   submitArchive,
   type ArchiveOperation,
 } from "./archiveRecovery";
+import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { announceSuccess, claimUndo, keepPartialUndo, successMessage } from "./mailUndo";
+import { announceFailure } from "./mutationFailure";
 
 export function ArchiveRecoveryPanel({ compact = false }: { compact?: boolean }) {
   const [operations, setOperations] = useState<ArchiveOperation[]>([]);
@@ -50,8 +54,43 @@ export function ArchiveRecoveryPanel({ compact = false }: { compact?: boolean })
     setBusy(operation.identity.operation_id);
     setRequestError(null);
     try {
-      if (submit) await untilStopped(operation, await submitArchive(operation));
-      else await queryArchive(operation);
+      if (submit) {
+        const latest = await untilStopped(operation, await submitArchive(operation));
+        await invalidateMailQueries().catch(() => undefined);
+        const ids = latest.items.map((item) => item.message_id);
+        const response = archiveOperationResponse(latest);
+        if (response.ok) {
+          const claim = claimUndo({ about: { messageIds: ids } });
+          claim.settle(
+            announceSuccess("archive", ids, response, claim.run, undefined, latest.name),
+          );
+        } else if (!latest.running) {
+          const changed = (response.result?.succeeded ?? 0) - (response.result?.unchanged ?? 0);
+          if (changed > 0) {
+            const claim = claimUndo({ about: { messageIds: ids } });
+            const toastId = `recovery-partial-${latest.identity.operation_id}`;
+            const undo = keepPartialUndo(
+              response,
+              claim.run,
+              successMessage("archive", changed, undefined, latest.name),
+              toastId,
+            );
+            claim.settle(undo);
+            announceFailure(
+              "archive",
+              new Error(response.error ?? "Some messages did not change."),
+              {
+                undo,
+                requested: ids.length,
+                name: latest.name,
+                toastId,
+              },
+            );
+          }
+        }
+      } else {
+        await queryArchive(operation);
+      }
       setChecked(operation.identity.operation_id);
     } catch (caught) {
       setRequestError(textOf(caught));
@@ -244,10 +283,10 @@ async function untilStopped(
   operation: ArchiveOperation,
   latest: ArchiveOperation,
   checksLeft = CHECKS,
-): Promise<void> {
-  if (!latest.running || checksLeft === 0) return;
+): Promise<ArchiveOperation> {
+  if (!latest.running || checksLeft === 0) return latest;
   await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
-  await untilStopped(operation, await queryArchive(operation), checksLeft - 1);
+  return untilStopped(operation, await queryArchive(operation), checksLeft - 1);
 }
 
 function howItStands({ items, accepted, running }: ArchiveOperation, checked: boolean): string {

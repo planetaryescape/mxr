@@ -140,6 +140,9 @@ pub(crate) fn event_for_daemon_event(event: &DaemonEvent) -> Option<ChimeEvent> 
         DaemonEvent::SyncError { .. }
         | DaemonEvent::OperationFailed { .. }
         | DaemonEvent::MutationReconciliationFailed { .. } => Some(ChimeEvent::Error),
+        DaemonEvent::OperationCompleted { operation, .. } if operation == "scheduled_send" => {
+            Some(ChimeEvent::Sent)
+        }
         DaemonEvent::ServerStopping { .. }
         | DaemonEvent::SyncCompleted { .. }
         | DaemonEvent::PeopleAndTodosArrived { .. }

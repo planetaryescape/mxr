@@ -1620,7 +1620,7 @@ fn demo_attachments(
     let mut attachments = Vec::new();
     let mut push_attachment = |filename: String,
                                mime_type: &str,
-                               size_bytes: u64,
+                               _size_bytes: u64,
                                disposition: AttachmentDisposition,
                                content_id: Option<String>| {
         let attachment_index = attachments.len() + 1;
@@ -1633,7 +1633,7 @@ fn demo_attachments(
             disposition,
             content_id,
             content_location: None,
-            size_bytes,
+            size_bytes: crate::FAKE_ATTACHMENT_CONTENT.len() as u64,
             local_path: None,
             provider_id,
         });
@@ -1834,7 +1834,7 @@ fn push_msg(
             disposition: AttachmentDisposition::Attachment,
             content_id: None,
             content_location: None,
-            size_bytes: 25000,
+            size_bytes: crate::FAKE_ATTACHMENT_CONTENT.len() as u64,
             local_path: None,
             provider_id: format!("att-{msg_num}"),
         });

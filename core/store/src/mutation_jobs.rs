@@ -227,6 +227,24 @@ impl super::Store {
         Ok(row.map(|row| row.get::<String, _>(0)))
     }
 
+    pub async fn find_archive_job_by_mutation_id(
+        &self,
+        mutation_id: &str,
+    ) -> Result<Option<(String, String)>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT job_id, data_json
+             FROM mutation_jobs
+             WHERE kind = 'recoverable_archive'
+               AND json_valid(data_json)
+               AND json_extract(data_json, '$.mutation_id') = ?1
+             LIMIT 1",
+        )
+        .bind(mutation_id)
+        .fetch_optional(self.reader())
+        .await?;
+        Ok(row.map(|row| (row.get::<String, _>(0), row.get::<String, _>(1))))
+    }
+
     /// Keep only the newest `keep` jobs, deleting the rest. Bounds the
     /// table under heavy mutation traffic.
     pub async fn prune_mutation_jobs(&self, keep: i64) -> Result<(), sqlx::Error> {

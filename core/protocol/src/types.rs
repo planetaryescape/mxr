@@ -928,6 +928,14 @@ pub enum Request {
         /// except under an account allowlist, where they are an error.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         thread_ids: Vec<ThreadId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category_id: Option<CategoryId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        saved_search: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subscription_sender: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        subscriptions: bool,
     },
     ListLabels {
         account_id: Option<AccountId>,
@@ -4200,6 +4208,12 @@ pub enum ResponseData {
     },
     Threads {
         threads: Vec<Thread>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope_message_ids: Option<Vec<MessageId>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        has_more: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        degraded: Option<crate::SearchDegraded>,
     },
     Labels {
         labels: Vec<Label>,

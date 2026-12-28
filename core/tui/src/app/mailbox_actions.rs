@@ -742,7 +742,8 @@ impl App {
                     self.status_message = Some("No draft selected".into());
                     return;
                 };
-                if draft.content.is_html() {
+                if draft.content.is_html() && mxr_compose::forward::stored_source(&draft).is_none()
+                {
                     self.status_message = Some(
                         mxr_compose::frontmatter::ComposeError::HtmlDraftNotEditable.to_string(),
                     );

@@ -1142,3 +1142,60 @@ async fn outbound_reply_requires_completion_evidence_on_the_same_thread() {
     };
     assert!(todo.resolution.is_none());
 }
+
+#[tokio::test]
+async fn concurrent_manual_todo_creation_for_same_message_deduplicates() {
+    let fx = Fixture::new().await;
+    let now = Utc::now();
+    finish_first_run(&fx, now).await;
+    let msg_id = put(
+        &fx,
+        Mail::new(
+            ("Billing", "billing@example.com"),
+            "Your notice",
+            "Please review your monthly statement.",
+            now,
+        ),
+    )
+    .await;
+
+    let make = || {
+        request(
+            &fx,
+            Request::CreateTodo {
+                message_id: msg_id.clone(),
+                title: "Review monthly statement".into(),
+                kind: None,
+                due: None,
+                time_zone: None,
+                dry_run: false,
+            },
+        )
+    };
+    let (first, second) = tokio::join!(make(), make());
+    let (ResponseData::TodoChange { change: a }, ResponseData::TodoChange { change: b }) =
+        (first, second)
+    else {
+        panic!("expected TodoChange responses");
+    };
+    let (created, duplicate) = if a.changed.len() == 1 { (a, b) } else { (b, a) };
+    assert_eq!(created.changed.len(), 1);
+    assert!(duplicate.changed.is_empty());
+    assert_eq!(duplicate.unchanged, vec![created.changed[0].id.clone()]);
+    assert!(
+        duplicate.summary.contains("Already in Todos"),
+        "{}",
+        duplicate.summary
+    );
+
+    let open: Vec<_> = fx
+        .state
+        .store
+        .list_runway_todos(Some(&fx.account), now)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|todo| todo.state == mxr_store::TodoState::Open)
+        .collect();
+    assert_eq!(open.len(), 1);
+}

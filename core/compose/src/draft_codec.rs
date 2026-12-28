@@ -172,6 +172,17 @@ pub fn frontmatter_from_draft(draft: &Draft, from: &str) -> ComposeFrontmatter {
 /// designed HTML document through it would destroy exactly the markup the
 /// caller supplied it to preserve. Failing loudly beats silently mangling.
 pub fn draft_to_compose_file(draft: &Draft, from: &str) -> Result<String, ComposeError> {
+    if let Some(source) = crate::forward::stored_source(draft) {
+        let mut frontmatter = frontmatter_from_draft(draft, from);
+        frontmatter.forward_source = Some(source);
+        let raw_body = draft.content.analysis_text();
+        let body = if raw_body.starts_with(crate::body_regions::FORWARD_HEADER) {
+            format!("\n\n{raw_body}")
+        } else {
+            raw_body.to_owned()
+        };
+        return render_compose_file(&frontmatter, &body, None);
+    }
     let body = draft
         .content
         .markdown_source()

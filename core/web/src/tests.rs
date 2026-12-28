@@ -1543,6 +1543,9 @@ async fn search_endpoint_proxies_results() {
             Request::ListThreads { .. } => Some(Response::Ok {
                 data: ResponseData::Threads {
                     threads: vec![sample_thread(&envelope)],
+                    scope_message_ids: None,
+                    has_more: None,
+                    degraded: None,
                 },
             }),
             Request::ListLabels { .. } => Some(Response::Ok {

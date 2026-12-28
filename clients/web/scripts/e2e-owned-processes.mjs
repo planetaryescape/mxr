@@ -52,6 +52,8 @@ async function signalGroup(pid, signal) {
   }
 }
 
+export const SIGKILL_WAIT_MS = 5_000;
+
 async function stopRecord(record) {
   if (!Number.isSafeInteger(record.pid) || record.pid < 2 || record.pid === process.pid)
     throw new Error("Invalid owned process identity");
@@ -61,7 +63,8 @@ async function stopRecord(record) {
   await signalGroup(record.pid, "SIGTERM");
   if (await waitStopped(record.pid, 1_000)) return;
   await signalGroup(record.pid, "SIGKILL");
-  if (!(await waitStopped(record.pid, 500))) throw new Error("Owned process group stayed alive");
+  if (!(await waitStopped(record.pid, SIGKILL_WAIT_MS)))
+    throw new Error("Owned process group stayed alive");
 }
 
 export class OwnedProcesses {

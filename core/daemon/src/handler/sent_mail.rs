@@ -65,7 +65,15 @@ async fn append_sent_to_server(
 
 fn sent_body_parts(draft: &Draft) -> (String, Option<String>) {
     let sent = mxr_outbound::render::render_draft(draft);
-    (sent.plain, draft.content.is_html().then_some(sent.html))
+    match &draft.content {
+        mxr_core::types::DraftContent::Markdown { .. } => {
+            let plain = mxr_outbound::html::generate_text_alternative(&sent.html);
+            let plain = plain.trim().to_string();
+            let plain = if plain.is_empty() { sent.plain } else { plain };
+            (plain, Some(sent.html))
+        }
+        mxr_core::types::DraftContent::Html { .. } => (sent.plain, Some(sent.html)),
+    }
 }
 
 pub(super) async fn ingest_sent_message(
@@ -418,4 +426,41 @@ pub(super) async fn reply_parent_thread_id(
         .into_iter()
         .next()
         .map(|envelope| envelope.thread_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sent_body_parts_strips_markdown_signs_from_plain_copy_and_keeps_html() {
+        let draft = Draft {
+            revision: None,
+            id: mxr_core::DraftId::new(),
+            account_id: mxr_core::AccountId::new(),
+            from: None,
+            intent: mxr_core::DraftIntent::New,
+            reply_headers: None,
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Hi".into(),
+            content: mxr_core::DraftContent::markdown("Hi **Pat**, see *this*."),
+            attachments: vec![],
+            managed_attachments: None,
+            inline_assets: vec![],
+            inline_calendar_reply: None,
+            created_at: chrono::DateTime::UNIX_EPOCH,
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+        };
+        let (plain, html) = sent_body_parts(&draft);
+        assert!(
+            !plain.contains("**"),
+            "plain text must not show markdown signs: {plain}"
+        );
+        assert!(plain.contains("Hi Pat, see this."), "{plain}");
+        let html = html.expect("markdown sent copy should store rendered html");
+        assert!(html.contains("<strong>Pat</strong>"), "{html}");
+        assert!(html.contains("<em>this</em>"), "{html}");
+    }
 }

@@ -164,7 +164,7 @@ pub(crate) fn group_envelopes(
 ) -> Vec<MessageGroupView> {
     let mut rows = envelopes
         .iter()
-        .map(|envelope| (envelope.date, message_row_view(envelope)))
+        .map(|envelope| (envelope.date, list_row_view(envelope)))
         .collect::<Vec<_>>();
     super::row_labels::annotate_row_labels(&mut rows, &envelopes, catalog);
     group_row_views(rows)
@@ -196,7 +196,7 @@ pub(crate) fn mailbox_message_rows(
         .into_iter()
         .map(|envelope| {
             let date = envelope.date;
-            let mut row = message_row_view(&envelope);
+            let mut row = list_row_view(&envelope);
             row.kind = "message";
             (date, row)
         })
@@ -244,7 +244,7 @@ pub(crate) fn mailbox_thread_rows(
                 return None;
             }
             let date = envelope.date;
-            let mut row = message_row_view(&envelope);
+            let mut row = list_row_view(&envelope);
             row.kind = "thread";
             row.message_count = message_counts.get(&envelope.thread_id).copied();
             row.message_ids = thread_message_ids.remove(&envelope.thread_id);
@@ -298,6 +298,33 @@ pub(crate) fn date_bucket(date: DateTime<Utc>) -> (&'static str, &'static str) {
         _ if local.year() == today.year() => ("earlier", "Earlier"),
         _ => ("older", "Older"),
     }
+}
+
+pub(crate) fn list_row_view(envelope: &Envelope) -> MessageRowView {
+    let mut row = message_row_view(envelope);
+    let is_sent = envelope.flags.contains(MessageFlags::SENT)
+        || envelope
+            .label_provider_ids
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case("SENT"));
+    if is_sent {
+        if let Some(recipient) = envelope
+            .to
+            .first()
+            .or_else(|| envelope.cc.first())
+            .or_else(|| envelope.bcc.first())
+        {
+            let label = recipient
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&recipient.email);
+            row.sender = format!("To: {label}");
+            row.sender_detail = Some(recipient.email.clone());
+        }
+    }
+    row
 }
 
 pub(crate) fn message_row_view(envelope: &Envelope) -> MessageRowView {

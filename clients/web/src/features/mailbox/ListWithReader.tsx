@@ -52,6 +52,7 @@ interface ListWithReaderProps extends Pick<
   | "rowGists"
   | "modeChips"
   | "inboxMark"
+  | "sentLens"
   | "neverArchives"
   | "selectAllLabel"
 > {
@@ -376,8 +377,11 @@ function filterGroups(
     .map((group) => ({
       ...group,
       rows: group.rows.filter((row) => {
+        const recipients = (row.to ?? [])
+          .map((person) => `${person.name ?? ""} ${person.email}`)
+          .join(" ");
         const haystack =
-          `${row.sender} ${row.sender_detail ?? ""} ${row.subject} ${row.snippet}`.toLowerCase();
+          `${row.sender} ${row.sender_detail ?? ""} ${recipients} ${row.subject} ${row.snippet}`.toLowerCase();
         return words.every((word) => haystack.includes(word));
       }),
     }))

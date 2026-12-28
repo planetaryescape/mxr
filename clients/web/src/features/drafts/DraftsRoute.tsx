@@ -56,7 +56,7 @@ export function DraftsRoute() {
   const remove = useMutation({
     mutationFn: deleteDraft,
     onMutate: (draft) => setNotSentPending(draft.id, true),
-    onSuccess: (_data, draft) => {
+    onSuccess: (_result, draft) => {
       forgetNotSent(draft.id);
       forgetAllUnsavedDraftCopies(draft.id);
       toast.success("Draft deleted");
@@ -135,7 +135,7 @@ export function DraftsRoute() {
             body="When you start a message and don’t send it, it waits here."
           />
         ) : (
-          <ul data-testid="draft-list" aria-label="Drafts">
+          <ul data-testid="draft-list" aria-label="Drafts" className="-mx-2 min-w-0">
             {rows.map((draft) => (
               <DraftRow
                 key={draft.id}
@@ -285,7 +285,8 @@ function DraftRow({
     <Row
       accountId={draft.account_id}
       {...rowProps}
-      lead={<FileText aria-hidden className="size-4 text-text-3" />}
+      wrap="phone"
+      lead={<FileText aria-hidden className="size-4 shrink-0 text-text-3" />}
       primary={subject}
       secondary={draft.recipients || unfinishedNames(draft.id) || "No recipients"}
       renderMain={(content, className) => (

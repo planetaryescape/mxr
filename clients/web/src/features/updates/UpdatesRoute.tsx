@@ -404,7 +404,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       const line = firstStaying(rows, index, (id) => going.has(id) || gone.has(id));
       if (line) letGoLine(line);
     },
-    needsMe: () => current && !current.in_todo && needs(current),
+    needsMe: () => current && needs(current),
     tune: () => {
       if (answerPendingSenderAsk()) return;
       if (current) tune(current);

@@ -10,7 +10,7 @@ import {
   starMessages,
   trashMessages,
 } from "@/features/mailbox/api";
-import { archiveMessagesRecoverably } from "./archiveRecovery";
+import { archiveMessagesRecoverably, type ArchiveOperation } from "./archiveRecovery";
 import type { ReportProgress } from "./bulkProgress";
 import type { MutationResponse } from "@/features/mailbox/types";
 import type { MailMutationOptions } from "./mailMutations";
@@ -22,11 +22,12 @@ export async function runAction(
   options: MailMutationOptions,
   report?: ReportProgress,
   onStarted?: (operationId: string) => void,
+  onAccepted?: (operation: ArchiveOperation) => void,
 ): Promise<MutationResponse> {
   const payload = options.payload;
   switch (action) {
     case "archive":
-      return archiveMessagesRecoverably(ids, report, onStarted, options.name);
+      return archiveMessagesRecoverably(ids, report, onStarted, options.name, onAccepted);
     case "trash":
       return trashMessages(ids);
     case "spam":
@@ -73,7 +74,7 @@ async function snoozeAll(
   report?: ReportProgress,
 ): Promise<MutationResponse> {
   if (!until) throw new Error("Choose when to snooze until");
-  const snoozedBefore = await wakeTimes(ids);
+  const { before: snoozedBefore, lost: snoozedBeforeLost } = await wakeTimes(ids);
   let settled = 0;
   const results = await Promise.allSettled(
     ids.map((messageId) =>
@@ -86,6 +87,7 @@ async function snoozeAll(
     ok: failed.length === 0,
     snoozedIds: ids.filter((_, index) => results[index]?.status === "fulfilled"),
     snoozedBefore,
+    snoozedBeforeLost,
     result: {
       requested: ids.length,
       succeeded: ids.length - failed.length,
@@ -107,13 +109,22 @@ async function snoozeAll(
   };
 }
 
-async function wakeTimes(ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
-  const { snoozed } = await fetchSnoozed().catch(() => ({ snoozed: [] }));
-  const times = new Map(snoozed.map((entry) => [entry.message_id, entry.wake_at]));
-  return new Map(
-    ids.flatMap((id) => {
-      const wakeAt = times.get(id);
-      return wakeAt ? [[id, wakeAt]] : [];
-    }),
-  );
+async function wakeTimes(
+  ids: readonly string[],
+): Promise<{ before: ReadonlyMap<string, string>; lost: boolean }> {
+  try {
+    const { snoozed } = await fetchSnoozed();
+    const times = new Map(snoozed.map((entry) => [entry.message_id, entry.wake_at]));
+    return {
+      before: new Map(
+        ids.flatMap((id) => {
+          const wakeAt = times.get(id);
+          return wakeAt ? [[id, wakeAt]] : [];
+        }),
+      ),
+      lost: false,
+    };
+  } catch {
+    return { before: new Map(), lost: true };
+  }
 }

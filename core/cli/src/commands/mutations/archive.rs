@@ -302,6 +302,7 @@ mod tests {
             accepted: false,
             undo_available: false,
             running: false,
+            stop_requested: false,
             started_at: 1,
             items: Vec::new(),
         }

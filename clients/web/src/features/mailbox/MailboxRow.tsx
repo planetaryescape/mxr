@@ -24,7 +24,8 @@ import { shownShortcut } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 import { useWhen } from "@/components/When";
 import { ModeChip } from "@/features/arrivals/ModeChip";
-import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import { useAccountIdentities, useRowAccountMark } from "@/features/accounts/useAccountIdentities";
+import type { RuntimeAccount } from "@/features/compose/api";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" | "snooze";
@@ -55,6 +56,7 @@ interface MailboxRowProps {
   onQuickAction: (row: MessageRowView, action: RowQuickAction) => void;
   rowAction?: RowAction;
   inboxMark?: boolean;
+  sentLens?: boolean;
 }
 
 export const MailboxRow = memo(function MailboxRow({
@@ -72,15 +74,18 @@ export const MailboxRow = memo(function MailboxRow({
   onQuickAction,
   rowAction,
   inboxMark = false,
+  sentLens = false,
 }: MailboxRowProps) {
   useKeymapVersion();
+  const { accountsById } = useAccountIdentities();
   const count =
     typeof row.message_count === "number" && row.message_count > 1 ? row.message_count : null;
   const commitments =
     typeof row.open_commitment_count === "number" && row.open_commitment_count > 0
       ? row.open_commitment_count
       : null;
-  const who = displaySender(row);
+  const party = displayParty(row, accountsById, sentLens);
+  const who = party.label;
   const gist = useRowGist(row.thread_id);
   const when = useWhen(row.date);
   const mark = useRowAccountMark(row.account_id);
@@ -120,7 +125,7 @@ export const MailboxRow = memo(function MailboxRow({
       }}
       lead={
         readOnly ? (
-          <Avatar name={who} size="lg" />
+          <Avatar name={party.avatarName} size="lg" />
         ) : (
           <span
             aria-hidden
@@ -133,7 +138,7 @@ export const MailboxRow = memo(function MailboxRow({
                 selected || selecting ? "opacity-0" : "group-hover/row:opacity-0",
               )}
             >
-              <Avatar name={who} size="lg" />
+              <Avatar name={party.avatarName} size="lg" />
             </span>
             <span
               className={cn(
@@ -154,7 +159,7 @@ export const MailboxRow = memo(function MailboxRow({
       }
       primary={
         <>
-          <span title={row.sender_detail ?? row.sender}>{who}</span>
+          <span title={party.title}>{who}</span>
           {count ? (
             <span className="type-meta ml-1.5 text-text-3" aria-hidden>
               {count}
@@ -252,15 +257,78 @@ export interface RowAction {
   run: (row: MessageRowView) => void;
 }
 
-function displaySender(row: MessageRowView): string {
+function isOwnSender(
+  row: MessageRowView,
+  accountsById: ReadonlyMap<string, RuntimeAccount>,
+): boolean {
+  const senderEmail = (
+    row.sender_detail?.trim() ||
+    parseAddress(row.sender).email ||
+    ""
+  ).toLowerCase();
+  if (!senderEmail) return false;
+  if (row.account_id) {
+    const account = accountsById.get(row.account_id);
+    if (account && account.email.toLowerCase() === senderEmail) return true;
+  }
+  for (const account of accountsById.values()) {
+    if (account.email.toLowerCase() === senderEmail) return true;
+  }
+  return false;
+}
+
+function rowRecipients(row: MessageRowView) {
+  if (row.to && row.to.length > 0) return row.to;
+  if (row.cc && row.cc.length > 0) return row.cc;
+  return row.bcc ?? [];
+}
+
+function displayParty(
+  row: MessageRowView,
+  accountsById: ReadonlyMap<string, RuntimeAccount>,
+  sentLens: boolean,
+): { label: string; avatarName: string; title: string } {
   const people = (row.participants ?? [])
     .map((person) => firstName(person.name?.trim() || person.email))
     .filter(Boolean);
-  if ((row.message_count ?? 1) > 1 && people.length > 1) {
-    return [...new Set(people)].slice(0, 3).join(", ");
+  const uniquePeople = [...new Set(people)];
+  if ((row.message_count ?? 1) > 1 && uniquePeople.length > 1) {
+    const label = uniquePeople.slice(0, 3).join(", ");
+    return { label, avatarName: label, title: row.sender_detail ?? row.sender };
+  }
+  const recipients = rowRecipients(row);
+  if (recipients.length > 0) {
+    const own = isOwnSender(row, accountsById);
+    const senderEmail = (
+      row.sender_detail?.trim() ||
+      parseAddress(row.sender).email ||
+      ""
+    ).toLowerCase();
+    const sentToOther = recipients.some((person) => person.email.toLowerCase() !== senderEmail);
+    if (sentLens || (own && (!isInInbox(row) || sentToOther))) {
+      const names = recipients.map((person) => person.name?.trim() || person.email);
+      const summary =
+        names.length === 1
+          ? names[0]!
+          : names
+              .map((name) => firstName(name))
+              .slice(0, 3)
+              .join(", ");
+      const title = recipients
+        .map((person) =>
+          person.name?.trim() ? `${person.name.trim()} <${person.email}>` : person.email,
+        )
+        .join(", ");
+      return {
+        label: `To: ${summary}`,
+        avatarName: names[0]!,
+        title: `To: ${title}`,
+      };
+    }
   }
   const parsed = parseAddress(row.sender);
-  return parsed.name ?? row.sender ?? parsed.email ?? "Unknown sender";
+  const label = parsed.name ?? row.sender ?? parsed.email ?? "Unknown sender";
+  return { label, avatarName: label, title: row.sender_detail ?? row.sender };
 }
 
 function firstName(value: string): string {

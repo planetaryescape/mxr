@@ -577,6 +577,10 @@ async fn thread_desk_and_place_requests_stay_in_the_agents_accounts() {
         sort: None,
         label_role: None,
         thread_ids: vec![o.thread.clone()],
+        category_id: None,
+        saved_search: None,
+        subscription_sender: None,
+        subscriptions: false,
     })
     .await;
     assert_scoped(&s, |o| Request::GetThreadGists {

@@ -40,6 +40,7 @@ import {
   type ActionGroup,
 } from "@/lib/actions";
 import { isMacPlatform } from "@/lib/keys/chord";
+import { dropTypeAhead } from "@/lib/keys/typeAhead";
 import { useModals } from "@/state/modalStore";
 
 import { rankCommands } from "./rankCommands";
@@ -211,9 +212,14 @@ export function CommandPaletteMount() {
       )
     : [];
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next) dropTypeAhead();
+    setOpen(next);
+  };
+
   if (mode === "lens") {
     return (
-      <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
+      <CommandDialog open={open} onOpenChange={handleOpenChange} shouldFilter={false}>
         <CommandInput
           value={query}
           onValueChange={setQuery}
@@ -230,7 +236,7 @@ export function CommandPaletteMount() {
   }
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen} shouldFilter={false}>
+    <CommandDialog open={open} onOpenChange={handleOpenChange} shouldFilter={false}>
       <CommandInput
         value={query}
         onValueChange={setQuery}

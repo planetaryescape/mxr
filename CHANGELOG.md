@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.410](https://github.com/planetaryescape/mxr/compare/v0.6.409...v0.6.410) (2026-12-28)
+
+
+### Bug Fixes
+
+* invalidate scheduled sends after scheduling or cancelling a draft ([#1542](https://github.com/planetaryescape/mxr/issues/1542)) ([8d79e03](https://github.com/planetaryescape/mxr/commit/8d79e039cedd1b138e2af068d850117134b82ef5))
+
 ## [0.6.409](https://github.com/planetaryescape/mxr/compare/v0.6.408...v0.6.409) (2026-12-28)
 
 

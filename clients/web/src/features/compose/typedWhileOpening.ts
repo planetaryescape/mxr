@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect } from "react";
+import { toast } from "sonner";
 import { create } from "zustand";
 
 import { typesCharacter } from "@/lib/keys/chord";
@@ -15,6 +16,8 @@ const SURFACE = "[data-compose-surface]";
 const CLOSING_BOX = "[role='dialog'][data-state='closed']";
 const OTHER_OWNERS =
   "[role='dialog'], [role='alertdialog'], [role='menu'], [data-radix-popper-content-wrapper]";
+const TAB_FIELDS =
+  'input:not([type="hidden"]):not([tabindex="-1"]):not(:disabled), textarea:not([tabindex="-1"]):not(:disabled), [contenteditable="true"]';
 
 type Phase = "opening" | "opened" | "delivering" | "over";
 
@@ -69,28 +72,51 @@ function composerField(target: EventTarget | null): HTMLElement | null {
   return target.isContentEditable || target.matches("input, textarea") ? target : null;
 }
 
-function insertText(field: HTMLElement, text: string): void {
+function nextComposerField(field: HTMLElement): HTMLElement | null {
+  const surface = field.closest(SURFACE);
+  if (!surface) return null;
+  const fields = [...surface.querySelectorAll<HTMLElement>(TAB_FIELDS)].filter(
+    (candidate) => !candidate.closest("[hidden]") && candidate.offsetParent !== null,
+  );
+  const index = fields.indexOf(field);
+  if (index === -1) return null;
+  return fields[index + 1] ?? null;
+}
+
+function insertText(field: HTMLElement, text: string): HTMLElement {
+  if (text === "\t" && field instanceof HTMLInputElement) {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }),
+    );
+    const next = nextComposerField(field);
+    if (next) {
+      takeCursor(next);
+      return next;
+    }
+    return field;
+  }
   if (field instanceof HTMLInputElement && text === "\n") {
     field.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
     );
-    return;
+    return field;
   }
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
     const end = field.value.length;
     field.setRangeText(text, field.selectionStart ?? end, field.selectionEnd ?? end, "end");
     field.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    return;
+    return field;
   }
-  const key = text === "\n" ? "Enter" : text;
+  const key = text === "\n" ? "Enter" : text === "\t" ? "Tab" : text;
   const free = field.dispatchEvent(
     new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
   );
-  if (!free) return;
+  if (!free) return field;
   const typed = new CustomEvent<string>(INSERT_TYPED, { detail: text, cancelable: true });
-  if (!field.dispatchEvent(typed)) return;
+  if (!field.dispatchEvent(typed)) return field;
   if (text === "\n") document.execCommand("insertParagraph");
   else document.execCommand("insertText", false, text);
+  return field;
 }
 
 function deliverNext(field: HTMLElement): void {
@@ -99,7 +125,7 @@ function deliverNext(field: HTMLElement): void {
   const next = field.isContentEditable
     ? typed.slice(0, 1)
     : field instanceof HTMLInputElement
-      ? (typed.match(/^(?:\n|[^\n]+)/)?.[0] ?? "")
+      ? (typed.match(/^(?:[\n\t]|[^\n\t]+)/)?.[0] ?? "")
       : typed;
   if (!next || !field.isConnected) {
     over();
@@ -107,12 +133,13 @@ function deliverNext(field: HTMLElement): void {
   }
   keep(typed.slice(next.length));
   inserting = true;
+  let targetField = field;
   try {
-    insertText(field, next);
+    targetField = insertText(field, next);
   } finally {
     inserting = false;
   }
-  setTimeout(() => deliverNext(field), 0);
+  setTimeout(() => deliverNext(targetField), 0);
 }
 
 function keepKey(event: KeyboardEvent): void {
@@ -124,7 +151,15 @@ function keepKey(event: KeyboardEvent): void {
     if (state.returning) event.stopPropagation();
     return;
   }
-  if (event.key === "Tab") return;
+  if (event.key === "Tab") {
+    if (event.shiftKey || state.returning) return;
+    if (state.phase === "opening" || state.phase === "delivering") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) state.keep(`${state.typed}\t`);
+    }
+    return;
+  }
   if (event.key === "Escape") {
     if (state.phase !== "opening" && !(state.returning && state.phase === "opened")) return;
     event.preventDefault();
@@ -185,6 +220,19 @@ export function useKeepTypedWhileOpening(): void {
         return;
       }
       const came = previous.expected !== null;
+      const interruptedReturn = previous.expected === "returning" && state.openKind === "open";
+      if (interruptedReturn) {
+        const lost = useTypedWhileOpening.getState().typed;
+        if (lost.trim()) {
+          toast.warning("These words are not in the letter", {
+            description: lost,
+            duration: Infinity,
+          });
+        }
+        if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start(false);
+        else useTypedWhileOpening.setState({ phase: "over", typed: "", returning: false });
+        return;
+      }
       if (state.intent?.key === previous.intent?.key && !came) return;
       if (state.intent && !state.intent.opensItself) {
         if (!came) useTypedWhileOpening.getState().start();

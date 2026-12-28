@@ -498,7 +498,10 @@ export function ThreadReader({
       }
       useComposeUi
         .getState()
-        .openCompose({ ...replyIntent(primary.id, "single"), openAssist: true }, "inline");
+        .openCompose(
+          { ...replyIntent(primary.id, "single", threadId), openAssist: true },
+          "inline",
+        );
     },
     ...(nav?.queueLabel
       ? {
@@ -687,7 +690,7 @@ export function ThreadReader({
                     if (!primary) return;
                     useComposeUi.getState().openCompose(
                       {
-                        ...replyIntent(primary.id, "single"),
+                        ...replyIntent(primary.id, "single", threadId),
                         openAssist: true,
                       },
                       "inline",

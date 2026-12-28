@@ -42,6 +42,7 @@ interface DraftAssistInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
+  onCursorTarget?: (offset: number) => void;
 }
 
 export interface AssistVersion {
@@ -145,7 +146,13 @@ function helpStateOf(
   };
 }
 
-export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAssistInput) {
+export function useDraftAssist({
+  intent,
+  draftRef,
+  setDraft,
+  setDirty,
+  onCursorTarget,
+}: DraftAssistInput) {
   const [helpOpen, setHelpOpen] = useState(intent.openAssist === true);
   const [focusNonce, setFocusNonce] = useState(intent.openAssist === true ? 1 : 0);
   const [instruction, setInstruction] = useState("");
@@ -365,6 +372,7 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
     setDraft((draft) => (draft ? { ...draft, bodyMarkdown: body, modelSpans } : draft));
     setDirty(true);
     setProof(EMPTY_PROOF);
+    onCursorTarget?.(textStart + inserted);
     focusEditor();
   }
 

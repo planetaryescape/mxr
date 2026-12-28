@@ -10,7 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 
-import { assertWorkspaceBinding } from "@/lib/workspaceOwner";
+import { assertWorkspaceBinding, WorkspaceConflictError } from "@/lib/workspaceOwner";
 import { rememberComposeBinding } from "../api";
 import { DaemonUnavailableError } from "@/api/client";
 import { useDaemonDown } from "@/lib/daemonAvailability";
@@ -29,6 +29,7 @@ import {
   type ComposeDraftState,
 } from "./composeDraft";
 import { keepUnfinished } from "./unfinishedRecipients";
+import { forgetUnsavedDraftCopy, unsavedComparableFingerprint } from "./unsavedDraftText";
 import { isGoneDraft, SentElsewhereError } from "./goneDraft";
 
 const SAVE_DELAY_MS = 1000;
@@ -47,6 +48,7 @@ interface ComposeAutosaveInput {
   setDirty: Dispatch<SetStateAction<boolean>>;
   dropUntouched?: () => boolean;
   replaceGone?: (draft: ComposeDraftState, evenIfSent: boolean) => Promise<ComposeDraftState>;
+  onSavedBase?: (saved: ComposeDraftState) => void;
 }
 
 export function useComposeAutosave({
@@ -62,6 +64,7 @@ export function useComposeAutosave({
   setDirty,
   dropUntouched,
   replaceGone,
+  onSavedBase,
 }: ComposeAutosaveInput) {
   const defaultOperationLockRef = useRef(false);
   const activeOperationLockRef = operationLockRef ?? defaultOperationLockRef;
@@ -87,10 +90,13 @@ export function useComposeAutosave({
   const sessionFinishedRef = useRef(false);
 
   const [sentDraftId, setSentDraftId] = useState<string | null>(null);
+  const [staleWorkspace, setStaleWorkspace] = useState(false);
   const sentDraftIdRef = useRef<string | null>(null);
   const replacingRef = useRef<Promise<void> | null>(null);
   const replaceGoneRef = useRef(replaceGone);
   replaceGoneRef.current = replaceGone;
+  const onSavedBaseRef = useRef(onSavedBase);
+  onSavedBaseRef.current = onSavedBase;
 
   const moveToNewDraft = useCallback(
     async (from: ComposeDraftState, evenIfSent: boolean) => {
@@ -405,13 +411,24 @@ export function useComposeAutosave({
       if (snapshot.binding) assertWorkspaceBinding(snapshot.binding);
       keepUnfinished(response.session.draftId ?? snapshot.draftId, snapshot.frontmatter);
       const latest = draftRef.current;
+      const savedSession = {
+        ...response.session,
+        binding: snapshot.binding,
+        draftIntent: response.session.draftIntent ?? latest?.draftIntent,
+      };
+      const confirmed = draftFromSession(savedSession, snapshot.accountId);
+      if (!recoverySource && confirmed.draftId) {
+        onSavedBaseRef.current?.(confirmed);
+        if (latest && draftFingerprint(latest) === savedFingerprint) {
+          forgetUnsavedDraftCopy(
+            confirmed.draftId,
+            undefined,
+            unsavedComparableFingerprint(confirmed),
+          );
+        }
+      }
       if (latest && draftFingerprint(latest) === savedFingerprint) {
-        const savedSession = {
-          ...response.session,
-          binding: snapshot.binding,
-          draftIntent: response.session.draftIntent ?? latest.draftIntent,
-        };
-        const next = keepTyped(draftFromSession(savedSession, snapshot.accountId), latest);
+        const next = keepTyped(confirmed, latest);
         next.recoverySourcePath = recoverySource;
         next.preservedRecoveryPath = latest.preservedRecoveryPath;
         setDraft(next);
@@ -432,7 +449,11 @@ export function useComposeAutosave({
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
       return response.session;
     } catch (error) {
-      const message = errorMessage(error);
+      if (error instanceof WorkspaceConflictError) setStaleWorkspace(true);
+      const message =
+        error instanceof WorkspaceConflictError
+          ? "This reply belongs to earlier mail data."
+          : errorMessage(error);
       if (
         draftRef.current &&
         composeQueueKey(draftRef.current.draftPath, draftRef.current.recoverySourcePath) ===
@@ -571,6 +592,7 @@ export function useComposeAutosave({
     saving: updateSession.isPending,
     markSessionFinished,
     sentElsewhere: draft?.draftId !== undefined && draft.draftId === sentDraftId,
+    staleWorkspace,
     keepAsNewDraft,
     carryOnIfGone,
   };

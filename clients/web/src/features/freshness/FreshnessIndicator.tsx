@@ -144,6 +144,10 @@ export function FreshnessIndicator({
         <PopoverContent
           align={compact ? "end" : "start"}
           side={compact ? "bottom" : "top"}
+          data-passive-popover=""
+          onOpenAutoFocus={(event) => {
+            if (document.querySelector("[data-compose-surface]")) event.preventDefault();
+          }}
           className="w-[min(22rem,calc(100vw-2rem))] p-0"
           aria-label="Last arrivals"
         >

@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import { TiptapComposeEditor } from "./TiptapComposeEditor";
+import { TiptapComposeEditor, normalizePastedTables } from "./TiptapComposeEditor";
+import { letterDoc, letterSource } from "./letterMarkdown";
 
 beforeEach(() => {
   Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
@@ -73,7 +74,7 @@ test("a formatted letter shows its formatting and keeps it after a change", asyn
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Ordered list" }));
   });
-  expect(onChange).toHaveBeenLastCalledWith("1. Hello **Noor**.\n\n- bread\n- milk");
+  expect(onChange).toHaveBeenLastCalledWith("Hello **Noor**.\n\n1. bread\n2. milk");
 });
 
 test("a link is added in the letter's own form", async () => {
@@ -141,4 +142,112 @@ test("a forward takes a note, and its original stays when the whole letter is cl
   expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(original));
   act(() => void body.editor?.commands.undo());
   expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining(original));
+});
+
+test("pasted HTML table keeps cell boundaries instead of running cells together", () => {
+  const html =
+    "<table><tr><th>City</th><th>Cost</th></tr><tr><td>Bath</td><td>40</td></tr></table>";
+  const normalized = normalizePastedTables(html);
+  expect(normalized).toBe("<p>City | Cost</p><p>Bath | 40</p>");
+});
+
+test("two adjacent numbered lists do not merge across editor switch", () => {
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "orderedList",
+        attrs: { start: 1 },
+        content: [
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "First" }] }],
+          },
+        ],
+      },
+      {
+        type: "orderedList",
+        attrs: { start: 1 },
+        content: [
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "Second" }] }],
+          },
+        ],
+      },
+    ],
+  };
+  const markdown = letterSource(doc);
+  const roundTripped = letterDoc(markdown);
+  expect(roundTripped.content?.map((node) => node.type)).toEqual(["orderedList", "orderedList"]);
+});
+
+test("typed task-like bullet items stay literal in Rich text and do not turn into checkboxes", () => {
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "[ ] buy milk" }] }],
+          },
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "[x] done" }] }],
+          },
+        ],
+      },
+    ],
+  };
+  const markdown = letterSource(doc);
+  expect(markdown).toContain("&#0091; ] buy milk");
+  expect(markdown).toContain("&#0091;x] done");
+  const roundTripped = letterDoc(markdown);
+  expect(roundTripped.content?.[0]?.type).toBe("bulletList");
+});
+
+test("Shift+Mod+Enter triggers Send and archive in Rich text", async () => {
+  const onSendAndArchive = vi.fn<() => void>();
+  render(
+    <TooltipProvider>
+      <TiptapComposeEditor
+        value="Hello"
+        onChange={nothing}
+        onSave={nothing}
+        onSend={nothing}
+        onSendAndArchive={onSendAndArchive}
+        onDiscard={nothing}
+      />
+    </TooltipProvider>,
+  );
+  const body = await screen.findByRole("textbox", { name: "Message body" });
+  fireEvent.keyDown(body, { key: "Enter", metaKey: true, shiftKey: true });
+  expect(onSendAndArchive).toHaveBeenCalledOnce();
+});
+
+test("Bullet list works in a Rich text forward after Select all", async () => {
+  const onChange = vi.fn<(value: string) => void>();
+  const source = "Top note\n\n---------- Forwarded message ----------\nFrom: Sam\n\nOriginal";
+  render(
+    <TooltipProvider>
+      <TiptapComposeEditor
+        value={source}
+        forwards
+        onChange={onChange}
+        onSave={nothing}
+        onSend={nothing}
+        onDiscard={nothing}
+      />
+    </TooltipProvider>,
+  );
+  const body = await screen.findByRole("textbox", { name: "Message body" });
+  fireEvent.keyDown(body, { key: "a", metaKey: true });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Bullet list" }));
+  });
+  expect(onChange).toHaveBeenLastCalledWith(
+    "- Top note\n\n---------- Forwarded message ----------\nFrom: Sam\n\nOriginal",
+  );
 });

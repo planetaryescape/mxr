@@ -134,7 +134,10 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     if (!target?.primary) return;
     useComposeUi
       .getState()
-      .openCompose(replyIntent(target.primary.id, mode), hooks.composeSurface(target));
+      .openCompose(
+        replyIntent(target.primary.id, mode, target.threadId),
+        hooks.composeSurface(target),
+      );
   };
 
   const rsvp = (action: InviteAction, withComment: boolean) => () => {

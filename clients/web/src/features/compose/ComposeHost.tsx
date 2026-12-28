@@ -40,6 +40,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const closeCompose = useComposeUi((s) => s.closeCompose);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [leftConversation, setLeftConversation] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const ownerThreadRef = useRef<string | undefined>(intent.contextThreadId);
 
   const closeThisSession = () => {
     if (useComposeUi.getState().intent?.key === intent.key) closeCompose();
@@ -64,7 +66,11 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       const ui = useComposeUi.getState();
       if (ui.intent) return;
       useModals.getState().closeBoxes();
-      ui.reopenCompose(intent, surface);
+      const nextIntent =
+        ownerThreadRef.current && !intent.contextThreadId
+          ? { ...intent, contextThreadId: ownerThreadRef.current }
+          : intent;
+      ui.reopenCompose(nextIntent, surface);
     },
     onDiscarded: closeThisSession,
     onClose: closeThisSession,
@@ -99,10 +105,20 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     }
     let current: HTMLElement | null | undefined;
     const resolve = () => {
-      const slotId = intent.contextThreadId
-        ? `inline-composer-slot-${intent.contextThreadId}`
-        : "inline-composer-slot";
-      const next = document.getElementById(slotId);
+      const ownerThread = ownerThreadRef.current ?? intent.contextThreadId;
+      const byThread = ownerThread
+        ? document.getElementById(`inline-composer-slot-${ownerThread}`)
+        : null;
+      const fallback = document.getElementById("inline-composer-slot");
+      const candidate = byThread ?? fallback;
+      const threadMismatch =
+        Boolean(ownerThread) &&
+        Boolean(candidate?.dataset.threadId) &&
+        candidate?.dataset.threadId !== ownerThread;
+      const next = threadMismatch ? null : candidate;
+      if (next?.dataset.threadId && !ownerThreadRef.current) {
+        ownerThreadRef.current = next.dataset.threadId;
+      }
       if (next !== current) {
         if (current && (!next || next.dataset.threadId !== current.dataset.threadId))
           setLeftConversation(true);
@@ -208,9 +224,22 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     void controller.requestClose().then(focusPaneIfNothingHasIt);
   }
 
+  const beginClose = async () => {
+    leaveLetter();
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    focusActivePane();
+    setClosing(true);
+    try {
+      await controller.requestClose();
+    } finally {
+      setClosing(false);
+    }
+  };
+
   const chrome = (
     <div
       data-compose-surface
+      data-closing={closing ? "" : undefined}
       data-stays-on-escape={intent.staysOnEscape ? "" : undefined}
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border border-rule",
@@ -258,7 +287,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
               size="icon-sm"
               aria-label="Close composer (saves draft)"
               className="text-text-2"
-              onClick={() => void controller.requestClose()}
+              onClick={() => void beginClose()}
             >
               <X className="size-4" />
             </Button>
@@ -351,6 +380,8 @@ function changesText(event: KeyboardEvent): boolean {
 }
 
 function escapeStaysInside(origin: EventTarget | null, controller: ComposeController): boolean {
+  const modals = useModals.getState();
+  if (modals.commandPaletteOpen || modals.searchPaletteOpen || modals.helpOpen) return true;
   const target = origin instanceof Element ? origin : null;
   if (
     target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true'], [data-signatures-open]") ||

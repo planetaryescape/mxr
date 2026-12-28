@@ -43,7 +43,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatDayTime, formatWhen } from "@/lib/format";
 import { draftIntent, newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
-import { forgetNotSent } from "@/features/compose/session/notSent";
+import { forgetNotSent, setNotSentPending } from "@/features/compose/session/notSent";
+import { forgetAllUnsavedDraftCopies } from "@/features/compose/session/unsavedDraftText";
 import { unfinishedNames } from "@/features/compose/session/unfinishedRecipients";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -54,12 +55,17 @@ export function DraftsRoute() {
   const draftsHeld = useHeldPending(drafts.isPending);
   const remove = useMutation({
     mutationFn: deleteDraft,
+    onMutate: (draft) => setNotSentPending(draft.id, true),
     onSuccess: (_result, draft) => {
       forgetNotSent(draft.id);
+      forgetAllUnsavedDraftCopies(draft.id);
       toast.success("Draft deleted");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
-    onError: (error) => toast.error("Couldn't delete the draft", { description: error.message }),
+    onError: (error, draft) => {
+      setNotSentPending(draft.id, false);
+      toast.error("Couldn't delete the draft", { description: error.message });
+    },
   });
   const retrySync = useMutation({
     mutationFn: (draftId: string) => retryDraftSync(draftId),

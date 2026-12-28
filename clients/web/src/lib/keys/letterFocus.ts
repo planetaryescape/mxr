@@ -1,4 +1,4 @@
-const LETTER = "[data-compose-surface]";
+const LETTER = "[data-compose-surface]:not([data-closing])";
 const LETTER_WINDOW = `[role="dialog"][data-state="open"] ${LETTER}`;
 const LETTER_TEXT = '.cm-content[contenteditable="true"], .ProseMirror[contenteditable="true"]';
 const EMPTY_TO = 'input[placeholder="To…"]:enabled';
@@ -37,11 +37,15 @@ function enterLetter(surface: Element): void {
 }
 
 function letterInUse(): Element | null {
-  return document.querySelector(LETTER_WINDOW) ?? (letter?.isConnected ? letter : null);
+  const active = document.querySelector(LETTER_WINDOW);
+  if (active) return active;
+  return letter?.isConnected && !letter.hasAttribute("data-closing") ? letter : null;
 }
 
 function boxIsOpenOver(surface: Element): boolean {
-  return [...document.querySelectorAll(OPEN_BOX)].some((box) => !box.contains(surface));
+  return [...document.querySelectorAll(OPEN_BOX)].some(
+    (box) => !box.contains(surface) && !box.hasAttribute("data-passive-popover"),
+  );
 }
 
 export function letterField(): HTMLElement | null {
@@ -114,7 +118,8 @@ export function wordsOnAButton(event: KeyboardEvent): HTMLElement | null {
   if (assistant) return assistant.querySelector<HTMLElement>(ASSISTANT_TEXT);
   if (!field || !(event.target instanceof Element) || event.target.closest(FIELD)) return null;
   const onLetter = event.target.closest(LETTER) === letter;
-  if (!onLetter && !event.target.closest(`${TOASTS}, ${AROUND_THE_PAGE}`)) return null;
+  if (!onLetter && !event.target.closest(`${TOASTS}, ${AROUND_THE_PAGE}, [data-passive-popover]`))
+    return null;
   const back = letterField();
   return back && event.target.closest('[role="toolbar"]')
     ? (letter?.querySelector<HTMLElement>(LETTER_TEXT) ?? null)

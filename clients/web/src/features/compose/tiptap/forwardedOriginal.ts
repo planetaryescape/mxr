@@ -1,5 +1,6 @@
 import { Extension, Node, type JSONContent } from "@tiptap/react";
-import { Plugin } from "@tiptap/pm/state";
+import { Fragment, Slice, type Node as PmNode } from "@tiptap/pm/model";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 
 import { originalOffset } from "@/features/compose/assist/textRegion";
 
@@ -30,11 +31,47 @@ export const ForwardedOriginal = Node.create({
     },
 });
 
+export function noteEndPosition(doc: PmNode): number {
+  const last = doc.lastChild;
+  if (last?.type.name === NAME) return Math.max(1, doc.content.size - last.nodeSize);
+  return doc.content.size;
+}
+
+function stripOriginalFromFragment(fragment: Fragment): Fragment {
+  const kept: PmNode[] = [];
+  fragment.forEach((child) => {
+    if (child.type.name === NAME) return;
+    kept.push(
+      child.content.size > 0 ? child.copy(stripOriginalFromFragment(child.content)) : child,
+    );
+  });
+  return Fragment.fromArray(kept);
+}
+
 export const KeepsOriginal = Extension.create({
   name: "keepsOriginal",
+  addKeyboardShortcuts() {
+    return {
+      "Mod-a": () => {
+        const { doc } = this.editor.state;
+        if (doc.lastChild?.type.name !== NAME) return false;
+        const end = noteEndPosition(doc);
+        const tr = this.editor.state.tr.setSelection(
+          TextSelection.create(doc, 1, Math.max(1, end - 1)),
+        );
+        this.editor.view.dispatch(tr);
+        return true;
+      },
+    };
+  },
   addProseMirrorPlugins: () => [
     new Plugin({
       props: {
+        transformCopied: (slice) => {
+          const stripped = stripOriginalFromFragment(slice.content);
+          if (stripped.eq(slice.content)) return slice;
+          return new Slice(stripped, slice.openStart, slice.openEnd);
+        },
         handleDOMEvents: {
           keydown: (view, event) => {
             if (event.metaKey || event.ctrlKey || event.altKey || event.key === "Shift")

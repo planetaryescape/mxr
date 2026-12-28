@@ -147,20 +147,47 @@ function isMarked(token: Token, type: "strong" | "em" | "del"): token is Tokens.
   return token.type === type;
 }
 
+const TASK_PREFIX = /^\[[ xX]\](?:\s|$)/;
+
 function written(content: readonly JSONContent[]): string {
-  return content.map(writtenBlock).join("\n\n");
+  let orderedDelimiter: "." | ")" = ".";
+  let bulletMarker: "-" | "*" = "-";
+  let previousType: string | undefined;
+  return content
+    .map((node) => {
+      if (node.type === "orderedList") {
+        orderedDelimiter =
+          previousType === "orderedList" ? (orderedDelimiter === "." ? ")" : ".") : ".";
+        previousType = node.type;
+        return writtenBlock(node, orderedDelimiter, bulletMarker);
+      }
+      if (node.type === "bulletList") {
+        bulletMarker = previousType === "bulletList" ? (bulletMarker === "-" ? "*" : "-") : "-";
+        previousType = node.type;
+        return writtenBlock(node, orderedDelimiter, bulletMarker);
+      }
+      previousType = node.type;
+      return writtenBlock(node, ".", "-");
+    })
+    .join("\n\n");
 }
 
-function writtenBlock(node: JSONContent): string {
+function writtenBlock(
+  node: JSONContent,
+  orderedDelimiter: "." | ")" = ".",
+  bulletMarker: "-" | "*" = "-",
+): string {
   const content = node.content ?? [];
   switch (node.type) {
     case "heading":
       return checked(content, "heading", `${"#".repeat(Number(node.attrs?.level ?? 1))} `);
     case "bulletList":
-      return content.map((item) => writtenItem(item, "- ")).join("\n");
+      return content.map((item) => writtenItem(item, `${bulletMarker} `)).join("\n");
     case "orderedList": {
       const start = Number(node.attrs?.start ?? 1);
-      return content.map((item, index) => writtenItem(item, `${start + index}. `)).join("\n");
+      return content
+        .map((item, index) => writtenItem(item, `${start + index}${orderedDelimiter} `))
+        .join("\n");
     }
     case "blockquote":
       return written(content)
@@ -321,7 +348,10 @@ function isLiteral(node: JSONContent): boolean {
 function writtenItem(item: JSONContent, marker: string): string {
   const parts = item.content ?? [];
   const text = parts.reduce((before, part, index) => {
-    const source = writtenBlock(part);
+    let source = writtenBlock(part);
+    if (index === 0 && part.type === "paragraph" && TASK_PREFIX.test(source)) {
+      source = `${named("[")}${source.slice(1)}`;
+    }
     const isInnerList = part.type === "bulletList" || part.type === "orderedList";
     const gap = isInnerList && FOLLOWS_TEXT.test(source) ? "\n" : "\n\n";
     return `${before}${index === 0 ? "" : gap}${source}`;

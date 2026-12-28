@@ -61,6 +61,7 @@ export interface EarlyKeys {
   ready: () => boolean;
   load: () => Promise<void>;
   isBound: (token: string) => boolean;
+  onLostWords?: (words: string) => void;
 }
 
 export function keyInit(event: KeyboardEvent): KeyboardEventInit {
@@ -97,15 +98,27 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
   let undoable = false;
   let lastKey = "";
   let replyLater: ReturnType<typeof setTimeout> | undefined;
+  let lostText = "";
+  let lostFlush: ReturnType<typeof setTimeout> | undefined;
+
+  const flushLostText = () => {
+    clearTimeout(lostFlush);
+    lostFlush = undefined;
+    const text = lostText;
+    lostText = "";
+    if (text.trim()) early.onLostWords?.(text);
+  };
 
   const drop = () => {
     clearTimeout(replyLater);
+    flushLostText();
     kept = [];
     lostAt = null;
   };
 
   const lose = ({ typed = true, mayUndo = false }: LostLetter = {}) => {
     clearTimeout(replyLater);
+    flushLostText();
     kept = [];
     lostAt = Date.now();
     words = typed;
@@ -119,7 +132,10 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     const typed = belongsToTyping(event);
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
     lostAt = sameBurst && (typed || event.metaKey || event.ctrlKey) ? Date.now() : null;
-    if (lostAt === null) return false;
+    if (lostAt === null) {
+      flushLostText();
+      return false;
+    }
     const again = event.key === lastKey;
     lastKey = event.key;
     if (!typed) return false;
@@ -139,6 +155,14 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     }
     if (LINE_KEYS.has(event.key) || (kind && !words) || (kind === "moves" && again)) return false;
     words = true;
+    if (early.onLostWords) {
+      const printable = typesCharacter(event, undefined, event.getModifierState("AltGraph"));
+      if (printable) lostText += event.key;
+      else if (event.key === "Enter") lostText += "\n";
+      else if (event.key === "Backspace") lostText = lostText.slice(0, -1);
+      clearTimeout(lostFlush);
+      lostFlush = setTimeout(flushLostText, TYPING_PAUSE_MS);
+    }
     return true;
   };
 

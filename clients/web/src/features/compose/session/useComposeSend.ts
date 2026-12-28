@@ -56,7 +56,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./composeDraft";
-import { SentElsewhereError } from "./goneDraft";
+import { savedDraftIsGone, SentElsewhereError } from "./goneDraft";
 import {
   changedElsewhere,
   holdInDaemon,
@@ -67,16 +67,20 @@ import {
 import {
   CHANGED_IN_ANOTHER_TAB,
   forgetPendingSend,
+  isSearchOrPaletteOpen,
   isStopped,
+  isTypingInSearch,
   rememberPendingSend,
   rememberStop,
   sayWhileStopping,
+  showLostWords,
   STOPPED_ELSEWHERE,
   tellNotStopped,
   type PendingSend,
 } from "./resumeSend";
-import { forgetNotSent, notSentToast } from "./notSent";
+import { forgetNotSent, notSentToast, setNotSentPending, showNotSentError } from "./notSent";
 import { emitSendEvent } from "./sendEvents";
+import { forgetAllUnsavedDraftCopies } from "./unsavedDraftText";
 
 export interface ComposeSessionOptions {
   onLeaving?: (draftId: string, how: Leaving) => void;
@@ -151,6 +155,15 @@ export function useComposeSend({
   const [sendLocked, setSendLocked] = useState(false);
   const pendingCancelsRef = useRef(new Set<() => void>());
   const checkedFingerprintRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!checkingSafety && !sendLocked) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [checkingSafety, sendLocked]);
 
   const sendSession = useMutation({
     mutationFn: ({
@@ -254,6 +267,12 @@ export function useComposeSend({
     if (draftId) forgetNotSent(draftId);
   }
 
+  function setNotSentPendingState(locked: boolean) {
+    if (notSentRef.current) setNotSentPending(notSentRef.current, locked);
+    const draftId = draftRef.current?.draftId;
+    if (draftId && draftId !== notSentRef.current) setNotSentPending(draftId, locked);
+  }
+
   function acquireSendLock(): boolean {
     if (sendLockRef.current) return false;
     takeNotSentAway();
@@ -304,6 +323,21 @@ export function useComposeSend({
 
   async function savedBefore(step: "send" | "schedule", retry: () => void): Promise<boolean> {
     let failure = "The last save did not finish.";
+    const before = draftRef.current;
+    const needsSave = Boolean(before && !isCurrentDraftSaved(before));
+    const savingToastId = `saving-before-send-${intent.key}`;
+    let showedSaving = false;
+    const showSaving = () => {
+      if (showedSaving) return;
+      showedSaving = true;
+      toast.info("Saving…", { id: savingToastId, duration: Infinity });
+    };
+    const savingTimer =
+      step === "send" && needsSave
+        ? !openRef.current
+          ? (showSaving(), undefined)
+          : window.setTimeout(showSaving, 300)
+        : undefined;
     try {
       await saveUntilSaved();
     } catch (error) {
@@ -312,22 +346,30 @@ export function useComposeSend({
         return false;
       }
       failure = errorMessage(error);
+    } finally {
+      if (savingTimer !== undefined) window.clearTimeout(savingTimer);
+      if (showedSaving) toast.dismiss(savingToastId);
     }
     const current = draftRef.current;
     if (current && isCurrentDraftSaved(current)) return true;
     if (current?.recoverySourcePath) {
-      toast.error("Not sent yet", { description: "Choose which text to keep first." });
+      const gone = await savedDraftIsGone(current);
+      toast.error("Not sent yet", {
+        description: gone
+          ? "This draft was deleted in another tab. Keep it as a new draft before sending."
+          : "Choose which text to keep first.",
+      });
       return false;
     }
-    toast.error(
+    const letter = draftRef.current?.draftId ?? intent.key;
+    notSentRef.current = letter;
+    showNotSentError(
+      letter,
       step === "send"
         ? "Not sent, because it isn't saved"
         : "Not scheduled, because it isn't saved",
-      {
-        description: failure,
-        action: { label: "Retry", onClick: retry },
-        ...stayNotSent(),
-      },
+      failure,
+      retry,
     );
     return false;
   }
@@ -430,6 +472,7 @@ export function useComposeSend({
     setSendLaterOpen(false);
     markSessionFinished();
     forgetActiveDraft(intent.key, current?.binding);
+    forgetAllUnsavedDraftCopies(current?.draftId);
     toast.success(label ? `Send scheduled for ${label}` : "Send scheduled", {
       duration: 10_000,
       action: {
@@ -511,8 +554,10 @@ export function useComposeSend({
       accountId,
       draftId: current.draftId,
     };
+    const replyToMessageId =
+      intent.kind === "reply" || intent.kind === "reply_all" ? intent.messageId : undefined;
     leavingRef.current = sendReference.draftId;
-    markLeaving(sendReference.draftId, "sending");
+    markLeaving(sendReference.draftId, "sending", replyToMessageId);
     const windowSeconds = useUiPrefs.getState().undoSendSeconds;
     const archiveSourceId =
       archiveAfterSendRef.current && intent.messageId ? intent.messageId : undefined;
@@ -549,8 +594,9 @@ export function useComposeSend({
         return;
       }
       markSessionFinished();
-      markLeaving(sendReference.draftId, "sent");
+      markLeaving(sendReference.draftId, "sent", replyToMessageId);
       forgetActiveDraft(intent.key, sendReference.binding);
+      forgetAllUnsavedDraftCopies(sendReference.draftId);
       useUndo.getState().noteSent(askedAt);
       emitSendEvent({
         kind: "sent",
@@ -674,46 +720,61 @@ export function useComposeSend({
       stopped();
       options.onCancelled?.();
     };
-    const forgetOnLeave = () => forgetActiveDraft(intent.key, sendReference.binding);
+    const forgetOnLeave = () => {
+      forgetActiveDraft(intent.key, sendReference.binding);
+      forgetAllUnsavedDraftCopies(sendReference.draftId);
+    };
     const daemonHasIt = () => {
       markSessionFinished();
       forgetOnLeave();
       refreshWaiting();
       releaseSendLock();
-      markLeaving(sendReference.draftId, "handed");
+      markLeaving(sendReference.draftId, "handed", replyToMessageId);
       emitSendEvent({ kind: "sent", ...sendEvent });
     };
-    const settleUndo = (released: Released, kept: string, said: boolean) => {
+    const settleUndo = (released: Released, kept: string, late: boolean) => {
+      const wasLast = useComposeUi.getState().finishReturning(sendReference.draftId);
       forgetPendingSend(sendReference.draftId);
       if (!isStopped(released)) {
-        const typed = takeWordsForReturn();
+        const typed = wasLast ? takeWordsForReturn() : "";
         daemonHasIt();
         tellNotStopped(released);
-        if (said) showWords(kept || typed);
+        showLostWords(kept || typed);
         return;
       }
       if (countdown.tellBesideOthers("stopped")) {
-        const typed = takeWordsForReturn();
+        const typed = wasLast ? takeWordsForReturn() : "";
         stopped();
-        if (said) showWords(kept || typed);
+        showLostWords(kept || typed);
         return;
       }
       const anotherIsOpen = useComposeUi.getState().intent !== null;
+      const keepInDrafts = anotherIsOpen || isTypingInSearch() || (late && isSearchOrPaletteOpen());
+      if (keepInDrafts) {
+        const typed = wasLast ? takeWordsForReturn() : "";
+        stopped();
+        showLostWords(kept || typed);
+        toast.info("Send cancelled", { description: "The message is in Drafts." });
+        return;
+      }
       backToEditor();
-      if (kept && (anotherIsOpen || !typeWhenOpen(kept))) showWords(kept);
+      if (kept && !typeWhenOpen(kept)) showLostWords(kept);
       toast.info("Send cancelled");
     };
     const undo = async () => {
       let kept = "";
+      let late = false;
       const done = sayWhileStopping(
         sendReference.draftId,
         () => (letterWillReturn() ? "What you type goes into the letter." : undefined),
         () => {
+          late = true;
           kept = takeWordsForReturn();
         },
       );
       const released = (await held?.stop()) ?? "here";
-      settleUndo(released, kept, done());
+      done();
+      settleUndo(released, kept, late);
     };
     const cancel = () => {
       if (cancelled) return;
@@ -723,7 +784,8 @@ export function useComposeSend({
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
-      if (!useComposeUi.getState().intent) useComposeUi.setState({ expected: "returning" });
+      if (!useComposeUi.getState().intent)
+        useComposeUi.getState().startReturning(sendReference.draftId);
       void undo();
     };
     const summary = sendSummary(current);
@@ -732,6 +794,7 @@ export function useComposeSend({
     const pendingSend = (binding: WorkspaceBinding): PendingSend => ({
       ...sendReference,
       binding,
+      replyToMessageId,
       draftPath,
       expectedRevision,
       summary,
@@ -743,6 +806,7 @@ export function useComposeSend({
       summary,
       label,
       draftId: sendReference.draftId,
+      replyToMessageId,
       onUndo: cancel,
       onAskedFor: () => {
         askedAt = Date.now();
@@ -853,17 +917,13 @@ export function useComposeSend({
     isSending: () => sendLockRef.current,
     prepared: () => preparingRef.current,
     takeNotSentAway,
+    setNotSentPending: setNotSentPendingState,
   };
 }
 
 function letterWillReturn(): boolean {
   const alone = useWaitingSends.getState().waiting.length === 0;
   return alone && useComposeUi.getState().expected === "returning";
-}
-
-function showWords(words: string): void {
-  if (words.trim())
-    toast.warning("These words are not in the letter", { description: words, duration: Infinity });
 }
 
 function hasBlockingIssues(draft: ComposeDraftState): boolean {

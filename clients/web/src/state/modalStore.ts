@@ -1,5 +1,24 @@
 import { create } from "zustand";
 
+const boxClosers = new Set<() => void>();
+
+export function registerBoxCloser(closer: () => void): () => void {
+  boxClosers.add(closer);
+  return () => boxClosers.delete(closer);
+}
+
+function dismissOpenPopovers(): void {
+  if (typeof document === "undefined") return;
+  const open = document.querySelectorAll<HTMLElement>(
+    '[role="menu"][data-state="open"], [data-radix-popper-content-wrapper] [data-state="open"]',
+  );
+  for (const element of open) {
+    element.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  }
+}
+
 export interface ModalState {
   commandPaletteOpen: boolean;
   commandPaletteMode: "all" | "lens";
@@ -45,7 +64,7 @@ export const useModals = create<ModalState>((set) => ({
   openRightRail: (kind, payload) => set({ rightRail: { kind, payload } }),
   closeRightRail: () => set({ rightRail: null }),
   setHelpOpen: (helpOpen) => set({ helpOpen }),
-  closeBoxes: () =>
+  closeBoxes: () => {
     set({
       commandPaletteOpen: false,
       commandPaletteMode: "all",
@@ -54,5 +73,8 @@ export const useModals = create<ModalState>((set) => ({
       composeLauncherOpen: false,
       helpOpen: false,
       moreSheetOpen: false,
-    }),
+    });
+    for (const close of boxClosers) close();
+    dismissOpenPopovers();
+  },
 }));

@@ -5,6 +5,7 @@ export interface WaitingSend {
   summary: string;
   label?: string;
   draftId: string;
+  replyToMessageId?: string;
   seconds: number;
   deadline: number;
   onUndo: () => void;
@@ -36,24 +37,51 @@ export const useWaitingSends = create<WaitingSendsState>(() => ({
 
 export type Leaving = "sending" | "handed" | "sent";
 
-export const useLeavingDrafts = create<{ drafts: ReadonlyMap<string, Leaving> }>(() => ({
+interface LeavingMessage {
+  draftId: string;
+  how: Leaving;
+}
+
+export const useLeavingDrafts = create<{
+  drafts: ReadonlyMap<string, Leaving>;
+  byMessage: ReadonlyMap<string, LeavingMessage>;
+}>(() => ({
   drafts: new Map(),
+  byMessage: new Map(),
 }));
 
-export function markLeaving(draftId: string, how: Leaving): void {
-  useLeavingDrafts.setState(({ drafts }) => ({ drafts: new Map(drafts).set(draftId, how) }));
+export function markLeaving(draftId: string, how: Leaving, replyToMessageId?: string): void {
+  useLeavingDrafts.setState(({ drafts, byMessage }) => {
+    const nextDrafts = new Map(drafts).set(draftId, how);
+    const nextByMessage = new Map(byMessage);
+    if (replyToMessageId) {
+      nextByMessage.set(replyToMessageId, { draftId, how });
+    } else {
+      for (const [messageId, entry] of nextByMessage.entries()) {
+        if (entry.draftId === draftId) nextByMessage.set(messageId, { draftId, how });
+      }
+    }
+    return { drafts: nextDrafts, byMessage: nextByMessage };
+  });
 }
 
 export function notLeaving(draftId: string): void {
   const how = leavingAs(draftId);
   if (!how || how === "sent") return;
-  useLeavingDrafts.setState(({ drafts }) => ({
+  useLeavingDrafts.setState(({ drafts, byMessage }) => ({
     drafts: new Map([...drafts].filter(([id]) => id !== draftId)),
+    byMessage: new Map([...byMessage].filter(([, entry]) => entry.draftId !== draftId)),
   }));
 }
 
 export function leavingAs(draftId: string | null | undefined): Leaving | undefined {
   return draftId ? useLeavingDrafts.getState().drafts.get(draftId) : undefined;
+}
+
+export function leavingForMessage(
+  messageId: string | null | undefined,
+): LeavingMessage | undefined {
+  return messageId ? useLeavingDrafts.getState().byMessage.get(messageId) : undefined;
 }
 
 export function useLeavingAs(draftId: string | null | undefined): Leaving | undefined {

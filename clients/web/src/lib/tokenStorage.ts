@@ -1,3 +1,4 @@
+import { clearAllUnsavedDraftCopies } from "@/features/compose/session/unsavedDraftText";
 import { clearOfflineReadCache } from "@/lib/offlineCache";
 import { clearOfflineMail } from "@/pwa/offlineReads";
 
@@ -74,6 +75,7 @@ export function setToken(token: string): void {
   if (previous !== token) {
     clearOfflineMail();
     void clearOfflineReadCache();
+    clearAllUnsavedDraftCopies();
   }
   storage.setItem(STORAGE_KEY, token);
   if (previous !== token) for (const listener of tokenListeners) listener(token);
@@ -82,6 +84,7 @@ export function setToken(token: string): void {
 export function clearToken(): void {
   clearOfflineMail();
   void clearOfflineReadCache();
+  clearAllUnsavedDraftCopies();
   const storage = safeStorage();
   if (!storage) return;
   storage.removeItem(STORAGE_KEY);

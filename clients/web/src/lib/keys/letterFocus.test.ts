@@ -332,3 +332,27 @@ test("a panel that closes gives the cursor back to the letter", async () => {
   await settle();
   expect(byId("text")).toHaveFocus();
 });
+
+test("a page key right after clicking close on a letter goes to the page, not the draft", () => {
+  const surface = document.querySelector("[data-compose-surface]")!;
+  byId("text").focus();
+  byId("attach").focus();
+  surface.setAttribute("data-closing", "");
+  leaveLetter();
+  fireEvent.keyDown(byId("attach"), { key: "e" });
+  expect(archive).toHaveBeenCalledOnce();
+  expect(heard).not.toHaveBeenCalled();
+});
+
+test("typing after opening a passive status-bar popover routes back to the open reply", () => {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    '<div role="dialog" data-state="open" data-passive-popover=""><button id="arrival">Recent</button></div>',
+  );
+  byId("text").focus();
+  byId("arrival").focus();
+  fireEvent.keyDown(byId("arrival"), { key: "e" });
+  expect(byId("text")).toHaveFocus();
+  expect(heard).toHaveBeenCalledExactlyOnceWith("e");
+  expect(archive).not.toHaveBeenCalled();
+});

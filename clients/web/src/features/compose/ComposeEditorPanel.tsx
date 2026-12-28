@@ -68,6 +68,11 @@ const REMIND_DIALOG_PRESETS = [
 ] as const;
 
 function textChoices(controller: ComposeController): readonly TextChoice[] | undefined {
+  if (controller.staleWorkspace)
+    return [
+      { label: "Copy the text", onChoose: controller.copyStaleText },
+      { label: "Start again", onChoose: controller.startAgain },
+    ];
   if (controller.sentElsewhere)
     return [{ label: "Keep as a new draft", onChoose: controller.keepAsNewDraft }];
   if (!controller.draft?.recoverySourcePath) return undefined;
@@ -99,7 +104,7 @@ export function ComposeEditorPanel({
   const dragDepth = useRef(0);
   const [returns, setReturns] = useState(0);
   const quiet = controller.intent.quiet === true;
-  const [headersOpen, setHeadersOpen] = useState(false);
+  const { headersOpen, setHeadersOpen } = controller;
   const headersId = useId();
   const editRecipientsButton = useRef<HTMLButtonElement>(null);
   const setSelection = controller.setSelection;
@@ -229,6 +234,69 @@ export function ComposeEditorPanel({
           </div>
         </div>
       ) : null}
+      {controller.localCopyChoice ? (
+        <div
+          role="alert"
+          data-testid="unsaved-copy-choice"
+          className="shrink-0 border-b border-warning/40 bg-warning/10 px-5 py-2.5 text-xs"
+        >
+          <div className="mx-auto max-w-[860px] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                {controller.localCopyChoice.mode === "conflict"
+                  ? "This browser has unsaved text that differs from the saved draft. Choose which text to keep."
+                  : "Recovered unsaved text from this browser. The saved draft has different text."}
+              </span>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={controller.chooseSavedDraft}
+                >
+                  Keep saved draft
+                </Button>
+                {controller.localCopyChoice.copies.map((copy, index) => (
+                  <Button
+                    key={`${copy.tabId}-${copy.savedAt}`}
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => controller.chooseUnsavedCopy(copy)}
+                  >
+                    {controller.localCopyChoice && controller.localCopyChoice.copies.length > 1
+                      ? `Use unsaved copy ${index + 1}`
+                      : "Use unsaved copy"}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="rounded-md border border-border bg-background/80 p-2">
+                <div className="text-2xs font-medium text-muted-foreground">Saved draft</div>
+                <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-foreground">
+                  {controller.localCopyChoice.saved.bodyMarkdown || "(empty)"}
+                </p>
+              </div>
+              {controller.localCopyChoice.copies.map((copy, index) => (
+                <div
+                  key={`${copy.tabId}-${copy.savedAt}-preview`}
+                  className="rounded-md border border-border bg-background/80 p-2"
+                >
+                  <div className="text-2xs font-medium text-muted-foreground">
+                    {controller.localCopyChoice && controller.localCopyChoice.copies.length > 1
+                      ? `Unsaved copy ${index + 1}`
+                      : "Unsaved copy"}
+                  </div>
+                  <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-foreground">
+                    {copy.bodyMarkdown || "(empty)"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {draft.draftId && draft.revision != null && !draft.recoverySourcePath ? (
         <DraftSyncBanner
           draftId={draft.draftId}
@@ -247,6 +315,7 @@ export function ComposeEditorPanel({
           <ComposeTopBar
             title={controller.intent.title}
             busy={controller.busy}
+            locked={controller.locked}
             canServerSave={controller.canServerSave}
             recovery={Boolean(controller.draft?.recoverySourcePath)}
             onRecovery={
@@ -297,6 +366,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealCc}
                         >
                           Cc
@@ -309,6 +379,7 @@ export function ComposeEditorPanel({
                           variant="ghost"
                           size="xs"
                           tabIndex={-1}
+                          onMouseDown={(event) => event.preventDefault()}
                           onClick={controller.revealBcc}
                         >
                           Bcc
@@ -442,11 +513,15 @@ export function ComposeEditorPanel({
             {editorPreference === "tiptap" ? (
               <TiptapComposeEditor
                 focusNonce={controller.editorFocusNonce + returns}
+                cursorTarget={controller.cursorTarget}
                 value={draft.bodyMarkdown}
                 forwards={draft.draftIntent === "forward"}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
                 onSend={controller.requestSend}
+                onSendAndArchive={
+                  controller.intent.messageId ? controller.requestSendAndArchive : undefined
+                }
                 onDiscard={controller.requestDiscard}
                 inline={inline}
                 readOnly={locked}
@@ -456,6 +531,7 @@ export function ComposeEditorPanel({
                 key={editorPreference}
                 vimKeys={editorPreference === "codemirror-vim"}
                 focusNonce={controller.editorFocusNonce + returns}
+                cursorTarget={controller.cursorTarget}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
@@ -571,6 +647,7 @@ export function ComposeEditorPanel({
                 <AttachmentList
                   attachments={draft.frontmatter.attach}
                   uploads={controller.uploadProgress}
+                  onCancelUpload={controller.cancelUpload}
                   onRemove={controller.removeAttachment}
                 />
               ) : null}
@@ -590,6 +667,7 @@ export function ComposeEditorPanel({
           onAttach={controller.handleAttachShortcut}
           uploading={controller.uploading}
           busy={controller.busy}
+          locked={controller.locked}
           saveStatus={controller.saveStatus}
           dirty={controller.dirty}
           saveError={controller.saveError}
@@ -728,10 +806,12 @@ function focusIsTaken(): boolean {
 function AttachmentList({
   attachments,
   uploads,
+  onCancelUpload,
   onRemove,
 }: {
   attachments: string[];
   uploads: ComposeUploadProgress[];
+  onCancelUpload: (id: string) => void;
   onRemove: (path: string) => void;
 }) {
   if (attachments.length === 0 && uploads.length === 0) {
@@ -753,6 +833,14 @@ function AttachmentList({
             {upload.name}
           </span>
           <span className="text-2xs">uploading…</span>
+          <button
+            type="button"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => onCancelUpload(upload.id)}
+            aria-label={`Stop uploading ${upload.name}`}
+          >
+            <X className="size-3" />
+          </button>
         </Badge>
       ))}
       {attachments.map((path) => (

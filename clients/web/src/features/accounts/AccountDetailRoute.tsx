@@ -46,6 +46,10 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  clearAllUnsavedDraftCopies,
+  clearUnsavedDraftCopiesForAccount,
+} from "@/features/compose/session/unsavedDraftText";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -167,6 +171,8 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
   const remove = useMutation({
     mutationFn: () => removeAccount(keyParam, purgeLocalData),
     onSuccess: async () => {
+      if (purgeLocalData) clearAllUnsavedDraftCopies();
+      else clearUnsavedDraftCopiesForAccount(account?.account_id ?? keyParam);
       toast.success("Account removed");
       void qc.invalidateQueries({ queryKey: ["accounts"] });
       await navigate({ to: "/accounts" });

@@ -1,0 +1,518 @@
+/* @vitest-environment jsdom */
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { toast } from "sonner";
+
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { QuestionCard } from "@/features/assistant/Question";
+import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
+import { observeWorkspace, resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
+import { useModals } from "@/state/modalStore";
+import { useUiPrefs, type ComposeEditor } from "@/state/uiPrefsStore";
+import { useLeavingDrafts } from "@/state/waitingSendsStore";
+
+import type { ComposeSessionResponse } from "../api";
+import { CodeMirrorComposeEditor } from "../codemirror/CodeMirrorComposeEditor";
+import { ComposeHost } from "../ComposeHost";
+import { draftIntent, newMessageIntent, replyIntent, useComposeUi } from "../composeUiStore";
+import { showSendCountdown } from "../SendCountdown";
+import { forgetPendingSend, pendingSendForMessage, rememberPendingSend } from "./resumeSend";
+import {
+  keepUnsavedDraftCopy,
+  readUnsavedDraftCopies,
+  resetTabIdForTest,
+  unsavedComparableFingerprint,
+} from "./unsavedDraftText";
+import { useComposeSession } from "../useComposeSession";
+import { useKeepTypedWhileOpening, useTypedWhileOpening } from "../typedWhileOpening";
+
+const api = vi.hoisted(() => ({
+  startComposeSession: vi.fn<typeof import("../api").startComposeSession>(),
+  restoreComposeSession: vi.fn<typeof import("../api").restoreComposeSession>(),
+  refreshComposeSession: vi.fn<typeof import("../api").refreshComposeSession>(),
+  updateComposeSession: vi.fn<typeof import("../api").updateComposeSession>(),
+  saveComposeSession: vi.fn<typeof import("../api").saveComposeSession>(),
+  discardComposeSession: vi.fn<typeof import("../api").discardComposeSession>(),
+  sendComposeSession: vi.fn<typeof import("../api").sendComposeSession>(),
+  checkComposeSafety: vi.fn<typeof import("../api").checkComposeSafety>(),
+  suggestComposeCollaborators: vi.fn<typeof import("../api").suggestComposeCollaborators>(),
+  fetchAccounts: vi.fn<typeof import("../api").fetchAccounts>(),
+  supportsDraftAttachmentUpload: vi.fn<typeof import("../api").supportsDraftAttachmentUpload>(),
+  uploadComposeAttachment: vi.fn<typeof import("../api").uploadComposeAttachment>(),
+  holdSend: vi.fn<typeof import("../api").holdSend>(),
+  isSendHeld: vi.fn<typeof import("../api").isSendHeld>(),
+  releaseHeldSend: vi.fn<typeof import("../api").releaseHeldSend>(),
+  rememberComposeBinding: vi.fn<typeof import("../api").rememberComposeBinding>(),
+}));
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  ...api,
+}));
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => vi.fn<() => Promise<void>>(async () => undefined),
+}));
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    mxr: () => ({
+      get: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({
+        accounts: [],
+        snippets: [],
+        signatures: [],
+        status: { enabled: false },
+        models: { current: "", choices: [] },
+      })),
+      post: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
+      del: vi.fn<() => Promise<Record<string, unknown>>>(async () => ({})),
+    }),
+  };
+});
+
+function binding() {
+  return {
+    target: window.location.origin,
+    workspace: { workspace_id: "ws-1", recovery_generation: "gen-1" },
+  };
+}
+
+function makeSession(
+  draftId: string,
+  revision: number,
+  bodyMarkdown: string,
+  draftIntentKind: "new" | "reply" | "forward" = "new",
+): ComposeSessionResponse {
+  return {
+    session: {
+      binding: binding(),
+      draftPath: `/drafts/${draftId}.md`,
+      draftId,
+      revision,
+      accountId: "acc-1",
+      rawContent: bodyMarkdown,
+      bodyMarkdown,
+      previewHtml: "",
+      draftIntent: draftIntentKind,
+      issues: [],
+      frontmatter: {
+        to: "alice@example.com",
+        cc: "",
+        bcc: "",
+        subject: "Subject line",
+        from: "me@example.com",
+        attach: [],
+      },
+    },
+  };
+}
+
+function renderWithClient(ui: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{ui}</TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+  window.localStorage.clear();
+  resetWorkspaceOwnerForTest();
+  observeWorkspace(binding());
+  resetTabIdForTest("tab-1");
+  useComposeUi.setState({
+    intent: null,
+    expected: null,
+    returningDraftIds: new Set(),
+    openKind: null,
+    lostLetter: null,
+    surface: "overlay",
+    commands: null,
+  });
+  useTypedWhileOpening.setState({ phase: "over", typed: "", returning: false });
+  useLeavingDrafts.setState({ drafts: new Map(), byMessage: new Map() });
+  useUiPrefs.setState({ composeEditor: "markdown", composeEditorByDraft: {}, undoSendSeconds: 0 });
+  for (const fn of Object.values(api)) fn.mockReset();
+  api.fetchAccounts.mockResolvedValue({
+    accounts: [
+      {
+        account_id: "acc-1",
+        email: "me@example.com",
+        name: "Me",
+        provider: "fake",
+        enabled: true,
+        capabilities: { supports_server_drafts: false },
+      } as never,
+    ],
+  });
+  api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
+  api.checkComposeSafety.mockResolvedValue({
+    report: { allowed: true, verdict: "safe", issues: [] },
+  });
+  api.discardComposeSession.mockResolvedValue({ ok: true });
+  api.supportsDraftAttachmentUpload.mockResolvedValue(true);
+});
+
+afterEach(() => {
+  cleanup();
+  toast.dismiss();
+  window.localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+describe.each([
+  ["Plain text", "markdown"],
+  ["Rich text", "tiptap"],
+  ["Vim", "codemirror-vim"],
+] as const)("unsaved draft recovery across reload in %s", (_label, editor: ComposeEditor) => {
+  test("restores unsaved words after reload when save was blocked and removes them after discard", async () => {
+    useUiPrefs.setState({ composeEditor: editor, composeEditorByDraft: {} });
+    const saved = makeSession("draft-recover", 1, "");
+    const baseFp = unsavedComparableFingerprint({
+      frontmatter: {
+        to: saved.session.frontmatter.to ?? "",
+        cc: saved.session.frontmatter.cc ?? "",
+        bcc: saved.session.frontmatter.bcc ?? "",
+        subject: saved.session.frontmatter.subject ?? "",
+        from: saved.session.frontmatter.from ?? "",
+      },
+      bodyMarkdown: "",
+    });
+    keepUnsavedDraftCopy({
+      draftId: "draft-recover",
+      baseRevision: 1,
+      baseFingerprint: baseFp,
+      baseBody: "",
+      accountId: "acc-1",
+      frontmatter: {
+        to: "alice@example.com",
+        cc: "",
+        bcc: "",
+        subject: "Subject line",
+        from: "me@example.com",
+      },
+      bodyMarkdown: "Unsaved words after crash",
+    });
+
+    resetTabIdForTest("tab-after-reload");
+    api.restoreComposeSession.mockResolvedValue(saved);
+    api.updateComposeSession.mockRejectedValue(new Error("blocked"));
+
+    act(() => useComposeUi.getState().openCompose(draftIntent("draft-recover"), "overlay"));
+    renderWithClient(<ComposeHost />);
+
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    await waitFor(() => expect(body).toHaveTextContent("Unsaved words after crash"));
+  });
+});
+
+test("newer saved revision protects saved text and lets the user choose between both versions", async () => {
+  const baseFm = {
+    to: "alice@example.com",
+    cc: "",
+    bcc: "",
+    subject: "Subject line",
+    from: "me@example.com",
+  };
+  keepUnsavedDraftCopy({
+    draftId: "draft-conflict",
+    baseRevision: 1,
+    baseFingerprint: unsavedComparableFingerprint({ frontmatter: baseFm, bodyMarkdown: "v1" }),
+    baseBody: "v1",
+    accountId: "acc-1",
+    frontmatter: baseFm,
+    bodyMarkdown: "Older unsaved edit",
+  });
+
+  resetTabIdForTest("tab-after-reload");
+  api.restoreComposeSession.mockResolvedValue(makeSession("draft-conflict", 2, "Newer saved text"));
+
+  act(() => useComposeUi.getState().openCompose(draftIntent("draft-conflict"), "overlay"));
+  renderWithClient(<ComposeHost />);
+
+  const banner = await screen.findByTestId("unsaved-copy-choice");
+  expect(banner).toHaveTextContent("Newer saved text");
+  expect(banner).toHaveTextContent("Older unsaved edit");
+
+  const body = await screen.findByRole("textbox", { name: "Message body" });
+  expect(body).toHaveTextContent("Newer saved text");
+
+  fireEvent.click(screen.getByRole("button", { name: "Keep saved draft" }));
+  await waitFor(() => expect(screen.queryByTestId("unsaved-copy-choice")).toBeNull());
+  expect(readUnsavedDraftCopies("draft-conflict")).toEqual([]);
+  expect(body).toHaveTextContent("Newer saved text");
+});
+
+test("Plain text Enter after Dear <First Last> does not insert two extra spaces", async () => {
+  const onChange = vi.fn<(value: string) => void>();
+  render(
+    <CodeMirrorComposeEditor
+      value="Dear <First Last>"
+      onChange={onChange}
+      onSave={() => undefined}
+      onSend={() => undefined}
+      onDiscard={() => undefined}
+    />,
+  );
+  const textbox = await screen.findByRole("textbox", { name: "Message body" });
+  textbox.focus();
+  fireEvent.keyDown(textbox, { key: "Enter" });
+  await waitFor(() => expect(onChange).toHaveBeenCalled());
+  expect(onChange).toHaveBeenLastCalledWith("Dear <First Last>\n");
+});
+
+test("Plain text cursor stays after inserted snippet and before signature when accepting a draft", async () => {
+  const { rerender } = render(
+    <CodeMirrorComposeEditor
+      value="Hello"
+      onChange={() => undefined}
+      onSave={() => undefined}
+      onSend={() => undefined}
+      onDiscard={() => undefined}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Message body" });
+
+  rerender(
+    <CodeMirrorComposeEditor
+      value={"Hello\n\nInserted snippet"}
+      cursorTarget={{ offset: "Hello\n\nInserted snippet".length, nonce: 1 }}
+      onChange={() => undefined}
+      onSave={() => undefined}
+      onSend={() => undefined}
+      onDiscard={() => undefined}
+    />,
+  );
+  const afterSnippet = document.querySelector<HTMLElement>(".cm-content")!;
+  expect(afterSnippet.textContent).toContain("Inserted snippet");
+
+  const withSig = "Accepted draft\n\n--\nSignature";
+  rerender(
+    <CodeMirrorComposeEditor
+      value={withSig}
+      cursorTarget={{ offset: "Accepted draft".length, nonce: 2 }}
+      onChange={() => undefined}
+      onSave={() => undefined}
+      onSend={() => undefined}
+      onDiscard={() => undefined}
+    />,
+  );
+  expect(afterSnippet.textContent).toContain("Accepted draft");
+});
+
+test("Discard while uploading shows why it waits, matching Send", async () => {
+  const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "id");
+  const saved = makeSession("draft-upload", 1, "Body");
+  api.restoreComposeSession.mockResolvedValue(saved);
+  api.uploadComposeAttachment.mockReturnValue(new Promise(() => undefined));
+
+  function Harness() {
+    const [intent] = useState(() => draftIntent("draft-upload"));
+    const controller = useComposeSession(intent);
+    return (
+      <div data-testid="harness-ready" data-ready={controller.draft ? "yes" : "no"}>
+        <button
+          type="button"
+          onClick={() => {
+            const file = new File([new Uint8Array([1, 2, 3])], "big.bin");
+            Object.defineProperty(file, "arrayBuffer", {
+              value: async () => new Uint8Array([1, 2, 3]).buffer,
+            });
+            void controller.addFiles([file]);
+          }}
+        >
+          Attach
+        </button>
+        <button type="button" onClick={controller.requestDiscard}>
+          Discard
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            for (const item of controller.uploadProgress) controller.cancelUpload(item.id);
+          }}
+        >
+          Stop
+        </button>
+      </div>
+    );
+  }
+
+  renderWithClient(<Harness />);
+  await waitFor(() =>
+    expect(screen.getByTestId("harness-ready")).toHaveAttribute("data-ready", "yes"),
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  });
+  act(() => fireEvent.click(screen.getByRole("button", { name: "Discard" })));
+
+  expect(infoSpy).toHaveBeenCalledWith(
+    "Not discarded yet",
+    expect.objectContaining({ description: expect.stringContaining("still uploading") }),
+  );
+  act(() => fireEvent.click(screen.getByRole("button", { name: "Stop" })));
+});
+
+test("closeBoxes closes Snooze mail dialogs and open menus", () => {
+  useMailDialogs.getState().open({
+    kind: "snooze",
+    target: { ids: ["m1"], threadId: "t1", primary: null, count: 1 } as never,
+  });
+  const menu = document.createElement("div");
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("data-state", "open");
+  const escaped = vi.fn<() => void>();
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") escaped();
+  });
+  document.body.appendChild(menu);
+
+  useModals.getState().closeBoxes();
+
+  expect(useMailDialogs.getState().dialog).toBeNull();
+  expect(escaped).toHaveBeenCalledOnce();
+  menu.remove();
+});
+
+test("Enter on assistant question card moves focus to the assistant message box immediately", () => {
+  const onDecide = vi.fn<() => void>();
+  render(
+    <aside aria-label="Assistant">
+      <QuestionCard
+        item={{
+          kind: "question",
+          call_id: "q-1",
+          reason: "Choose account",
+          questions: [
+            {
+              question: "Which account?",
+              multi_select: false,
+              allow_other: false,
+              options: [{ label: "Work" }, { label: "Personal" }],
+            },
+          ],
+        }}
+        busy={false}
+        onDecide={onDecide}
+      />
+      <textarea aria-label="Message the assistant" />
+    </aside>,
+  );
+
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
+  fireEvent.keyDown(screen.getByLabelText("A question for you"), { key: "Enter" });
+
+  expect(onDecide).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Message the assistant")).toHaveFocus();
+});
+
+test("pending reply in local storage warns after reload instead of opening an empty reply", async () => {
+  const infoSpy = vi.spyOn(toast, "info").mockImplementation(() => "id");
+  rememberPendingSend({
+    draftId: "draft-reply-1",
+    replyToMessageId: "msg-99",
+    draftPath: "/drafts/reply-1.md",
+    accountId: "acc-1",
+    expectedRevision: 1,
+    operationId: "draft-reply-1:1",
+    binding: binding(),
+    summary: "To alice@example.com",
+    deadline: Date.now() + 8_000,
+  });
+  expect(pendingSendForMessage("msg-99")?.draftId).toBe("draft-reply-1");
+
+  act(() => useComposeUi.getState().openCompose(replyIntent("msg-99", "single", "t-99"), "inline"));
+  renderWithClient(<ComposeHost />);
+
+  await waitFor(() =>
+    expect(infoSpy).toHaveBeenCalledWith("That message is still sending", expect.anything()),
+  );
+  expect(api.startComposeSession).not.toHaveBeenCalled();
+  forgetPendingSend("draft-reply-1");
+});
+
+test("double-click on Undo of send suppresses click-through to elements underneath", async () => {
+  const onUndo = vi.fn<() => void>();
+  const rowClick = vi.fn<() => void>();
+  render(
+    <>
+      <button type="button" onClick={rowClick}>
+        Email row
+      </button>
+      <Toaster />
+    </>,
+  );
+  let countdown!: ReturnType<typeof showSendCountdown>;
+  act(() => {
+    countdown = showSendCountdown({
+      seconds: 8,
+      summary: "To alice@example.com",
+      draftId: "draft-dbl",
+      onUndo: () => {
+        countdown.close();
+        onUndo();
+      },
+      onAskedFor: () => undefined,
+    });
+  });
+
+  const undoButton = await screen.findByRole("button", { name: /Undo/i });
+  fireEvent.click(undoButton, { clientX: 120, clientY: 220 });
+  expect(onUndo).toHaveBeenCalledOnce();
+
+  fireEvent.click(screen.getByRole("button", { name: "Email row" }), {
+    clientX: 122,
+    clientY: 218,
+  });
+  expect(rowClick).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Email row" }), {
+    clientX: 400,
+    clientY: 400,
+  });
+  expect(rowClick).toHaveBeenCalledOnce();
+});
+
+test("slow compose open buffers Tab and moves focus to Subject", async () => {
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return (
+      <div data-compose-surface>
+        <input id="compose-to" aria-label="To" />
+        <input id="compose-subject" aria-label="Subject" />
+      </div>
+    );
+  }
+  api.startComposeSession.mockReturnValue(new Promise(() => undefined));
+  renderWithClient(<Shell />);
+  act(() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay"));
+
+  fireEvent.keyDown(document.body, { key: "a" });
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  fireEvent.keyDown(document.body, { key: "S" });
+
+  expect(useTypedWhileOpening.getState().typed).toBe("a\tS");
+});

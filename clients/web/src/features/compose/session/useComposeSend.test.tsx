@@ -9,7 +9,7 @@ import { useUiPrefs } from "@/state/uiPrefsStore";
 import { archiveMessages } from "@/features/mailbox/api";
 import { draftFromSession, type ComposeDraftState } from "./composeDraft";
 import { useComposeSend } from "./useComposeSend";
-import { sendComposeSession } from "../api";
+import { checkComposeSafety, sendComposeSession } from "../api";
 import { emitSendEvent } from "./sendEvents";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -249,4 +249,55 @@ test("no way to send leaves while a file uploads, and each says why", async () =
   uploadsRef.current = null;
   act(() => hook.result.current.requestSend());
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+});
+
+test("beforeunload warns while safety check runs after Send", async () => {
+  let finishCheck!: (value: { report: { allowed: boolean; verdict: string; issues: [] } }) => void;
+  vi.mocked(checkComposeSafety).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishCheck = resolve;
+    }) as never,
+  );
+  vi.mocked(sendComposeSession).mockResolvedValue({
+    ok: true,
+    draft_id: "waiting-draft",
+    state: "waiting",
+    operation_id: "waiting-draft:2",
+  });
+  const client = new QueryClient();
+  const hook = renderHook(
+    () => {
+      const [draft, setDraft] = useState<ComposeDraftState | null>(approvedDraft);
+      return useComposeSend({
+        intent: { key: "reply:source", kind: "reply", title: "Reply", messageId: "source" },
+        options: {},
+        navigate: async () => undefined,
+        queryClient: client,
+        draftRef: useRef(draft),
+        setDraft,
+        saveCurrentDraft: async () => undefined,
+        isCurrentDraftSaved: () => true,
+        markSessionFinished: () => undefined,
+        markSendAttempted: () => undefined,
+        onValidationBlocked: () => undefined,
+        uploadsRef: { current: null },
+      });
+    },
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+
+  act(() => hook.result.current.requestSend());
+  await waitFor(() => expect(hook.result.current.checkingSafety).toBe(true));
+
+  const unload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(unload);
+  expect(unload.defaultPrevented).toBe(true);
+
+  await act(async () => {
+    finishCheck({ report: { allowed: true, verdict: "safe", issues: [] } });
+  });
 });

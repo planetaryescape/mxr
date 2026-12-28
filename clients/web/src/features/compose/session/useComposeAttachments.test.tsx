@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useRef, useState } from "react";
 import type { components } from "@/api/generated";
+import { NoAnswerError } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import { composeQueueKey, type ComposeDraftState } from "./composeDraft";
 import { toast } from "sonner";
@@ -11,6 +12,8 @@ import { droppedFiles, useComposeAttachments } from "./useComposeAttachments";
 interface UploadFixtureRequest {
   operation: "begin" | "chunk" | "finalize";
   offset?: number;
+  signal?: AbortSignal;
+  metadata?: { filename: string };
 }
 type UploadFixtureResponse = components["schemas"]["ComposeAttachmentResponse"];
 
@@ -216,4 +219,78 @@ test("a dropped folder is told from the files beside it", () => {
     files: [file],
     folders: ["Photos"],
   });
+});
+
+test("stopping one upload keeps the text and other files, and frees the letter immediately", async () => {
+  const state = setup();
+  const [first, second] = [clientFile(3, "slow.bin"), clientFile(3, "fast.txt")];
+  let abortedFirst = false;
+  api.upload.mockImplementation(async (request) => {
+    if (request.operation === "begin" && request.metadata?.filename === "slow.bin") {
+      return await new Promise((_resolve, reject) => {
+        request.signal?.addEventListener("abort", () => {
+          abortedFirst = true;
+          reject(new Error("aborted"));
+        });
+      });
+    }
+    if (request.operation === "begin") return { draft_id: "draft-1", revision: 2 };
+    if (request.operation === "chunk") return { ok: true };
+    return {
+      draft_id: "draft-1",
+      revision: 3,
+      path: "mxr-resource:resource-1/fast.txt",
+      filename: "fast.txt",
+      size_bytes: 3,
+    };
+  });
+
+  let uploading!: Promise<void>;
+  act(() => {
+    uploading = state.result.current.addFiles([first.file, second.file]);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  expect(state.result.current.uploadProgress.map((p) => p.name)).toEqual(["slow.bin", "fast.txt"]);
+
+  const slowId = state.result.current.uploadProgress[0]!.id;
+  act(() => state.result.current.cancelUpload(slowId));
+
+  await act(async () => {
+    await uploading;
+  });
+
+  expect(abortedFirst).toBe(true);
+  expect(state.result.current.uploading).toBe(0);
+  expect(state.result.current.uploadsRef.current).toBeNull();
+  expect(state.result.current.draftRef.current?.bodyMarkdown).toBe("Please read the attachment.");
+  expect(state.result.current.draftRef.current?.frontmatter.attach).toEqual([
+    "mxr-resource:resource-1/fast.txt",
+  ]);
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+test("when one upload gets no answer, remaining queued files stop right away", async () => {
+  const state = setup();
+  const [first, second, third] = [
+    clientFile(3, "a.bin"),
+    clientFile(3, "b.bin"),
+    clientFile(3, "c.bin"),
+  ];
+  api.upload.mockRejectedValue(new NoAnswerError());
+
+  await act(() => state.result.current.addFiles([first.file, second.file, third.file]));
+
+  expect(api.upload).toHaveBeenCalledTimes(1);
+  expect(second.read).not.toHaveBeenCalled();
+  expect(third.read).not.toHaveBeenCalled();
+  expect(state.result.current.uploading).toBe(0);
+  expect(state.result.current.uploadsRef.current).toBeNull();
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    "Couldn't attach 3 of 3 files",
+    expect.objectContaining({
+      description: "a.bin, b.bin, c.bin · mxr didn't answer in time.",
+    }),
+  );
 });

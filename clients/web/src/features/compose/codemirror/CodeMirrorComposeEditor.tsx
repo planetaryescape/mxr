@@ -1,5 +1,5 @@
 import { markdown } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, indentService, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -13,6 +13,7 @@ import {
   isComposeChord,
 } from "@/features/compose/session/composeShortcuts";
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
+import type { EditorCursorTarget } from "@/features/compose/session/composeController";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
 import { typesOutsideLetter } from "@/lib/keys/letterFocus";
@@ -32,6 +33,7 @@ interface CodeMirrorComposeEditorProps {
   onSelectionChange?: (selection: { from: number; to: number } | null) => void;
   modelSpans?: readonly ModelSpan[];
   focusNonce?: number;
+  cursorTarget?: EditorCursorTarget | null;
   readOnly?: boolean;
 }
 
@@ -147,6 +149,7 @@ export function CodeMirrorComposeEditor({
   onSelectionChange,
   modelSpans,
   focusNonce = 0,
+  cursorTarget = null,
   readOnly = false,
 }: CodeMirrorComposeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -212,6 +215,12 @@ export function CodeMirrorComposeEditor({
           ),
           basicSetup,
           markdown({ completeHTMLTags: false }),
+          Prec.highest(
+            indentService.of((context, pos) => {
+              const previous = context.lineAt(pos, -1);
+              return /^\s*/.exec(previous.text)?.[0].length ?? 0;
+            }),
+          ),
           vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
           syntaxHighlighting(textStyle),
@@ -295,19 +304,30 @@ export function CodeMirrorComposeEditor({
   }, [focusNonce]);
 
   const appliedSpans = useRef<readonly ModelSpan[] | undefined>(undefined);
+  const lastCursorNonceRef = useRef(0);
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();
     const textChanged = !echoes.isEcho(value) && value !== current;
     const marksChanged = appliedSpans.current !== modelSpans;
-    if (!textChanged && !marksChanged) return;
+    const cursorChanged =
+      cursorTarget !== null && cursorTarget.nonce !== lastCursorNonceRef.current;
+    if (!textChanged && !marksChanged && !cursorChanged) return;
     appliedSpans.current = modelSpans;
+    if (cursorChanged && cursorTarget) lastCursorNonceRef.current = cursorTarget.nonce;
+    const anchor =
+      cursorChanged && cursorTarget
+        ? Math.max(0, Math.min(cursorTarget.offset, value.length))
+        : textChanged
+          ? caretFor(value)
+          : undefined;
     view.dispatch({
       ...(textChanged ? { changes: { from: 0, to: current.length, insert: value } } : {}),
+      ...(anchor !== undefined ? { selection: { anchor } } : {}),
       ...(marksChanged ? { effects: setModelSpans.of(modelSpans ?? []) } : {}),
     });
-  }, [echoes, value, modelSpans]);
+  }, [cursorTarget, echoes, value, modelSpans]);
 
   return (
     <div data-vim-keys={vimKeys ? "" : undefined} className="relative flex h-full min-h-0 flex-col">

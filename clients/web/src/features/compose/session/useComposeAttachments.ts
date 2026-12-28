@@ -1,8 +1,9 @@
 /* eslint-disable no-await-in-loop -- Sequential offsets and draft revision CAS require ordered upload requests. */
 
-import { useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { toast } from "sonner";
 
+import { DaemonUnavailableError, NoAnswerError } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import { supportsDraftAttachmentUpload, uploadComposeAttachment } from "../api";
 import { composeQueueKey, errorMessage, type ComposeDraftState } from "./composeDraft";
@@ -58,6 +59,34 @@ function sayNotAttached(failed: readonly FailedFile[], asked: number): void {
   );
 }
 
+function isStallError(error: unknown): boolean {
+  return error instanceof NoAnswerError || error instanceof DaemonUnavailableError;
+}
+
+function createAbortError(): Error {
+  const error = new Error("Upload stopped");
+  error.name = "AbortError";
+  return error;
+}
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(createAbortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(createAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 const MB = 1024 * 1024;
 const LARGEST_FILE_MB = 25;
 
@@ -69,6 +98,27 @@ export function useComposeAttachments({
 }: ComposeAttachmentsInput) {
   const [uploading, setUploading] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<ComposeUploadProgress[]>([]);
+  const nextUploadIdRef = useRef(0);
+  const activeIdsRef = useRef(new Set<string>());
+  const controllersRef = useRef(new Map<string, AbortController>());
+  const cancelledIdsRef = useRef(new Set<string>());
+  const stallReasonRef = useRef<string | null>(null);
+
+  function finishUploadSlot(id: string) {
+    controllersRef.current.delete(id);
+    if (activeIdsRef.current.delete(id)) {
+      setUploading(activeIdsRef.current.size);
+    }
+    setUploadProgress((items) => items.filter((item) => item.id !== id));
+    if (activeIdsRef.current.size === 0) uploadsRef.current = null;
+  }
+
+  function cancelUpload(id: string) {
+    cancelledIdsRef.current.add(id);
+    const controller = controllersRef.current.get(id);
+    finishUploadSlot(id);
+    controller?.abort();
+  }
 
   function changeDraft(
     draftPath: string,
@@ -116,60 +166,81 @@ export function useComposeAttachments({
       toast.error("Save this draft before uploading attachments");
       return;
     }
-    setUploading((value) => value + fileList.length);
-    const batch = fileList.map((file) => ({
-      id: crypto.randomUUID(),
-      file,
-    }));
+    const batch = fileList.map((file) => {
+      const id = `upload-${++nextUploadIdRef.current}`;
+      const controller = new AbortController();
+      activeIdsRef.current.add(id);
+      controllersRef.current.set(id, controller);
+      return { id, file, controller };
+    });
+    setUploading(activeIdsRef.current.size);
     setUploadProgress((items) => [
       ...items,
       ...batch.map((entry) => ({ id: entry.id, name: entry.file.name })),
     ]);
     let revision = current.revision;
-    const upload = async (id: string, file: File): Promise<boolean> => {
-      const bytes = await file.arrayBuffer();
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const upload = async (id: string, file: File, signal: AbortSignal): Promise<boolean> => {
+      if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
+      const bytes = await raceAbort(file.arrayBuffer(), signal);
+      if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
+      const digest = await raceAbort(crypto.subtle.digest("SHA-256", bytes), signal);
+      if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
       const sha256 = Array.from(new Uint8Array(digest), (byte) =>
         byte.toString(16).padStart(2, "0"),
       ).join("");
       const resourceId = crypto.randomUUID();
-      const declared = await uploadComposeAttachment({
-        draftPath: current.draftPath,
-        accountId: current.accountId,
-        operation: "begin",
-        metadata: {
-          id: resourceId,
-          draft_id: draftId,
-          account_id: current.accountId,
-          filename: file.name,
-          mime_type: file.type || "application/octet-stream",
-          length_bytes: bytes.byteLength,
-          sha256,
-        },
-      });
+      const declared = await raceAbort(
+        uploadComposeAttachment({
+          draftPath: current.draftPath,
+          accountId: current.accountId,
+          signal,
+          operation: "begin",
+          metadata: {
+            id: resourceId,
+            draft_id: draftId,
+            account_id: current.accountId,
+            filename: file.name,
+            mime_type: file.type || "application/octet-stream",
+            length_bytes: bytes.byteLength,
+            sha256,
+          },
+        }),
+        signal,
+      );
       revision = declared.revision;
       changeDraft(current.draftPath, (latest) => ({ ...latest, revision: declared.revision }));
       for (let offset = 0; offset < bytes.byteLength; offset += 256 * 1024) {
+        if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
         const chunk = new Uint8Array(bytes.slice(offset, offset + 256 * 1024));
         let binary = "";
         for (const byte of chunk) binary += String.fromCharCode(byte);
-        await uploadComposeAttachment({
+        await raceAbort(
+          uploadComposeAttachment({
+            draftPath: current.draftPath,
+            accountId: current.accountId,
+            signal,
+            operation: "chunk",
+            resourceId,
+            offset,
+            contentBase64: btoa(binary),
+          }),
+          signal,
+        );
+      }
+      if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
+      const uploaded = await raceAbort(
+        uploadComposeAttachment({
           draftPath: current.draftPath,
           accountId: current.accountId,
-          operation: "chunk",
+          signal,
+          operation: "finalize",
           resourceId,
-          offset,
-          contentBase64: btoa(binary),
-        });
-      }
-      const uploaded = await uploadComposeAttachment({
-        draftPath: current.draftPath,
-        accountId: current.accountId,
-        operation: "finalize",
-        resourceId,
-        expectedRevision: revision,
-      });
+          expectedRevision: revision,
+        }),
+        signal,
+      );
       revision = uploaded.revision;
+      if (signal.aborted || cancelledIdsRef.current.has(id)) return true;
       const attached = changeDraft(current.draftPath, (latest) => ({
         ...latest,
         revision: uploaded.revision,
@@ -180,35 +251,67 @@ export function useComposeAttachments({
       }));
       if (!attached) return false;
       setDirty(true);
-      setUploadProgress((items) => items.filter((item) => item.id !== id));
+      finishUploadSlot(id);
       return true;
     };
     const uploadAll = async () => {
+      if (batch.every((entry) => cancelledIdsRef.current.has(entry.id))) return;
+      if (stallReasonRef.current) {
+        const reason = stallReasonRef.current;
+        for (const entry of batch) {
+          if (cancelledIdsRef.current.has(entry.id)) continue;
+          failed.push({ name: entry.file.name, reason });
+          finishUploadSlot(entry.id);
+        }
+        return;
+      }
       if (!(await supportsDraftAttachmentUpload()))
         throw new Error("This version of mxr cannot store attachments. Update mxr first.");
       await requestCoordinator.settleCompose(
         composeQueueKey(current.draftPath, current.recoverySourcePath),
       );
-      for (const { id, file } of batch) {
+      for (let index = 0; index < batch.length; index += 1) {
+        const entry = batch[index];
+        if (!entry || cancelledIdsRef.current.has(entry.id)) continue;
         try {
-          if (!(await upload(id, file))) return;
+          if (!(await upload(entry.id, entry.file, entry.controller.signal))) return;
         } catch (error) {
-          failed.push({ name: file.name, reason: errorMessage(error) });
-          setUploadProgress((items) => items.filter((item) => item.id !== id));
+          if (cancelledIdsRef.current.has(entry.id)) continue;
+          const reason = errorMessage(error);
+          failed.push({ name: entry.file.name, reason });
+          finishUploadSlot(entry.id);
+          if (isStallError(error)) {
+            stallReasonRef.current = reason;
+            for (const remaining of batch.slice(index + 1)) {
+              if (cancelledIdsRef.current.has(remaining.id)) continue;
+              remaining.controller.abort();
+              failed.push({ name: remaining.file.name, reason });
+              finishUploadSlot(remaining.id);
+            }
+            for (const [otherId, otherController] of controllersRef.current.entries()) {
+              if (!batch.some((item) => item.id === otherId)) otherController.abort();
+            }
+            return;
+          }
         }
       }
     };
     try {
       await afterEarlierUploads(uploadAll);
     } catch (error) {
-      failed.push(...fileList.map(({ name }) => ({ name, reason: errorMessage(error) })));
+      const reason = errorMessage(error);
+      for (const entry of batch) {
+        if (!cancelledIdsRef.current.has(entry.id)) failed.push({ name: entry.file.name, reason });
+      }
     } finally {
+      for (const entry of batch) {
+        cancelledIdsRef.current.delete(entry.id);
+        finishUploadSlot(entry.id);
+      }
+      if (activeIdsRef.current.size === 0) stallReasonRef.current = null;
       sayNotAttached(failed, asked);
-      setUploading((value) => Math.max(0, value - fileList.length));
-      const batchIds = new Set<string>(batch.map((entry) => entry.id));
-      setUploadProgress((items) => items.filter((item) => !batchIds.has(item.id)));
     }
   }
 
-  return { uploading, uploadProgress, addFiles };
+  return { uploading, uploadProgress, addFiles, cancelUpload };
 }

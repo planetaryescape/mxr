@@ -47,6 +47,7 @@ interface ComposeActionBarProps {
   onAttach: () => void;
   uploading: number;
   busy: boolean;
+  locked?: boolean;
   saveStatus: string;
   dirty: boolean;
   saveError: string | null;
@@ -80,6 +81,7 @@ export function ComposeActionBar({
   onAttach,
   uploading,
   busy,
+  locked = busy,
   saveStatus,
   dirty,
   saveError,
@@ -93,6 +95,8 @@ export function ComposeActionBar({
   onDiscard,
 }: ComposeActionBarProps) {
   const choseEditor = useRef(false);
+  const escapedSendMenu = useRef(false);
+  const escapedWritingMenu = useRef(false);
   return (
     <footer className="shrink-0 border-t border-rule">
       {choices ? (
@@ -147,7 +151,19 @@ export function ComposeActionBar({
               <ChevronDown className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuContent
+            align="start"
+            className="w-72"
+            onEscapeKeyDown={() => {
+              escapedSendMenu.current = true;
+            }}
+            onCloseAutoFocus={(event) => {
+              if (!escapedSendMenu.current) return;
+              escapedSendMenu.current = false;
+              event.preventDefault();
+              onReturnToLetter();
+            }}
+          >
             <DropdownMenuItem onSelect={() => onSendLater()}>
               <Clock className="size-3.5" />
               Send later…
@@ -198,9 +214,13 @@ export function ComposeActionBar({
           <DropdownMenuContent
             align="start"
             className="w-52"
+            onEscapeKeyDown={() => {
+              escapedWritingMenu.current = true;
+            }}
             onCloseAutoFocus={(event) => {
-              if (!choseEditor.current) return;
+              if (!choseEditor.current && !escapedWritingMenu.current) return;
               choseEditor.current = false;
+              escapedWritingMenu.current = false;
               event.preventDefault();
               onReturnToLetter();
             }}
@@ -225,7 +245,7 @@ export function ComposeActionBar({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  disabled={busy}
+                  disabled={locked}
                   onSelect={onDiscard}
                   className="text-destructive focus:text-destructive"
                 >

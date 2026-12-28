@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Drive scripts/retry_unassigned_jobs.sh with a fake gh that records calls and
-# returns fixture JSON, including GitHub's HTTP 404/403/422 error lines.
+# returns fixture JSON, including GitHub's HTTP 404/403/422 error lines and
+# transient 5xx / network failures.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +44,24 @@ fail_http() {
   exit 1
 }
 
+fail_net() {
+  echo "gh: $1" >&2
+  exit 1
+}
+
+# Fail the first N matching calls, then fall through so a retry can succeed.
+if [[ -f "$FAKE/flaky" ]]; then
+  while read -r fails match code message; do
+    [[ -n "$fails" ]] || continue
+    if [[ "$path" == *"$match"* ]]; then
+      count="$(grep -c -- "$match" "$FAKE/log" || true)"
+      if [[ "$count" -le "$fails" ]]; then
+        fail_http "$code" "$message"
+      fi
+    fi
+  done < "$FAKE/flaky"
+fi
+
 if [[ -f "$FAKE/http" ]]; then
   while read -r code match message; do
     [[ -n "$code" ]] || continue
@@ -50,6 +69,15 @@ if [[ -f "$FAKE/http" ]]; then
       fail_http "$code" "$message"
     fi
   done < "$FAKE/http"
+fi
+
+if [[ -f "$FAKE/net" ]]; then
+  while read -r match message; do
+    [[ -n "$match" ]] || continue
+    if [[ "$path" == *"$match"* ]]; then
+      fail_net "$message"
+    fi
+  done < "$FAKE/net"
 fi
 
 case "$method $path" in
@@ -106,6 +134,7 @@ EOF
 run_retry() {
   local status=0
   PATH="$work/bin:$PATH" REPO=example/mxr RUN_ID=100 RUN_ATTEMPT=1 \
+    GH_API_RETRIES="${GH_API_RETRIES:-2}" GH_API_RETRY_SLEEP=0 \
     bash "$script" > "$FAKE/output" 2>&1 || status=$?
   return "$status"
 }
@@ -255,11 +284,53 @@ echo "retry_unassigned_jobs_test: queued-cancel ok"
 
 # 8. An unexpected API error still fails the retry job.
 setup
-echo '500 actions/runs/100 Internal' > "$FAKE/http"
+echo '401 actions/runs/100 Unauthorized' > "$FAKE/http"
 status=0
 run_retry || status=$?
-assert_status 1 "$status" "run-500"
-echo "retry_unassigned_jobs_test: run-500 ok"
+assert_status 1 "$status" "run-401"
+assert_output_has "HTTP 401" "run-401"
+echo "retry_unassigned_jobs_test: run-401 ok"
+
+# 9. A transient HTTP 502 on the first attempt succeeds on retry.
+setup
+cat > "$FAKE/jobs.json" <<'EOF'
+{"jobs":[
+  {"id":22,"name":"Swift SDK (MxrSDK)","conclusion":"cancelled","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/22"}
+]}
+EOF
+cat > "$FAKE/annotations-22.json" <<'EOF'
+[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]
+EOF
+echo '1 actions/runs/100 502 Server Error' > "$FAKE/flaky"
+status=0
+run_retry || status=$?
+assert_status 0 "$status" "run-502-retry"
+assert_log_has "repos/example/mxr/actions/jobs/22/rerun" "run-502-retry"
+assert_output_has "retry 1/2" "run-502-retry"
+assert_output_has "Started job 22 again." "run-502-retry"
+echo "retry_unassigned_jobs_test: run-502-retry ok"
+
+# 10. Exhausted transient 5xx / timeout errors skip cleanly.
+for code_message in "500 Internal Server Error" "502 Server Error" "503 Service Unavailable" "504 Gateway Timeout"; do
+  setup
+  set -- $code_message
+  echo "$1 actions/runs/100 $2" > "$FAKE/http"
+  status=0
+  run_retry || status=$?
+  assert_status 0 "$status" "run-$1-exhausted"
+  assert_log_lacks "/rerun" "run-$1-exhausted"
+  assert_output_has "temporarily unavailable" "run-$1-exhausted"
+  echo "retry_unassigned_jobs_test: run-$1-exhausted ok"
+done
+
+setup
+echo 'actions/runs/100 Get "https://api.github.com/repos/example/mxr/actions/runs/100": i/o timeout' > "$FAKE/net"
+status=0
+run_retry || status=$?
+assert_status 0 "$status" "run-timeout-exhausted"
+assert_log_lacks "/rerun" "run-timeout-exhausted"
+assert_output_has "temporarily unavailable" "run-timeout-exhausted"
+echo "retry_unassigned_jobs_test: run-timeout-exhausted ok"
 
 setup
 cat > "$FAKE/jobs.json" <<'EOF'

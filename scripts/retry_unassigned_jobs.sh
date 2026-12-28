@@ -2,7 +2,8 @@
 # Re-run the workflow jobs that GitHub cancelled because no runner picked them up.
 # Skip run-level cancellations (concurrency / superseded) and treat HTTP
 # 404/403/422 as "this run can no longer be retried" so the retry check on
-# main stays green.
+# main stays green. Transient GitHub API 5xx and network errors are retried,
+# then skipped, so a short API blip does not fail the same check.
 
 set -euo pipefail
 
@@ -16,26 +17,19 @@ GH_API_DIR="$(mktemp -d)"
 trap 'rm -rf "$GH_API_DIR"' EXIT
 NO_RUNNER='was not acquired by Runner'
 RUN_CANCELLED='Canceling since a higher priority waiting request'
-
-# Call gh api and keep stdout/stderr in this shell. Command substitution would
-# hide HTTP 404/403/422 from the caller, and those must not fail the retry job.
-gh_api() {
-  GH_API_ERROR=""
-  if gh api "$@" >"$GH_API_DIR/body" 2>"$GH_API_DIR/err"; then
-    return 0
-  fi
-  GH_API_ERROR="$(cat "$GH_API_DIR/err")"
-  return 1
-}
-
-gh_api_body() {
-  cat "$GH_API_DIR/body"
-}
+# Extra attempts after the first failure, and the base backoff in seconds.
+GH_API_RETRIES="${GH_API_RETRIES:-3}"
+GH_API_RETRY_SLEEP="${GH_API_RETRY_SLEEP:-1}"
 
 # GitHub returns these when a run or job is gone, forbidden, or no longer
 # retryable. The retry workflow must log and exit 0 in those cases.
 nonretryable_api_error() {
   grep -Eq 'HTTP (404|403|422)' <<<"$GH_API_ERROR"
+}
+
+# Server errors and dropped connections are temporary. Retry them, then skip.
+transient_api_error() {
+  grep -Eiq 'HTTP (500|502|503|504)|EOF|timeout|connection reset|TLS handshake timeout|bad gateway|service unavailable' <<<"$GH_API_ERROR"
 }
 
 skip() {
@@ -44,8 +38,39 @@ skip() {
 }
 
 fail_api() {
+  if transient_api_error; then
+    skip "GitHub API is temporarily unavailable (${GH_API_ERROR%%$'\n'*}); skip retry."
+  fi
   printf '%s\n' "$GH_API_ERROR" >&2
   exit 1
+}
+
+# Call gh api and keep stdout/stderr in this shell. Command substitution would
+# hide HTTP 404/403/422 from the caller, and those must not fail the retry job.
+# Transient 5xx and network errors are retried with a short backoff.
+gh_api() {
+  local attempt=0
+  local delay
+  GH_API_ERROR=""
+  while true; do
+    if gh api "$@" >"$GH_API_DIR/body" 2>"$GH_API_DIR/err"; then
+      return 0
+    fi
+    GH_API_ERROR="$(cat "$GH_API_DIR/err")"
+    if ! transient_api_error || (( attempt >= GH_API_RETRIES )); then
+      return 1
+    fi
+    attempt=$((attempt + 1))
+    delay=$((GH_API_RETRY_SLEEP * attempt))
+    echo "GitHub API transient error (${GH_API_ERROR%%$'\n'*}); retry $attempt/$GH_API_RETRIES after ${delay}s." >&2
+    if (( delay > 0 )); then
+      sleep "$delay"
+    fi
+  done
+}
+
+gh_api_body() {
+  cat "$GH_API_DIR/body"
 }
 
 # Load the triggering run. workflow_run can fire after GitHub has already

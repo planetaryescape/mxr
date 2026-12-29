@@ -313,6 +313,16 @@ Account and the sender, list or category chips are behind **Filters** (`g f`).
 The chips show a count only when the rows are messages, since the counts are
 messages.
 
+Highlight words in an email or on a page, then press `/` or select **Search**
+beside the selection to search those words immediately. Multi-word selections
+search as an exact phrase.
+
+**Select all results** sits above the list before you select any row and
+selects up to 1,000 conversations at a time (use **Select the next 1,000** for
+larger sets). Bulk actions on 50 or more messages report progress in one toast
+and then offer **Undo**. Saved search, category, and subscription lists query
+full conversation threads in the daemon so rows stay complete across pages.
+
 Sort starts at Usual order, which uses `default_sort` from your config. Picking
 Closest match, Newest or Oldest overrides it; choosing Usual order again goes back to
 the config. Page size comes from `max_results` in the same way.

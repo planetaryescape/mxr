@@ -51,7 +51,7 @@ The web app has a real registry (`clients/web/src/lib/actions/registry.ts`) with
 - The `place` scope is never pushed, yet its ten bindings still appear in Help and the docs and pass the parity test (`features/places/actions.ts:21-79`).
 - The generated docs drop 87 bound actions, because `keybindingsDoc.ts` has no section for the modes.
 
-The two clients share no definition. `docs/reference/tui-keymap.json` is probed from the TUI dispatcher, and `keymapParity.test.ts` compares it with the web registry through a hand-kept table of about 60 documented differences (`apps/web/src/lib/actions/keymapParity.ts:273-649`). The comparison covers 11 contexts. It does not cover pickers, confirms, compose, the assistant or any key the web registry cannot see.
+The two clients share no definition. `docs/reference/tui-keymap.json` is probed from the TUI dispatcher, and `keymapParity.test.ts` compares it with the web registry through a hand-kept table of about 60 documented differences (historically `apps/web/src/lib/actions/keymapParity.ts:273-649`, later retired under `clients/web/`). The comparison covers 11 contexts. It does not cover pickers, confirms, compose, the assistant or any key the web registry cannot see.
 
 ### Overlays have no shared grammar
 
@@ -329,7 +329,7 @@ The crate's tests are the lint. They fail on:
 
 `keys.toml` overrides go through the same loader. A remap therefore changes dispatch, help, the hint bar and the palette at once, in every context, modes included. Remapping `archive` would no longer silently kill `e` in Now.
 
-**Web.** The web registry keeps its `run` and `command` handlers but takes keys, contexts and labels from generated data (`apps/web/src/lib/actions/keymap.generated.ts`, written by `mxr keys --format json`). A test fails if:
+**Web.** The web registry keeps its `run` and `command` handlers but takes keys, contexts and labels from generated data (`clients/web/src/lib/actions/keymap.generated.json`, written by `mxr keys --format json` and split by `keymapPlugin.ts`). A test fails if:
 - a registry action has no definition entry;
 - a definition entry has no web handler and no `client = "tui"`;
 - a `keydown` listener exists outside the dispatcher and the allowed text widgets.
@@ -537,6 +537,13 @@ The web and TUI key-only runs of 29 October (`docs/dogfooding-log.md`) left four
 - **`"` highlights the paragraph at the top of the Reading reader** when nothing is selected, in both clients; a selection still wins on the web. The TUI already worked this way. `j` and `k` keep scrolling lines, because the verb table gives them lines in the reader, and a paragraph cursor would give them a second meaning there. The toast names the paragraph's first words, the highlight is anchored to that paragraph, and `3` lists it to remove a wrong one. A palette action alone was rejected: highlighting is the reader's daily verb. The web's sender's layout (`R`) has no paragraphs, so it says to switch back.
 - **A Not-sure question on Now takes Now's keys** (one verb per key, D163): `e` is done with its email in the mode it is in for now (Archive has no done, so it says so) and `r` replies to it, in both clients; `m` and `x` are not Now keys and do nothing. Only `X` answers the question, so it stays asked after `e`.
 - **Copy.** Archive's `g f` is "Filter by kind", true in both clients, with a note that the web's filters take more. The `X` picker marks the mode the email is in now as "here now" in every place it opens from, as the web's Not-sure picker did, without moving the highlight. The TUI reply queue's title names `j/k`.
+
+## Shipped keyboard refinements through `v0.6.410`
+
+- **Platform-aware compose shortcuts:** compose shortcut chips and labels format per platform (`formatComposeShortcut` in `clients/web/src/features/compose/session/composeShortcuts.ts`), showing macOS symbols (`⌘Enter`, `⇧⌘S`) on Mac and `Ctrl+` labels (`Ctrl+Enter`, `Ctrl+Shift+S`) elsewhere.
+- **`/` search from selected text:** when text is highlighted in an email or on a page in the web app, pressing `/` opens Search prefilled with that selection (multi-word selections search as an exact phrase).
+- **`u` undo behaviour:** pressing `u` during a running batch archive sets a durable `stop_requested` flag in the daemon so remaining batches stop immediately (and stay stopped across daemon restarts) while completed batches undo incrementally. Undo state persists in `sessionStorage` (`mxr.undo`) across rapid reloads during the 60-second window, snooze undo restores the previous wake time (D303), and Undo of a send persists until the daemon confirms cancellation (D309).
+- **`t` to-do deduplication:** concurrent manual to-do creations triggered on the same email deduplicate in the daemon (`manual|<id>`) instead of creating duplicate tasks.
 
 ## Decisions
 

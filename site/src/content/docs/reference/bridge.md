@@ -71,8 +71,10 @@ curl http://mxr.localhost:$MXR_PORT/api/v1/auth/local-token
 # → {"token":"<uuid>","source":"local-handshake"}
 ```
 
-The endpoint returns **404** (not 401) when:
+The endpoint returns **404** (not 401), with no `Access-Control-Allow-Origin`
+header on disallowed origins, when:
 - `[bridge].auto_local_token = false`: the operator opted out.
+- The browser `Origin` or `Sec-Fetch-Site` is not same-origin and not listed in `[bridge].cors_allowlist` (including cross-port localhost origins).
 - The connecting peer is **not** a loopback address: non-loopback bridge serving is reserved for future TLS-backed remote mode.
 - The listener address is unknown, or the connecting loopback peer belongs to a different local OS user (or cannot be verified on the current platform).
 
@@ -141,6 +143,8 @@ SMTP send failures are not yet aggregated into doctor diagnostics.
 | `GET` | `/mail/invites` | List detected calendar invites (`?limit=200`) |
 | `GET` | `/mail/events` | List invites, bookings, appointments and tickets (`?limit=200`, 500 at most; `account`; `since_utc` in Unix seconds) |
 | `GET` | `/mail/events/{message_id}/ics` | One event as `{ "ics", "filename" }` JSON |
+| `GET` | `/mail/caldav` | Connected CalDAV calendar status (`connected`, `url`, `host`, `username`) |
+| `GET` | `/mail/caldav/events` | List events from the connected CalDAV calendar (`?start_utc=&end_utc=&limit=`) |
 | `GET` | `/mail/snoozed` | List snoozed messages |
 | `GET` | `/mail/deliveries` | List tracked deliveries (`?filter=active\|delivered\|all\|dismissed`) |
 | `GET` | `/mail/deliveries/{id}` | One delivery + its source message ids |
@@ -183,13 +187,16 @@ clients can reconcile optimistically.
 | `POST` | `/mail/mutations/read-and-archive` | Combined |
 | `POST` | `/mail/mutations/labels` | Modify labels (`{add, remove}`) |
 | `POST` | `/mail/mutations/move` | Move to another label |
-| `POST` | `/mail/mutations/undo` | Undo via `mutation_id` |
+| `POST` | `/mail/mutations/undo` | Undo via `mutation_id` (for a running batch archive, records a durable `stop_requested` flag to halt remaining batches across restarts and reverses completed batches) |
 | `POST` | `/mail/sync` | Trigger sync |
 | `POST` | `/mail/snoozed/{id}/wake` | Force-unsnooze |
 | `GET` | `/mail/actions/snooze/presets` | Available snooze presets |
 | `POST` | `/mail/actions/snooze` | Snooze messages |
 | `POST` | `/mail/actions/unsubscribe` | Unsubscribe from list mail |
 | `POST` | `/mail/actions/invite/reply` | Dry-run or send a calendar invite RSVP |
+| `POST` | `/mail/caldav` | Connect or disconnect an opt-in CalDAV calendar collection |
+| `POST` | `/mail/events/{message_id}/caldav/push` | Dry-run or push a mail event to the connected CalDAV calendar |
+| `POST` | `/mail/events/{message_id}/caldav/delete` | Dry-run or remove a pushed event from the connected CalDAV calendar |
 | `POST` | `/mail/deliveries/scan` | Backfill scan (`{since_days, dry_run}`) |
 | `POST` | `/mail/deliveries/{id}/resolve` | Mark a delivery delivered/done |
 | `POST` | `/mail/deliveries/{id}/dismiss` | Hide a false positive |

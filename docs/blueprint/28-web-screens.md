@@ -1,6 +1,10 @@
 # 28. Web screens under the lamp
 
-Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
+Status: shipped (originally proposed 2026-10-16 at `f209d84ef`). Historical
+screen intent and mockups below are preserved. As of `v0.6.410`, visual tokens
+follow confirmed D206 (soft corners) and D271 (system font, neutral palette,
+neutral avatars); `/invites` is now the Calendar screen (Month, Week, Agenda,
+and Invites views with CalDAV support).
 
 Each main screen, designed in the terms of [26](26-web-design-concept.md) and built from the parts in [27](27-web-design-system.md). What each screen does is specified in [21](21-web-experience.md) and [22](22-email-modes.md); this chapter says how it should be experienced: where the eye lands first, what recedes, what the lit item shows, and what changes from today. Audit references (`01-now`, `30-screener`) come from the 2026-10-16 screen audit.
 
@@ -143,6 +147,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 
               Body text in the reading voice at 16/26, CASL 0.3, a 68ch
               measure, centred in the reader column. Links in --signal.
+              (Historical note: D271 replaced Recursive CASL with the system font.)
               ...
   ─────────────────────────────────────────────────────────────────────
   n next   b later   e let go   D unsubscribe   M Marginalia   R original

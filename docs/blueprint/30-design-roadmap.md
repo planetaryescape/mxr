@@ -1,6 +1,10 @@
 # 30. Design roadmap: putting the desk under the lamp
 
-Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
+Status: shipped (originally proposed 2026-10-16 at `f209d84ef`; W1 through W8
+shipped before `v0.6.410`). Historical rung plans below are preserved. Rung
+W1's Recursive `full.css` (D126) and square-surface rule (D127) were later
+superseded by confirmed decisions D271 (system font and neutral palette,
+confirmed 2026-12-27) and D206 (soft corners, confirmed 2026-12-27).
 
 The order of work for [26](26-web-design-concept.md) to [29](29-assistant-design.md). Rungs are named W1 to W8 (web design) so they don't collide with decision IDs. A rung added later gets a letter (W3b).
 

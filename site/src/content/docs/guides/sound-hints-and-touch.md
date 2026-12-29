@@ -37,9 +37,10 @@ write with." when you have answered everyone.
 ## Turn sound on
 
 Sound is off until you turn it on. In the web app, open **Settings > Sound**
-and switch on **Play a soft sound when I finish something**; the volume slider
-is there too. From the command
-line:
+and switch on **Play a soft sound when I finish something**. The same page has
+the volume slider, per-event sound pickers (**After sending**, **After
+finishing or archiving**, and **After snoozing**), and play buttons to preview
+each sound (including **When nothing is left**). From the command line:
 
 ```bash
 mxr chimes status
@@ -76,18 +77,19 @@ See the [installation guide](/getting-started/install/) for Linux build headers.
 | Event | Web app | TUI and CLI (played by the daemon) |
 |---|---|---|
 | Send | `sent` | `sent` |
-| Archive, sweep | `archived`, once per action | `archived` |
+| Finish a to-do, archive, or sweep | `archived`, once per action | `archived` |
 | Snooze | `snoozed` | `snoozed` |
 | Trash, spam, wake a snooze | none | `trashed`, `spam`, `unsnoozed` |
 | Cleared desk | two soft notes rising | none |
 | New mail, reminders, errors | none | `new_mail`, `reminder`, `error` |
 
-The web app makes its sounds in the browser, with no audio files: under a
-quarter of a second, soft, and scaled by the volume. It never plays for
-moving around or opening a thread, in a background tab, or for the repeats
-of a held key. When the web app acts, the daemon leaves the sound to the
-browser, so nothing plays twice. If the browser will not start audio,
-nothing plays.
+The web app synthesises its sounds in the browser with Web Audio
+(`AudioContext`), with no audio files: under a quarter of a second, soft, and
+scaled by the volume. Audio unlocks on pointer or keyboard interaction (and
+waits up to 150 ms to resume a suspended context). It never plays for moving
+around or opening a thread, in a background tab, or for repeats of a held key.
+When the web app acts, the daemon leaves the sound to the browser, so nothing
+plays twice. If the browser refuses to start audio, nothing plays.
 
 ## Learn keys from hints
 

@@ -64,10 +64,25 @@ Content-Location headers.
 Duplicate attachment names remain separate files. Saved forwards use the same
 content and resources shown in their send preview.
 
+When you forward a received HTML email, mxr checks the received HTML against
+the outbound rules. Valid received HTML stays unchanged, byte for byte. If the
+received HTML contains forbidden elements, active styles, unsafe URLs, inline
+event handlers, or unsafe comments, mxr cleans it inside the HTML helper
+process and validates the result again. Form and button tags are unwrapped so
+visible text and safe links stay. Scripts (such as `application/ld+json`),
+frames, inputs, and unsafe styles or comments are dropped. Permanent forward
+refusals (missing content, over-budget HTML, missing inline `cid:` parts, or
+attachments over 25 MiB) fail immediately with an invalid-request error instead
+of offering a retry.
+
 Managed attachments have a 25 MiB per-file limit; your provider may impose a lower
 total message limit. Unsupported attachment declarations fail explicitly rather
-than dropping the file. Saved forwards are HTML drafts, so the existing
-markdown-only `drafts edit` command cannot edit them.
+than dropping the file. Saved forwards are HTML drafts, so the CLI
+markdown-only `mxr drafts edit` command cannot edit them. In the web app,
+reopening a saved forward from **Drafts** splits the note and original apart so
+you can edit the note while keeping the original intact. If re-rendering does
+not match the stored HTML (for example after an HTML format update), the draft
+opens as a read-only preview.
 
 ## Resume a conversation reply
 
@@ -678,10 +693,25 @@ Popout and fullscreen open the editor as a sheet over a scrim, so the rows
 behind stop answering until you close it (the draft is saved). An inline reply
 stays attached to its source conversation. If you leave that conversation, the
 same reply moves into its sheet with what you typed and names its source
-subject; returning to the source conversation puts it back inline. It never moves into another
-conversation's reply slot.
+subject; returning to the source conversation puts it back inline. It never
+moves into another conversation's reply slot.
 
-A new message opens in **Plain text**, where you can type Markdown. The editor
-menu in the message also has **Rich text** and **Vim keys**. To use one of them
-for every message, set **Editor** in **Settings > Compose**. Rich text shows your
-formatting as you write. Formatting stays when you change the editor.
+A new message opens in **Plain text**, where you can type Markdown. The
+**Writing options** menu in the message also has **Rich text** and
+**Vim keys**. To use one of them for every message, set **Editor** in
+**Settings > Compose**. Rich text shows bold, italic, links, lists, quotes,
+headings, and line breaks as you write, and formatting stays when you switch
+editors.
+
+The cursor belongs to the letter until you leave it. Closing a menu, dialog,
+`⌘K`/`Ctrl+K`, or the assistant returns focus to your place in the text, and
+typing while focus sits on a composer button goes into the letter.
+
+Attachments upload in bounded chunks and show a stop button while in flight so
+you can cancel an upload before it finishes. Shortcut labels format for your
+platform: macOS shows symbols (`⌘Enter`, `⇧⌘S`), while Linux and Windows show
+`Ctrl+` labels (`Ctrl+Enter`, `Ctrl+Shift+S`).
+
+Scheduled messages appear at the top of **Drafts** and refresh immediately when
+you schedule a send or select **Cancel send**. Select a scheduled row to open a
+read-only preview dialog (`Esc` closes it and returns focus to the row).

@@ -98,13 +98,33 @@ A typical mxr triage session:
 
 1. Open inbox.
 2. For each unknown sender, press the relevant disposition: `mxr screener allow|deny|feed|paper-trail`.
-3. For each message you'll engage with: press `b` (reply-later) or
-   `Z` (snooze with a specific time).
+3. For each message you will engage with, press `b` to choose Reply later or
+   pick a snooze time.
 4. Run `mxr replies` later to walk the reply-later queue.
 5. Run `mxr sender alice@example.com` before replying to a specific
    person to get instant context.
 
-The whole loop stays in the keyboard. No mouse, no context switches.
+The whole loop stays in the keyboard.
+
+## Bulk triage and undo in the web app
+
+- **Select all before selecting rows:** **Select all** stays visible above
+  every list (up to 1,000 conversations per batch; **Select all results** in
+  Search, **Select all shown** while filtering).
+- **Search from selected text:** highlight words in any email or page and press
+  `/` or select **Search** beside the text to search immediately. Multi-word
+  selections search as an exact phrase.
+- **One progress toast for bulk changes:** changes to 50 or more messages share
+  one progress toast with a live count and then offer **Undo**.
+- **Undo across reloads and mid-archive stop:** Undo stays available across
+  rapid page reloads during the 60-second undo window, including snooze
+  (restoring each message's previous wake time). Pressing `u` while a batch
+  archive is still running sets a durable stop flag in the daemon so remaining
+  batches stop immediately and stay stopped across restarts, while completed
+  batches undo incrementally.
+- **Complete conversation rows:** category, saved search, and subscription
+  lists use daemon thread queries so conversation rows cover every message in
+  scope across pages.
 
 ## In real life
 

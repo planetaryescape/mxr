@@ -1,6 +1,9 @@
 # 31. Design open questions and spikes
 
-Status: proposal, 2026-10-16. Covers chapters [26](26-web-design-concept.md) to [30](30-design-roadmap.md).
+Status: historical record (originally proposed 2026-10-16; updated through
+`v0.6.410`). Covers chapters [26](26-web-design-concept.md) to
+[30](30-design-roadmap.md). S2 was superseded by D271 (system font, confirmed
+2026-12-27) and Q6 was resolved by D206 (soft corners, confirmed 2026-12-27).
 
 ## Spikes (run before the rung they gate)
 
@@ -9,7 +12,7 @@ For each, record what was run, the result, the date and the conclusion here unde
 | # | Question | Why it matters | Blocks | Affects |
 |---|---|---|---|---|
 | S1 | Why do Now ("12 people waiting on you"), Messages' Your turn, Focus & reply ("Nobody is waiting"), Owed replies ("You don't owe anyone") and Waiting on disagree on the same mail? Read each surface's daemon query at a named SHA and list the definitions. The audit compared only what the screens say. | D132 needs one definition; if a surface is simply wrong, that's a bug fix, not a design choice. | W4 | [27](27-web-design-system.md), D132 |
-| S2 | What does `@fontsource-variable/recursive/full.css` (about 305 KB Latin) cost against `mono.css` (about 73 KB) on a fresh PWA install: transfer, layout shift with `font-display: swap`, and paint time for the reading voice? | D126 assumes the cost is one cache fill. If shift or paint is visible, preload the font or subset the axes. | W1 | [27](27-web-design-system.md#type) |
+| S2 | What does `@fontsource-variable/recursive/full.css` (about 305 KB Latin) cost against `mono.css` (about 73 KB) on a fresh PWA install: transfer, layout shift with `font-display: swap`, and paint time for the reading voice? | Superseded by D271 (confirmed 2026-12-27): the web app uses the system font and no longer ships Recursive. | W1 (historical) | [27](27-web-design-system.md#type), D271 |
 | S3 | Does the OKLCH generator, given Midnight's base, accent and contrast, reproduce today's Midnight roles within ΔE 2? | Midnight must not feel like a new app after W8. | W8 | [27](27-web-design-system.md#generating-themes), D139 |
 | S4 | Does moving the lamp on a 5,000-row list stay inside `e2e/large-list.spec.ts`'s budget (60,000 coverage blocks per step) and key-to-paint p95 under 50ms? | The lamp must never re-render the list (21's standard "never re-render the list"). | W2 | [27](27-web-design-system.md#rows) |
 
@@ -22,7 +25,7 @@ For each, record what was run, the result, the date and the conclusion here unde
 | Q3 | What does "waiting on you" mean: Messages' Your turn including new senders, or only people you've written to before? Today the surfaces disagree (S1). | Decided by the orchestrator under D132 (2026-10-16), BK to confirm: the total is Messages' Your turn rows; it splits into "people you write with" (You owe) and "others who wrote to you" (every New from people row, repeat senders included). Built in W4a. |
 | Q4 | Does BK still want editor colour themes (catppuccin, gruvbox, nightfox, kanagawa, one), as he asked for the desktop app on 2026-04-22? The web app has Midnight, Eclipse, Paper and Light, and nobody revisited the request. | Open; blueprint assumes not now, and the generator (D139) makes them three values each if yes. |
 | Q5 | Should a proof let you drop single items before applying ("archive these 14, but not that one")? Today approval runs exactly the stored call (D122), so dropping items needs the daemon to accept a narrowed selection and record it as the user's edit. | Open; blueprint assumes whole-proof apply, or send back with a note. |
-| Q6 | Is square still BK's taste ("i'm not expecting to see rounded corners", 2026-03-22, for the desktop app)? D127 made surfaces square and controls 3px; D206 (2026-12-24) gives them soft corners, as the iOS and to-do apps have. | Open; the app now assumes no. It is one set of tokens, so it can go back in one edit. |
+| Q6 | Is square still BK's taste ("i'm not expecting to see rounded corners", 2026-03-22, for the desktop app)? D127 made surfaces square and controls 3px; D206 (2026-12-24) gives them soft corners, as the iOS and to-do apps have. | Confirmed (2026-12-27): BK confirmed keeping soft corners (D206). |
 | Q7 | BK's message of 2026-10-22 ended mid-sentence: "drafting should also understand all the things in /humanizer and". What came after "and"? | Open; blueprint assumes nothing more for the composer ([34](34-composer.md)). |
 | Q8 | When Draft for me finishes what you typed, should it keep your sentences word for word (changing one only for a typo or to join it to a new sentence), or may it smooth your wording too? Polish is the action that rewrites your words. | Open; blueprint assumes word for word (D153). |
 | Q9 | With `llm.allow_cloud_relationship_data` off, may you pick a cloud model for one draft? It would see only the conversation you're answering, not your past mail, and the picker would say "this conversation only". The assistant refuses cloud picks in that state (D145) because it reads across the mailbox. | Open; blueprint assumes yes, labelled (D156). |

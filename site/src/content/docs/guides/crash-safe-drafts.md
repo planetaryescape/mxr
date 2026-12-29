@@ -191,3 +191,37 @@ global last-send query may still refer to another draft. An uncertain attempt
 must be resolved by its retained send outcome; do not schedule it again under a
 new identity. The [automated follow-ups guide](/guides/automated-followups/)
 shows the scheduling flow.
+
+## Recover unsaved browser drafts
+
+While you write in the web or desktop app, mxr mirrors unsaved edits locally in
+browser `localStorage` under `mxr.compose.unsavedDraftText` (up to 20 copies,
+with a 7-day expiry). If a save is blocked, the daemon stops, or the browser
+crashes or reloads, your unsaved text stays available when you reopen the
+draft.
+
+When a reopened draft has local unsaved text that differs from the daemon's
+saved draft, a recovery banner previews both copies and offers
+**Keep saved draft** and **Use unsaved copy**. While that conflict banner is
+open, autosave pauses and editor inputs stay locked until you choose. Pressing
+`Esc` closes the composer without discarding the local copy, so you can return
+later.
+
+Local recovery copies clear automatically when you send or discard the draft,
+sign out, switch tokens or workspaces, or remove the account.
+
+## Durable Undo of send and post-pause grace
+
+When you select **Undo** during the web send countdown, the browser stores the
+stop request and keeps asking the daemon until the daemon confirms
+**Send cancelled** or reports **Too late to stop it**. If you reload or close
+the page before confirmation arrives, the browser warns before leaving
+(`beforeunload`), and the next mxr page retries the cancellation, even after
+the countdown ends.
+
+In the daemon, the scheduled-sends loop checks a 2-second heartbeat against
+both monotonic and wall-clock time. If a heartbeat runs at least 5 seconds
+late, for example after `SIGSTOP` or machine sleep, the loop resets its wait
+to the 45-second startup grace period before transmitting due drafts. That
+window gives pending Undo retries from an open or reopened browser page time
+to reach the daemon before held mail leaves.

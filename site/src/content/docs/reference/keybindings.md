@@ -36,7 +36,7 @@ If you only learn ten, learn these:
 | `r` | Reply |
 | `c` | Compose |
 | `s` | Star / unstar |
-| `b` | Not now: Later with no time, a preset (`1`–`5`) or a typed time |
+| `b` | Snooze: Later with no time, a preset (`1`–`5`) or a typed time |
 | `/` | Search |
 
 Everything else is discoverable from the palette (`:`) and the
@@ -2459,6 +2459,12 @@ A topic list, the people in a conversation, Search's filters, a link preview or 
   seconds. A modifier chord such as `⌘K` still runs.
 - **Held keys.** Holding `j` or `k` repeats in every mode, not only the mail
   list. Every other action runs once per press.
+- **Platform-aware compose labels.** Compose shortcut chips show macOS symbols
+  (`⌘Enter`, `⇧⌘S`) on Mac and `Ctrl+` labels (`Ctrl+Enter`, `Ctrl+Shift+S`)
+  on Linux and Windows.
+- **Search from selected text.** Highlight words in an email or page and press
+  `/` to open quick search prefilled with that selection (multi-word selections
+  search as an exact phrase).
 - **Menus and dialogs.** A shortcut pressed right after `Esc` closes a menu
   works at once. When Help or a dialog closes, focus returns to the pane you were
   in.

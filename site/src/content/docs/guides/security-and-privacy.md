@@ -136,8 +136,9 @@ effects.
 - Event and log views through diagnostics and CLI commands
 - Plain-text-first reader mode, with browser escape hatch for original HTML
 - Daemon IPC socket permissions are set to `0600` on Unix.
-- The bridge requires bearer auth for every authority-bearing route. Only `/api/v1/health` (liveness, `build_id`, and optional HMAC-SHA256 `?nonce=` identity proof) and `/api/v1/auth/local-token` (same-UID loopback bootstrap, fail-closed on UID mismatch, unknown listener address, or cross-origin/cross-port browser origins outside `[bridge].cors_allowlist`) are unauthenticated bootstrap routes; a request a browser marks as cross-site is refused even with a valid token.
-- The bridge checks Host/CORS allowlists, blocks `*.map` source maps from the embedded SPA, enforces a strict CSP (`img-src 'self' data: blob: https:`, tightened `connect-src`, no inline script), and adds frame, content-sniffing, and referrer-policy headers.
+- The bridge requires bearer auth for every authority-bearing route. Only `/api/v1/health` (liveness, `build_id`, and optional HMAC-SHA256 `?nonce=` identity proof) and `/api/v1/auth/local-token` (same-UID loopback bootstrap, fail-closed with `404` and no `Access-Control-Allow-Origin` header on UID mismatch, unknown listener address, or cross-origin/cross-port browser origins outside `[bridge].cors_allowlist`) are unauthenticated bootstrap routes; a request a browser marks as cross-site is refused with `403` even with a valid token.
+- The bridge checks Host/CORS allowlists, returns `404` for `.map` and `.br` asset paths at any depth (top-level and nested) in the embedded SPA, enforces a strict CSP (`img-src 'self' data: blob: https:`, tightened `connect-src`, no inline script), and adds frame, content-sniffing, and referrer-policy headers.
+- Browser-side unsaved draft recovery copies (`mxr.compose.unsavedDraftText` in `localStorage`) expire after 7 days and clear automatically on draft send, draft discard, sign-out, token or workspace changes, and account removal.
 - The web app validates email-derived external links to `http:` and `https:` only and strips unsafe HTML and CSS constructs (including CSS escapes and `image-set` image fetches) before rendering.
 - Saved attachments and rendered HTML assets are written `0600` on Unix.
 - `mxr bug-report` writes report files with `0600` permissions on Unix and opens default temp files (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) with `create_new` so reports never collide or overwrite existing files.
@@ -266,19 +267,29 @@ for the operating rule and worked examples.
 ## Supplied HTML
 
 mxr accepts a designed HTML email and preserves it exactly. That means it does
-not sanitise it either, so validation is a gate rather than a filter:
+not sanitise user-authored HTML either, so validation is a gate rather than a
+filter:
 
-- Active content — `<script>`, `<object>`, `<embed>`, `<applet>`, `<iframe>`,
+- Active content (`<script>`, `<object>`, `<embed>`, `<applet>`, `<iframe>`,
   `<form>`, inline `on*` handlers, `javascript:`/`vbscript:` URLs, `<style>`
   blocks containing `expression()`, and anything of the sort hidden inside a
-  conditional comment — is **reported and refused**. The draft is not created
-  and the document is not modified.
+  conditional comment) is reported and refused. The draft is not created and
+  the document is not modified.
 - `data:` URLs are allowed only for `data:image/*`.
 - The check runs in the daemon, not only in the CLI, so an IPC client cannot
   route around it.
 - Validation parses with html5ever to inspect the document. A hostile document
   could in principle be parsed differently by a specific mail client, so this is
   a strong gate rather than a proof.
+
+Forwarding a received HTML email uses a separate cleaning path. Valid received
+HTML stays byte-for-byte unchanged. If a received email contains forbidden
+elements, active styles, unsafe URLs, inline event handlers, or unsafe
+comments, mxr cleans it inside the isolated HTML helper process (unwrapping
+form and button tags so visible text and safe links remain, and dropping
+scripts, frames, inputs, and unsafe styles or comments) and validates the
+cleaned result again before creating the forward. User-authored HTML keeps its
+strict refuse-without-rewriting gate.
 
 Content IDs supplied via `--inline` are restricted to letters, digits and
 `. _ - +`, which keeps a CR/LF out of a `Content-ID` header.

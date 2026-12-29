@@ -1,6 +1,14 @@
 # 26. Web design concept: the night desk
 
-Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
+Status: shipped (originally proposed 2026-10-16 at `f209d84ef`). Historical
+concept reasoning below is preserved. Subsequent confirmed decisions superseded
+the original navy/cyan palette, square corners, and Recursive font: D206
+(soft corners, confirmed 2026-12-27) and D271 (system font, neutral near-black
+Midnight and Light surfaces, blue accent with deeper blue `--action`, and
+neutral single-colour avatars, confirmed 2026-12-27). See the updated
+[Visual language](#visual-language) section below and
+[15-decision-log.md](15-decision-log.md) for current shipped defaults as of
+`v0.6.410`.
 
 This chapter decides what the web app is to the person using it and how it should feel, before anyone specifies a screen. The functions are built and mostly right; what was never designed is the whole. Chapters 21 and 22 say what each mode does. This chapter says how the app is experienced, [27](27-web-design-system.md) turns that into tokens and shared patterns, [28](28-web-screens.md) applies it to every screen, [29](29-assistant-design.md) to the assistant, and [30](30-design-roadmap.md) orders the work. Decisions are D123 to D140 in [15](15-decision-log.md); open questions are in [31](31-design-open-questions.md).
 

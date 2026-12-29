@@ -33,6 +33,12 @@ Actions:
 The first account you add becomes the default sender. Accounts you add or edit
 later do not change it, in any mxr app. You choose another default yourself.
 
+When you add a Gmail account in the web or desktop app, **Use mxr's Google app**
+and **Use your own Google app** appear side by side as equal choices from the
+start. Both lead to the same **Sign in with Google** button, and a failed sign-in
+keeps your choice. Follow [Gmail setup](/getting-started/gmail-setup/) for the
+steps for each option.
+
 The page shows:
 
 - Details on the left

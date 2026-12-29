@@ -279,26 +279,28 @@ mxr invite reply MESSAGE_ID accept --dry-run --format json
 
 ## In the apps
 
-The same invites are a dedicated, scrollable surface in both UIs — one
-place to see every detected invite and RSVP without opening each message.
-Rows are event-centric (when, summary, organizer, your RSVP status), built
-from the local invite table rather than plain message rows. All surfaces
-read the same `Request::ListInvites` and `Request::ListCalendarEvents`, so
-invites and detected events match across the CLI, TUI, web, desktop, iOS and
-Raycast clients.
+Calendar events and invites share one dedicated surface across the clients.
+Rows are event-centric (when, summary, organizer, and RSVP status), backed by
+the local invite table, mail-detected events, and any connected CalDAV
+calendar. All surfaces read the same daemon requests (`ListInvites`,
+`ListCalendarEvents`, and `ListCalDavEvents`), so events match across the CLI,
+TUI, web, desktop, iOS, and Raycast clients.
 
-- **TUI:** open **Calendar invites** from the sidebar (below Owed). Then
-  `j`/`k` to move, `i a` accept · `i m` tentative · `i d` decline (the same
-  chords as everywhere else), `i A`/`i M`/`i D` to reply with a comment,
-  `Enter`/`o` to open the underlying
-  message, `h` back to the sidebar. An RSVP sends after a short window;
-  press `u` to undo before it goes out. The row's status refreshes once it
-  lands. See [keybindings](/reference/keybindings/#calendar-invites).
-- **Web:** the **Invites** entry in the sidebar opens `/invites` —
-  the same list with inline Accept / Maybe / Decline buttons (and a
-  "with a note" option in the row menu). A **Found in your mail** list below it
-  holds bookings and appointments, and **Download calendar file** exports any row
-  with a known start time. See
+- **TUI:** open **Calendar** (`g v`) from the sidebar to browse connected
+  CalDAV events, invites, and detected bookings. Use `j`/`k` to move, `i a`
+  accept, `i m` tentative, `i d` decline, `i A`/`i M`/`i D` to reply with a
+  comment, `x` to export `.ics`, `Enter`/`o` to open the underlying message,
+  and `h` to return to the sidebar. An RSVP sends after a short window; press
+  `u` to undo before it goes out. See
+  [keybindings](/reference/keybindings/#calendar-invites).
+- **Web and Desktop:** select **Calendar** in the sidebar (or press `g v`) to
+  open `/invites`. Switch between **Month**, **Week**, **Agenda**, and
+  **Invites** views, and filter by source with **All**, **CalDAV**,
+  **Invites**, and **From mail**. Invites offer inline Accept, Maybe, and
+  Decline buttons plus a "with a note" option in the row menu. Rows with a
+  known start time offer **Download calendar file** to export `.ics`. When a
+  CalDAV calendar is connected, adding, updating, or removing an event previews
+  the change and asks for confirmation before writing to the server. See
   [Web app](/guides/web-app/#calendar-invites-page).
 
 ## See also

@@ -123,8 +123,9 @@ command's title exactly as the menu shows it, such as `Archive` or
 
 The badge on the Dock icon counts the people who are waiting for you and the
 to-dos that are due now, for all accounts. It is the same number as **Now** in
-the sidebar. There is no badge when nothing needs you. The badge stays up to
-date while the window is closed.
+the sidebar. There is no badge when nothing needs you. The app refreshes the
+count every minute, when the window takes focus, and after changes in the web
+app, so it stays current while the window is closed.
 
 ## The title bar
 
@@ -183,9 +184,12 @@ start mxr on its host instead. See [what still works while mxr is stopped](/guid
 The window only shows the web app it got from `mxr web` and its own down
 page. Links to other sites open in your default browser. Attachments you
 download save to your Downloads folder, and an existing file is never
-overwritten. The app grants no Tauri commands to any page. The web app can ask
-the shell for a few fixed things, such as moving the window, changing the
-new-message shortcut or starting mxr. The mail it shows can't.
+overwritten. When you download several attachments together, one toast
+summarises the group (for example `3 attachments downloaded`, naming up to two
+files and how many more finished). The app grants no Tauri commands to any
+page. The web app can ask the shell for a few fixed things, such as moving the
+window, changing the new-message shortcut, refreshing the Dock badge, or
+starting mxr. The mail it shows cannot.
 
 ## Still works in a browser
 

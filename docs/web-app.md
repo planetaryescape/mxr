@@ -32,7 +32,7 @@ Browser (clients/web SPA)  ──HTTP+WS──>  bridge (core/web)  ──Unix s
 | UI state | zustand | Small, selector based, usable outside React (key runners) |
 | Styling | Tailwind 4 with our own tokens (`styles/tokens.css`) | One token source; shadcn-style components read it |
 | Keyboard | One dispatcher over the action registry (`lib/keys`) | See "Keyboard" |
-| Compose editor | CodeMirror 6 + vim by default, Tiptap opt-in | Vim-first users; Tiptap lazy |
+| Compose editor | CodeMirror 6 (Plain text default, Vim keys opt-in) and Tiptap (Rich text), lazy-loaded | Plain typing by default (D210); both editors load on first open |
 | HTML mail | DOMPurify, then a sandboxed `srcdoc` iframe | See "Reading a conversation" |
 | Charts | No chart library; `BarList` in `features/analytics/analyticsParts.tsx` draws CSS bars | Long labels stay readable and every row is a keyboard drill-down |
 | Distribution | `clients/web/dist` embedded with `include_dir!` behind the `web-ui` feature | One artifact |
@@ -88,11 +88,12 @@ gateway is healthy.
 1. The token lives at `<config_dir>/bridge-token` (0600), created on first use.
 2. `GET /api/v1/auth/local-token` returns it to same-user loopback peers when
    `[bridge].auto_local_token` is on (default) and the browser request is
-   same-origin or on `[bridge].cors_allowlist` (cross-port localhost browser
-   origins are refused with 403; non-browser clients with no `Origin` or
-   `Sec-Fetch-Site` still pass). The SPA calls it on cold start, on 401, and
-   after two consecutive unopened WebSocket `1006` closes, so local use never
-   asks for a token.
+   same-origin or on `[bridge].cors_allowlist`. Disallowed browser origins
+   (including cross-port localhost origins) receive `404` with no
+   `Access-Control-Allow-Origin` header, while non-browser clients with no
+   `Origin` or `Sec-Fetch-Site` still pass. The SPA calls it on cold start, on
+   401, and after two consecutive unopened WebSocket `1006` closes, so local
+   use never asks for a token.
 3. Otherwise `#token=…` in the URL is stored and scrubbed from history, and
    `/settings/token` offers a field for the access key. **Save and connect** checks the
    candidate against the bridge before storing it, then opens Now on a fresh
@@ -110,7 +111,9 @@ The socket starts before the handshake finishes on a first visit, so
 ## Desktop shell
 
 `clients/desktop/` is a Tauri 2 shell for macOS. It is a window around this app,
-not a second app: it bundles no frontend and no daemon.
+not a second app: unsigned local builds run an external `mxr` binary, while
+signed release builds bundle `mxr-engine` and `mxr-chime-player` beside the app
+and still load the web UI from the bridge.
 It is outside the root Cargo workspace (own `[workspace]`, `Cargo.lock` and
 target dir) so workspace CI never builds tauri.
 
@@ -144,6 +147,10 @@ target dir) so workspace CI never builds tauri.
   bridge, the shell shows the standard title bar and removes the attribute.
 - Dock badge: the `now` badge from `mxr modes rail --format json`, read every
   minute, on focus and after `window.mxrDesktop.refreshBadge()`.
+- Menu bar: built from `core/keymap` (`src-tauri/src/menu.rs`), dispatching
+  actions into the web registry by id. Modifier chords register as accelerators;
+  single-key commands show their key as a badge on macOS 14 and later without
+  intercepting typing.
 - Start: when mxr stops under an open page, the strip offers **Start mxr**
   (`window.mxrDesktop.startMxr()`). The shell runs the same launch and answers
   with a problem or nothing; one launch serves every request made meanwhile. At
@@ -155,7 +162,8 @@ target dir) so workspace CI never builds tauri.
 - Attachments: the page saves them with a blob and `<a download>`, which
   WKWebView only follows with a download handler. `on_download` accepts
   downloads that came from the bridge origin and writes them to `~/Downloads`
-  without overwriting.
+  without overwriting. Multiple downloads in one burst group into a single
+  summary toast (`features/desktop/downloads.ts`).
 - Plain http: the bridge is `http://mxr.localhost`, and App Transport Security
   blocks that in a bundled app. `src-tauri/Info.plist` excepts `localhost`
   and its subdomains and `127.0.0.1`, nothing else.
@@ -166,8 +174,8 @@ target dir) so workspace CI never builds tauri.
 
 With `--features web-ui` the bridge serves `clients/web/dist` at `/` with a strict
 CSP (`img-src 'self' data: blob: https:`, `connect-src 'self' ws://127.0.0.1:*
-ws://localhost:*`, no inline script), refuses `*.map` source map requests with
-404, and falls back to `index.html` for client routes. CSP host sources cannot
+ws://localhost:*`, no inline script), returns 404 for `.map` and `.br` asset
+paths at any depth, and falls back to `index.html` for client routes. CSP host sources cannot
 hold an IPv6 address, so a page served on `[::1]` opens its own event socket
 through `'self'`. Without a built SPA it serves
 `core/web/src/spa_placeholder.html` from `core/web/spa-empty-dist/`.
@@ -195,7 +203,7 @@ exact origin, query string included.
 | `/m/saved/<slug>/<thread?>` | Saved search |
 | `/search?q=…&mode=…` and `/search/<thread>?…` | Search results with the reader |
 | `/reply-queue/<thread?>`, `/owed/<thread?>`, `/snoozed/<thread?>` | Triage lists on the same list+reader component |
-| `/drafts`, `/screener`, `/invites`, `/subscriptions`, `/deliveries` | Triage pages |
+| `/drafts`, `/screener`, `/invites`, `/subscriptions`, `/deliveries` | Triage pages (`/invites` renders Calendar with Month, Week, Agenda, and Invites views plus `All`, `CalDAV`, `Invites`, and `From mail` filters and confirmed CalDAV writes) |
 | `/now`, `/messages/<thread?>`, `/todos/<thread?>`, `/newsletters` and `/newsletters/<thread>` | The modes; `/newsletters/item/<key>` is an item's reader. The old paths `/todo`, `/reading`, `/updates` and `/archive` redirect, keeping the thread, item and query string. |
 | `/arrivals` | Arrival ledger with view and window switchers (`Since last visit`, `Today`, `Last 7 days`, `Needs sorting`, `What you taught`), a mode filter strip, mode-native thread links, and one-click Undo on past corrections |
 | `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
@@ -397,7 +405,13 @@ for motion), implement the command in the view's controller, done.
   a part was not restored. The daemon keeps a job's undo for 15 minutes
   (`JOB_UNDO_WINDOW_SECS`), so the client's 60 s decides only when an undo may
   start. Snooze undoes by waking the messages.
-- `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
+- Category, saved search, and subscription lists use daemon thread queries so
+  conversation rows cover every message in scope across pages.
+- `u` (or `z`) undoes the newest action for 60 s and survives rapid reloads
+  through `sessionStorage` (`mxr.undo` in `undoMemory.ts`). Pressing `u` during
+  a running archive sets a durable `stop_requested` flag in the daemon (staying
+  stopped across restarts) and reverses completed batches incrementally. Snooze
+  undo restores each message's prior wake time (D303). The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and
   label edits restore the prior label set; a star restores each message's
   own prior star, so undoing a conversation star leaves an already-starred
@@ -580,14 +594,40 @@ and layout continuity are separate checks; use
 
 - One host (`features/compose/ComposeHost.tsx`), inline under the thread, as an
   overlay, or fullscreen. `/compose/*` deep links open it.
-- A new message focuses To; a reply focuses the body.
-- Autosave flushes on close and on switching targets. One send lock per session
-  covers the safety check and the undo window, so a double press sends once.
+- A new message focuses To; a reply focuses the body. The cursor belongs to the
+  letter until you leave it: closing menus, dialogs, `⌘K`, or the assistant
+  returns focus to the editor, and typing on composer buttons enters the letter
+  (D306).
+- Unsaved draft text mirrors to browser `localStorage` under
+  `mxr.compose.unsavedDraftText` (up to 20 copies, 7-day TTL) so blocked saves,
+  reloads, or crashes keep what you typed. If a reopened draft differs from the
+  saved copy, a recovery banner pauses autosave and locks input until you pick
+  **Keep saved draft** or **Use unsaved copy**; `Esc` closes without discarding
+  the local copy. Copies clear on send, discard, sign-out, token change, and
+  account removal.
+- Autosave flushes on close and on switching targets. In-flight attachment
+  uploads can be cancelled per file (`AbortController`). One send lock per
+  session covers the safety check (with a `beforeunload` warning while checking)
+  and the undo window, so a double press sends once.
+- Saved forwards reopen in Drafts with the note editable and the original
+  intact when re-rendering matches the stored HTML, or as a read-only preview
+  otherwise (D308). Forwarding cleans forbidden HTML from received mail inside
+  the HTML helper process while keeping valid received HTML byte-for-byte
+  intact (D310).
 - Send confirmation shows recipients, From and the safety verdict; BLOCKED
-  needs an explicit override. Suggested collaborators add as Cc.
+  needs an explicit override. Suggested collaborators add as Cc. Clicking Undo
+  during the countdown stores the cancellation in the browser and retries until
+  the daemon confirms **Send cancelled** or **Too late to stop it**, warning on
+  `beforeunload` while unconfirmed (D309). The daemon scheduled-sends loop
+  resets to a 45-second grace period after a pause or sleep of 5 seconds or
+  more so pending Undo retries arrive before due mail transmits (D311).
+- Compose shortcuts format per platform (`formatComposeShortcut`: macOS symbols
+  vs `Ctrl+` labels off macOS).
 - Send later goes through `POST /compose/session/schedule`, which parses the
   compose file like send does, so reply headers and invite answers survive.
-  Scheduled sends are listed on the Drafts page and can be cancelled.
+  Scheduled sends appear on the Drafts page with a read-only preview dialog
+  (`Esc` restores focus to the trigger) and refresh immediately after scheduling
+  or cancelling.
 - Send and remind uses the `message_id` the send response returns.
 
 ## Search
@@ -615,23 +655,29 @@ that commits either must emit it once per affected account.
   are generated per theme: `styles/themes.ts` holds each theme's inputs (a
   base, an accent and a contrast level) and `npm run gen:themes` writes
   `styles/themes.generated.css`, which `tokens.css` imports and lint checks is
-  current. Colours are complete values; Tailwind maps them once. The default theme is
-  DESIGN.md's midnight (navy ink, cyan signal, yellow cue); light, eclipse and
-  paper are alternates; `system` follows the OS live. `data-scheme` drives
-  `dark:` utilities.
-- Type sizes come from the scale in `tokens.css`: `text-2xs` (11 px) through
-  `text-xl` (20 px) for the app, `text-2xl` to `text-4xl` above that. A literal
+  current. Colours are complete values; Tailwind maps them once. The default
+  theme is Midnight (neutral near-black with blue `--signal` accent, deeper blue
+  `--action` for the main button, and `--selection` for the selected row, D271);
+  light, eclipse and paper are alternates; `system` follows the OS live.
+  `data-scheme` drives `dark:` utilities.
+- Radii follow D206 (confirmed 2026-12-27): controls 6 px, rows 8 px, panels
+  10 px, dialogs 14 px, with `rounded-full` reserved for people, dots, and
+  counts (`scripts/check-shape.mjs`).
+- Type uses the system font (`-apple-system`, San Francisco on macOS, Segoe UI
+  on Windows, D271, confirmed 2026-12-27). Monospace (`--font-mono`) is used
+  only for codes, raw headers, and the Vim editor. Type sizes come from the
+  scale in `tokens.css`: `text-2xs` (12 px) through `text-xl` (20 px) for the
+  app, `text-2xl` to `text-4xl` above that. A literal
   size such as `text-[13px]` fails `npm run lint` (`scripts/check-type-scale.mjs`,
   with `check-motion.mjs` beside it). A file that needs one goes on the
   script's `ALLOWLIST` with its reason; keep that list short.
 - Editable fields on touch devices or screens narrower than 768 px use at least
   16 px text to prevent iOS focus zoom. Browser pinch-to-zoom remains available.
-- Cyan (`--primary`) means focus, selection and the primary action; counts and
-  unread marks use `--unread-marker`, which is the accent except in Paper
-  (rust reads as error red there, so it is `--text-1`). It
-  carries no other meaning, so a status, a progress bar or a decoration is
-  never cyan. Amber (`--warning`) means attention, and green (`--success`)
-  success.
+- Blue (`--signal` / `--primary`) means focus and links, `--selection` marks
+  the selected row, and `--action` fills the main button; counts and unread
+  marks use `--unread-marker`, which is the accent except in Paper (rust reads
+  as error red there, so it is `--text-1`). Amber (`--cue` / `--warning`) is
+  for warnings and due dates, and green (`--ok` / `--success`) for success.
 - `components/Chip.tsx` is the one small label for a status or a membership
   ("In Todos", "from a rule", a label name): neutral by default, with
   `attention` and `success` tones, one height, radius and size. Pass `asChild`
@@ -641,15 +687,13 @@ that commits either must emit it once per affected account.
   actions) over a `ModeFrame` whose `width` is `list` (72 rem), `reader`
   (980 px) or `wide`. `wide` pages split into `ModeColumns` once the page is
   1280 px wide, inside a `mode-page` container. `SectionHeading` is the
-  section label (mono caps, an optional count) and `KeyLine` the key hints at
-  the foot of the page, on desktop only. `Page` shares `PageTitle` so every
-  title has one size.
-- `components/Avatar.tsx` draws a sender's initials on a hue taken from
-  their name, so one sender wears one colour in every mode.
+  section label (no capitals style, an optional count) and `KeyLine` the key
+  hints at the foot of the page, on desktop only. `Page` shares `PageTitle` so
+  every title has one size.
+- `components/Avatar.tsx` draws a sender's initials in one neutral colour
+  (`.avatar-tone`, D271).
 - Teaching hints (`AnchoredHint`) sit in the flow under the thing they explain,
   never over a row.
-- Recursive is the only font; its MONO axis (`.font-mono`, `code`, `kbd`) is the
-  monospace. Weight stays on `font-weight`.
 - `styles/base.css` sits in the base layer. An unlayered reset there once beat
   every utility on buttons; keep it layered.
 - Rows lay out by their list's width (container queries), not the window's.
@@ -712,9 +756,11 @@ build`; gzipped transfer as `vite` reports it):
 | `vendor-tanstack` | 44 kB | router, query, virtual |
 | `vendor-radix` | 44 kB | the Radix primitives the shell and lists use |
 | `vendor-icons` | 11 kB | lucide, tree-shaken to the icons used |
-| `index.css` | 23 kB | tokens, Tailwind output, the Recursive face declarations |
-| `recursive-latin-casl` | 107 kB | the UI and reading face: wght + CASL |
-| `recursive-latin-mono` | 71 kB | the mono face, fetched when a screen first asks: wght + MONO |
+| `index.css` | 23 kB | tokens, Tailwind output |
+
+D271 removed the bundled Recursive web fonts (`recursive-latin-casl` and
+`recursive-latin-mono`), saving about 182 kB on a cold visit by using the
+system font stack.
 
 Compose (editors, sanitizer, address parsing), the palettes, help, mail
 dialogs, the assistant and the right rail load the first time they open
@@ -759,15 +805,9 @@ composer may import them, directly or through a shared dependency.
   action catalog also arrives after that paint; until it does a key runs
   nothing and the status strip stays empty, rather than running or naming the
   wrong action.
-- **Recursive ships as two faces, not the package's full one.** The package's
-  latin full face is 305 kB because it carries wght, MONO, CASL, CRSV and
-  slnt; the app uses three of those. `styles/fonts.css` declares the casl face
-  (107 kB) and the mono face (71 kB), both `font-display: swap`, so no text
-  waits for a font and only the mono contexts fetch the second file. Do not
-  switch to `@fontsource-variable/recursive/full.css` without measuring: it
-  brings back 125 kB on the first screen. A preload of the casl face was
-  measured and rejected — it started the download 2.8 s earlier and cost
-  0.3 s of first paint, because the bytes it used were the entry bundle's.
+- **System fonts only (D271).** The web app no longer bundles Recursive web
+  fonts (`styles/fonts.css` was removed). Keep `@fontsource-variable/recursive`
+  out of the web app bundle; only the marketing and docs site (`site/`) uses it.
 - Budget: the entry chunk is 118 kB gzipped and the whole first screen
   840 kB transferred (from 850 kB in the round-4 build: the entry lost 18 kB
   gzipped and gained back 10 kB as the post-paint catalog). The keymap catalog

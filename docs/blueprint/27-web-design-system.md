@@ -1,6 +1,10 @@
 # 27. Web design system: tokens and shared patterns
 
-Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
+Status: shipped (originally proposed 2026-10-16 at `f209d84ef`; updated through
+`v0.6.410`). Confirmed decisions D206 (soft corners, confirmed 2026-12-27) and
+D271 (system font, neutral Midnight/Light palette, blue accent with deeper blue
+`--action`, and neutral avatars, confirmed 2026-12-27) supersede the earlier
+D126/D127/D139 defaults. Historical audit notes below are preserved for context.
 
 The concept is in [26](26-web-design-concept.md). This chapter is what a builder needs to make every screen out of the same parts: the tokens, the shared components and the lints that keep them shared. It is the web app's design source (D137); `clients/web/DESIGN.md` points here. Code paths are relative to `clients/web/src/`.
 
@@ -227,4 +231,4 @@ One of each per page frame (D131):
 | `check-shape.mjs` (new) | `npm run lint` | `rounded-full` outside people, dots and counts; radii outside the scale. |
 | `check-frames.mjs` (new) | `npm run lint` | A route component that doesn't render `PageFrame`; a `PageFrame` with more than one `primary`. |
 | `e2e/design-gate.spec.ts` (new) | CI, Web E2E | Screenshots of every main page in four themes at 390, 1024 and 1440px, attached to the run for the review in the design gate ([26](26-web-design-concept.md#the-design-gate)). It asserts one lit row after a `j`, one page title, and no key chips under `(pointer: coarse)`. |
-| `keymapParity.test.ts` (existing) | Web unit tests | Web and TUI keys drifting. |
+| `cargo test -p mxr-keymap` (replaced `keymapParity.test.ts`) | CI, Rust tests | Web and TUI keys drifting from `core/keymap/keymap.toml`. |

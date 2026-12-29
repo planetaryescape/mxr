@@ -140,19 +140,20 @@ domain such as `@example.com`. Keep the app open to receive notifications.
 ## How auto-authentication works
 
 The bridge exposes `GET /api/v1/auth/local-token`, which returns the
-bridge bearer token **only** to callers whose TCP peer is a loopback
+bridge bearer token only to callers whose TCP peer is a loopback
 IP owned by the same OS user (verified via `/proc/net/tcp{,6}` on Linux
 and `lsof` on macOS, failing closed when peer ownership cannot be confirmed),
 and whose browser `Origin` or `Sec-Fetch-Site` header is same-origin or listed
 in `[bridge].cors_allowlist`. Cross-port localhost browser requests receive
-`403` so other local web apps cannot claim the bridge token. On first load the
-app calls that endpoint, stores the token in `localStorage`, and proceeds. If
-the token in `localStorage` becomes stale the app repeats the handshake
-automatically.
+`404` with no `Access-Control-Allow-Origin` header, so other local web apps
+cannot claim the bridge token. On first load the app calls that endpoint,
+stores the token in `localStorage`, and proceeds. If the token in
+`localStorage` becomes stale the app repeats the handshake automatically.
 
 The endpoint returns `404` (not 401) when:
 
 - `[bridge].auto_local_token = false` in the file printed by `mxr config path`,
+- the browser `Origin` or `Sec-Fetch-Site` is not same-origin and not in `[bridge].cors_allowlist`,
 - the caller is not on the same machine (non-loopback peer), or
 - the listener address is unknown, the loopback peer belongs to a different OS user, or peer ownership cannot be verified on this platform (fail-closed).
 
@@ -268,7 +269,7 @@ a quiet count, and the Screener shows how many senders wait while any do.
 Below Inbox are four groups, each folded until you open it:
 
 - **Mail**: Starred, Sent, Drafts, Snoozed, Reply later, All Mail, Spam, Trash.
-- **Views**: Waiting on, Owed replies, Screener, Subscriptions, Invites,
+- **Views**: Waiting on, Owed replies, Screener, Subscriptions, Calendar,
   Deliveries.
 - **Tools**: Search, Analytics, Rules, Accounts, Activity, Jobs, Diagnostics,
   Settings.
@@ -368,6 +369,10 @@ messages may be archived. The web app offers no **Undo** after this warning.
 While that operation is still running, or its submission has no answer, an
 Archive that includes one of its messages does not start.
 
+If you press `u` while a batch Archive is still running, the daemon records a
+durable stop flag so remaining batches stop immediately and stay stopped across
+restarts. Completed batches undo incrementally.
+
 If the action loses its response, choose **Archive recovery** at the top of the sidebar.
 On a phone, look for **Recovery** or the Archive icon. The button shows how many
 operations need recovery. If the button shows a warning icon, open the dialog
@@ -400,9 +405,12 @@ each.
   before you commit; see [time phrases](/reference/time-phrases/). Changes
   show at once. Undo reverses the last archive, trash, spam, read change,
   star, snooze, move or label change for about a minute after the change
-  ends. If part of a large change can't be restored at once, **Retry** tries
-  that part again. Unstarring a conversation clears every star in it, including a
-  starred reply in Sent.
+  ends, and survives a rapid page reload during that window. Undoing a
+  changed snooze time puts the previous wake time back. If part of a large
+  change cannot be restored at once, **Retry** tries that part again.
+  Unstarring a conversation clears every star in it, including a starred reply
+  in Sent. Category, saved search, and subscription lists query full
+  conversation threads in the daemon so rows stay complete across pages.
 - **Select.** **Select all** sits above every list. It selects the whole list,
   not only the rows on screen, up to 1,000 conversations at a time. In search
   the button says **Select all results**. While you filter a list it says
@@ -686,17 +694,43 @@ suggestion does not appear, type the whole address.
 Suggestions come from your most frequent inbound senders, so someone you only
 write to, or who has written to you rarely, may not be suggested.
 
+Saved forwards reopen from **Drafts** with the note ready to edit and the
+original intact when re-rendering matches the stored HTML, or as a read-only
+preview otherwise. When you forward a received HTML email, mxr cleans forbidden
+elements, scripts, frames, inputs, inline event handlers, and unsafe styles
+inside the HTML helper process while keeping valid received HTML byte-for-byte
+intact.
+
+While you type, the browser keeps a local recovery copy of unsaved text in
+`localStorage` for up to 7 days so a reload, crash, or blocked save does not
+lose your words. If a reopened draft differs from the saved draft, a banner
+pauses autosave and locks editing until you choose **Keep saved draft** or
+**Use unsaved copy**. Pressing `Esc` closes the composer without discarding the
+local copy. Local copies clear automatically when you send, discard, sign out,
+change tokens, or remove the account.
+
+Closing a menu, dialog, `⌘K`/`Ctrl+K`, or the assistant returns the cursor to
+your letter, and typing while focus is on a composer button goes into the
+letter. In-flight attachment uploads show a stop button so you can cancel an
+upload before it finishes. Compose shortcut labels match your platform (macOS
+symbols on Mac, `Ctrl+` labels on Linux and Windows).
+
 Drafts save as you type and when you close the composer. Sending asks for
 confirmation with the recipients, the From address and the pre-send safety
-check, and then waits 10 seconds so you can undo
-([undo a send](/guides/focus-and-reply/#undo-a-send)). The composer closes
+check (warning before leaving while the safety check runs), and then waits 10
+seconds so you can undo ([undo a send](/guides/focus-and-reply/#undo-a-send)).
+Clicking **Undo** stores the stop request in the browser and keeps asking the
+daemon until it confirms **Send cancelled** or **Too late to stop it**,
+retrying after a reload or reopen if needed. The composer closes
 while it waits, and undo opens it again with your message. If another message
 is open by then, the cancelled one waits in **Drafts**. When the message
 promises something with a date, mxr offers to remind you then
 ([keep the promises you make](/guides/focus-and-reply/#keep-the-promises-you-make)). **More send options** has send
 later, send and archive, and send with a reminder if nobody replies.
-Scheduled messages appear at the top of **Drafts** with a **Cancel send**
-button.
+Scheduled messages appear at the top of **Drafts** and refresh immediately
+when you schedule or cancel a send. Select any scheduled row to read it in a
+preview dialog (`Esc` closes it and returns focus to the row), or select
+**Cancel send** to cancel it.
 
 The sidebar's **Drafts** entry is backed by mxr's local draft store. On Gmail
 and IMAP accounts that expose or allow a `\Drafts` mailbox (including iCloud
@@ -799,30 +833,44 @@ It reads `GET /mail/deliveries?filter=...`, posts to
 
 ## Calendar invites page
 
-The **Invites** entry in the sidebar opens `/invites`, the same
-detected-invites list the [CLI and TUI](/guides/calendar-invites/) show,
-across all accounts. Each row shows the event summary, when, location and
-organizer, with:
+Select **Calendar** in the sidebar's Views group (or press `g v`) to open
+`/invites`. It combines connected CalDAV calendar events with mail invites and
+mail-detected bookings, appointments, and tickets across your accounts.
 
-- **Accept** / **Maybe** / **Decline** buttons for invites that still
-  need a response, and a row menu with **Accept with a note**, **Maybe with
-  a note** and **Decline with a note**, which open the composer on a reply
+Switch between four views at the top of the page:
+
+- **Month**: a calendar grid with day selection and event details.
+- **Week**: a seven-day schedule view.
+- **Agenda**: a chronological list of upcoming (and optional past) events.
+- **Invites**: the detected-invites list and **Found in your mail** bookings
+  and appointments.
+
+Filter the calendar by source with **All**, **CalDAV**, **Invites**, and
+**From mail**.
+
+Each invite row shows the event summary, when, location and organizer, with:
+
+- **Accept**, **Maybe**, and **Decline** buttons for invites that still
+  need a response, plus a row menu with **Accept with a note**, **Maybe with
+  a note**, and **Decline with a note**, which open the composer on a reply
   that carries the RSVP.
 - A short undo window before the RSVP is sent, as in the TUI and the
   in-thread invite card.
 - Your response (Accepted, Maybe, Declined) once you have answered.
 - Cancelled invites struck through and updated invites flagged.
-- **Download calendar file** to save the invite for your calendar app. It is in the
-  row menu while an invite still needs a response.
+- **Download calendar file** to export an `.ics` file for any row with a known
+  start time.
 
-**Found in your mail** below the invites lists bookings, appointments and tickets
-found in other mail. Each row shows the kind, time, place, organizer, booking
-reference and stage. Rows with a known start time have **Download
-calendar file**.
+When a CalDAV calendar is connected, you can add, update, or remove mail events
+in that calendar. Each action previews the change first and asks for
+confirmation before writing to the CalDAV server.
 
-It reads `GET /mail/invites?limit=...` and `GET /mail/events?limit=...`, exports
-through `GET /mail/events/{message_id}/ics`, and reuses the invite-reply action
-(`POST /mail/actions/invite/reply`). See the
+The page reads `GET /mail/invites?limit=...`, `GET /mail/events?limit=...`,
+`GET /mail/caldav`, and `GET /mail/caldav/events`. It exports `.ics` files
+through `GET /mail/events/{message_id}/ics`, replies through
+`POST /mail/actions/invite/reply`, and pushes or removes CalDAV events through
+`POST /mail/events/{message_id}/caldav/push` and
+`POST /mail/events/{message_id}/caldav/delete`. See the
 [bridge reference](/reference/bridge/).
 
 ## Comparing surfaces

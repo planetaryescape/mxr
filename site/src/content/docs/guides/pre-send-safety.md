@@ -366,6 +366,21 @@ token when present. Press `e` to edit the draft (which re-runs the
 pipeline on save), or `s` to send. The `s` key is greyed out when the
 verdict is BLOCKED and no override is in scope.
 
+## Web and desktop send protection
+
+In the web and desktop apps, the browser warns before closing or reloading
+(`beforeunload`) while the pre-send safety check runs or a send is locked.
+After confirmation, the daemon holds the message during the undo countdown.
+Selecting **Undo** stores the cancellation request in the browser and keeps
+asking the daemon until it confirms **Send cancelled** or reports **Too late to
+stop it**, warning before page unload while unconfirmed and retrying on reload
+or reopen if needed.
+
+In the daemon, the scheduled-sends loop monitors a 2-second heartbeat. If the
+daemon pauses or the machine sleeps for 5 seconds or more, the loop resets its
+wait to the 45-second startup grace period before sending due drafts, giving
+pending Undo retries time to reach the daemon first.
+
 ## In real life
 
 - **Slack-paste audit.** You copied an env file into a thread by

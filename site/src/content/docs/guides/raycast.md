@@ -23,7 +23,7 @@ If your canonical mxr daemon runs on another computer (for example, a Linux desk
 - An unrelated local mxr daemon does not override a selected remote mailbox. Raycast uses a local bridge shortcut only when that local daemon proves it owns the saved `workspace_id` and `recovery_generation`.
 - Each active command pins its target and checks the saved selection generation. If you switch connections with `mxr connect`, close and reopen the command so mail and drafts stay in their original workspace.
 - Bare `mxr serve` serves Raycast API calls with paired bearer authentication. Pass `--public-origin` to `mxr serve` if you also want **Open in mxr** to open the hosted web app in your browser.
-- Remote connections, overdue task highlighting, the side-by-side reply editor (`raycast/extensions#35609`), and the Terminal Mail Primitive icon (`raycast/extensions#35648`) are published in the public [Raycast Store](https://www.raycast.com/bhekanik/mxr). If your installed Store extension targets only `127.0.0.1` or lacks the **Reply Editor** preference, update it from the Raycast Store.
+- Remote connections, overdue task highlighting, the side-by-side reply editor (`raycast/extensions#35609`), the Terminal Mail Primitive icon (`raycast/extensions#35648`), and the `mxr-sdk` client with Application Support profile pinning (`raycast/extensions#35830`) are published in the public [Raycast Store](https://www.raycast.com/bhekanik/mxr). If your installed Store extension targets only `127.0.0.1` or lacks the **Reply Editor** preference, update it from the Raycast Store.
 
 ## Install from the Raycast Store
 
@@ -299,9 +299,9 @@ Open in mxr opens the web app at the same place: a conversation, a person, a to-
 
 ## Settings
 
-Leave **mxr Data Directory** blank to use `MXR_CONFIG_DIR` when set, or `~/Library/Application Support/mxr`. For a custom profile, choose the folder that holds `client-connection.json` or `bridge-port`.
+Leave **mxr Data Directory** blank to use `MXR_CONFIG_DIR` when set, or `~/Library/Application Support/mxr`. An empty preference stays on `~/Library/Application Support/mxr`. It does not fall back to `~/.config/mxr` or guess port `42829` when `bridge-port` is missing, and reports that mxr is not running instead. For a custom profile, choose the folder that holds `client-connection.json` or `bridge-port`.
 
-If a saved remote connection is invalid, revoked, expired, unreachable or points at a changed workspace, the command stops with an actionable error instead of falling back to a local daemon. For an unpaired custom folder with no valid `bridge-port` file, the command stops and asks you to check the folder. If the local token file is missing or out of date, the extension asks the local daemon for a fresh token.
+If a saved remote connection is invalid, revoked, expired, unreachable or points at a changed workspace, the command stops with an actionable error instead of falling back to a local daemon. If you change **mxr Data Directory** while a command is opening or running, waiting requests stop and ask you to reopen the command. For an unpaired custom folder with no valid `bridge-port` file, the command stops and asks you to check the folder. If the local token file is missing or out of date, the extension asks the local daemon for a fresh token.
 
 ## Install from source
 

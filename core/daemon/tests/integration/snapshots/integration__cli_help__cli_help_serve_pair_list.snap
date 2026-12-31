@@ -2,8 +2,10 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
+List computers that are waiting
+
 Usage: mxr serve pair list [OPTIONS]
 
 Options:
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

@@ -745,6 +745,7 @@ expression: summary
     "RelationshipWatchEntryData",
     "RemoteAccessOverviewResponse",
     "RemoteBrowserApprovalResponse",
+    "RemoteBrowserSession",
     "RemoteCapability",
     "RemoteDeviceClientResponse",
     "RemoteDevicePairingResponse",

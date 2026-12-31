@@ -7,8 +7,8 @@ Terminal email client (pronounced "Mixer")
 Usage: mxr [OPTIONS] [COMMAND]
 
 Commands:
-  connect             Save an HTTPS mailbox connection, inspect it, or switch this installation to local
-  serve               Manage local pairing authority or run the loopback gateway in foreground
+  connect             Use the mail on another computer from this one, or go back to this computer's own mail
+  serve               Share the mail on this computer with your other devices, and manage who can read it
   daemon              Start the daemon explicitly
   restart             Restart the daemon with the current binary
   mcp                 Model Context Protocol server commands

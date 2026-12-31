@@ -61,11 +61,11 @@ pub async fn authority(
     if extended_grant_request && matches!(response.status().as_u16(), 400 | 422) {
         return Err(error("Remote host does not support the requested mail grant; upgrade host and client to matching mxr IPC versions, then retry explicitly. Saved selection was preserved"));
     }
-    if !response.status().is_success() {
-        return Err(error(
-            "Remote pairing/cleanup was denied; inspect host approval and retry",
-        ));
+    if response.status().is_server_error() {
+        let host = origin.trim_start_matches("https://");
+        return Err(error(&format!("{host} answered, but its mail is not ready. On that computer, run: mxr serve status")));
     }
+    let accepted = response.status().is_success();
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
@@ -76,6 +76,24 @@ pub async fn authority(
             return Err(error("Remote authority response exceeded its limit"));
         }
         bytes.extend_from_slice(&chunk);
+    }
+    if !accepted {
+        return Err(match serde_json::from_slice::<Response>(&bytes) {
+            Ok(Response::Error {
+                message,
+                kind,
+                retryable,
+                code,
+                details,
+            }) => ClientError::Daemon {
+                message,
+                kind,
+                retryable,
+                code,
+                details,
+            },
+            _ => error("Remote pairing/cleanup was denied; inspect host approval and retry"),
+        });
     }
     match serde_json::from_slice::<Response>(&bytes)
         .map_err(|_| error("Invalid remote authority response"))?

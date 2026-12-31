@@ -60,8 +60,8 @@ Check the [CLI reference](/reference/cli/) for the command syntax and [JSON outp
 | `mxr storage` / `mxr response-time` / `mxr contacts` | analytics summaries | json, jsonl, csv, ids, table |
 | `mxr subscriptions` / `mxr wrapped` | subscriptions or mail summary | json, jsonl, table |
 | `mxr status` | daemon health | json, jsonl, table |
-| `mxr serve status` / `mxr serve pair list` / `mxr serve clients` | local host pairing authority and registrations | json (default), jsonl |
-| `mxr connect --status` | selected target and pending deregistration | json (default), jsonl |
+| `mxr serve status` / `mxr serve pair list` / `mxr serve devices` | local host pairing authority and registrations | table at a terminal, json otherwise, jsonl |
+| `mxr connect --status` | selected target, connection test and pending deregistration | table at a terminal, json otherwise, jsonl |
 | `mxr sync --status` | sync state per account | json, jsonl, table |
 | `mxr events` / `mxr history` / `mxr logs` | event or log records | json, jsonl, table/text |
 | `mxr notify` | unread summary | json, jsonl, text |
@@ -139,8 +139,8 @@ Core mail mutations accept either explicit message IDs as positional args, `--se
 | `mxr drafts retry DRAFT_ID` | one failed or pending local draft | — | — | — |
 | `mxr drafts resolve DRAFT_ID` | one conflicted draft (`--keep-local` / `--keep-remote`, `--expected-revision`) | ✓ | — | — |
 | `mxr rules dry-run` | a rule | n/a (always dry-run) | — | — |
-| `mxr serve pair approve` / `mxr serve clients revoke` | one local pairing / registration | yes; preview by default, commit with `--confirm` | — | — |
-| `mxr connect HTTPS_ORIGIN` / `mxr connect --local` | this installation's saved connection | yes; preview by default, commit with `--confirm` | — | — |
+| `mxr serve approve` / `mxr serve reject` / `mxr serve devices remove` | one waiting request / one device | yes; asks at a terminal, otherwise previews; commit with `--confirm` | — | — |
+| `mxr connect HTTPS_ORIGIN` / `mxr connect --local` | this installation's saved connection | yes; asks at a terminal, otherwise previews; commit with `--confirm` | — | — |
 
 `--search` acts on at most the newest 1,000 matches, found with a lexical
 search whatever `search.default_mode` is, so a typo like `--search '*'` cannot

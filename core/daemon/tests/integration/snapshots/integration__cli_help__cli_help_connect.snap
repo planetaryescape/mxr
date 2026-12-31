@@ -2,24 +2,24 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Save an HTTPS mailbox connection, inspect it, or switch this installation to local
+Use the mail on another computer from this one, or go back to this computer's own mail
 
 Usage: mxr connect [OPTIONS] [URL]
 
 Arguments:
-  [URL]
+  [URL]  Address of the computer that has your mail, as `mxr serve` shows it there
 
 Options:
-      --allow-send       Request host-approved draft, attachment and send access; default pairing is read-only
-      --allow-triage     Request host-approved mail organization, modes and todo access
-      --allow-ai         Request host-approved AI mail features; host privacy policy still applies
-      --cancel-pairing   Cancel only the pending pairing, preserving the selected registration
-      --restart-pairing  Retire a pending pairing and request a fresh challenge at this URL
-      --forget-cleanup   Forget the previewed cleanup intents locally; the old host may still have them registered
-      --local
-      --status
-      --name <NAME>      [default: "mxr client"]
-      --dry-run
-      --confirm
-      --format <FORMAT>  [possible values: table, json, jsonl, csv, ids]
+      --allow-send       Ask for drafts, attachments and sending; the default is read-only
+      --allow-triage     Ask to organize mail, modes and todos
+      --allow-ai         Ask for summaries and writing help; the host's privacy settings still apply
+      --name <NAME>      Name the host shows for this computer; the computer's own name when omitted
+      --status           Show which mailbox this computer uses, and whether it can reach it
+      --local            Leave the other computer and use this computer's own mail
+      --cancel-pairing   Drop the open request; the mailbox in use does not change
+      --restart-pairing  Drop the open request and send a new one to this address
+      --forget-cleanup   Stop telling an old host that this computer has left; the host may still list it
+      --dry-run          Show what would change, and change nothing
+      --confirm          Go ahead without asking
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

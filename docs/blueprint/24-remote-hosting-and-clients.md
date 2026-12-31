@@ -62,37 +62,39 @@ All source links in this table are pinned to the baseline commit. Re-fetch befor
 These examples record the required command UX. R1 commands shipped in v0.6.95; the [remote mailbox guide](../../site/src/content/docs/guides/remote-mailbox.md) records their usage. Candidate commands are shown below; installed acceptance remains pending. `--dry-run` is read-only and uses the same target resolution and validation as execution. Interactive mutations show the preview and ask for confirmation; noninteractive execution requires `--confirm`. All results and failures support `--format json`; event watching supports JSONL. Secrets never appear in normal structured output.
 
 ```sh
-# On the host, preview before enabling persistent hosting.
-mxr serve setup --public-origin https://mail.example-tailnet.ts.net:8443 --dry-run
-mxr serve setup --public-origin https://mail.example-tailnet.ts.net:8443 --confirm
-mxr serve status --format json
+# On the host: share this mail, then add a phone or browser.
+mxr serve setup
+mxr serve link
 
-# On a client, inspect the target before pairing and saving it.
-mxr connect https://mail.example-tailnet.ts.net --dry-run
-mxr connect https://mail.example-tailnet.ts.net --name "MacBook" --confirm
-mxr status --format json
-mxr
-mxr web
+# On another computer: ask to join. It waits and finishes by itself.
+mxr connect mail.example-tailnet.ts.net
 
-# Switch this client installation back to local.
-mxr connect --local --dry-run
-mxr connect --local --confirm
+# On the host: compare the check code and let it in.
+mxr serve approve
 
-# On the host, inspect clients before disabling remote access.
-mxr serve clients --format json
-mxr serve stop --dry-run
-mxr serve stop --confirm
+# On the host: see and remove devices, then stop sharing.
+mxr serve devices
+mxr serve devices remove "MacBook"
+mxr serve stop
+
+# On the other computer: go back to its own mail.
+mxr connect --local
+
+# In a script: the same commands, with a preview and then a commit.
+mxr serve setup --dry-run --format json
+mxr serve setup --confirm --format json
 ```
 
 | Command | Required behaviour |
 | --- | --- |
-| `mxr serve setup --public-origin HTTPS_ORIGIN [--listen ADDRESS]` | Always targets the current computer's explicit local profile, even if its saved client connection is remote. Reuses that profile's daemon, installs or updates its supervised hosting configuration and reports the endpoint. Repeating it is idempotent. |
+| `mxr serve setup [--public-origin HTTPS_ORIGIN] [--listen ADDRESS]` | Finds the Tailscale address and a free local port when the options are absent. Always targets the current computer's explicit local profile, even if its saved client connection is remote. Reuses that profile's daemon, installs or updates its supervised hosting configuration and reports the endpoint. Repeating it is idempotent. |
 | `mxr serve status` | Reports desired hosting state, daemon/gateway/service-manager health, endpoint, workspace identity, paired clients, active sessions, in-flight operations and setup drift. Works locally even when the daemon is stopped. |
-| `mxr serve clients` | Lists local-host registrations and active sessions with names, surfaces and last-seen times. The full inventory requires host administration authority. |
-| `mxr serve clients revoke CLIENT_ID` | Previews and revokes that registration, credentials and descendant browser sessions. Supports `--dry-run` and `--confirm`. Does not cancel accepted mail operations. |
-| `mxr serve pair approve REQUEST_ID` | Local-host approval of the displayed client challenge and requested permissions. Supports preview/confirmation; SSH console access can perform this on a VPS. |
+| `mxr serve link` | Prints a single-use, two-minute sign-in link and its QR code for one phone or browser. |
+| `mxr serve devices` (alias `clients`) | Lists every computer, app, access key, passkey and signed-in browser that can use the mail. JSON lists registrations; `serve status` adds browser sessions and presence. The full inventory requires host administration authority. |
+| `mxr serve devices remove [NAME_OR_ID]` (alias `revoke`) | Previews and ends that access: a registration with its credentials and descendant browser sessions, one browser session, or a passkey with its sessions. Supports `--dry-run` and `--confirm`. Does not cancel accepted mail operations. |
+| `mxr serve approve [CODE]`, `mxr serve reject [CODE]` | Local-host answer to a waiting computer or browser, after the person compares the check code and the requested permissions. `--confirm` needs the code or the request id. `mxr serve pair approve REQUEST_ID` stays for scripts. Supports preview/confirmation; SSH console access can perform this on a VPS. |
 | `mxr serve stop` | Persists remote hosting as disabled, notifies remote clients, drains remote admission and removes only mxr's proxy configuration. Leaves local daemon/provider work running. Keeps registrations for a later explicit re-enable. |
-| `mxr connect URL` | Validates HTTPS, server/workspace identity and compatibility, pairs when necessary, then atomically saves the selection. Repeating it for the current valid registration does not create another client. |
+| `mxr connect ADDRESS` | Accepts a bare host name. Checks that an mxr host answers before it sends a request, waits for approval and finishes by itself. Validates HTTPS, server/workspace identity and compatibility, pairs when necessary, then atomically saves the selection. Repeating it for the current valid registration does not create another client. |
 | `mxr connect --local` | Stops this installation's use of the previous server, deregisters it or records pending cleanup, then selects its local profile. Never copies mail or activates a restored workspace implicitly. |
 | `mxr status`, `mxr doctor` | Honour the effective selection, identify its source and distinguish client-local diagnostics from server state. Unreachable remote state is an error, not permission to inspect a different local workspace. |
 

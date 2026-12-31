@@ -1,12 +1,16 @@
 //! Explicit client selection commits; network responses never overwrite a newer generation.
+mod guided;
+
 use crate::cli::OutputFormat;
 use mxr_config::connection_state::{
     self as persistence, ConnectionRegistration, ConnectionState, PendingConnection,
 };
-use mxr_core::{RemoteCapability, RemoteSecret};
+use mxr_core::{PendingPairing, RegisteredClient, RemoteCapability, RemoteSecret};
 use mxr_protocol::{ClientKind, RemoteRequest, RemoteResponse, Request, ResponseData};
 use mxr_sdk::remote_connection::{authority, retry_cleanup};
 use sha2::{Digest, Sha256};
+
+const HEALTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 async fn update<T: Send + 'static>(
     generation: Option<u64>,
@@ -42,7 +46,7 @@ pub struct ConnectCommand {
     pub url: Option<String>,
     pub local: bool,
     pub status: bool,
-    pub name: String,
+    pub name: Option<String>,
     pub dry_run: bool,
     pub confirm: bool,
     pub allow_send: bool,
@@ -54,7 +58,92 @@ pub struct ConnectCommand {
     pub format: Option<OutputFormat>,
 }
 
+fn requested_capabilities(command: &ConnectCommand) -> Vec<RemoteCapability> {
+    [
+        (true, RemoteCapability::MailRead),
+        (command.allow_send, RemoteCapability::MailSend),
+        (command.allow_triage, RemoteCapability::MailTriage),
+        (command.allow_ai, RemoteCapability::MailAi),
+    ]
+    .into_iter()
+    .filter_map(|(wanted, capability)| wanted.then_some(capability))
+    .collect()
+}
+
+fn default_name() -> String {
+    let host = gethostname::gethostname().to_string_lossy().into_owned();
+    let host = host.trim_end_matches(".local");
+    if validate_client_name(host).is_ok() {
+        host.into()
+    } else {
+        "mxr client".into()
+    }
+}
+
+fn parse_address(input: &str) -> anyhow::Result<String> {
+    let input = input.trim();
+    let address = if input.contains("://") {
+        input.to_owned()
+    } else {
+        format!("https://{input}")
+    };
+    mxr_transport::https_origin(&address).map_err(|_| {
+        anyhow::anyhow!("`{input}` is not an address mxr can use. Copy the one that `mxr serve` shows on the host, for example studio.example.ts.net")
+    })
+}
+
+fn address_override() -> Option<String> {
+    std::env::var("MXR_DAEMON_ADDR")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+async fn gateway_health(origin: &str) -> reqwest::Result<serde_json::Value> {
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(HEALTH_TIMEOUT)
+        .build()?
+        .get(format!("{origin}/api/v1/health"))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        return Ok(serde_json::Value::Null);
+    }
+    Ok(response.json().await.unwrap_or_default())
+}
+
+fn is_gateway(health: &serde_json::Value) -> bool {
+    health["service"] == "mxr-remote-gateway"
+}
+
+async fn session_state(saved: &ConnectionRegistration) -> &'static str {
+    match mxr_sdk::selected_daemon::connect_registration(saved, ClientKind::Cli).await {
+        Ok(_) => "connected",
+        Err(mxr_sdk::ClientError::Transport(mxr_transport::TransportError::Connect {
+            source,
+            ..
+        })) if source.kind() == std::io::ErrorKind::PermissionDenied => "access_ended",
+        Err(mxr_sdk::ClientError::Transport(mxr_transport::TransportError::Connect {
+            source,
+            ..
+        })) if source.kind() == std::io::ErrorKind::ConnectionRefused => "host_not_ready",
+        Err(mxr_sdk::ClientError::Transport(_) | mxr_sdk::ClientError::Timeout(_)) => {
+            if is_gateway(&gateway_health(&saved.origin).await.unwrap_or_default()) {
+                "host_not_ready"
+            } else {
+                "unreachable"
+            }
+        }
+        Err(_) => "failed",
+    }
+}
+
 pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
+    let format = crate::output::resolve_format(command.format.clone());
+    if !matches!(format, OutputFormat::Json | OutputFormat::Jsonl) {
+        return guided::run(command).await;
+    }
+    let capabilities = requested_capabilities(&command);
     let ConnectCommand {
         url,
         local,
@@ -62,27 +151,13 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
         name,
         dry_run,
         confirm,
-        allow_send,
-        allow_triage,
-        allow_ai,
         cancel_pairing,
         restart_pairing,
         forget_cleanup,
-        format,
+        ..
     } = command;
-    let format = format.unwrap_or(OutputFormat::Json);
+    let name = name.unwrap_or_else(default_name);
     let snapshot = read().await?;
-    let mut capabilities = if allow_send {
-        vec![RemoteCapability::MailRead, RemoteCapability::MailSend]
-    } else {
-        vec![RemoteCapability::MailRead]
-    };
-    if allow_triage {
-        capabilities.push(RemoteCapability::MailTriage);
-    }
-    if allow_ai {
-        capabilities.push(RemoteCapability::MailAi);
-    }
     if cancel_pairing || forget_cleanup {
         return recover_pending(snapshot, cancel_pairing, dry_run || !confirm, format).await;
     }
@@ -91,31 +166,27 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
             retry_cleanup().await?;
         }
         let snapshot = read().await?;
-        let override_address = std::env::var("MXR_DAEMON_ADDR")
-            .ok()
-            .filter(|value| !value.trim().is_empty());
+        let override_address = address_override();
         let override_target = override_address
             .as_deref()
             .map(mxr_transport::TransportAddr::parse)
             .transpose()?
             .map(|address| mxr_sdk::SelectedDaemonTarget::new(address, None).description());
+        let session = match (&override_address, &snapshot.selected) {
+            (None, Some(saved)) if !dry_run => session_state(saved).await,
+            _ => "not_inspected",
+        };
         return crate::output::print_json(
-            &serde_json::json!({"effective_target":override_target.as_deref().or_else(|| snapshot.selected.as_ref().map(|entry| entry.origin.as_str())).unwrap_or("local"),"selection_source":if override_address.is_some(){"environment"}else if snapshot.selected.is_some(){"saved"}else{"local"},"selection_generation":snapshot.generation,"registration_state":if snapshot.selected.is_some(){"paired"}else{"local"},"session_state":"not_inspected","capabilities":snapshot.selected.as_ref().map(|entry| &entry.capabilities),"pending_deregistration_count":snapshot.cleanup.len()+snapshot.retired_pairings.len(),"cleanup_retry_at":snapshot.cleanup_retry_at,"pending_pairing":pending_view(&snapshot)}),
+            &serde_json::json!({"effective_target":override_target.as_deref().or_else(|| snapshot.selected.as_ref().map(|entry| entry.origin.as_str())).unwrap_or("local"),"selection_source":if override_address.is_some(){"environment"}else if snapshot.selected.is_some(){"saved"}else{"local"},"selection_generation":snapshot.generation,"registration_state":if snapshot.selected.is_some(){"paired"}else{"local"},"session_state":session,"capabilities":snapshot.selected.as_ref().map(|entry| &entry.capabilities),"pending_deregistration_count":snapshot.cleanup.len()+snapshot.retired_pairings.len(),"cleanup_retry_at":snapshot.cleanup_retry_at,"pending_pairing":pending_view(&snapshot)}),
             format,
         );
     }
-    if std::env::var("MXR_DAEMON_ADDR")
-        .ok()
-        .is_some_and(|value| !value.trim().is_empty())
-    {
+    if address_override().is_some() {
         anyhow::bail!("MXR_DAEMON_ADDR masks saved selection; unset it before mxr connect");
     }
-    let origin = url
-        .as_deref()
-        .map(mxr_transport::https_origin)
-        .transpose()?;
+    let origin = url.as_deref().map(parse_address).transpose()?;
     if !local && origin.is_none() {
-        anyhow::bail!("Supply an HTTPS origin, --local, or --status");
+        anyhow::bail!("Give the host's address, --local, or --status");
     }
     if !local {
         validate_client_name(&name)?;
@@ -127,23 +198,7 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
         );
     }
     if local {
-        update(Some(snapshot.generation), |state| {
-            if let Some(old) = state.selected.take() {
-                state.cleanup.push(old.into());
-                state.reset_cleanup_retry();
-            }
-            if let Some(pending) = state.pending_pairing.take() {
-                state.retired_pairings.push(pending.into());
-                state.reset_cleanup_retry();
-            }
-            state.generation = state
-                .generation
-                .checked_add(1)
-                .ok_or_else(|| std::io::Error::other("Selection generation exhausted"))?;
-            Ok(())
-        })
-        .await?;
-        let pending = retry_cleanup().await?;
+        let pending = use_local(snapshot.generation).await?;
         return crate::output::print_json(
             &serde_json::json!({"selection_applied":true,"effective_target":"local","deregistration":if pending == 0 {"complete"}else{"pending"},"pending_deregistration_count":pending}),
             format,
@@ -167,71 +222,129 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
     }
     let pending = update(Some(snapshot.generation), move |state| {
         if restart_pairing {
-            if let Some(pending) = state.pending_pairing.take() {
-                state.retired_pairings.push(pending.into());
-                state.reset_cleanup_retry();
-            }
+            withdraw(state);
         }
         if let Some(pending) = &state.pending_pairing {
             if pending.origin != origin || pending.capabilities != capabilities {
-                return Err(std::io::Error::other(
-                    "A pairing with a different origin or grant is pending; complete it or cancel it before changing the request",
-                ));
+                return Err(std::io::Error::other(format!(
+                    "A request to {} is still open with other settings. Add --restart-pairing to replace it, or drop it with: mxr connect --cancel-pairing --confirm",
+                    pending.origin
+                )));
             }
             return Ok(pending.clone());
         }
-        let pending = PendingConnection {
-            capabilities,
-            origin,
-            name,
-            mail_secret: secret()?,
-            cleanup_secret: secret()?,
-            request_id: None,
-        };
+        let pending = new_request(origin, capabilities, name)?;
         state.pending_pairing = Some(pending.clone());
         Ok(pending)
     })
     .await?;
-    let request_id = match pending.request_id.clone() {
-        Some(id) => id,
-        None => {
-            let response = authority(
-                &pending.origin,
-                "pairings",
-                RemoteRequest::StartPairing {
-                    name: pending.name.clone(),
-                    capabilities: pending.capabilities.clone(),
-                    mail_verifier: verifier(&pending.mail_secret),
-                    cleanup_verifier: verifier(&pending.cleanup_secret),
-                },
-            )
-            .await?;
-            let ResponseData::RemoteAuthority {
-                response: RemoteResponse::Pairing { pairing, .. },
-            } = response
-            else {
-                anyhow::bail!("Unexpected pairing response");
-            };
-            let id = pairing.request_id.clone();
-            let persisted_id = id.clone();
-            let expected_cleanup = pending.cleanup_secret.clone();
-            update(Some(snapshot.generation), move |state| {
-                ensure_pending_matches(state, &expected_cleanup)?;
-                let entry = state
-                    .pending_pairing
-                    .as_mut()
-                    .ok_or_else(|| std::io::Error::other("Pairing was cancelled"))?;
-                entry.request_id = Some(persisted_id);
-                Ok(())
-            })
-            .await?;
-            crate::output::print_json(
-                &serde_json::json!({"selection_applied":false,"pairing":pairing,"next_action":"Compare the full challenge on the host, approve this request locally, then repeat mxr connect with the same origin"}),
-                format,
-            )?;
-            return Ok(());
+    let Some(request_id) = pending.request_id.clone() else {
+        let pairing = send_request(&pending, snapshot.generation).await?;
+        return crate::output::print_json(
+            &serde_json::json!({"selection_applied":false,"pairing":pairing,"next_action":"Compare the full challenge on the host, approve this request locally, then repeat mxr connect with the same origin"}),
+            format,
+        );
+    };
+    let client = claim(&pending, request_id).await.map_err(|error| anyhow::anyhow!("{error}. The selected registration is unchanged. Approve the pending challenge on the host and repeat, or use --restart-pairing with this URL and the same grant flags; --cancel-pairing preserves the selected mailbox."))?;
+    let adopted = adopt(pending, client, snapshot.generation).await?;
+    crate::output::print_json(
+        &serde_json::json!({"selection_applied":true,"effective_target":adopted.origin,"client_id":adopted.client_id,"capabilities":adopted.capabilities,"pending_deregistration_count":adopted.cleanup_left}),
+        format,
+    )
+}
+
+fn new_request(
+    origin: String,
+    capabilities: Vec<RemoteCapability>,
+    name: String,
+) -> std::io::Result<PendingConnection> {
+    Ok(PendingConnection {
+        capabilities,
+        origin,
+        name,
+        mail_secret: secret()?,
+        cleanup_secret: secret()?,
+        request_id: None,
+    })
+}
+
+fn withdraw(state: &mut ConnectionState) {
+    if let Some(pending) = state.pending_pairing.take() {
+        if pending.request_id.is_some() {
+            state.retired_pairings.push(pending.into());
+            state.reset_cleanup_retry();
+        }
+    }
+}
+
+async fn use_local(generation: u64) -> anyhow::Result<usize> {
+    update(Some(generation), |state| {
+        if let Some(old) = state.selected.take() {
+            state.cleanup.push(old.into());
+            state.reset_cleanup_retry();
+        }
+        withdraw(state);
+        state.generation = state
+            .generation
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("Selection generation exhausted"))?;
+        Ok(())
+    })
+    .await?;
+    Ok(retry_cleanup().await?)
+}
+
+async fn send_request(
+    pending: &PendingConnection,
+    generation: u64,
+) -> anyhow::Result<PendingPairing> {
+    let sent = authority(
+        &pending.origin,
+        "pairings",
+        RemoteRequest::StartPairing {
+            name: pending.name.clone(),
+            capabilities: pending.capabilities.clone(),
+            mail_verifier: verifier(&pending.mail_secret),
+            cleanup_verifier: verifier(&pending.cleanup_secret),
+        },
+    )
+    .await;
+    let expected = pending.cleanup_secret.clone();
+    let pairing = match sent {
+        Ok(ResponseData::RemoteAuthority {
+            response: RemoteResponse::Pairing { pairing, .. },
+        }) => pairing,
+        other => {
+            if pending.request_id.is_none() {
+                update(Some(generation), move |state| {
+                    ensure_pending_matches(state, &expected)?;
+                    withdraw(state);
+                    Ok(())
+                })
+                .await?;
+            }
+            match other {
+                Err(error) => anyhow::bail!("{error}"),
+                Ok(_) => anyhow::bail!("Unexpected pairing response"),
+            }
         }
     };
+    let request_id = pairing.request_id.clone();
+    update(Some(generation), move |state| {
+        ensure_pending_matches(state, &expected)?;
+        if let Some(entry) = state.pending_pairing.as_mut() {
+            entry.request_id = Some(request_id);
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(pairing)
+}
+
+async fn claim(
+    pending: &PendingConnection,
+    request_id: String,
+) -> Result<RegisteredClient, mxr_sdk::ClientError> {
     let response = authority(
         &pending.origin,
         "pairings",
@@ -241,13 +354,27 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
             cleanup_secret: pending.cleanup_secret.clone(),
         },
     )
-    .await.map_err(|error| anyhow::anyhow!("{error}. The selected registration is unchanged. Approve the pending challenge on the host and repeat, or use --restart-pairing with this URL and the same grant flags; --cancel-pairing preserves the selected mailbox."))?;
-    let ResponseData::RemoteAuthority {
-        response: RemoteResponse::Client { client, .. },
-    } = response
-    else {
-        anyhow::bail!("Unexpected claim response");
-    };
+    .await?;
+    match response {
+        ResponseData::RemoteAuthority {
+            response: RemoteResponse::Client { client, .. },
+        } => Ok(client),
+        _ => Err(std::io::Error::other("Unexpected claim response").into()),
+    }
+}
+
+struct Adopted {
+    origin: String,
+    client_id: String,
+    capabilities: Vec<RemoteCapability>,
+    cleanup_left: usize,
+}
+
+async fn adopt(
+    pending: PendingConnection,
+    client: RegisteredClient,
+    generation: u64,
+) -> anyhow::Result<Adopted> {
     if client.capabilities != pending.capabilities {
         anyhow::bail!("Host approved different grants; saved selection was preserved");
     }
@@ -284,10 +411,10 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
     registration.host_id = host_id;
     registration.workspace_id = workspace.workspace_id;
     registration.recovery_generation = workspace.recovery_generation;
-    let displayed_id = registration.client_id.clone();
-    let displayed_origin = registration.origin.clone();
-    let displayed_capabilities = registration.capabilities.clone();
-    update(Some(snapshot.generation), move |state| {
+    let origin = registration.origin.clone();
+    let client_id = registration.client_id.clone();
+    let capabilities = registration.capabilities.clone();
+    update(Some(generation), move |state| {
         ensure_pending_matches(state, &registration.cleanup_secret)?;
         if let Some(old) = state.selected.take() {
             state.cleanup.push(old.into());
@@ -302,11 +429,12 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
         Ok(())
     })
     .await?;
-    let pending_count = retry_cleanup().await?;
-    crate::output::print_json(
-        &serde_json::json!({"selection_applied":true,"effective_target":displayed_origin,"client_id":displayed_id,"capabilities":displayed_capabilities,"pending_deregistration_count":pending_count}),
-        format,
-    )
+    Ok(Adopted {
+        origin,
+        client_id,
+        capabilities,
+        cleanup_left: retry_cleanup().await?,
+    })
 }
 
 fn ensure_pending_matches(state: &ConnectionState, cleanup: &RemoteSecret) -> std::io::Result<()> {
@@ -373,10 +501,7 @@ fn cancel_pending(
             "Pending pairing changed; preview again before cancelling",
         ));
     }
-    if let Some(pending) = state.pending_pairing.take() {
-        state.retired_pairings.push(pending.into());
-        state.reset_cleanup_retry();
-    }
+    withdraw(state);
     Ok(())
 }
 fn forget_previewed(state: &mut ConnectionState, snapshot: &ConnectionState) {

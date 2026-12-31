@@ -1,0 +1,11 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Show a link and QR code that signs in one phone or browser
+
+Usage: mxr serve link [OPTIONS]
+
+Options:
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

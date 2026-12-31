@@ -1,7 +1,7 @@
 //! Pairing authority foundation. These operations do not expose remote mail.
 use mxr_core::{
-    HostAuthority, PendingBrowserApproval, PendingPairing, RegisteredClient, RemoteCapability,
-    RemotePasskeyRecord, RemotePasskeyStored, RemoteSecret,
+    HostAuthority, PendingBrowserApproval, PendingPairing, RegisteredClient, RemoteBrowserSession,
+    RemoteCapability, RemotePasskeyRecord, RemotePasskeyStored, RemoteSecret,
 };
 use serde::{Deserialize, Serialize};
 
@@ -149,6 +149,10 @@ pub enum RemoteRequest {
         #[serde(default)]
         replace_session: Option<(String, RemoteSecret)>,
     },
+    BrowserSessions,
+    EndBrowserSession {
+        session_id: String,
+    },
 }
 impl RemoteRequest {
     pub fn is_local_admin(&self) -> bool {
@@ -182,6 +186,8 @@ impl RemoteRequest {
                 | Self::RejectPairing { .. }
                 | Self::IssueQrTicket { .. }
                 | Self::ClaimQrTicket { .. }
+                | Self::BrowserSessions
+                | Self::EndBrowserSession { .. }
         )
     }
     pub fn is_read_only(&self) -> bool {
@@ -201,6 +207,7 @@ impl RemoteRequest {
                 | Self::GetPasskey { .. }
                 | Self::HasPasskeys
                 | Self::ListBrowserApprovals
+                | Self::BrowserSessions
         )
     }
 }
@@ -290,6 +297,9 @@ pub enum RemoteResponse {
         ticket: RemoteSecret,
         expires_at: i64,
     },
+    BrowserSessions {
+        sessions: Vec<RemoteBrowserSession>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -322,6 +332,10 @@ pub const UNSUBSCRIBE_PAGE_PROTOCOL_VERSION: u32 = 39;
 
 /// HTTP header a remote client sends to declare its IPC protocol version.
 pub const PEER_PROTOCOL_HEADER: &str = "x-mxr-protocol";
+
+pub const PAIRING_WAITING_CODE: &str = "pairing_waiting";
+pub const PAIRING_EXPIRED_CODE: &str = "pairing_expired";
+pub const PAIRING_CLOSED_CODE: &str = "pairing_closed";
 
 /// The protocol a remote HTTP client declared in `PEER_PROTOCOL_HEADER`.
 /// A client that sends no valid header predates the header, so it gets the

@@ -2,12 +2,12 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Preview resuming recorded hosting and local daemon recovery
+Start sharing again after `mxr serve stop`
 
 Usage: mxr serve start [OPTIONS]
 
 Options:
-      --dry-run
-      --confirm
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --dry-run          Show what would change, and change nothing
+      --confirm          Go ahead without asking
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

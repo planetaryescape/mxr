@@ -5,7 +5,7 @@ import Testing
 
 struct MxrCoreTests {
     @Test func protocolCompatibilityChecksRange() {
-        #expect(MxrProtocol.isCompatible(remoteCurrent: 41, remoteMin: 36))
+        #expect(MxrProtocol.isCompatible(remoteCurrent: 42, remoteMin: 36))
         #expect(MxrProtocol.isCompatible(remoteCurrent: 36, remoteMin: 36))
         #expect(!MxrProtocol.isCompatible(remoteCurrent: 35, remoteMin: 35))
         #expect(!MxrProtocol.isCompatible(remoteCurrent: 45, remoteMin: 42))

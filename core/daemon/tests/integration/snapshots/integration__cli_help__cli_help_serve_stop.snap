@@ -2,13 +2,13 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Preview stopping remote hosting; --all also stops the local provider owner
+Stop sharing; mail on this computer keeps working
 
 Usage: mxr serve stop [OPTIONS]
 
 Options:
-      --all
-      --dry-run
-      --confirm
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --all              Also stop mxr on this computer, so it no longer syncs mail
+      --dry-run          Show what would change, and change nothing
+      --confirm          Go ahead without asking
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

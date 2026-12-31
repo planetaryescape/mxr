@@ -6,7 +6,7 @@ The native iOS client connects to your `mxr` server over HTTPS and Server-Sent E
 
 - macOS with Xcode 26 or later (deployment target iOS 26.0, Swift 6 strict concurrency)
 - `xcodegen` (`brew install xcodegen`)
-- A running `mxr` remote gateway (`mxr serve`) and either an access key (`mxr serve key create`) or an approved pairing (`mxr serve pair approve`)
+- A running `mxr` remote gateway (`mxr serve`) and either an access key (`mxr serve key create`) or an approved pairing (`mxr serve approve`)
 
 ## Generate and run locally
 

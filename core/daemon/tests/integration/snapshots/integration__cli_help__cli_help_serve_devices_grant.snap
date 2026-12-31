@@ -2,19 +2,19 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Preview by default; --confirm adds grants to a paired device or access key
+Give a connected computer or access key more access
 
-Usage: mxr serve clients grant [OPTIONS] <--allow-send|--allow-triage|--allow-ai|--allow-admin> <CLIENT_ID>
+Usage: mxr serve devices grant [OPTIONS] <--allow-send|--allow-triage|--allow-ai|--allow-admin> <DEVICE>
 
 Arguments:
-  <CLIENT_ID>
+  <DEVICE>  Name or id from `mxr serve devices`
 
 Options:
       --allow-send       Allow drafts, attachments and reviewed sends
       --allow-triage     Allow mail organization, modes, todos and host views such as Analytics changes
       --allow-ai         Allow summaries, drafting help and other mail intelligence
       --allow-admin      Allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Only grant this to a device you fully trust
-      --dry-run
-      --confirm
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --dry-run          Show the new access, and change nothing
+      --confirm          Go ahead without asking
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

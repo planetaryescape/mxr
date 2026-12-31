@@ -52,3 +52,22 @@ test("a rejected token stays on the form and does not replace the stored token",
   expect(window.localStorage.getItem("mxr.bridgeToken")).toBe("existing-token");
   expect(submit).not.toHaveBeenCalled();
 });
+
+test("says a browser without a key has none, and gives the command that prints it", async () => {
+  const writeText = vi.fn<Clipboard["writeText"]>().mockResolvedValue();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<TokenSection />);
+
+  expect(screen.getByRole("alert")).toHaveTextContent("This browser has no access key yet.");
+  expect(screen.getByText("mxr web key")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith("mxr web key"));
+});
+
+test("says a saved key was not accepted", () => {
+  window.localStorage.setItem("mxr.bridgeToken", "old-token");
+  render(<TokenSection />);
+
+  expect(screen.getByRole("alert")).toHaveTextContent("mxr did not accept the access key");
+  expect(screen.getByText("mxr web key")).toBeVisible();
+});

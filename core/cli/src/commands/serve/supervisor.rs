@@ -108,7 +108,7 @@ pub(super) async fn prerequisites() -> anyhow::Result<String> {
             ],
         )
         .await?;
-        anyhow::ensure!(linger.trim()=="yes", "Unattended Linux hosting needs user lingering. Run `sudo loginctl enable-linger {user}` and retry; mxr will not change this system prerequisite");
+        anyhow::ensure!(linger.trim()=="yes", "Linux stops your background programs when you log out, and that would stop sharing. Allow them to keep running once, then run this again: sudo loginctl enable-linger {user}");
         Ok("User systemd service with lingering starts after boot".into())
     } else {
         anyhow::bail!("Unsupported supervisor")

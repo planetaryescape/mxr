@@ -64,7 +64,7 @@ async fn pairing(
     State(authority): State<Arc<RemoteAuthority>>,
     headers: HeaderMap,
     Json(request): Json<RemoteRequest>,
-) -> Result<Json<Response>, StatusCode> {
+) -> Result<axum::response::Response, StatusCode> {
     if !matches!(
         request,
         RemoteRequest::StartPairing { .. } | RemoteRequest::ClaimPairing { .. }
@@ -76,7 +76,19 @@ async fn pairing(
         &mut response,
         crate::remote_browser::peer_protocol(&headers),
     );
-    public_response(response)
+    if matches!(&response, Response::Error { code, .. } if is_pairing_progress(code)) {
+        return Ok((StatusCode::UNAUTHORIZED, Json(response)).into_response());
+    }
+    public_response(response).map(IntoResponse::into_response)
+}
+
+fn is_pairing_progress(code: &str) -> bool {
+    matches!(
+        code,
+        mxr_protocol::PAIRING_WAITING_CODE
+            | mxr_protocol::PAIRING_EXPIRED_CODE
+            | mxr_protocol::PAIRING_CLOSED_CODE
+    )
 }
 
 async fn cleanup(
@@ -132,7 +144,14 @@ async fn upgrade(
         })
         .await?;
     authority.observe_response(&id, &secret, &ready);
-    let _ = public_response(ready)?;
+    match ready {
+        Response::Ok { .. } => {}
+        Response::Error {
+            kind: mxr_protocol::IpcErrorKind::Auth,
+            ..
+        } => return Err(StatusCode::UNAUTHORIZED),
+        Response::Error { .. } => return Err(StatusCode::SERVICE_UNAVAILABLE),
+    }
     let mut response = ws
         .max_message_size(LIMIT)
         .max_frame_size(LIMIT)

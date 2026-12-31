@@ -38890,6 +38890,43 @@
           }
         }
       },
+      "RemoteBrowserSession": {
+        "type": "object",
+        "required": [
+          "session_id",
+          "label",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string"
+          },
+          "parent_client_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "passkey_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_id": {
+            "type": "string"
+          }
+        }
+      },
       "RemoteCapability": {
         "type": "string",
         "enum": [
@@ -39998,6 +40035,38 @@
                 "$ref": "#/components/schemas/RemoteSecret"
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "BrowserSessions"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session_id",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "EndBrowserSession"
+                ]
+              },
+              "session_id": {
+                "type": "string"
+              }
+            }
           }
         ]
       },
@@ -40502,6 +40571,27 @@
               },
               "ticket": {
                 "$ref": "#/components/schemas/RemoteSecret"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "sessions",
+              "result"
+            ],
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "BrowserSessions"
+                ]
+              },
+              "sessions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RemoteBrowserSession"
+                }
               }
             }
           }

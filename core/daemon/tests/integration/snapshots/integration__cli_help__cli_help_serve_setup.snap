@@ -2,14 +2,14 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Preview installation of an owned private HTTPS user service; --confirm applies it
+Share the mail on this computer with your other devices over Tailscale
 
-Usage: mxr serve setup [OPTIONS] --public-origin <PUBLIC_ORIGIN>
+Usage: mxr serve setup [OPTIONS]
 
 Options:
-      --public-origin <PUBLIC_ORIGIN>
-      --listen <LISTEN>                [default: 127.0.0.1:18741]
-      --dry-run
-      --confirm
-      --format <FORMAT>                Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --public-origin <PUBLIC_ORIGIN>  HTTPS address to use; found from Tailscale when omitted
+      --listen <LISTEN>                Local port for the mail service; a free one is chosen when omitted
+      --dry-run                        Show what would change, and change nothing
+      --confirm                        Go ahead without asking
+      --format <FORMAT>                Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help                           Print help

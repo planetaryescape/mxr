@@ -198,6 +198,15 @@ fn map_connect_error(error: ClientError) -> anyhow::Error {
             path.display(),
             source
         )),
+        ClientError::Transport(TransportError::Connect { endpoint, source })
+            if endpoint.starts_with("https://") =>
+        {
+            if source.kind() == std::io::ErrorKind::PermissionDenied {
+                CliError::daemon_auth(source.to_string())
+            } else {
+                CliError::daemon_unavailable(source.to_string())
+            }
+        }
         ClientError::Transport(source) => {
             let message = format!(
                 "{source}. Is the daemon running and reachable at MXR_DAEMON_ADDR?"

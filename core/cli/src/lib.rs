@@ -38,7 +38,7 @@ fn ensure_web_target_supported(
     remote_host: Option<&str>,
     _action: Option<&cli::WebAction>,
 ) -> anyhow::Result<()> {
-    if matches!(_action, Some(cli::WebAction::Stop)) {
+    if matches!(_action, Some(cli::WebAction::Key | cli::WebAction::Stop)) {
         return Ok(());
     }
     if remote_host.is_some() {
@@ -112,6 +112,24 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
         init_tracing(owns_terminal)?;
     }
 
+    if !matches!(
+        cli.command,
+        Some(
+            Command::Connect { .. }
+                | Command::Serve { .. }
+                | Command::Setup { .. }
+                | Command::Daemon { .. }
+                | Command::Restart
+                | Command::Mcp { .. }
+                | Command::Demo { .. }
+                | Command::Config { .. }
+                | Command::Version
+                | Command::Completions { .. }
+        )
+    ) {
+        crate::server::note_open_connection_request();
+    }
+
     let command = match cli.command {
         Some(Command::Connect {
             allow_send,
@@ -176,6 +194,7 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 } else {
                     commands::serve::prepare_foreground().await?;
                     if let Some(origin) = public_origin {
+                        commands::serve::record_foreground(&origin, listen)?;
                         mxr_web::remote_gateway::serve_with_origin(
                             mxr_config::socket_path(),
                             listen,
@@ -1137,7 +1156,7 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
         }) => boxed(move || async move {
             ensure_web_target_supported(remote_host.as_deref(), action.as_ref())?;
             if !server::selected_daemon_target()?.is_remote()
-                && !matches!(action, Some(cli::WebAction::Stop))
+                && !matches!(action, Some(cli::WebAction::Key | cli::WebAction::Stop))
             {
                 crate::server::ensure_daemon_running().await?;
             }

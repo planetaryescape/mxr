@@ -48,10 +48,12 @@ dirs = { workspace = true }
 futures = { workspace = true }
 getrandom = "0.4"
 htmlescape = { workspace = true }
+gethostname = "1.1"
 inquire = "0.9.4"
 libc = "0.2"
 nix = { workspace = true, features = ["signal", "process", "fs", "user"] }
 open = { workspace = true }
+qrcode = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

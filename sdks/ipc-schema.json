@@ -17169,6 +17169,43 @@
       ],
       "type": "object"
     },
+    "RemoteBrowserSession": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "parent_client_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passkey_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session_id",
+        "label",
+        "created_at",
+        "expires_at"
+      ],
+      "type": "object"
+    },
     "RemoteCapability": {
       "enum": [
         "mail_read",
@@ -18138,6 +18175,38 @@
             "action"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "BrowserSessions"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "EndBrowserSession"
+              ],
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "session_id",
+            "action"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -18641,6 +18710,27 @@
           "required": [
             "ticket",
             "expires_at",
+            "result"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "result": {
+              "enum": [
+                "BrowserSessions"
+              ],
+              "type": "string"
+            },
+            "sessions": {
+              "items": {
+                "$ref": "#/$defs/RemoteBrowserSession"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "sessions",
             "result"
           ],
           "type": "object"
@@ -40404,7 +40494,7 @@
   "framing": "4-byte big-endian unsigned length prefix + UTF-8 JSON IpcMessage",
   "max_frame_bytes": 16777216,
   "min_compatible_protocol_version": 36,
-  "protocol_version": 41,
+  "protocol_version": 42,
   "title": "mxr Daemon IPC Wire Protocol",
   "transports": [
     "uds",

@@ -29,6 +29,14 @@ pub enum RemoteTargetState {
     Live,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemotePairingState {
+    Waiting,
+    Expired,
+    Closed,
+    Denied,
+}
+
 fn denied() -> sqlx::Error {
     sqlx::Error::Protocol("Remote authority denied; inspect pairing or registration state".into())
 }
@@ -514,6 +522,41 @@ impl crate::Store {
             .await?;
         tx.commit().await?;
         Ok(result)
+    }
+    pub async fn remote_pairing_state(
+        &self,
+        id: &str,
+        mail: &RemoteSecret,
+        cleanup: &RemoteSecret,
+        now: i64,
+    ) -> Result<RemotePairingState, sqlx::Error> {
+        let mail = verifier(mail)?;
+        let cleanup = verifier(cleanup)?;
+        let claimed: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM remote_clients WHERE pairing_id=?)")
+                .bind(id)
+                .fetch_one(self.reader())
+                .await?;
+        if claimed {
+            return Ok(RemotePairingState::Denied);
+        }
+        let Some(row) = sqlx::query("SELECT * FROM remote_pairings WHERE request_id=?")
+            .bind(id)
+            .fetch_optional(self.reader())
+            .await?
+        else {
+            return Ok(RemotePairingState::Closed);
+        };
+        if !matches(&row.get::<String, _>("mail_verifier"), &mail)
+            || !matches(&row.get::<String, _>("cleanup_verifier"), &cleanup)
+            || row.get::<i64, _>("failed_attempts") >= MAX_CLAIM_FAILURES
+        {
+            return Ok(RemotePairingState::Denied);
+        }
+        if row.get::<i64, _>("expires_at") <= now {
+            return Ok(RemotePairingState::Expired);
+        }
+        Ok(RemotePairingState::Waiting)
     }
     pub async fn authenticate_remote_client(
         &self,

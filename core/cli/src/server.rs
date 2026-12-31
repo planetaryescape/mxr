@@ -136,11 +136,22 @@ async fn reject_if_supervised_daemon_draining(sock_path: &Path) -> anyhow::Resul
     Ok(())
 }
 
+pub(crate) fn note_open_connection_request() {
+    use mxr_config::connection_state;
+    let Ok(state) = connection_state::read(&connection_state::path()) else {
+        return;
+    };
+    if let (Some(pending), None) = (&state.pending_pairing, &state.selected) {
+        let host = pending.origin.trim_start_matches("https://");
+        eprintln!("Note: {host} has not let this computer in yet, so this is this computer's own mail. To finish: mxr connect");
+    }
+}
+
 pub async fn ensure_daemon_running() -> anyhow::Result<()> {
     if selected_daemon_target()?.is_remote() {
         return Ok(());
     }
-    anyhow::ensure!(!crate::commands::serve::daemon_desired_stopped()?,"This hosted daemon was explicitly stopped. Run `mxr serve start --confirm` to resume hosting or `mxr daemon` to start only the local owner; client reconnects cannot reverse the stopped state");
+    anyhow::ensure!(!crate::commands::serve::daemon_desired_stopped()?,"This hosted daemon was explicitly stopped. Run `mxr serve start` to resume hosting or `mxr daemon` to start only the local owner; client reconnects cannot reverse the stopped state");
     let sock_path = resolve_daemon_socket()?;
     let autostart_enabled = mxr_sdk::daemon_autostart_enabled();
 

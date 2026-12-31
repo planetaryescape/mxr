@@ -2,16 +2,16 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Create, list, or revoke reusable host access keys for browser sign-in
+Create, list or revoke access keys, which sign in a browser without this computer
 
 Usage: mxr serve key [OPTIONS] <COMMAND>
 
 Commands:
-  create  Create a reusable host access key for signing in from any browser
-  list    List created host access keys
-  revoke  Preview by default; --confirm revokes the key and ends its browser sessions
+  create  Create an access key; it is shown once
+  list    List access keys
+  revoke  Revoke an access key and sign out the browsers that used it
   help    Print this message or the help of the given subcommand(s)
 
 Options:
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

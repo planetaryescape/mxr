@@ -208,12 +208,7 @@ async fn session(
                         return;
                     };
                     if kind != frame.source
-                        || !mxr_protocol::is_ipc_protocol_compatible(
-                            mxr_protocol::IPC_PROTOCOL_VERSION,
-                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
-                            protocol_version,
-                            protocol_version,
-                        )
+                        || protocol_version < mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
                     {
                         return;
                     }
@@ -663,6 +658,7 @@ pub async fn serve_with_origin(
     socket: PathBuf,
     address: std::net::SocketAddr,
     origin: String,
+    on_listening: impl FnOnce() -> std::io::Result<()>,
 ) -> Result<(), std::io::Error> {
     if !address.ip().is_loopback() {
         return Err(std::io::Error::other("Remote gateway must bind loopback"));
@@ -670,6 +666,7 @@ pub async fn serve_with_origin(
     let authority = RemoteAuthority::new(socket);
     let browser = crate::remote_browser::router_with_authority(authority.clone(), &origin)?;
     let listener = tokio::net::TcpListener::bind(address).await?;
+    on_listening()?;
     let native = router_with_authority(authority.clone()).merge(
         Router::new()
             .route("/api/v1/remote/browser-grants", post(browser_grant))

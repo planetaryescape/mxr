@@ -3,7 +3,7 @@ title: Keep a private mailbox host running
 description: Preview and install an owned Tailscale HTTPS service, inspect connected clients, and stop hosting or the whole daemon.
 ---
 
-Set up mail on the host first, and sign the host in to Tailscale. Use a computer that can stay awake and online. Keep clients and the host on the same mxr version.
+Set up mail on the host first, and sign the host in to Tailscale. Use a computer that can stay awake and online. Update the host and the other devices in any order.
 
 ## Set up sharing
 
@@ -76,7 +76,7 @@ mxr serve key list
 mxr serve key revoke "Shared desk"
 ```
 
-Revoking a key ends every browser session created from it immediately.
+Revoking a key ends every browser session created from it within a few seconds.
 
 ## Sign in with passkeys, QR codes, or browser approval
 

@@ -19,3 +19,5 @@ One computer keeps the mail; other computers, phones and browsers use it. The co
 - `mxr web` on a connected computer prints a 64-character code to paste.
 - An open tab of a removed browser shows loaded mail until the page reloads.
 - The iOS app points to a settings page that does not exist.
+- The iOS app keeps waiting after the host declines its request.
+- `mxr web key` prints the key of the bridge that the daemon manages. A bridge started with `MXR_WEB_BRIDGE_TOKEN` uses that value instead, so the printed key does not work there.

@@ -58,11 +58,11 @@ mxr serve devices
 mxr serve devices remove "Old phone"
 ```
 
-The list has every computer, app, signed-in browser, passkey and access key that can use the mail. `remove` accepts a name or an id, says what will happen, and asks. A lost phone that has a passkey needs two removals: its browser session and its passkey. mxr names the second one after the first.
+The list has every computer, app, signed-in browser, passkey and access key that can use the mail. `remove` accepts a name or an id, says what will happen, and asks. Access ends within a few seconds. Removing a passkey also signs out the browsers that signed in with it. A lost phone that first signed in with a link and then added a passkey needs two removals: its browser and its passkey.
 
 ## Use mxr from a script
 
-At a terminal, `mxr serve` and `mxr connect` print plain text and ask before they change anything. In a script, they print JSON and never ask. Without `--confirm` they change nothing.
+At a terminal, `mxr serve` and `mxr connect` print plain text and ask before they change anything. In a script, they print JSON and never ask. Without `--confirm` they change nothing, except `mxr serve link` and `mxr serve key create`: these print a new credential at once.
 
 ```sh
 mxr serve setup --dry-run --format json
@@ -71,6 +71,8 @@ mxr connect mail-host.example-tailnet.ts.net --name "My Mac" --confirm --format 
 mxr serve approve --format json
 mxr serve approve CHECK_CODE --confirm --format json
 ```
+
+Update the host and the other devices in any order. A computer with a newer mxr adapts to an older host.
 
 The first `connect` returns a `request_id` and the full `challenge`. Repeat the same command after approval to save the connection; it then reports `selection_applied: true`. With `--confirm`, `approve` accepts the check code or the request id, and refuses a name, because any device can choose any name.
 
@@ -285,7 +287,7 @@ mxr connect --cancel-pairing --confirm --format json
 
 `--cancel-pairing` retires only the unfinished request. It preserves the selected registration and retains cleanup intent if the host cannot acknowledge cancellation.
 
-A request that expires or that the host declines closes by itself. Run `mxr connect` with the address to ask again. To replace a request that is still open, for example in a script, add `--restart-pairing` once; then repeat the command without it to finish. The mailbox in use stays until the new request is approved and checked.
+At a terminal, a request that expires or that the host declines closes by itself. Run `mxr connect` with the address to ask again. A script keeps the old request: add `--restart-pairing` once to replace it, then repeat the command without it to finish. The mailbox in use stays until the new request is approved and checked.
 
 ## Forget cleanup only when local retries should stop
 

@@ -84,6 +84,7 @@ impl Plan {
             old.enabled
                 && old.service_installed
                 && old.service_digest.as_ref() == Some(&supervisor::digest(&self.rendering))
+                && supervisor::path(&self.config).is_ok_and(|path| path.is_file())
         })
     }
 }

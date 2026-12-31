@@ -2873,7 +2873,7 @@ These keep full speed:
 
 ## D312: Hosting and connecting talk in plain text at a terminal
 
-**Chosen**: `mxr serve` and `mxr connect` print plain text at a terminal, ask before each change, and end with the next command. Elsewhere, or with `--format json`, they print JSON, never ask, and need `--confirm`. `serve setup` finds the Tailscale address and a free port. `connect` waits for approval and finishes by itself. `serve link` signs in one phone or browser. `serve approve`, `reject` and `devices` accept a check code, a name or an id. With `--confirm`, `approve` and `reject` refuse a name.
+**Chosen**: `mxr serve` and `mxr connect` print plain text at a terminal, ask before each change, and end with the next command. Elsewhere, or with `--format json`, they print JSON, never ask, and change nothing without `--confirm`. `serve link` and `serve key create` are the exceptions: they exist only to print a new credential, so they do it at once. `serve setup` finds the Tailscale address and a free port. `connect` waits for approval and finishes by itself. `serve link` signs in one phone or browser. `serve approve`, `reject` and `devices` accept a check code, a name or an id. With `--confirm`, `approve` and `reject` refuse a name.
 
 **Considered**: JSON as the only output, with a separate wizard command. Approval by name in scripts.
 

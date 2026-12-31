@@ -138,6 +138,9 @@ async fn reject_if_supervised_daemon_draining(sock_path: &Path) -> anyhow::Resul
 
 pub(crate) fn note_open_connection_request() {
     use mxr_config::connection_state;
+    if std::env::var_os("MXR_DAEMON_ADDR").is_some_and(|address| !address.is_empty()) {
+        return;
+    }
     let Ok(state) = connection_state::read(&connection_state::path()) else {
         return;
     };

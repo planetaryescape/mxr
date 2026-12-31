@@ -1,16 +1,20 @@
 use super::{
-    adopt, cancel_pending, claim, default_name, forget_previewed, gateway_health, is_gateway,
-    new_request, parse_address, read, requested_capabilities, send_request, session_state, update,
-    use_local, validate_client_name, withdraw, ConnectCommand,
+    adopt, cancel_pending, claim, default_name, forget_previewed, gateway_health, new_request,
+    parse_address, read, requested_capabilities, send_request, session_state, update, use_local,
+    validate_client_name, withdraw, ConnectCommand, Health,
 };
 use crate::commands::remote_words::{access, ask, can_ask, check_code, host_name, time_left};
 use crate::output::terminal_text;
 use mxr_config::connection_state::{ConnectionState, PendingConnection};
 use mxr_core::RemoteCapability;
-use mxr_sdk::{remote_connection::retry_cleanup, ClientError};
+use mxr_sdk::{
+    remote_connection::{may_have_arrived, retry_cleanup},
+    ClientError,
+};
 use std::{io::Write, time::Duration};
 
 const POLL_EVERY: Duration = Duration::from_secs(3);
+const FIRST_PROTOCOL_WITH_SERVE_APPROVE: u32 = 42;
 const NOT_CONFIRMED: &str = "Nothing changed. To go ahead, run it again with --confirm.";
 
 pub(super) async fn run(command: ConnectCommand) -> anyhow::Result<()> {
@@ -232,7 +236,7 @@ async fn connect(command: ConnectCommand) -> anyhow::Result<()> {
             _ => {}
         }
     }
-    check_host(&origin).await?;
+    let host_protocol = check_host(&origin).await?;
 
     let open = snapshot.pending_pairing.clone().filter(|pending| {
         pending.origin == origin
@@ -281,7 +285,15 @@ async fn connect(command: ConnectCommand) -> anyhow::Result<()> {
     println!("  Check code   {}", check_code(&pairing.challenge));
     println!("  Access       {}", access(&pairing.capabilities));
     println!();
-    println!("On {host}, run:  mxr serve approve");
+    if host_protocol.is_some_and(|protocol| protocol < FIRST_PROTOCOL_WITH_SERVE_APPROVE) {
+        println!(
+            "{host} has an older mxr. On it, run:  mxr serve pair approve {}",
+            pairing.request_id
+        );
+        println!("Then run it again with --confirm.");
+    } else {
+        println!("On {host}, run:  mxr serve approve");
+    }
     println!(
         "Approve only if it shows \"{}\" and this same code.",
         terminal_text(&pairing.name)
@@ -321,23 +333,29 @@ fn ask_access(host: &str) -> anyhow::Result<Vec<RemoteCapability>> {
     })
 }
 
-async fn check_host(origin: &str) -> anyhow::Result<()> {
+async fn check_host(origin: &str) -> anyhow::Result<Option<u32>> {
     let host = host_name(origin);
-    let body = gateway_health(origin)
+    let health = gateway_health(origin)
         .await
         .map_err(|_| {
             anyhow::anyhow!("Cannot reach {host}, so nothing was sent.\n  - Compare the address with the one `mxr serve` shows on that computer.\n  - Check that it is on and awake.\n  - Check that both computers are signed in to the same Tailscale network: tailscale status")
         })?;
-    anyhow::ensure!(
-        is_gateway(&body),
-        "{host} answers, but not as an mxr host. Compare the address, port included, with the one `mxr serve` shows on that computer"
-    );
+    let body = match health {
+        Health::Gateway(body) => body,
+        Health::NotReady => anyhow::bail!(
+            "{host} answers, but its mail is not ready, so nothing was sent. On that computer, run: mxr serve status"
+        ),
+        Health::Other => anyhow::bail!(
+            "{host} answers, but not as an mxr host. Compare the address, port included, with the one `mxr serve` shows on that computer"
+        ),
+    };
     let version = |key: &str| {
         body[key]
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
     };
-    if let Some(protocol) = version("protocol_version") {
+    let protocol = version("protocol_version");
+    if let Some(protocol) = protocol {
         anyhow::ensure!(
             mxr_protocol::is_ipc_protocol_compatible(
                 mxr_protocol::IPC_PROTOCOL_VERSION,
@@ -348,7 +366,7 @@ async fn check_host(origin: &str) -> anyhow::Result<()> {
             "{host} runs a version of mxr that this one cannot talk to. Update mxr on the older of the two, then try again"
         );
     }
-    Ok(())
+    Ok(protocol)
 }
 
 async fn open_request(
@@ -372,14 +390,19 @@ async fn open_request(
     Ok(request)
 }
 
-fn refusal(error: &ClientError) -> Option<&str> {
+pub(super) fn refusal(error: &ClientError) -> Option<&str> {
     match error {
         ClientError::Daemon { code, .. } => Some(code),
         _ => None,
     }
 }
 
-fn is_over(code: &str) -> bool {
+fn no_answer(error: &ClientError) -> bool {
+    may_have_arrived(error)
+        || matches!(error, ClientError::Io(source) if source.kind() == std::io::ErrorKind::NotConnected)
+}
+
+pub(super) fn is_over(code: &str) -> bool {
     matches!(
         code,
         mxr_protocol::PAIRING_CLOSED_CODE | mxr_protocol::PAIRING_EXPIRED_CODE
@@ -403,32 +426,45 @@ async fn wait(
     if !can_ask() {
         println!("Waiting for approval.");
     }
+    let mut reached = true;
     loop {
-        waiting_line(&format!(
-            "Waiting for approval. {} left. Ctrl-C stops waiting.",
-            time_left(expires_at)
-        ));
-        tokio::select! {
-            _ = tokio::time::sleep(POLL_EVERY) => {}
+        waiting_line(&if reached {
+            format!(
+                "Waiting for approval. {} left. Ctrl-C stops waiting.",
+                time_left(expires_at)
+            )
+        } else {
+            format!("{host} does not answer. Still trying. Ctrl-C stops waiting.")
+        });
+        let next_answer = async {
+            tokio::time::sleep(POLL_EVERY).await;
+            claim(&pending, request_id.clone()).await
+        };
+        let answer = tokio::select! {
+            answer = next_answer => answer,
             _ = tokio::signal::ctrl_c() => {
                 waiting_line("");
                 println!("Stopped waiting. The request stays open for {}.", time_left(expires_at));
                 println!("To finish: mxr connect. To drop it: mxr connect --cancel-pairing");
                 return Ok(());
             }
-        }
-        let error = match claim(&pending, request_id.clone()).await {
+        };
+        let error = match answer {
             Ok(client) => {
                 waiting_line("");
                 return finish(pending, client, snapshot.generation).await;
             }
             Err(error) => error,
         };
+        let late = chrono::Utc::now().timestamp() > expires_at + POLL_EVERY.as_secs() as i64;
+        reached = !no_answer(&error);
+        if late && !reached {
+            waiting_line("");
+            anyhow::bail!("Lost touch with {host} before it answered. It may have let this computer in. To find out: mxr connect");
+        }
         let ended = if refusal(&error) == Some(mxr_protocol::PAIRING_CLOSED_CODE) {
             Some(format!("{host} declined this request"))
-        } else if refusal(&error) == Some(mxr_protocol::PAIRING_EXPIRED_CODE)
-            || chrono::Utc::now().timestamp() > expires_at + POLL_EVERY.as_secs() as i64
-        {
+        } else if late || refusal(&error) == Some(mxr_protocol::PAIRING_EXPIRED_CODE) {
             Some(format!("Nobody approved this request on {host} in time"))
         } else {
             None

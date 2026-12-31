@@ -7,7 +7,7 @@ use mxr_config::connection_state::{
 };
 use mxr_core::{PendingPairing, RegisteredClient, RemoteCapability, RemoteSecret};
 use mxr_protocol::{ClientKind, RemoteRequest, RemoteResponse, Request, ResponseData};
-use mxr_sdk::remote_connection::{authority, retry_cleanup};
+use mxr_sdk::remote_connection::{authority, may_have_arrived, retry_cleanup};
 use sha2::{Digest, Sha256};
 
 const HEALTH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -82,13 +82,17 @@ fn default_name() -> String {
 
 fn parse_address(input: &str) -> anyhow::Result<String> {
     let input = input.trim();
+    anyhow::ensure!(
+        !input.contains("mxr-ticket="),
+        "That is a sign-in link for a phone or a browser. For this computer, give only the address: mxr connect studio.example.ts.net"
+    );
     let address = if input.contains("://") {
         input.to_owned()
     } else {
         format!("https://{input}")
     };
     mxr_transport::https_origin(&address).map_err(|_| {
-        anyhow::anyhow!("`{input}` is not an address mxr can use. Copy the one that `mxr serve` shows on the host, for example studio.example.ts.net")
+        anyhow::anyhow!("That is not an address mxr can use. Copy the one that `mxr serve` shows on the host, for example studio.example.ts.net")
     })
 }
 
@@ -98,7 +102,13 @@ fn address_override() -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-async fn gateway_health(origin: &str) -> reqwest::Result<serde_json::Value> {
+enum Health {
+    Gateway(serde_json::Value),
+    NotReady,
+    Other,
+}
+
+async fn gateway_health(origin: &str) -> reqwest::Result<Health> {
     let response = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(HEALTH_TIMEOUT)
@@ -106,14 +116,18 @@ async fn gateway_health(origin: &str) -> reqwest::Result<serde_json::Value> {
         .get(format!("{origin}/api/v1/health"))
         .send()
         .await?;
-    if !response.status().is_success() {
-        return Ok(serde_json::Value::Null);
+    if response.status().is_server_error() {
+        return Ok(Health::NotReady);
     }
-    Ok(response.json().await.unwrap_or_default())
-}
-
-fn is_gateway(health: &serde_json::Value) -> bool {
-    health["service"] == "mxr-remote-gateway"
+    if !response.status().is_success() {
+        return Ok(Health::Other);
+    }
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    Ok(if body["service"] == "mxr-remote-gateway" {
+        Health::Gateway(body)
+    } else {
+        Health::Other
+    })
 }
 
 async fn session_state(saved: &ConnectionRegistration) -> &'static str {
@@ -128,10 +142,9 @@ async fn session_state(saved: &ConnectionRegistration) -> &'static str {
             ..
         })) if source.kind() == std::io::ErrorKind::ConnectionRefused => "host_not_ready",
         Err(mxr_sdk::ClientError::Transport(_) | mxr_sdk::ClientError::Timeout(_)) => {
-            if is_gateway(&gateway_health(&saved.origin).await.unwrap_or_default()) {
-                "host_not_ready"
-            } else {
-                "unreachable"
+            match gateway_health(&saved.origin).await {
+                Ok(Health::Gateway(_) | Health::NotReady) => "host_not_ready",
+                Ok(Health::Other) | Err(_) => "unreachable",
             }
         }
         Err(_) => "failed",
@@ -245,7 +258,11 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
             format,
         );
     };
-    let client = claim(&pending, request_id).await.map_err(|error| anyhow::anyhow!("{error}. The selected registration is unchanged. Approve the pending challenge on the host and repeat, or use --restart-pairing with this URL and the same grant flags; --cancel-pairing preserves the selected mailbox."))?;
+    let client = claim(&pending, request_id).await.map_err(|error| if guided::refusal(&error).is_some_and(guided::is_over) {
+        anyhow::anyhow!("{error}. The selected registration is unchanged. To send a new request, add --restart-pairing")
+    } else {
+        anyhow::anyhow!("{error}. The selected registration is unchanged. Approve the pending challenge on the host and repeat, or use --restart-pairing with this URL and the same grant flags; --cancel-pairing preserves the selected mailbox.")
+    })?;
     let adopted = adopt(pending, client, snapshot.generation).await?;
     crate::output::print_json(
         &serde_json::json!({"selection_applied":true,"effective_target":adopted.origin,"client_id":adopted.client_id,"capabilities":adopted.capabilities,"pending_deregistration_count":adopted.cleanup_left}),
@@ -270,10 +287,8 @@ fn new_request(
 
 fn withdraw(state: &mut ConnectionState) {
     if let Some(pending) = state.pending_pairing.take() {
-        if pending.request_id.is_some() {
-            state.retired_pairings.push(pending.into());
-            state.reset_cleanup_retry();
-        }
+        state.retired_pairings.push(pending.into());
+        state.reset_cleanup_retry();
     }
 }
 
@@ -314,11 +329,14 @@ async fn send_request(
         Ok(ResponseData::RemoteAuthority {
             response: RemoteResponse::Pairing { pairing, .. },
         }) => pairing,
+        Err(error) if may_have_arrived(&error) => {
+            anyhow::bail!("{error}. The request may have arrived. To carry on with it, run the same command again")
+        }
         other => {
             if pending.request_id.is_none() {
                 update(Some(generation), move |state| {
                     ensure_pending_matches(state, &expected)?;
-                    withdraw(state);
+                    state.pending_pairing = None;
                     Ok(())
                 })
                 .await?;

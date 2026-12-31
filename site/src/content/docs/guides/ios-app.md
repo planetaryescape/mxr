@@ -136,7 +136,7 @@ What you get: one JSON entry per registered device showing the `client_id`, `bun
 | `ReminderTriggered` | Waiting for reply | `mxr://messages` |
 
 :::note[Revoking or unregistering a phone]
-Signing out in the iOS app calls `DELETE /api/v1/remote/push/register` for that client's device token. Removing the phone on the host with `mxr serve devices remove "iPhone"` stops all future API access from that phone.
+Signing out in the iOS app calls `DELETE /api/v1/remote/push/register` for that client's device token. Removing the phone on the host with `mxr serve devices remove` (choose it from the list) stops all future API access from that phone.
 :::
 
 ## Share from other apps and attach files

@@ -111,7 +111,11 @@ pub(super) async fn run(action: ServeAction) -> anyhow::Result<()> {
                     dry_run,
                     confirm,
                 },
-        } => remove(Some(key), Consent::new(dry_run, confirm)).await,
+        } => {
+            let all = devices().await?;
+            let key = find_key(&all, &key)?.clone();
+            remove_device(&all, key, Consent::new(dry_run, confirm)).await
+        }
     }
 }
 
@@ -158,8 +162,9 @@ impl Sharing {
 }
 
 async fn sharing() -> anyhow::Result<Sharing> {
-    if let Some(config) = state::read()? {
-        return Ok(Sharing::Installed(Box::new(config)));
+    let installed = state::read()?;
+    if let Some(config) = installed.as_ref().filter(|config| config.enabled) {
+        return Ok(Sharing::Installed(Box::new(config.clone())));
     }
     if let Some(gateway) = state::foreground() {
         if hosting::gateway_answers(
@@ -171,7 +176,7 @@ async fn sharing() -> anyhow::Result<Sharing> {
             return Ok(Sharing::Manual(gateway));
         }
     }
-    Ok(Sharing::Off)
+    Ok(installed.map_or(Sharing::Off, |config| Sharing::Installed(Box::new(config))))
 }
 
 fn refuse_borrowed_mail() -> anyhow::Result<()> {
@@ -204,7 +209,12 @@ async fn setup(
             return Ok(());
         }
     }
-    if !super::daemon_desired_stopped()? {
+    if consent.dry_run {
+        anyhow::ensure!(
+            hosting::workspace().await.is_ok(),
+            "mxr is not running on this computer, so there is no plan to show. Start it with mxr daemon, then try again"
+        );
+    } else if !super::daemon_desired_stopped()? {
         crate::server::ensure_daemon_running().await?;
     }
     let plan = hosting::plan(origin.clone(), listen).await?;
@@ -224,7 +234,7 @@ async fn setup(
         0 => println!("  Access    Nobody, until you let each device in"),
         1 => println!("  Access    The device on your list. See it: mxr serve devices"),
         some => {
-            println!("  Access    The {some} devices on your list. See them: mxr serve devices")
+            println!("  Access    The {some} devices on your list. See them: mxr serve devices");
         }
     }
     println!("  Runs      In the background, and {}", starts_words());
@@ -234,7 +244,13 @@ async fn setup(
         return Ok(());
     }
     let _lock = state::lock()?;
+    let shown = plan.config;
     let plan = hosting::plan(origin, listen).await?;
+    anyhow::ensure!(
+        plan.config.public_origin == shown.public_origin && plan.config.listen == shown.listen,
+        "Another program took {} or its local port before you answered, so nothing changed. Run mxr serve setup again",
+        shown.public_origin
+    );
     let config = hosting::apply(plan, &show_step).await?;
     println!();
     println!("Done. Your mail is at {}", config.public_origin);
@@ -761,6 +777,13 @@ pub(super) async fn devices() -> anyhow::Result<Vec<Device>> {
     Ok(clients.chain(browsers).chain(passkeys).collect())
 }
 
+pub(super) fn find_key<'a>(devices: &'a [Device], query: &str) -> anyhow::Result<&'a Device> {
+    let keys = devices.iter().filter(|device| device.kind == Kind::Key);
+    match_among(keys.collect(), query)?.ok_or_else(|| {
+        anyhow::anyhow!("No access key has the name or id {query}. List them: mxr serve key list")
+    })
+}
+
 fn active(devices: Vec<Device>) -> Vec<Device> {
     devices.into_iter().filter(|device| !device.ended).collect()
 }
@@ -775,16 +798,16 @@ pub(super) fn match_device<'a>(
     devices: &'a [Device],
     query: &str,
 ) -> anyhow::Result<Option<&'a Device>> {
-    if let Some(device) = devices.iter().find(|device| device.id == query) {
+    match_among(devices.iter().collect(), query)
+}
+
+fn match_among<'a>(mut found: Vec<&'a Device>, query: &str) -> anyhow::Result<Option<&'a Device>> {
+    if let Some(device) = found.iter().find(|device| device.id == query) {
         return Ok(Some(device));
     }
-    let live = || devices.iter().filter(|device| !device.ended);
-    let mut found: Vec<_> = live().filter(|device| device.short_id() == query).collect();
-    if found.is_empty() {
-        found = live()
-            .filter(|device| device.name.eq_ignore_ascii_case(query))
-            .collect();
-    }
+    found.retain(|device| {
+        !device.ended && (device.short_id() == query || device.name.eq_ignore_ascii_case(query))
+    });
     match found.as_slice() {
         [device] => Ok(Some(device)),
         [] => Ok(None),
@@ -793,7 +816,7 @@ pub(super) fn match_device<'a>(
             found.len(),
             found
                 .iter()
-                .map(|device| format!("  {device}"))
+                .map(|device| format!("  {}  {device}", device.id))
                 .collect::<Vec<_>>()
                 .join("\n")
         ),
@@ -896,6 +919,10 @@ async fn remove(query: Option<String>, consent: Consent) -> anyhow::Result<()> {
             choose("Remove which one?", live)?
         }
     };
+    remove_device(&all, device, consent).await
+}
+
+async fn remove_device(all: &[Device], device: Device, consent: Consent) -> anyhow::Result<()> {
     let name = terminal_text(&device.name).to_string();
     if device.ended {
         println!("{name} has no access any more. There is nothing to remove.");
@@ -905,10 +932,10 @@ async fn remove(query: Option<String>, consent: Consent) -> anyhow::Result<()> {
     println!(
         "{}",
         match device.kind {
-            Kind::Browser => "This signs it out at once.",
+            Kind::Browser => "This signs it out within a few seconds.",
             Kind::Passkey => "Nobody can sign in with this passkey again, and browsers it signed in are signed out.",
             Kind::Computer | Kind::Key =>
-                "This ends its access at once, and signs out browsers that signed in with it.",
+                "This ends its access within a few seconds, and signs out browsers that signed in with it.",
         }
     );
     println!("Your mail stays on this computer.");
@@ -1029,7 +1056,9 @@ async fn stop(all: bool, consent: Consent) -> anyhow::Result<()> {
         ),
         Sharing::Installed(config) => config,
     };
-    if !config.enabled && (!all || !config.daemon_enabled) {
+    let still_up = config.mapping_installed
+        || hosting::gateway_answers(&format!("http://{}", config.listen), &config.socket).await;
+    if !config.enabled && !still_up && (!all || !config.daemon_enabled) {
         println!("Sharing is already stopped. Start again: mxr serve start");
         return Ok(());
     }
@@ -1047,14 +1076,18 @@ async fn stop(all: bool, consent: Consent) -> anyhow::Result<()> {
     if !consent.get("Stop sharing?", false)? {
         return Ok(());
     }
-    hosting::halt(all, true).await?;
+    hosting::halt(all, true).await.map_err(|error| {
+        anyhow::anyhow!(
+            "{error:#}\nSharing may still be on in part. To finish, run mxr serve stop again"
+        )
+    })?;
     println!("Stopped. Start again: mxr serve start");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{find_waiting, Waiting, WaitingKind};
+    use super::{find_key, find_waiting, match_device, Device, Kind, Waiting, WaitingKind};
 
     fn waiting(id: &str, name: &str, code: &str) -> Waiting {
         Waiting {
@@ -1085,5 +1118,29 @@ mod tests {
         assert_eq!(id("phone", true), Some("third".into()));
         assert_eq!(id("laptop", true), None);
         assert_eq!(id("ab12", true), None);
+    }
+
+    #[test]
+    fn a_key_named_like_the_id_of_a_computer_never_selects_that_computer() {
+        let device = |kind, id: &str, name: &str| Device {
+            kind,
+            id: id.into(),
+            name: name.into(),
+            access: String::new(),
+            since: 0,
+            ended: false,
+            passkey_id: None,
+        };
+        let all = [
+            device(
+                Kind::Computer,
+                "01a2cc02-71fb-74ee-b777-657b1cc0ffee",
+                "laptop",
+            ),
+            device(Kind::Key, "01a2cc02-71fb-74ee-b777-657b1c000001", "c0ffee"),
+        ];
+        assert_eq!(find_key(&all, "c0ffee").unwrap().id, all[1].id);
+        assert!(find_key(&all, &all[0].id).is_err());
+        assert!(match_device(&all, "c0ffee").is_err());
     }
 }

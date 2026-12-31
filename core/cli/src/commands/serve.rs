@@ -185,7 +185,9 @@ pub async fn run(
                     confirm,
                 },
         } => RemoteRequest::RevokeClient {
-            client_id: device_id(key).await?,
+            client_id: guided::find_key(&guided::devices().await?, &key)?
+                .id
+                .clone(),
             dry_run: dry_run || !confirm,
         },
     };

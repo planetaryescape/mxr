@@ -46,6 +46,7 @@ pub struct WssConnector {
     origin: String,
     proof: String,
     pipelining: AtomicBool,
+    declared_protocol: Option<u32>,
     #[cfg(test)]
     test_tls: Option<TlsConnector>,
 }
@@ -56,9 +57,16 @@ impl WssConnector {
             origin,
             proof: format!("{client_id}:{secret}"),
             pipelining: AtomicBool::new(false),
+            declared_protocol: None,
             #[cfg(test)]
             test_tls: None,
         })
+    }
+
+    #[must_use]
+    pub fn declaring(mut self, protocol: u32) -> Self {
+        self.declared_protocol = Some(protocol);
+        self
     }
 }
 
@@ -207,6 +215,9 @@ impl Connector for WssConnector {
     }
     fn pipelines_declaration(&self) -> bool {
         self.pipelining.load(Ordering::Relaxed)
+    }
+    fn declared_protocol(&self) -> Option<u32> {
+        self.declared_protocol
     }
 }
 struct OwnedStream {

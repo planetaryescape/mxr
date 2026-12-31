@@ -939,7 +939,7 @@ stop                      Stop the detached local bridge
 
 ## Remote mailbox
 
-One host computer keeps the mail; other devices connect to it over Tailscale. At a terminal these commands print plain text and ask before a change. Without a terminal they print JSON, never ask, and change nothing without `--confirm`.
+One host computer keeps the mail; other devices connect to it over Tailscale. At a terminal these commands print plain text and ask before a change. Without a terminal they print JSON, never ask, and change nothing without `--confirm`. `mxr serve link` and `mxr serve key create` print a new credential at once, in a script too.
 
 ```
 mxr serve                             # Address, waiting requests, devices (on the host)

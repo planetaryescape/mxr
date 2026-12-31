@@ -14,7 +14,7 @@ const SAVED_DRAFT_OWNER_GUIDANCE = 'For a saved draft, preview it with `mxr send
 const COMMAND_EXAMPLES = {
   ...JSON.parse(readFileSync(new URL('./cli-reference-examples.json', import.meta.url), 'utf8')),
   serve: {
-    use: 'Share the mail on this computer over your private Tailscale network, and manage the devices that can use it. These commands always act on this computer. At a terminal they print plain text and ask before a change; in a script they print JSON and need --confirm. Compare the check code on both screens before you approve a request. A sign-in link gives full access to whoever opens it.',
+    use: 'Share the mail on this computer over your private Tailscale network, and manage the devices that can use it. These commands always act on this computer. At a terminal they print plain text and ask before a change; in a script they print JSON and need --confirm. `mxr serve link` and `mxr serve key create` print a new credential at once. Compare the check code on both screens before you approve a request. A sign-in link gives full access to whoever opens it.',
     examples: [
       'mxr serve',
       'mxr serve setup',

@@ -194,11 +194,14 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 } else {
                     commands::serve::prepare_foreground().await?;
                     if let Some(origin) = public_origin {
-                        commands::serve::record_foreground(&origin, listen)?;
                         mxr_web::remote_gateway::serve_with_origin(
                             mxr_config::socket_path(),
                             listen,
-                            origin,
+                            origin.clone(),
+                            || {
+                                commands::serve::record_foreground(&origin, listen)
+                                    .map_err(std::io::Error::other)
+                            },
                         )
                         .await?;
                     } else {

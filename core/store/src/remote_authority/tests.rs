@@ -91,8 +91,18 @@ async fn lost_start_ack_reuses_pairing_and_retirement_prevents_stale_start() {
     let pending = start(&store, 100).await;
     assert_eq!(pending, start(&store, 101).await);
     let (mail, cleanup, mv, cv) = secrets();
+    let id = pending.request_id.as_str();
+    let state = |id, mail, cleanup| store.remote_pairing_state(id, mail, cleanup, 101);
+    let waiting = super::RemotePairingState::Waiting;
+    let denied = super::RemotePairingState::Denied;
+    assert_eq!(state(id, &mail, &cleanup).await.unwrap(), waiting);
+    assert_eq!(state(id, &cleanup, &mail).await.unwrap(), denied);
+    assert_eq!(state("missing", &mail, &cleanup).await.unwrap(), denied);
     assert!(store.abandon_remote_pairing(&mail, 101).await.is_err());
     store.abandon_remote_pairing(&cleanup, 102).await.unwrap();
+    let closed = super::RemotePairingState::Closed;
+    assert_eq!(state(id, &mail, &cleanup).await.unwrap(), closed);
+    assert_eq!(state(id, &cleanup, &mail).await.unwrap(), denied);
     store.abandon_remote_pairing(&cleanup, 103).await.unwrap();
     assert!(store
         .approve_remote_pairing(&pending.request_id, false, 103)

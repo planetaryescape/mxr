@@ -220,7 +220,13 @@ async fn setup(
     println!();
     println!("  Address   {}", plan.config.public_origin);
     println!("  Reach     Only devices on your Tailscale network. It is not open to the internet");
-    println!("  Access    Nobody, until you let each device in");
+    match active(devices().await.unwrap_or_default()).len() {
+        0 => println!("  Access    Nobody, until you let each device in"),
+        1 => println!("  Access    The device on your list. See it: mxr serve devices"),
+        some => {
+            println!("  Access    The {some} devices on your list. See them: mxr serve devices")
+        }
+    }
     println!("  Runs      In the background, and {}", starts_words());
     println!();
     note_missing_accounts().await;
@@ -989,7 +995,10 @@ async fn start(consent: Consent) -> anyhow::Result<()> {
         }
         Sharing::Installed(config) => config,
     };
-    if config.enabled && hosting::answers_publicly(&config).await.is_ok() {
+    if config.enabled
+        && config.executable == std::env::current_exe()?
+        && hosting::answers_publicly(&config).await.is_ok()
+    {
         println!(
             "This computer already shares its mail at {}",
             config.public_origin

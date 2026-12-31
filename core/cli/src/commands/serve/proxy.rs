@@ -124,6 +124,10 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
     let tcp = value.get("TCP").and_then(|v| v.get(&port));
     let origin = url::Url::parse(&config.public_origin)?;
     let expected_address = format!("{}:{port}", origin.host_str().unwrap_or_default());
+    let taken = format!(
+        "Tailscale on this computer already uses port {port} for something else, and mxr does not replace it. See what: tailscale serve status. Choose another port: mxr serve setup --public-origin https://{}:PORT",
+        origin.host_str().unwrap_or_default()
+    );
     anyhow::ensure!(value.is_object(), "Unrecognized Serve configuration shape");
     anyhow::ensure!(
         value
@@ -131,7 +135,7 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
             .and_then(|f| f.get(&expected_address))
             .and_then(Value::as_bool)
             != Some(true),
-        "The selected HTTPS origin has Funnel enabled; private mxr hosting will not adopt it"
+        "Tailscale Funnel opens port {port} to the whole internet, and mxr shares mail only inside your network. Turn it off: tailscale funnel --https={port} off"
     );
     if let Some(foreground) = value.get("Foreground").and_then(Value::as_object) {
         for session in foreground.values() {
@@ -144,7 +148,7 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
                             address.rsplit_once(':').map(|(_, p)| p) == Some(port.as_str())
                         })
                     });
-            anyhow::ensure!(!occupied,"The selected HTTPS port is owned by a foreground Serve session; choose another port");
+            anyhow::ensure!(!occupied, "{taken}");
         }
     }
     let mut matching = false;
@@ -153,19 +157,21 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
             if address.rsplit_once(':').map(|(_, p)| p) != Some(port.as_str()) {
                 continue;
             }
-            anyhow::ensure!(
-                address == &expected_address,
-                "Serve HTTPS port belongs to another hostname; inspect its mapping before retrying"
-            );
+            anyhow::ensure!(address == &expected_address, "{taken}");
             let handlers = entry
                 .get("Handlers")
                 .and_then(Value::as_object)
                 .ok_or_else(|| anyhow::anyhow!("Unrecognized Serve handler configuration"))?;
-            anyhow::ensure!(handlers.len() == 1 && handlers.get("/").and_then(|h| h.get("Proxy")).and_then(Value::as_str) == Some(target(config).as_str()), "HTTPS port {port} is already owned by another Serve handler; choose another public port");
             anyhow::ensure!(
-                config.mapping_installed,
-                "An existing mapping has no mxr ownership record; choose another public port"
+                handlers.len() == 1
+                    && handlers
+                        .get("/")
+                        .and_then(|h| h.get("Proxy"))
+                        .and_then(Value::as_str)
+                        == Some(target(config).as_str()),
+                "{taken}"
             );
+            anyhow::ensure!(config.mapping_installed, "{taken}");
             matching = true;
         }
     }
@@ -173,7 +179,7 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
         tcp.is_none()
             || (matching
                 && tcp.and_then(|t| t.get("HTTPS")).and_then(Value::as_bool) == Some(true)),
-        "Serve port {port} conflicts with another TCP mapping"
+        "{taken}"
     );
     Ok(matching)
 }
@@ -183,7 +189,7 @@ pub(super) async fn prerequisites(config: &Hosting) -> anyhow::Result<()> {
     let origin = url::Url::parse(&config.public_origin)?;
     anyhow::ensure!(
         origin.host_str() == Some(host.as_str()),
-        "--public-origin must use this node's Tailscale DNS name ({host})"
+        "The address must use this computer's Tailscale name: https://{host}:PORT. To use your own domain, put your own HTTPS proxy in front: https://mxr.sh/guides/hosted-mailbox-service/"
     );
     inspect(&self::status().await?, config)?;
     Ok(())

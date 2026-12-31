@@ -176,6 +176,10 @@ mxr serve status --format json
 tailscale serve status --json
 ```
 
+To move to another address or port, run `mxr serve stop`, then `mxr serve setup --public-origin https://NAME:PORT`. Your mail and the device list stay. Each device that used the old address connects again, and passkeys work only while the host name stays the same.
+
+After an update that moves the mxr program, run `mxr serve start`. It points the background service at the program you run.
+
 A failed setup retains its reconciliation record at the profile's `hosting.json`. Repeat the same setup command after fixing the reported prerequisite. If a service file, HTTPS target, workspace or recovery generation changed, inspect that change before retrying. The supervisor checks recorded workspace identity before starting provider work and refuses a replaced or paused restored workspace.
 
 If cleanup fails during stop, hosting intent remains disabled. The command attempts service stop before removing the mapping and reports any remaining cleanup. Check the reported service and proxy state before treating either as stopped. mxr never calls `tailscale serve reset` and never enables Funnel.

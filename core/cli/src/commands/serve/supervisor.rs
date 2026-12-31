@@ -11,6 +11,14 @@ pub(super) fn name(config: &Hosting) -> String {
     )
 }
 
+pub(super) fn log_command(config: &Hosting) -> String {
+    if cfg!(target_os = "macos") {
+        format!("launchctl print gui/$(id -u)/{}", name(config))
+    } else {
+        format!("journalctl --user -u {} -n 30", name(config))
+    }
+}
+
 pub(super) fn path(config: &Hosting) -> anyhow::Result<PathBuf> {
     let home =
         dirs::home_dir().ok_or_else(|| anyhow::anyhow!("A user home is required for hosting"))?;
@@ -144,7 +152,7 @@ pub(super) fn check_install(config: &Hosting, previous: Option<&Hosting>) -> any
         let existing = std::fs::read_to_string(&path)?;
         anyhow::ensure!(
             receipt_matches(&existing, &content, previous),
-            "Service file changed outside mxr; inspect {} before retrying",
+            "{} was changed by hand, so mxr leaves it alone. Move it away, then run this again",
             path.display()
         );
     }
@@ -180,7 +188,8 @@ fn verify(config: &Hosting) -> anyhow::Result<()> {
         config.service_installed
             && (config.service_digest.as_deref() == Some(digest(&content).as_str())
                 || config.service_previous_digest.as_deref() == Some(digest(&content).as_str())),
-        "Owned service file changed; inspect it before starting or stopping hosting"
+        "The service file of mxr was changed by hand, so mxr leaves it alone. See it: {}",
+        self::path(config)?.display()
     );
     Ok(())
 }

@@ -19,4 +19,3 @@ One computer keeps the mail; other computers, phones and browsers use it. The co
 - `mxr web` on a connected computer prints a 64-character code to paste.
 - An open tab of a removed browser shows loaded mail until the page reloads.
 - The iOS app points to a settings page that does not exist.
-- A changed host address still needs `mxr serve stop` before a new `mxr serve setup`.

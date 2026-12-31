@@ -41,7 +41,7 @@ pub(super) async fn workspace() -> anyhow::Result<ArchiveWorkspaceData> {
     let status = local(Request::GetStatus).await?;
     anyhow::ensure!(
         matches!(status,ResponseData::Status{protocol_version,..} if protocol_version==mxr_protocol::IPC_PROTOCOL_VERSION),
-        "Local daemon must match this client's IPC version"
+        "mxr was updated, but the old version still runs on this computer. Restart it: mxr restart"
     );
     match local(Request::GetRecoveryStatus).await? {
         ResponseData::RecoveryStatus { recovery: status } => {
@@ -113,7 +113,7 @@ pub(super) async fn plan(
     };
     anyhow::ensure!(
         listen.ip() == std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) && listen.port() != 0,
-        "Tailscale hosting requires a fixed 127.0.0.1 loopback port"
+        "--listen must be 127.0.0.1 with a port, for example 127.0.0.1:18741"
     );
     let public_origin = match (origin, &previous) {
         (Some(origin), _) => normalize_origin(&origin)?,
@@ -153,7 +153,13 @@ pub(super) async fn plan(
         "Hosting requires absolute profile, credential and socket paths"
     );
     if let Some(old) = &previous {
-        anyhow::ensure!(old.public_origin==config.public_origin && old.listen==config.listen && old.workspace==config.workspace,"Existing hosting targets another origin, port or workspace; stop it and inspect hosting.json before replacing the installation");
+        anyhow::ensure!(old.workspace==config.workspace,"The mail on this computer was replaced since sharing was set up. Check it before you share it again: https://mxr.sh/guides/hosted-mailbox-service/");
+        let moves = old.public_origin != config.public_origin || old.listen != config.listen;
+        anyhow::ensure!(
+            !moves || (!old.enabled && !old.mapping_installed),
+            "This computer already shares its mail at {}. To change that, first run mxr serve stop, then run this again. Devices that use the old address must connect again",
+            old.public_origin
+        );
         config.mapping_installed = old.mapping_installed;
         config.service_installed = old.service_installed;
         config.service_digest = old.service_digest.clone();
@@ -274,26 +280,34 @@ pub(super) async fn status(format: crate::cli::OutputFormat) -> anyhow::Result<(
 
 pub(super) async fn resume(step: &dyn Fn(&str)) -> anyhow::Result<Hosting> {
     let _lock = state::lock()?;
-    let mut config = start_checks().await?;
-    config.enabled = true;
-    config.daemon_enabled = true;
-    state::write(&config)?;
-    bring_up(&mut config, step).await?;
-    Ok(config)
+    apply(start_plan().await?, step).await
 }
 
-async fn start_checks() -> anyhow::Result<Hosting> {
-    let config = state::read()?.ok_or_else(|| {
+async fn start_plan() -> anyhow::Result<Plan> {
+    let previous = state::read()?.ok_or_else(|| {
         anyhow::anyhow!("This computer does not share its mail yet. Set it up: mxr serve setup")
     })?;
+    let config = Hosting {
+        executable: std::env::current_exe()?,
+        enabled: true,
+        daemon_enabled: true,
+        ..previous.clone()
+    };
     proxy::prerequisites(&config).await?;
-    supervisor::prerequisites().await?;
-    Ok(config)
+    let startup = supervisor::prerequisites().await?;
+    let rendering = supervisor::render(&config, cfg!(target_os = "macos"))?;
+    supervisor::check_install(&config, Some(&previous))?;
+    Ok(Plan {
+        config,
+        startup,
+        previous: Some(previous),
+        rendering,
+    })
 }
 
 pub(super) async fn start(confirm: bool, format: crate::cli::OutputFormat) -> anyhow::Result<()> {
     if !confirm {
-        let config = start_checks().await?;
+        let config = start_plan().await?.previous;
         return crate::output::print_json(
             &serde_json::json!({"dry_run":true,"hosting":config,"effect":"enable hosting and local daemon recovery"}),
             format,
@@ -379,7 +393,7 @@ pub(super) async fn halt(all: bool, confirm: bool) -> anyhow::Result<serde_json:
     service_stop?;
     proxy_remove?;
     if all {
-        anyhow::ensure!(owner_stopped(&config,original_pid,original_started.as_deref()).await,"Remote hosting is stopped, but the original local daemon has not exited; inspect it before treating the provider owner as stopped");
+        anyhow::ensure!(owner_stopped(&config,original_pid,original_started.as_deref()).await,"Sharing is stopped, but mxr on this computer is still shutting down. Check it: mxr status");
     } else {
         daemon_stop?;
         if current.is_ok() {
@@ -520,7 +534,8 @@ async fn wait_local(config: &Hosting) -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     anyhow::bail!(
-        "Owned gateway did not become ready; inspect the user service before retrying setup"
+        "The sharing service did not start. See why: {}",
+        supervisor::log_command(config)
     )
 }
 pub(super) async fn answers_publicly(config: &Hosting) -> anyhow::Result<()> {

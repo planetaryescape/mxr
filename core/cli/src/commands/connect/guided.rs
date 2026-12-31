@@ -263,6 +263,7 @@ async fn connect(command: ConnectCommand) -> anyhow::Result<()> {
     }
     let name = command.name.clone().unwrap_or_else(default_name);
     validate_client_name(&name)?;
+    let mut resumed = open.is_some();
     let mut pending = match open {
         Some(pending) => pending,
         None => open_request(&snapshot, origin.clone(), capabilities, name).await?,
@@ -274,11 +275,12 @@ async fn connect(command: ConnectCommand) -> anyhow::Result<()> {
                 println!("The earlier request is over. Sending a new one.");
                 pending =
                     open_request(&snapshot, origin, pending.capabilities, pending.name).await?;
+                resumed = false;
             }
             Err(_) => {}
         }
     }
-    let pairing = send_request(&pending, snapshot.generation).await?;
+    let pairing = send_request(&pending, resumed, snapshot.generation).await?;
     pending.request_id = Some(pairing.request_id.clone());
 
     println!();
@@ -377,7 +379,18 @@ async fn open_request(
 ) -> anyhow::Result<PendingConnection> {
     let request = new_request(origin, capabilities, name)?;
     let saved = request.clone();
+    let seen = snapshot.pending_pairing.clone();
     let replaced = update(Some(snapshot.generation), move |state| {
+        let secret = |pending: &Option<PendingConnection>| {
+            pending
+                .as_ref()
+                .map(|one| one.cleanup_secret.expose().to_owned())
+        };
+        if secret(&state.pending_pairing) != secret(&seen) {
+            return Err(std::io::Error::other(
+                "Another mxr connect on this computer sent a request a moment ago, so this one sent nothing. Finish that one, or run this again",
+            ));
+        }
         let replaced = state.pending_pairing.as_ref().map(|old| old.origin.clone());
         withdraw(state);
         state.pending_pairing = Some(saved);
@@ -398,8 +411,7 @@ pub(super) fn refusal(error: &ClientError) -> Option<&str> {
 }
 
 fn no_answer(error: &ClientError) -> bool {
-    may_have_arrived(error)
-        || matches!(error, ClientError::Io(source) if source.kind() == std::io::ErrorKind::NotConnected)
+    may_have_arrived(error) || super::nothing_was_sent(error)
 }
 
 pub(super) fn is_over(code: &str) -> bool {
@@ -416,6 +428,10 @@ fn waiting_line(text: &str) {
     }
 }
 
+fn open_for(expires_at: i64) -> Option<String> {
+    (expires_at > chrono::Utc::now().timestamp()).then(|| time_left(expires_at))
+}
+
 async fn wait(
     pending: PendingConnection,
     request_id: String,
@@ -429,10 +445,10 @@ async fn wait(
     let mut reached = true;
     loop {
         waiting_line(&if reached {
-            format!(
-                "Waiting for approval. {} left. Ctrl-C stops waiting.",
-                time_left(expires_at)
-            )
+            match open_for(expires_at) {
+                Some(left) => format!("Waiting for approval. {left} left. Ctrl-C stops waiting."),
+                None => "Waiting for approval. Ctrl-C stops waiting.".into(),
+            }
         } else {
             format!("{host} does not answer. Still trying. Ctrl-C stops waiting.")
         });
@@ -444,7 +460,10 @@ async fn wait(
             answer = next_answer => answer,
             _ = tokio::signal::ctrl_c() => {
                 waiting_line("");
-                println!("Stopped waiting. The request stays open for {}.", time_left(expires_at));
+                match open_for(expires_at) {
+                    Some(left) => println!("Stopped waiting. The request stays open for {left}."),
+                    None => println!("Stopped waiting."),
+                }
                 println!("To finish: mxr connect. To drop it: mxr connect --cancel-pairing");
                 return Ok(());
             }
@@ -456,7 +475,9 @@ async fn wait(
             }
             Err(error) => error,
         };
-        let late = chrono::Utc::now().timestamp() > expires_at + POLL_EVERY.as_secs() as i64;
+        let still_open = refusal(&error) == Some(mxr_protocol::PAIRING_WAITING_CODE);
+        let late = !still_open
+            && chrono::Utc::now().timestamp() > expires_at + POLL_EVERY.as_secs() as i64;
         reached = !no_answer(&error);
         if late && !reached {
             waiting_line("");

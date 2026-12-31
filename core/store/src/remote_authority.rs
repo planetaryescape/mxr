@@ -532,22 +532,21 @@ impl crate::Store {
     ) -> Result<RemotePairingState, sqlx::Error> {
         let mail = verifier(mail)?;
         let cleanup = verifier(cleanup)?;
+        let retired: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM remote_pairing_retirements WHERE cleanup_verifier=?)",
+        )
+        .bind(&cleanup)
+        .fetch_one(self.reader())
+        .await?;
+        if retired {
+            return Ok(RemotePairingState::Closed);
+        }
         let Some(row) = sqlx::query("SELECT * FROM remote_pairings WHERE request_id=?")
             .bind(id)
             .fetch_optional(self.reader())
             .await?
         else {
-            let retired: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM remote_pairing_retirements WHERE cleanup_verifier=?)",
-            )
-            .bind(cleanup)
-            .fetch_one(self.reader())
-            .await?;
-            return Ok(if retired {
-                RemotePairingState::Closed
-            } else {
-                RemotePairingState::Denied
-            });
+            return Ok(RemotePairingState::Denied);
         };
         if !matches(&row.get::<String, _>("mail_verifier"), &mail)
             || !matches(&row.get::<String, _>("cleanup_verifier"), &cleanup)

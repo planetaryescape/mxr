@@ -103,6 +103,13 @@ async fn lost_start_ack_reuses_pairing_and_retirement_prevents_stale_start() {
     let closed = super::RemotePairingState::Closed;
     assert_eq!(state(id, &mail, &cleanup).await.unwrap(), closed);
     assert_eq!(state(id, &cleanup, &mail).await.unwrap(), denied);
+    let other = store
+        .start_remote_pairing("other", &[RemoteCapability::MailRead], &cv, &mv, 102)
+        .await
+        .unwrap();
+    for guess in [other.request_id.as_str(), "missing"] {
+        assert_eq!(state(guess, &mail, &cleanup).await.unwrap(), closed);
+    }
     store.abandon_remote_pairing(&cleanup, 103).await.unwrap();
     assert!(store
         .approve_remote_pairing(&pending.request_id, false, 103)

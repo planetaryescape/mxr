@@ -3,6 +3,7 @@ use super::{
     state::{self, Hosting},
 };
 use crate::cli::{ServeAction, ServeClientAction, ServeKeyAction, ServePairAction};
+use crate::commands::connect::{gateway_health, Health};
 use crate::commands::remote_words::{access, ask, can_ask, check_code, day, host_name, time_left};
 use crate::output::terminal_text;
 use mxr_core::{RemoteCapability, RemoteSecret};
@@ -129,11 +130,14 @@ impl Consent {
     fn new(dry_run: bool, confirm: bool) -> Self {
         Self { dry_run, confirm }
     }
+    fn is_preview(self) -> bool {
+        self.dry_run || (!self.confirm && !can_ask())
+    }
     fn get(self, question: &str, default: bool) -> anyhow::Result<bool> {
         if self.confirm {
             return Ok(true);
         }
-        if self.dry_run || !can_ask() {
+        if self.is_preview() {
             println!("{NOT_CONFIRMED}");
             return Ok(false);
         }
@@ -209,7 +213,7 @@ async fn setup(
             return Ok(());
         }
     }
-    if consent.dry_run {
+    if consent.is_preview() {
         anyhow::ensure!(
             hosting::workspace().await.is_ok(),
             "mxr is not running on this computer, so there is no plan to show. Start it with mxr daemon, then try again"
@@ -377,14 +381,27 @@ pub(super) struct SignInLink {
 
 pub(super) async fn sign_in_link() -> anyhow::Result<SignInLink> {
     let sharing = sharing().await?;
-    let origin = match &sharing {
+    let (origin, socket) = match &sharing {
         Sharing::Off => anyhow::bail!(NOT_SHARED),
         Sharing::Installed(config) if !config.enabled => {
             anyhow::bail!("Sharing is stopped on this computer. Start it: mxr serve start")
         }
-        Sharing::Installed(config) => &config.public_origin,
-        Sharing::Manual(gateway) => &gateway.public_origin,
+        Sharing::Installed(config) => (&config.public_origin, config.socket.clone()),
+        Sharing::Manual(gateway) => (&gateway.public_origin, mxr_config::socket_path()),
     };
+    let host = host_name(origin);
+    match gateway_health(origin).await {
+        Ok(Health::Gateway(body)) if hosting::serves(&body, &socket) => {}
+        Ok(Health::NotReady) => anyhow::bail!(
+            "{host} does not work at the moment, so no link was made. Find out why: mxr serve status"
+        ),
+        Ok(_) => anyhow::bail!(
+            "{host} leads to something other than the mail on this computer, so no link was made. Find out why: mxr serve status"
+        ),
+        Err(_) => eprintln!(
+            "This computer cannot reach {host} itself, so the link may not work. To check: mxr serve status"
+        ),
+    }
     match ask_host(RemoteRequest::IssueQrTicket {
         created_by: "host".into(),
     })
@@ -1058,7 +1075,8 @@ async fn stop(all: bool, consent: Consent) -> anyhow::Result<()> {
     };
     let still_up = config.mapping_installed
         || hosting::gateway_answers(&format!("http://{}", config.listen), &config.socket).await;
-    if !config.enabled && !still_up && (!all || !config.daemon_enabled) {
+    let mail_runs = all && hosting::local(Request::GetStatus).await.is_ok();
+    if !config.enabled && !still_up && !mail_runs && (!all || !config.daemon_enabled) {
         println!("Sharing is already stopped. Start again: mxr serve start");
         return Ok(());
     }
@@ -1078,7 +1096,12 @@ async fn stop(all: bool, consent: Consent) -> anyhow::Result<()> {
     }
     hosting::halt(all, true).await.map_err(|error| {
         anyhow::anyhow!(
-            "{error:#}\nSharing may still be on in part. To finish, run mxr serve stop again"
+            "{error:#}\nSharing may still be on in part. To finish, run {} again",
+            if all {
+                "mxr serve stop --all"
+            } else {
+                "mxr serve stop"
+            }
         )
     })?;
     println!("Stopped. Start again: mxr serve start");

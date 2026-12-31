@@ -495,7 +495,7 @@ pub(super) async fn stop_daemon(confirm: bool) -> anyhow::Result<()> {
     )
 }
 
-fn serves(body: &serde_json::Value, socket: &std::path::Path) -> bool {
+pub(super) fn serves(body: &serde_json::Value, socket: &std::path::Path) -> bool {
     body["service"] == "mxr-remote-gateway"
         && body["profile_id"] == mxr_web::remote_gateway::profile_id(socket)
 }

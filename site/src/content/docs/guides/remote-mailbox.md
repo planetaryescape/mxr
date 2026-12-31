@@ -72,7 +72,7 @@ mxr serve approve --format json
 mxr serve approve CHECK_CODE --confirm --format json
 ```
 
-Update the host and the other devices in any order. A computer with a newer mxr adapts to an older host.
+Update the host and the other devices in any order. A computer with a newer mxr adapts to an older host. Apps built with an mxr SDK can differ: see [Update the host before a remote SDK app](/guides/sdks/#update-the-host-before-a-remote-sdk-app).
 
 The first `connect` returns a `request_id` and the full `challenge`. Repeat the same command after approval to save the connection; it then reports `selection_applied: true`. With `--confirm`, `approve` accepts the check code or the request id, and refuses a name, because any device can choose any name.
 

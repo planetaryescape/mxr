@@ -2893,7 +2893,7 @@ These keep full speed:
 
 ## D314: The host says why it refuses a connection
 
-**Chosen**: A request that waits, was declined or ran out returns its own error code, but only to a caller that proves both secrets of that request. A request that the host no longer has counts as declined. A gateway that cannot reach its daemon answers 503 and not 401. A connected computer then tells apart "removed there", "the host's mail is not ready" and "cannot reach the host". `connect --status` tests the connection.
+**Chosen**: A request that waits, was declined or ran out returns its own error code, but only to a caller that proves both secrets of that request. A caller that proves the cleanup secret of a request the host has ended gets "declined", whichever request it names, so the answer never tells it whether another request exists. A gateway that cannot reach its daemon answers 503 and not 401. A connected computer then tells apart "removed there", "the host's mail is not ready" and "cannot reach the host". `connect --status` tests the connection.
 
 **Considered**: One 401 for every case, as before.
 

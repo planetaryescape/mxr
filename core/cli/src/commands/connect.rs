@@ -102,13 +102,13 @@ fn address_override() -> Option<String> {
         .filter(|value| !value.trim().is_empty())
 }
 
-enum Health {
+pub(super) enum Health {
     Gateway(serde_json::Value),
     NotReady,
     Other,
 }
 
-async fn gateway_health(origin: &str) -> reqwest::Result<Health> {
+pub(super) async fn gateway_health(origin: &str) -> reqwest::Result<Health> {
     let response = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(HEALTH_TIMEOUT)
@@ -233,7 +233,7 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
             );
         }
     }
-    let pending = update(Some(snapshot.generation), move |state| {
+    let (pending, resumed) = update(Some(snapshot.generation), move |state| {
         if restart_pairing {
             withdraw(state);
         }
@@ -244,15 +244,15 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
                     pending.origin
                 )));
             }
-            return Ok(pending.clone());
+            return Ok((pending.clone(), true));
         }
         let pending = new_request(origin, capabilities, name)?;
         state.pending_pairing = Some(pending.clone());
-        Ok(pending)
+        Ok((pending, false))
     })
     .await?;
     let Some(request_id) = pending.request_id.clone() else {
-        let pairing = send_request(&pending, snapshot.generation).await?;
+        let pairing = send_request(&pending, resumed, snapshot.generation).await?;
         return crate::output::print_json(
             &serde_json::json!({"selection_applied":false,"pairing":pairing,"next_action":"Compare the full challenge on the host, approve this request locally, then repeat mxr connect with the same origin"}),
             format,
@@ -311,6 +311,7 @@ async fn use_local(generation: u64) -> anyhow::Result<usize> {
 
 async fn send_request(
     pending: &PendingConnection,
+    resumed: bool,
     generation: u64,
 ) -> anyhow::Result<PendingPairing> {
     let sent = authority(
@@ -331,6 +332,9 @@ async fn send_request(
         }) => pairing,
         Err(error) if may_have_arrived(&error) => {
             anyhow::bail!("{error}. The request may have arrived. To carry on with it, run the same command again")
+        }
+        Err(error) if resumed && nothing_was_sent(&error) => {
+            anyhow::bail!("{error}. An earlier attempt may have arrived. To carry on with it, run the same command again")
         }
         other => {
             if pending.request_id.is_none() {
@@ -453,6 +457,10 @@ async fn adopt(
         capabilities,
         cleanup_left: retry_cleanup().await?,
     })
+}
+
+fn nothing_was_sent(error: &mxr_sdk::ClientError) -> bool {
+    matches!(error, mxr_sdk::ClientError::Io(source) if source.kind() == std::io::ErrorKind::NotConnected)
 }
 
 fn ensure_pending_matches(state: &ConnectionState, cleanup: &RemoteSecret) -> std::io::Result<()> {

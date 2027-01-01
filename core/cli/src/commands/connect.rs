@@ -340,7 +340,9 @@ async fn send_request(
             if pending.request_id.is_none() {
                 update(Some(generation), move |state| {
                     ensure_pending_matches(state, &expected)?;
-                    state.pending_pairing = None;
+                    state
+                        .pending_pairing
+                        .take_if(|one| one.request_id.is_none());
                     Ok(())
                 })
                 .await?;

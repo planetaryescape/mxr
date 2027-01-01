@@ -525,7 +525,7 @@ jobs:
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y clang libssl-dev libasound2-dev libdbus-1-dev pkg-config
       - name: Cache Blood toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.blood
@@ -579,7 +579,7 @@ jobs:
         run: |
           echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)" >> "$GITHUB_OUTPUT"
           defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: clients/raycast/ReplyComposer/.raycast-swift-build
           key: raycast-swift-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.swift.outputs.xcode }}-${{ hashFiles('clients/raycast/ReplyComposer/Package.resolved', 'clients/raycast/ReplyComposer/Package.swift') }}

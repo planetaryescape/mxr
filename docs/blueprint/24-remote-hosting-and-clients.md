@@ -67,7 +67,7 @@ mxr serve setup
 mxr serve link
 
 # On another computer: ask to join. It waits and finishes by itself.
-mxr connect mail.example-tailnet.ts.net
+mxr connect mail.example-tailnet.ts.net --name "MacBook"
 
 # On the host: compare the check code and let it in.
 mxr serve approve

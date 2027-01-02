@@ -59,7 +59,9 @@ pub(super) fn check_code(challenge: &str) -> String {
 
 pub(super) fn time_left(expires_at: i64) -> String {
     let seconds = (expires_at - chrono::Utc::now().timestamp()).max(0);
-    if seconds < 90 {
+    if seconds == 1 {
+        "1 second".into()
+    } else if seconds < 90 {
         format!("{seconds} seconds")
     } else {
         format!("{} minutes", (seconds + 30) / 60)

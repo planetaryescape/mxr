@@ -83,6 +83,7 @@ impl Plan {
         self.previous.as_ref().is_some_and(|old| {
             old.enabled
                 && old.service_installed
+                && old.service_previous_digest.is_none()
                 && old.service_digest.as_ref() == Some(&supervisor::digest(&self.rendering))
                 && supervisor::path(&self.config).is_ok_and(|path| path.is_file())
         })
@@ -189,7 +190,9 @@ pub(super) async fn apply(plan: Plan, step: &dyn Fn(&str)) -> anyhow::Result<Hos
     let reload_service = previous.as_ref().is_some_and(|old| {
         old.service_installed
             && (old.service_digest.as_ref() != Some(&new_digest)
-                || old.service_previous_digest.is_some())
+                || old.service_previous_digest.is_some()
+                || old.public_origin != config.public_origin
+                || old.listen != config.listen)
     });
     if config.service_digest.as_ref() != Some(&new_digest) {
         config.service_previous_digest = config.service_digest.clone();

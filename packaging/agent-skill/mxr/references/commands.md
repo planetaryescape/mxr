@@ -950,7 +950,8 @@ mxr serve reject [CODE|ID]            # Turn it away
 mxr serve devices                     # Everything that can use the mail (alias: clients)
 mxr serve devices remove <NAME|ID>    # End its access (alias: revoke)
 mxr serve devices grant <NAME|ID> --allow-triage
-mxr serve start | stop [--all]
+mxr serve stop [--all]                # Stop sharing; --all also stops mxr on this computer
+mxr serve start                       # Share again
 mxr connect <host.tailnet.ts.net>     # On the other computer: ask, wait, finish
 mxr connect --status                  # Saved host, and whether it answers
 mxr connect --local                   # Back to this computer's own mail

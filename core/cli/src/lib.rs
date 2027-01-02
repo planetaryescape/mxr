@@ -1158,8 +1158,8 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
             detached_child,
         }) => boxed(move || async move {
             ensure_web_target_supported(remote_host.as_deref(), action.as_ref())?;
-            if !server::selected_daemon_target()?.is_remote()
-                && !matches!(action, Some(cli::WebAction::Key | cli::WebAction::Stop))
+            if !matches!(action, Some(cli::WebAction::Key | cli::WebAction::Stop))
+                && !server::selected_daemon_target()?.is_remote()
             {
                 crate::server::ensure_daemon_running().await?;
             }

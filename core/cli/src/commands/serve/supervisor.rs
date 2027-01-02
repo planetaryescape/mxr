@@ -188,7 +188,7 @@ fn verify(config: &Hosting) -> anyhow::Result<()> {
         config.service_installed
             && (config.service_digest.as_deref() == Some(digest(&content).as_str())
                 || config.service_previous_digest.as_deref() == Some(digest(&content).as_str())),
-        "The service file of mxr was changed by hand, so mxr leaves it alone. See it: {}",
+        "{} was changed by hand, so mxr leaves it alone. Move it away, then run this again",
         self::path(config)?.display()
     );
     Ok(())
@@ -229,7 +229,10 @@ pub(super) async fn start(config: &Hosting) -> anyhow::Result<()> {
     Ok(())
 }
 pub(super) async fn stop(config: &Hosting) -> anyhow::Result<()> {
-    verify(config)?;
+    let moved_away = !path(config)?.try_exists()?;
+    if !moved_away {
+        verify(config)?;
+    }
     if cfg!(target_os = "macos") {
         let target = format!("{}/{}", domain().await?, name(config));
         if command("launchctl", &["print".into(), target.clone()])
@@ -237,6 +240,17 @@ pub(super) async fn stop(config: &Hosting) -> anyhow::Result<()> {
             .is_ok()
         {
             command("launchctl", &["bootout".into(), target]).await?;
+        }
+    } else if moved_away {
+        let unit = format!("{}.service", name(config));
+        if command(
+            "systemctl",
+            &["--user".into(), "is-active".into(), unit.clone()],
+        )
+        .await
+        .is_ok()
+        {
+            command("systemctl", &["--user".into(), "stop".into(), unit]).await?;
         }
     } else {
         command(

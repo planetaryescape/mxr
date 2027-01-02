@@ -15,7 +15,7 @@ mxr serve setup
 
 See the [remote mailbox guide](/guides/remote-mailbox/) for what it needs. Your iPhone must be on the same Tailscale network.
 
-Open the iOS app, choose **Pair phone** and enter the address. The phone shows a check code. On the host, run:
+Open the iOS app, choose **Pair this phone** and enter the address. The phone shows a check code. On the host, run:
 
 ```bash
 mxr serve approve

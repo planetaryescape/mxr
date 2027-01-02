@@ -156,7 +156,7 @@ pub async fn run(
                     confirm,
                 }),
         } => RemoteRequest::GrantClient {
-            client_id: device_id(device).await?,
+            client_id: grantable_id(device).await?,
             capabilities: grants(allow_send, allow_triage, allow_ai, allow_admin),
             dry_run: dry_run || !confirm,
         },
@@ -211,9 +211,13 @@ pub async fn run(
     }
 }
 
-async fn device_id(query: String) -> anyhow::Result<String> {
+async fn grantable_id(query: String) -> anyhow::Result<String> {
     let devices = guided::devices().await?;
-    Ok(guided::match_device(&devices, &query)?.map_or(query, |device| device.id.clone()))
+    let Some(device) = guided::match_device(&devices, &query)? else {
+        return Ok(query);
+    };
+    guided::ensure_grantable(device)?;
+    Ok(device.id.clone())
 }
 
 fn grants(send: bool, triage: bool, ai: bool, admin: bool) -> Vec<RemoteCapability> {

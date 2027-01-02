@@ -94,10 +94,10 @@ fn dial_error(
             format!("{host} answered, but its mail is not ready. On that computer, run: mxr serve status"),
         ),
         Some(Error::Tls(_)) => io::Error::other(format!(
-            "The HTTPS certificate of {host} was refused, so nothing was sent"
+            "The secure connection to {host} failed, so nothing was sent. Its HTTPS certificate may be wrong or out of date"
         )),
         Some(Error::Io(cause)) if cause.kind() == io::ErrorKind::InvalidData => io::Error::other(
-            format!("The HTTPS certificate of {host} was refused, so nothing was sent"),
+            format!("The secure connection to {host} failed, so nothing was sent. Its HTTPS certificate may be wrong or out of date"),
         ),
         _ => io::Error::new(
             io::ErrorKind::NotConnected,

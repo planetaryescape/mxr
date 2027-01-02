@@ -23,8 +23,7 @@ pub(super) async fn command(program: &str, args: &[String]) -> anyhow::Result<St
 const HTTPS_PORTS: [u16; 4] = [443, 8443, 10443, 18443];
 const MAC_APP_TAILSCALE: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 
-async fn tailscale(args: &[&str]) -> anyhow::Result<String> {
-    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+fn tailscale_program() -> anyhow::Result<&'static str> {
     let program =
         if which::which("tailscale").is_err() && std::path::Path::new(MAC_APP_TAILSCALE).exists() {
             MAC_APP_TAILSCALE
@@ -35,7 +34,12 @@ async fn tailscale(args: &[&str]) -> anyhow::Result<String> {
         which::which(program).is_ok(),
         "Tailscale is not installed on this computer. mxr uses it as the private network between your devices. Install it from https://tailscale.com/download, sign in, then run this again"
     );
-    command(program, &args).await
+    Ok(program)
+}
+
+async fn tailscale(args: &[&str]) -> anyhow::Result<String> {
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    command(tailscale_program()?, &args).await
 }
 
 pub(super) async fn status() -> anyhow::Result<Value> {
@@ -47,11 +51,13 @@ pub(super) async fn status() -> anyhow::Result<Value> {
 async fn node_name() -> anyhow::Result<String> {
     const SIGNED_OUT: &str =
         "Tailscale is not signed in on this computer. Run `tailscale up`, then run this again";
-    let status: Value = serde_json::from_str(
-        &tailscale(&["status", "--json"])
-            .await
-            .map_err(|error| error.context(SIGNED_OUT))?,
-    )?;
+    tailscale_program()?;
+    let status: Value =
+        serde_json::from_str(&tailscale(&["status", "--json"]).await.map_err(|error| {
+            error.context(
+                "Tailscale does not answer on this computer. Start it, then run this again. To check it: tailscale status",
+            )
+        })?)?;
     anyhow::ensure!(
         status.get("BackendState").and_then(Value::as_str) == Some("Running"),
         SIGNED_OUT

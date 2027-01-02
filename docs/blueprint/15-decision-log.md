@@ -2873,7 +2873,7 @@ These keep full speed:
 
 ## D312: Hosting and connecting talk in plain text at a terminal
 
-**Chosen**: `mxr serve` and `mxr connect` print plain text at a terminal, ask before each change, and end with the next command. Elsewhere, or with `--format json`, they print JSON, never ask, and change nothing without `--confirm`. `serve link` and `serve key create` are the exceptions: they exist only to print a new credential, so they do it at once. `serve setup` finds the Tailscale address and a free port. `connect` waits for approval and finishes by itself. `serve link` signs in one phone or browser. `serve approve`, `reject` and `devices` accept a check code, a name or an id. With `--confirm`, `approve` and `reject` refuse a name.
+**Chosen**: `mxr serve` and `mxr connect` print plain text at a terminal, ask before each change, and end with the next command. Elsewhere, or with `--format json`, they print JSON, never ask, and change nothing without `--confirm`. `serve link` and `serve key create` are the exceptions: they exist only to print a new credential, so they do it at once. `serve setup` finds the Tailscale address and a free port. `connect` waits for approval and finishes by itself. `serve link` signs in one phone or browser. `serve approve` and `reject` accept a check code, a name or an id. `serve devices remove` accepts a name or an id. With `--confirm`, `approve` and `reject` refuse a name.
 
 **Considered**: JSON as the only output, with a separate wizard command. Approval by name in scripts.
 
@@ -2893,7 +2893,7 @@ These keep full speed:
 
 ## D314: The host says why it refuses a connection
 
-**Chosen**: A request that waits, was declined or ran out returns its own error code, but only to a caller that proves both secrets of that request. A caller that proves the cleanup secret of a request the host has ended gets "declined", whichever request it names, so the answer never tells it whether another request exists. A gateway that cannot reach its daemon answers 503 and not 401. A connected computer then tells apart "removed there", "the host's mail is not ready" and "cannot reach the host". `connect --status` tests the connection.
+**Chosen**: A request that waits, was declined or ran out returns its own error code, but only to a caller that proves both secrets of that request. A caller that proves the cleanup secret of a request the host has ended gets "declined", whichever request it names, so the answer never tells it whether another request exists. A computer that the host removed gets "declined" too. The host clears expired requests when the next one arrives; after that the caller gets the general refusal. A gateway that cannot reach its daemon answers 503 and not 401. A connected computer then tells apart "removed there", "the host's mail is not ready" and "cannot reach the host". `connect --status` tests the connection.
 
 **Considered**: One 401 for every case, as before.
 

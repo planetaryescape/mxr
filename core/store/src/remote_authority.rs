@@ -532,8 +532,10 @@ impl crate::Store {
     ) -> Result<RemotePairingState, sqlx::Error> {
         let mail = verifier(mail)?;
         let cleanup = verifier(cleanup)?;
+        valid_owner(&mut self.reader().begin().await?).await?;
         let retired: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM remote_pairing_retirements WHERE cleanup_verifier=?)",
+            "SELECT EXISTS(SELECT 1 FROM remote_pairing_retirements WHERE cleanup_verifier=?1)
+                 OR EXISTS(SELECT 1 FROM remote_clients WHERE cleanup_verifier=?1 AND revoked_at IS NOT NULL)",
         )
         .bind(&cleanup)
         .fetch_one(self.reader())

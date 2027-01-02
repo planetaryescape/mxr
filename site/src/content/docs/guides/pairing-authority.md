@@ -3,7 +3,7 @@ title: Inspect and revoke local pairing authority
 description: Preview local pairing approvals and revoke registered credentials on the daemon host.
 ---
 
-This page describes the JSON commands for scripts. To add or remove a device yourself, use `mxr serve approve` and `mxr serve devices`; see [Use one hosted mailbox from your other devices](/guides/remote-mailbox/).
+This page describes the JSON commands for scripts. To add a computer yourself, use `mxr connect` and `mxr serve approve`. To add a phone or browser, use `mxr serve link`. To remove a device, use `mxr serve devices remove`. See [Use one hosted mailbox from your other devices](/guides/remote-mailbox/).
 
 If the local daemon is stopped, run it in a separate terminal:
 
@@ -32,7 +32,7 @@ mxr serve pair approve REQUEST_ID --dry-run --format json
 mxr serve pair approve REQUEST_ID --confirm --format json
 ```
 
-Compare the full `challenge` with the requesting client's displayed challenge before confirming. The preview includes the request ID, display name, requested `capabilities`, expiry, approval state and failed-attempt count. Default requests contain `mail_read`. Add `--allow-send` for `mail_send` (drafts, portable uploads, previews and sending), `--allow-triage` for `mail_triage` (mail organization, modes, todos and sync), or `--allow-ai` for `mail_ai` (summaries, writing help and the assistant). Combine flags when a client needs several grants. The flags set the full list: an approved request replaces the client's previous grants, so include every grant it should keep. Review both the challenge and grants before approving; an existing read-only registration cannot upgrade itself. A pairing request cannot ask for `remote_admin` (device, account and host management). Add it on the host with `mxr serve devices grant CLIENT_ID --allow-admin --confirm`.
+Compare the `challenge` with the code on the requesting client before confirming. `mxr connect ADDRESS` shows the first 12 characters at a terminal; with `--format json` it prints the full challenge. The preview includes the request ID, display name, requested `capabilities`, expiry, approval state and failed-attempt count. Default requests contain `mail_read`. Add `--allow-send` for `mail_send` (drafts, portable uploads, previews and sending), `--allow-triage` for `mail_triage` (mail organization, modes, todos and sync), or `--allow-ai` for `mail_ai` (summaries, writing help and the assistant). Combine flags when a client needs several grants. The flags set the full list: an approved request replaces the client's previous grants, so include every grant it should keep. Review both the challenge and grants before approving; an existing read-only registration cannot upgrade itself. A pairing request cannot ask for `remote_admin` (device, account and host management). Add it on the host with `mxr serve devices grant CLIENT_ID --allow-admin --confirm`.
 
 Omitting `--confirm` also previews. `--dry-run` and `--confirm` are mutually exclusive. A request expires after ten minutes; up to sixteen pending requests may exist, and five failed possession proofs lock a request. Clients create requests with `mxr connect ADDRESS`, or `mxr connect ADDRESS --confirm --format json` in a script. Approval runs over the host's local Unix socket, either from `mxr serve pair approve` on the host or from `Settings` → `Devices & passkeys` in a host owner browser or a browser with `remote_admin` and the requested grants whose gateway reaches that local socket.
 

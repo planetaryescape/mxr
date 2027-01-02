@@ -60,8 +60,8 @@ Check the [CLI reference](/reference/cli/) for the command syntax and [JSON outp
 | `mxr storage` / `mxr response-time` / `mxr contacts` | analytics summaries | json, jsonl, csv, ids, table |
 | `mxr subscriptions` / `mxr wrapped` | subscriptions or mail summary | json, jsonl, table |
 | `mxr status` | daemon health | json, jsonl, table |
-| `mxr serve status` / `mxr serve pair list` / `mxr serve devices` | local host pairing authority and registrations | table at a terminal, json otherwise, jsonl |
-| `mxr connect --status` | selected target, connection test and pending deregistration | table at a terminal, json otherwise, jsonl |
+| `mxr serve status` / `mxr serve pair list` / `mxr serve devices` | local host pairing authority and registrations | plain text at a terminal, json otherwise, jsonl |
+| `mxr connect --status` | selected target, connection test and pending deregistration | plain text at a terminal, json otherwise, jsonl |
 | `mxr sync --status` | sync state per account | json, jsonl, table |
 | `mxr events` / `mxr history` / `mxr logs` | event or log records | json, jsonl, table/text |
 | `mxr notify` | unread summary | json, jsonl, text |

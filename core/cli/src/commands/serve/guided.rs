@@ -255,6 +255,10 @@ async fn setup(
         "Another program took {} or its local port before you answered, so nothing changed. Run mxr serve setup again",
         shown.public_origin
     );
+    anyhow::ensure!(
+        plan.config.workspace == shown.workspace,
+        "The mail on this computer was replaced before you answered, so nothing changed. Check it, then run mxr serve setup again"
+    );
     let config = hosting::apply(plan, &show_step).await?;
     println!();
     println!("Done. Your mail is at {}", config.public_origin);
@@ -974,6 +978,15 @@ async fn remove_device(all: &[Device], device: Device, consent: Consent) -> anyh
     Ok(())
 }
 
+pub(super) fn ensure_grantable(device: &Device) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        matches!(device.kind, Kind::Computer | Kind::Key),
+        "{} already has full access",
+        terminal_text(&device.name)
+    );
+    Ok(())
+}
+
 async fn grant(
     query: &str,
     capabilities: Vec<RemoteCapability>,
@@ -981,11 +994,7 @@ async fn grant(
 ) -> anyhow::Result<()> {
     let devices = devices().await?;
     let device = find_device(&devices, query)?;
-    anyhow::ensure!(
-        matches!(device.kind, Kind::Computer | Kind::Key),
-        "{} already has full access",
-        terminal_text(&device.name)
-    );
+    ensure_grantable(device)?;
     let request = |dry_run| RemoteRequest::GrantClient {
         client_id: device.id.clone(),
         capabilities: capabilities.clone(),
@@ -1040,6 +1049,7 @@ async fn start(consent: Consent) -> anyhow::Result<()> {
         Sharing::Installed(config) => config,
     };
     if config.enabled
+        && config.service_previous_digest.is_none()
         && config.executable == std::env::current_exe()?
         && hosting::answers_publicly(&config).await.is_ok()
     {

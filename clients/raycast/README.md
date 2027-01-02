@@ -24,7 +24,7 @@ If another computer runs your canonical mxr daemon behind private HTTPS, pair yo
 mxr connect mail-host.example-tailnet.ts.net
 ```
 
-Choose the access you want. mxr shows a check code and waits. On the host, run `mxr serve approve` and compare the codes. When you approve, `mxr connect` finishes by itself and saves the connection in `client-connection.json`. Raycast reads that saved connection automatically and sends your paired credential over HTTPS. You do not need a local daemon or separate URL preferences in Raycast.
+Choose the access you want. mxr shows a check code and waits. On the host, run the command that `mxr connect` prints and compare the codes. When you approve, `mxr connect` finishes by itself and saves the connection in `client-connection.json`. Raycast reads that saved connection automatically and sends your paired credential over HTTPS. You do not need a local daemon or separate URL preferences in Raycast.
 
 With read-only access, Inbox, search, thread reading, modes and widgets work. Choose full mail access if you want Sync Now, Copy Latest Code refresh, triage actions, replies or writing help from Raycast. **Open in mxr** opens the hosted web app when the host was set up with `mxr serve setup`. If you switch connections with `mxr connect` while a command is open, close and reopen the command so data stays in one workspace. See the [remote mailbox guide](https://mxr.sh/guides/remote-mailbox/) for full host setup.
 

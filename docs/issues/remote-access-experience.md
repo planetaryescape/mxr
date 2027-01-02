@@ -21,3 +21,4 @@ One computer keeps the mail; other computers, phones and browsers use it. The co
 - The iOS app points to a settings page that does not exist.
 - The iOS app keeps waiting after the host declines its request.
 - `mxr web key` prints the key of the bridge that the daemon manages. A bridge started with `MXR_WEB_BRIDGE_TOKEN` uses that value instead, so the printed key does not work there.
+- On macOS, when the sharing service does not start, mxr names a command that shows the state of the service but not its output, because launchd does not keep it.

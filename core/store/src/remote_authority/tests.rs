@@ -172,6 +172,13 @@ async fn claims_serialize_retry_and_cleanup_never_authorizes_mail() {
         .claim_remote_pairing(&p.request_id, &mail, &cleanup, 105)
         .await
         .is_err());
+    assert_eq!(
+        store
+            .remote_pairing_state(&p.request_id, &mail, &cleanup, 105)
+            .await
+            .unwrap(),
+        super::RemotePairingState::Closed
+    );
     assert!(store
         .cleanup_remote_client("another-client", &cleanup, 105)
         .await

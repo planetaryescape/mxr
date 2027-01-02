@@ -7,10 +7,10 @@ Preview by default; compare the challenge before --confirm
 Usage: mxr serve pair approve [OPTIONS] <REQUEST_ID>
 
 Arguments:
-  <REQUEST_ID>
+  <REQUEST_ID>  Request id from `mxr serve pair list`
 
 Options:
-      --dry-run
-      --confirm
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --dry-run          Show the request, and change nothing
+      --confirm          Approve the request
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

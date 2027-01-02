@@ -225,6 +225,21 @@ fn spawn_fake_daemon(path: &Path) -> (tokio::task::JoinHandle<()>, Arc<AtomicUsi
                                     "dry_run": dry_run
                                 }))
                                 .unwrap(),
+                                mxr_protocol::RemoteRequest::Clients
+                                | mxr_protocol::RemoteRequest::AccessKeys => {
+                                    mxr_protocol::RemoteResponse::Clients { clients: vec![] }
+                                }
+                                mxr_protocol::RemoteRequest::ListPasskeys => {
+                                    mxr_protocol::RemoteResponse::Passkeys {
+                                        passkeys: vec![],
+                                        workspace_id: None,
+                                    }
+                                }
+                                mxr_protocol::RemoteRequest::BrowserSessions => {
+                                    mxr_protocol::RemoteResponse::BrowserSessions {
+                                        sessions: vec![],
+                                    }
+                                }
                                 other => panic!("unexpected remote authority request: {other:?}"),
                             };
                             ResponseData::RemoteAuthority { response }
@@ -566,7 +581,7 @@ async fn serve_root_dry_run_cannot_confirm_pairing_and_leaf_previews_work() {
         let output: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
         assert_eq!(output["response"]["dry_run"], true, "{output}");
     }
-    assert_eq!(requests.load(Ordering::Relaxed), 4);
+    assert_eq!(requests.load(Ordering::Relaxed), 12);
 }
 
 #[tokio::test]

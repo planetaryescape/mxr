@@ -28,6 +28,10 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     if let Some(action) = args.action {
         return match action {
+            WebAction::Key => {
+                println!("{}", load_auth_token()?);
+                Ok(())
+            }
             WebAction::Stop => stop_local().await,
         };
     }

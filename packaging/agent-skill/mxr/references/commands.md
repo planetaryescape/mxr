@@ -937,7 +937,29 @@ stop                      Stop the detached local bridge
 --foreground              Run bridge in the current terminal for debugging
 ```
 
-For a paired mailbox, finish pairing with `mxr connect`, then run `mxr web`. To sign in from any browser without pairing a CLI client first, create a reusable host access key on the server with `mxr serve key create` and enter it on the server's sign-in page. To add a grant to an existing device or key, preview `mxr serve clients grant <client-id> --allow-triage --dry-run` on the host, then repeat with `--confirm`. `--allow-admin` (device, pairing, passkey, access key and mail account management, who answers in Ask, and semantic indexing) comes only from the host; preview it first and grant it only to a device the user fully trusts. From a host owner browser (passkey or QR sign-in) or a browser signed in with a key or device that has `--allow-admin` and all four mail grants, open `Settings` → `Devices & passkeys` (`/settings/devices`) to add WebAuthn passkeys, generate two-minute QR sign-in codes, approve waiting browsers or `mxr connect` requests, and revoke paired devices.
+## Remote mailbox
+
+One host computer keeps the mail; other devices connect to it over Tailscale. At a terminal these commands print plain text and ask before a change. Without a terminal they print JSON, never ask, and change nothing without `--confirm`. `mxr serve link` and `mxr serve key create` print a new credential at once, in a script too.
+
+```
+mxr serve                             # Address, waiting requests, devices (on the host)
+mxr serve setup [--dry-run|--confirm] # Share this computer's mail; finds the address and port
+mxr serve link                        # Single-use sign-in link and QR code, valid 2 minutes
+mxr serve approve [CODE|ID]           # Let in a waiting computer or browser
+mxr serve reject [CODE|ID]            # Turn it away
+mxr serve devices                     # Everything that can use the mail (alias: clients)
+mxr serve devices remove <NAME|ID>    # End its access (alias: revoke)
+mxr serve devices grant <NAME|ID> --allow-triage
+mxr serve stop [--all]                # Stop sharing; --all also stops mxr on this computer
+mxr serve start                       # Share again
+mxr connect <host.tailnet.ts.net>     # On the other computer: ask, wait, finish
+mxr connect --status                  # Saved host, and whether it answers
+mxr connect --local                   # Back to this computer's own mail
+```
+
+Never approve a request, print a sign-in link or grant access unless the user asked for that device. The user compares the check code on both screens; do not infer that it matches. `mxr serve link` output is a credential: whoever opens it gets full mail and device access for up to 30 days, so do not store or repeat it. With `--confirm`, `approve` and `reject` need the check code or request id, not a name. `--allow-admin` lets a device manage devices, keys and mail accounts, choose who answers in Ask, and run semantic indexing; it comes only from the host, for a device the user fully trusts.
+
+To sign in a browser that cannot open a link, create an access key with `mxr serve key create`. The user can also manage passkeys, codes and devices in the web app under `Settings` → `Devices & passkeys`.
 
 ---
 

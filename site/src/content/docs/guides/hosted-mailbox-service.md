@@ -3,28 +3,28 @@ title: Keep a private mailbox host running
 description: Preview and install an owned Tailscale HTTPS service, inspect connected clients, and stop hosting or the whole daemon.
 ---
 
-Configure your mail account on the host and connect the host to Tailscale before installing the service. Use a computer that can stay awake and online. Keep clients and the host on the same mxr version.
+Set up mail on the host first, and sign the host in to Tailscale. Use a computer that can stay awake and online. Update the host and the other devices in any order.
 
-## Preview the exact service and HTTPS port
-
-```sh
-mxr serve setup --public-origin https://mail-host.example.ts.net:8443 --dry-run
-```
-
-Replace `mail-host.example.ts.net` with this host's DNS name from `tailscale status --json`. The origin must use HTTPS and this node's Tailscale DNS name. The gateway listens at `127.0.0.1:18741` unless you pass `--listen`.
-
-The preview reports the profile paths, workspace identity, service file, startup behavior and intended HTTPS mapping. It checks the local daemon, recovery state, Tailscale login, existing Serve mappings and user supervisor. It creates neither a service nor a proxy. If another service uses the selected HTTPS port, choose a different port; mxr refuses to replace its mapping.
-
-On Linux, unattended startup requires a working user systemd manager and user lingering. If the preview reports missing lingering, run the administrator command it prints and repeat the preview. On macOS, the LaunchAgent starts at user login; it does not provide service before login. mxr does not run the daemon as root or change tailnet policies.
-
-Apply the previewed setup:
+## Set up sharing
 
 ```sh
-mxr serve setup --public-origin https://mail-host.example.ts.net:8443 --confirm
-mxr serve status --format json
+mxr serve setup
 ```
 
-Setup records its progress before changing the service or proxy. It waits for the authenticated gateway before publishing the HTTPS mapping, then checks HTTPS health and rejection of anonymous IPC. Pair an independent client using the [remote mailbox guide](/guides/remote-mailbox/) to verify approved access. Setup checks do not substitute for that pairing and mail workflow.
+mxr reads the host's name from Tailscale and takes the first free HTTPS port of 443, 8443, 10443 and 18443. It listens locally on the first free port from 18741 to 18760. It shows the address and asks before it changes anything. If you already set it up, the same command checks the service and repairs it.
+
+To choose the address or the local port yourself, or to see every path and the service file, use the options:
+
+```sh
+mxr serve setup --public-origin https://mail-host.example.ts.net:8443 \
+  --listen 127.0.0.1:18750 --dry-run --format json
+```
+
+The address must use HTTPS and this computer's Tailscale DNS name. mxr checks the local daemon, recovery state, Tailscale sign-in, existing Serve mappings and the user service manager. It refuses to replace another service's mapping.
+
+On Linux, the service needs a user systemd manager and user lingering. If lingering is off, mxr prints the one administrator command that turns it on. On macOS, the service starts when the user logs in, not before. mxr does not run the daemon as root and does not change tailnet policies.
+
+Setup records its progress before changing the service or proxy. It waits for the authenticated gateway before publishing the HTTPS mapping, then checks HTTPS health and rejection of anonymous IPC. To add devices, see [Use one hosted mailbox from your other devices](/guides/remote-mailbox/).
 
 ## Serve a custom HTTPS origin behind your own proxy
 
@@ -38,6 +38,9 @@ mxr serve --foreground \
   --listen 127.0.0.1:18741 \
   --public-origin https://mail.example.com
 ```
+
+`mxr serve`, `mxr serve link`, `mxr serve approve` and `mxr serve devices` work
+with this gateway too, and use the origin that you gave it.
 
 Foreground mode writes no `hosting.json` and installs no supervisor. Do not
 also run `serve setup` for the same host; it owns a Tailscale Serve mapping and
@@ -58,23 +61,22 @@ would refuse a non-tailnet origin.
 
 ## Sign in from any browser with a host access key
 
-Create a reusable host access key on the server so any browser can sign in without pairing a CLI client first:
+For your own phone or browser, use `mxr serve link`: there is nothing to type or store. Create an access key for a browser that you cannot reach with a link, or to limit what a browser can do:
 
 ```sh
-mxr serve key create --name "Personal browsers" --format json
+mxr serve key create --name "Shared desk" --read-only
 ```
 
-Save the returned `access_key` once (for example in a password manager). Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys, access keys and mail accounts, choose who answers in Ask, run semantic indexing, and redact or pause the activity log. A browser signed in with a key needs this grant to use the **Access** pages. Keys never include it by default. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
+mxr shows the key once. Save it, for example in a password manager. Open your server's HTTPS URL in any browser, paste the key into the sign-in form, and select Connect. The browser keeps a 30-day `HttpOnly` session cookie. Pass `--read-only`, `--no-send`, `--no-triage`, or `--no-ai` to limit what a key can do. Pass `--allow-admin` only for a device you fully trust: it lets the key manage devices, pairings, passkeys, access keys and mail accounts, choose who answers in Ask, run semantic indexing, and redact or pause the activity log. A browser signed in with a key needs this grant to use the **Access** pages. Keys never include it by default. See [Browser sessions follow the device that signed them in](/guides/remote-mailbox/#browser-sessions-follow-the-device-that-signed-them-in).
 
 List or revoke keys from the host:
 
 ```sh
-mxr serve key list --format json
-mxr serve key revoke <client-id> --dry-run
-mxr serve key revoke <client-id> --confirm
+mxr serve key list
+mxr serve key revoke "Shared desk"
 ```
 
-Revoking a key ends every browser session created from it immediately.
+Revoking a key ends every browser session created from it within a few seconds.
 
 ## Sign in with passkeys, QR codes, or browser approval
 
@@ -107,10 +109,8 @@ A package upgrade replaces the `mxr` binary. The daemon and gateway that are alr
 For hosting installed with `serve setup`, stop and start the recorded service:
 
 ```sh
-mxr serve stop --dry-run
-mxr serve stop --confirm
-mxr serve start --dry-run
-mxr serve start --confirm
+mxr serve stop
+mxr serve start
 ```
 
 For a daemon and gateway under your own service units, restart each unit. On macOS with launchd, use the labels from your LaunchAgent files:
@@ -133,53 +133,39 @@ MXR_DAEMON_ADDR="unix://$HOME/Library/Application Support/mxr/mxr.sock" \
 
 `daemon_version` must match `mxr --version`. The socket path above is the macOS default. `MXR_DAEMON_ADDR` reaches the local daemon even when this computer has a saved remote connection selected.
 
-## Inspect registrations and current sessions separately
+## See, limit and remove devices
 
 ```sh
-mxr serve clients --format json
-mxr serve status --format json
+mxr serve devices
+mxr serve devices remove "Old laptop"
+mxr serve devices grant "My Mac" --allow-triage
 ```
 
-Registrations persist until expiry or revocation. Presence is a per-boot lease: the status includes each session's surface, last-seen time, lease expiry and active flag. A closed tab or expired lease does not deregister its installation. A new daemon boot clears presence and gives clients a new boot ID; clients must authenticate and refresh their mailbox state again.
+The list has every computer, app, signed-in browser, passkey and access key that can use the mail. `remove` and `grant` accept a name or an id, show the effect, and ask. In a script, add `--dry-run` or `--confirm` and `--format json`; `mxr serve clients` and `clients revoke` still work.
 
-To remove a registration, preview its exact ID before revoking it:
-
-```sh
-mxr serve clients revoke <client-id> --dry-run
-mxr serve clients revoke <client-id> --confirm
-```
-
-To add a grant to a registration or key, preview it first:
-
-```sh
-mxr serve clients grant <client-id> --allow-triage --dry-run
-mxr serve clients grant <client-id> --allow-triage --confirm
-```
+`mxr serve devices --format json` returns only registrations. `mxr serve status --format json` adds `browser_sessions` and `presence`. A registration lasts until it expires or you remove it. Presence is a lease for one daemon run: it has each session's surface, last-seen time, lease expiry and active flag. A closed tab or an expired lease does not remove a device. A new daemon run clears presence, and clients authenticate and refresh again.
 
 ## Stop remote access while local sync continues
 
 ```sh
-mxr serve stop --dry-run
-mxr serve stop --confirm
+mxr serve stop
 ```
 
-The preview reports registered clients, leased sessions, accepted remote operations and scheduled sends. Execution persists stopped hosting intent, closes admission, emits a stopping notice and gives accepted remote requests a bounded drain window. It stops the owned user service and removes only its recorded HTTPS mapping. The local daemon can continue sync and scheduled work.
+mxr says what stops and asks first. `--dry-run --format json` reports registered clients, leased sessions, accepted remote operations and scheduled sends. Execution persists stopped hosting intent, closes admission, emits a stopping notice and gives accepted remote requests a bounded drain window. It stops the owned user service and removes only its recorded HTTPS mapping. The local daemon can continue sync and scheduled work.
 
 Resume recorded hosting explicitly:
 
 ```sh
-mxr serve start --dry-run
-mxr serve start --confirm
+mxr serve start
 ```
 
 ## Stop the provider owner before moving its workspace
 
 ```sh
-mxr serve stop --all --dry-run
-mxr serve stop --all --confirm
+mxr serve stop --all
 ```
 
-`mxr daemon stop --confirm` also stops the full hosted profile. A full stop persists disabled daemon intent. Client commands cannot reverse it through autostart; use `mxr serve start --confirm` to resume hosting, or `mxr daemon` to start only the local owner.
+`mxr daemon stop --confirm` also stops the full hosted profile. A full stop persists disabled daemon intent. Client commands cannot reverse it through autostart; use `mxr serve start` to resume hosting, or `mxr daemon` to start only the local owner.
 
 Follow the [backup and recovery guide](/guides/backup-recovery/) after stopping the source. Restore into an empty destination profile, provision credentials there, inspect its paused recovery state, confirm that the source owner remains stopped, and activate the destination explicitly. Re-pair clients and register passkeys again; portable backups exclude remote clients, host access keys, passkeys, approval requests, QR tickets, and browser sessions. Hosting setup does not copy a mailbox or transfer ownership.
 
@@ -189,6 +175,10 @@ Follow the [backup and recovery guide](/guides/backup-recovery/) after stopping 
 mxr serve status --format json
 tailscale serve status --json
 ```
+
+To move to another address or port, run `mxr serve stop`, then `mxr serve setup --public-origin https://NAME:PORT`. Your mail and the device list stay. Each device that used the old address connects again, and passkeys work only while the host name stays the same.
+
+After an update that moves the mxr program, run `mxr serve start`. It points the background service at the program you run.
 
 A failed setup retains its reconciliation record at the profile's `hosting.json`. Repeat the same setup command after fixing the reported prerequisite. If a service file, HTTPS target, workspace or recovery generation changed, inspect that change before retrying. The supervisor checks recorded workspace identity before starting provider work and refuses a replaced or paused restored workspace.
 

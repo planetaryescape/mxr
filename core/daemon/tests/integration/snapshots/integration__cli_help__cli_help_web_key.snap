@@ -1,0 +1,10 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Print the access key that connects a browser to the local web app. Anyone who has it can open your mail
+
+Usage: mxr web key
+
+Options:
+  -h, --help  Print help

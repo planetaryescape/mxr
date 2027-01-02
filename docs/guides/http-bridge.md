@@ -68,6 +68,7 @@ mxr daemon --no-bridge              # don't bind the bridge this run
 mxr daemon --bridge-port 8080       # override port
 mxr web                             # start/reopen detached bridge and open browser
 mxr web stop                        # stop the detached bridge
+mxr web key                         # print the access key for the browser
 mxr web --foreground                # debug the bridge in the current terminal
 mxr web --port 9000                 # use a different fixed local port
 mxr web --auto-port                 # try the next free port on conflict

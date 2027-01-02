@@ -16,6 +16,10 @@ Four language SDKs live under [`sdks/`](https://github.com/planetaryescape/mxr/t
 
 Each SDK selects its wire transport at compile time or import time so callers carry no unused transport code. Native apps talk direct framed JSON IPC to the daemon, while browsers, Raycast, and iOS apps talk HTTP and Server-Sent Events to the bridge.
 
+## Update the host before a remote SDK app
+
+An app that opens a paired `wss://` connection with the TypeScript, Swift or Blood SDK needs a host with the same mxr version or a newer one. Update mxr on the host first, then update the SDK in the app. Hosts before IPC protocol 42 close the connection when a newer SDK declares its version. The Rust SDK, and the mxr CLI and TUI that use it, connect again with the version that the host knows.
+
 ## Connect from TypeScript over HTTP or direct IPC
 
 Install `mxr-sdk` and call `connectMxr()` for the HTTP bridge or `connectMxrIpc()` for direct daemon IPC in Node 20 or newer:

@@ -53,6 +53,7 @@ Some features belong to one wire surface by design:
 - Bearer token rotation and single-flight HTTP 401 refresh apply only to the HTTP bridge (`mxr-sdk` and `MxrHTTP`). Local Unix sockets rely on OS file permissions, and loopback TCP authenticates once per connection.
 - `uploadAttachment` over HTTP writes through a compose session (`/api/v1/mail/compose/session/attachment`). Over IPC (Rust, TypeScript `connectMxrIpc`, and Blood `mxr_sdk`), `uploadAttachment` speaks the raw `BeginDraftAttachment`, `WriteDraftAttachmentChunk`, and `FinalizeDraftAttachment` frames directly against a saved `Draft`.
 - Child process transport (`cmd://`) is available in Rust `mxr-sdk`. TypeScript `mxr-sdk/node` and Blood `mxr_sdk` cover Unix domain sockets, loopback TCP, and paired remote WSS. Swift `MxrIPC` covers Unix domain sockets and paired remote WSS.
+- On a paired `wss://` connection, Rust `mxr-sdk` declares an older protocol version when the host needs it. The TypeScript, Swift and Blood SDKs declare only their own version, so a host before IPC protocol 42 closes the connection. Update the host before the app.
 
 ## Prove a new SDK
 

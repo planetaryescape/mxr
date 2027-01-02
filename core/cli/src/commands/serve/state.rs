@@ -36,6 +36,24 @@ pub(super) fn path() -> PathBuf {
     mxr_config::config_dir().join("hosting.json")
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Foreground {
+    pub public_origin: String,
+    pub listen: SocketAddr,
+}
+
+fn foreground_path() -> PathBuf {
+    mxr_config::data_dir().join("foreground-gateway.json")
+}
+
+pub(super) fn foreground() -> Option<Foreground> {
+    serde_json::from_slice(&std::fs::read(foreground_path()).ok()?).ok()
+}
+
+pub(super) fn record_foreground(gateway: &Foreground) -> anyhow::Result<()> {
+    write_at(&foreground_path(), gateway)
+}
+
 pub(super) fn read() -> anyhow::Result<Option<Hosting>> {
     read_at(&path())
 }
@@ -57,7 +75,7 @@ pub(super) fn write(config: &Hosting) -> anyhow::Result<()> {
     let _startup = mxr_config::lock_hosting_daemon_startup()?;
     write_at(&path(), config)
 }
-fn write_at(path: &Path, config: &Hosting) -> anyhow::Result<()> {
+fn write_at(path: &Path, config: &impl Serialize) -> anyhow::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Hosting state has no parent"))?;

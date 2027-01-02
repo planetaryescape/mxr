@@ -34,6 +34,30 @@ async fn update(
         .map_err(|_| error("Connection cleanup commit was interrupted"))??;
     Ok(())
 }
+fn unanswered(message: &str) -> ClientError {
+    ClientError::Io(std::io::Error::new(
+        std::io::ErrorKind::ConnectionReset,
+        message,
+    ))
+}
+pub fn may_have_arrived(error: &ClientError) -> bool {
+    matches!(error, ClientError::Io(source) if source.kind() == std::io::ErrorKind::ConnectionReset)
+}
+pub(crate) async fn older_host_protocol(origin: &str) -> Option<u32> {
+    let health: serde_json::Value = http()
+        .ok()?
+        .get(format!("{origin}/api/v1/health"))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let protocol = u32::try_from(health["protocol_version"].as_u64()?).ok()?;
+    (mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION..mxr_protocol::IPC_PROTOCOL_VERSION)
+        .contains(&protocol)
+        .then_some(protocol)
+}
 fn http() -> Result<reqwest::Client, ClientError> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -57,25 +81,57 @@ pub async fn authority(
         .json(&request)
         .send()
         .await
-        .map_err(|_| error("Remote HTTPS request failed; saved selection was preserved"))?;
+        .map_err(|cause| {
+            let host = origin.trim_start_matches("https://");
+            if cause.is_connect() {
+                ClientError::Io(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    format!(
+                        "Cannot reach {host}, so nothing was sent. The saved selection is unchanged"
+                    ),
+                ))
+            } else {
+                unanswered(&format!(
+                    "{host} did not answer. The saved selection is unchanged"
+                ))
+            }
+        })?;
     if extended_grant_request && matches!(response.status().as_u16(), 400 | 422) {
         return Err(error("Remote host does not support the requested mail grant; upgrade host and client to matching mxr IPC versions, then retry explicitly. Saved selection was preserved"));
     }
-    if !response.status().is_success() {
-        return Err(error(
-            "Remote pairing/cleanup was denied; inspect host approval and retry",
-        ));
+    if response.status().is_server_error() {
+        let host = origin.trim_start_matches("https://");
+        return Err(unanswered(&format!("{host} answered, but its mail is not ready. On that computer, run: mxr serve status")));
     }
+    let accepted = response.status().is_success();
     let mut bytes = Vec::new();
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| error("Remote response was interrupted"))?
+        .map_err(|_| unanswered("Remote response was interrupted"))?
     {
         if bytes.len().saturating_add(chunk.len()) > 16 * 1024 {
             return Err(error("Remote authority response exceeded its limit"));
         }
         bytes.extend_from_slice(&chunk);
+    }
+    if !accepted {
+        return Err(match serde_json::from_slice::<Response>(&bytes) {
+            Ok(Response::Error {
+                message,
+                kind,
+                retryable,
+                code,
+                details,
+            }) => ClientError::Daemon {
+                message,
+                kind,
+                retryable,
+                code,
+                details,
+            },
+            _ => error("Remote pairing/cleanup was denied; inspect host approval and retry"),
+        });
     }
     match serde_json::from_slice::<Response>(&bytes)
         .map_err(|_| error("Invalid remote authority response"))?

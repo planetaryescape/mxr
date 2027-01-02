@@ -2,10 +2,10 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Inspect local pairing authority and any recorded hosting setup
+Show the address, what waits for approval, and who can read this mail
 
 Usage: mxr serve status [OPTIONS]
 
 Options:
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

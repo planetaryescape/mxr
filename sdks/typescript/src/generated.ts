@@ -11561,6 +11561,16 @@ export interface components {
         RemoteBrowserApprovalResponse: {
             approval: components["schemas"]["PendingBrowserApproval"];
         };
+        RemoteBrowserSession: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            expires_at: number;
+            label: string;
+            parent_client_id?: string | null;
+            passkey_id?: string | null;
+            session_id: string;
+        };
         /** @enum {string} */
         RemoteCapability:
             | "mail_read"
@@ -11767,6 +11777,11 @@ export interface components {
                   /** @enum {string} */
                   result: "QrTicket";
                   ticket: components["schemas"]["RemoteSecret"];
+              }
+            | {
+                  /** @enum {string} */
+                  result: "BrowserSessions";
+                  sessions: components["schemas"]["RemoteBrowserSession"][];
               };
         RemoteSecret: string;
         RemoteSessions: {

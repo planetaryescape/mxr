@@ -7,6 +7,9 @@ use super::{
 use mxr_protocol::{ArchiveWorkspaceData, ClientKind, Request, ResponseData};
 use std::time::Duration;
 
+const LISTEN_PORTS: std::ops::RangeInclusive<u16> = 18741..=18760;
+const FIRST_CERTIFICATE: Duration = Duration::from_secs(90);
+
 pub(super) fn normalize_origin(origin: &str) -> anyhow::Result<String> {
     let url = url::Url::parse(origin)?;
     anyhow::ensure!(
@@ -38,7 +41,7 @@ pub(super) async fn workspace() -> anyhow::Result<ArchiveWorkspaceData> {
     let status = local(Request::GetStatus).await?;
     anyhow::ensure!(
         matches!(status,ResponseData::Status{protocol_version,..} if protocol_version==mxr_protocol::IPC_PROTOCOL_VERSION),
-        "Local daemon must match this client's IPC version"
+        "mxr was updated, but the old version still runs on this computer. Restart it: mxr restart"
     );
     match local(Request::GetRecoveryStatus).await? {
         ResponseData::RecoveryStatus { recovery: status } => {
@@ -68,18 +71,57 @@ pub(super) async fn prepare_foreground() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) async fn setup(
-    origin: String,
-    listen: std::net::SocketAddr,
-    confirm: bool,
-    format: crate::cli::OutputFormat,
-) -> anyhow::Result<()> {
+pub(super) struct Plan {
+    pub config: Hosting,
+    pub startup: String,
+    previous: Option<Hosting>,
+    rendering: String,
+}
+
+impl Plan {
+    pub(super) fn is_installed(&self) -> bool {
+        self.previous.as_ref().is_some_and(|old| {
+            old.enabled
+                && old.service_installed
+                && old.service_previous_digest.is_none()
+                && old.service_digest.as_ref() == Some(&supervisor::digest(&self.rendering))
+                && supervisor::path(&self.config).is_ok_and(|path| path.is_file())
+        })
+    }
+}
+
+fn free_listen_port() -> anyhow::Result<std::net::SocketAddr> {
+    LISTEN_PORTS
+        .map(|port| std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)))
+        .find(|address| std::net::TcpListener::bind(address).is_ok())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "Every local port from {} to {} is in use. Choose a free one: mxr serve setup --listen 127.0.0.1:PORT",
+                LISTEN_PORTS.start(),
+                LISTEN_PORTS.end()
+            )
+        })
+}
+
+pub(super) async fn plan(
+    origin: Option<String>,
+    listen: Option<std::net::SocketAddr>,
+) -> anyhow::Result<Plan> {
+    let previous = state::read()?;
+    let listen = match (listen, &previous) {
+        (Some(listen), _) => listen,
+        (None, Some(old)) => old.listen,
+        (None, None) => free_listen_port()?,
+    };
     anyhow::ensure!(
         listen.ip() == std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) && listen.port() != 0,
-        "Tailscale hosting requires a fixed 127.0.0.1 loopback port"
+        "--listen must be 127.0.0.1 with a port, for example 127.0.0.1:18741"
     );
-    let _lock = if confirm { Some(state::lock()?) } else { None };
-    let previous = state::read()?;
+    let public_origin = match (origin, &previous) {
+        (Some(origin), _) => normalize_origin(&origin)?,
+        (None, Some(old)) => old.public_origin.clone(),
+        (None, None) => proxy::free_origin().await?,
+    };
     let mut config = Hosting {
         version: 1,
         executable: std::env::current_exe()?,
@@ -89,7 +131,7 @@ pub(super) async fn setup(
         instance: mxr_config::app_instance_name(),
         token_dir: Some(mxr_config::token_dir()),
         secrets_file: Some(mxr_config::secrets_file_path()),
-        public_origin: normalize_origin(&origin)?,
+        public_origin,
         listen,
         workspace: workspace().await?,
         enabled: true,
@@ -113,7 +155,13 @@ pub(super) async fn setup(
         "Hosting requires absolute profile, credential and socket paths"
     );
     if let Some(old) = &previous {
-        anyhow::ensure!(old.public_origin==config.public_origin && old.listen==config.listen && old.workspace==config.workspace,"Existing hosting targets another origin, port or workspace; stop it and inspect hosting.json before replacing the installation");
+        anyhow::ensure!(old.workspace==config.workspace,"The mail on this computer was replaced since sharing was set up. Check it before you share it again: https://mxr.sh/guides/hosted-mailbox-service/");
+        let moves = old.public_origin != config.public_origin || old.listen != config.listen;
+        anyhow::ensure!(
+            !moves || (!old.enabled && !old.mapping_installed),
+            "This computer already shares its mail at {}. To change that, first run mxr serve stop, then run this again. Devices that use the old address must connect again",
+            old.public_origin
+        );
         config.mapping_installed = old.mapping_installed;
         config.service_installed = old.service_installed;
         config.service_digest = old.service_digest.clone();
@@ -121,20 +169,30 @@ pub(super) async fn setup(
     }
     proxy::prerequisites(&config).await?;
     let startup = supervisor::prerequisites().await?;
-    let service_file = supervisor::path(&config)?;
     let rendering = supervisor::render(&config, cfg!(target_os = "macos"))?;
     supervisor::check_install(&config, previous.as_ref())?;
-    if !confirm {
-        return crate::output::print_json(
-            &serde_json::json!({"dry_run":true,"hosting":config,"service_file":service_file,"service_configuration":rendering,"startup":startup,"effect":"install an owned user service and publish only the selected HTTPS port; local provider work remains on this host"}),
-            format,
-        );
-    }
+    Ok(Plan {
+        config,
+        startup,
+        previous,
+        rendering,
+    })
+}
+
+pub(super) async fn apply(plan: Plan, step: &dyn Fn(&str)) -> anyhow::Result<Hosting> {
+    let Plan {
+        mut config,
+        previous,
+        rendering,
+        ..
+    } = plan;
     let new_digest = supervisor::digest(&rendering);
     let reload_service = previous.as_ref().is_some_and(|old| {
         old.service_installed
             && (old.service_digest.as_ref() != Some(&new_digest)
-                || old.service_previous_digest.is_some())
+                || old.service_previous_digest.is_some()
+                || old.public_origin != config.public_origin
+                || old.listen != config.listen)
     });
     if config.service_digest.as_ref() != Some(&new_digest) {
         config.service_previous_digest = config.service_digest.clone();
@@ -151,12 +209,41 @@ pub(super) async fn setup(
     supervisor::install(&config, previous.as_ref())?;
     config.service_previous_digest = None;
     state::write(&config)?;
-    supervisor::start(&config).await?;
-    wait_local(&config).await?;
+    bring_up(&mut config, step).await?;
+    Ok(config)
+}
+
+async fn bring_up(config: &mut Hosting, step: &dyn Fn(&str)) -> anyhow::Result<()> {
+    step("Starting the mail service");
+    supervisor::start(config).await?;
+    wait_local(config).await?;
     config.mapping_installed = true;
-    state::write(&config)?;
-    proxy::publish(&config).await?;
-    verify_public(&config).await?;
+    state::write(config)?;
+    step("Opening the private address. The first time can take a minute");
+    proxy::publish(config).await?;
+    verify_public(config).await
+}
+
+pub(super) async fn setup(
+    origin: Option<String>,
+    listen: Option<std::net::SocketAddr>,
+    confirm: bool,
+    format: crate::cli::OutputFormat,
+) -> anyhow::Result<()> {
+    if confirm && !super::daemon_desired_stopped()? {
+        crate::server::ensure_daemon_running().await?;
+    }
+    let _lock = if confirm { Some(state::lock()?) } else { None };
+    let plan = plan(origin, listen).await?;
+    if !confirm {
+        let service_file = supervisor::path(&plan.config)?;
+        return crate::output::print_json(
+            &serde_json::json!({"dry_run":true,"hosting":plan.config,"service_file":service_file,"service_configuration":plan.rendering,"startup":plan.startup,"effect":"install an owned user service and publish only the selected HTTPS port; local provider work remains on this host"}),
+            format,
+        );
+    }
+    let startup = plan.startup.clone();
+    let config = apply(plan, &|_| {}).await?;
     crate::output::print_json(
         &serde_json::json!({"dry_run":false,"hosting":config,"startup":startup,"tls_health_verified":true,"anonymous_ipc_rejected":true}),
         format,
@@ -184,32 +271,53 @@ pub(super) async fn status(format: crate::cli::OutputFormat) -> anyhow::Result<(
     })
     .await
     .ok();
+    let browsers = local(Request::RemoteAuthority {
+        request: mxr_protocol::RemoteRequest::BrowserSessions,
+    })
+    .await
+    .ok();
     crate::output::print_json(
-        &serde_json::json!({"hosting":hosting,"local_host_available":authority.is_ok(),"authority":authority.ok(),"clients":clients,"presence":sessions}),
+        &serde_json::json!({"browser_sessions":browsers,"hosting":hosting,"local_host_available":authority.is_ok(),"authority":authority.ok(),"clients":clients,"presence":sessions}),
         format,
     )
 }
 
-pub(super) async fn start(confirm: bool, format: crate::cli::OutputFormat) -> anyhow::Result<()> {
-    let _lock = if confirm { Some(state::lock()?) } else { None };
-    let mut config = state::read()?.ok_or_else(|| anyhow::anyhow!("Run mxr serve setup first"))?;
+pub(super) async fn resume(step: &dyn Fn(&str)) -> anyhow::Result<Hosting> {
+    let _lock = state::lock()?;
+    apply(start_plan().await?, step).await
+}
+
+async fn start_plan() -> anyhow::Result<Plan> {
+    let previous = state::read()?.ok_or_else(|| {
+        anyhow::anyhow!("This computer does not share its mail yet. Set it up: mxr serve setup")
+    })?;
+    let config = Hosting {
+        executable: std::env::current_exe()?,
+        enabled: true,
+        daemon_enabled: true,
+        ..previous.clone()
+    };
     proxy::prerequisites(&config).await?;
-    supervisor::prerequisites().await?;
+    let startup = supervisor::prerequisites().await?;
+    let rendering = supervisor::render(&config, cfg!(target_os = "macos"))?;
+    supervisor::check_install(&config, Some(&previous))?;
+    Ok(Plan {
+        config,
+        startup,
+        previous: Some(previous),
+        rendering,
+    })
+}
+
+pub(super) async fn start(confirm: bool, format: crate::cli::OutputFormat) -> anyhow::Result<()> {
     if !confirm {
+        let config = start_plan().await?.previous;
         return crate::output::print_json(
             &serde_json::json!({"dry_run":true,"hosting":config,"effect":"enable hosting and local daemon recovery"}),
             format,
         );
     }
-    config.enabled = true;
-    config.daemon_enabled = true;
-    state::write(&config)?;
-    supervisor::start(&config).await?;
-    wait_local(&config).await?;
-    config.mapping_installed = true;
-    state::write(&config)?;
-    proxy::publish(&config).await?;
-    verify_public(&config).await?;
+    let config = resume(&|_| {}).await?;
     crate::output::print_json(
         &serde_json::json!({"dry_run":false,"hosting":config,"tls_health_verified":true}),
         format,
@@ -221,12 +329,13 @@ pub(super) async fn stop(
     confirm: bool,
     format: crate::cli::OutputFormat,
 ) -> anyhow::Result<()> {
+    crate::output::print_json(&halt(all, confirm).await?, format)
+}
+
+pub(super) async fn halt(all: bool, confirm: bool) -> anyhow::Result<serde_json::Value> {
     let _lock = if confirm { Some(state::lock()?) } else { None };
     let Some(mut config) = state::read()? else {
-        return crate::output::print_json(
-            &serde_json::json!({"configured":false,"stopped":true}),
-            format,
-        );
+        return Ok(serde_json::json!({"configured":false,"stopped":true}));
     };
     let current = workspace().await;
     let original_pid = match local(Request::GetStatus).await {
@@ -257,9 +366,8 @@ pub(super) async fn stop(
     .await
     .ok();
     if !confirm {
-        return crate::output::print_json(
-            &serde_json::json!({"dry_run":true,"hosting":config,"scope":if all{"host_and_daemon"}else{"remote_hosting"},"registrations":registrations,"impact":impact,"deadline_seconds":5,"effect":"close remote admission, stop the owned user service and remove its exact proxy; accepted mail remains durable"}),
-            format,
+        return Ok(
+            serde_json::json!({"dry_run":true,"hosting":config,"scope":if all{"host_and_daemon"}else{"remote_hosting"},"registrations":registrations,"impact":impact,"deadline_seconds":5,"effect":"close remote admission, stop the owned user service and remove its exact proxy; accepted mail remains durable"}),
         );
     }
     let _drain_guard = mxr_config::begin_hosting_drain("hosting_stop", 30)?;
@@ -289,16 +397,15 @@ pub(super) async fn stop(
     service_stop?;
     proxy_remove?;
     if all {
-        anyhow::ensure!(owner_stopped(&config,original_pid,original_started.as_deref()).await,"Remote hosting is stopped, but the original local daemon has not exited; inspect it before treating the provider owner as stopped");
+        anyhow::ensure!(owner_stopped(&config,original_pid,original_started.as_deref()).await,"Sharing is stopped, but mxr on this computer is still shutting down. Check it: mxr status");
     } else {
         daemon_stop?;
         if current.is_ok() {
             drain?;
         }
     }
-    crate::output::print_json(
-        &serde_json::json!({"dry_run":false,"hosting":config,"stopped":true,"daemon_stop_requested":all}),
-        format,
+    Ok(
+        serde_json::json!({"dry_run":false,"hosting":config,"stopped":true,"daemon_stop_requested":all}),
     )
 }
 
@@ -391,10 +498,23 @@ pub(super) async fn stop_daemon(confirm: bool) -> anyhow::Result<()> {
     )
 }
 
-fn health_matches(body: &serde_json::Value, config: &Hosting) -> bool {
+pub(super) fn serves(body: &serde_json::Value, socket: &std::path::Path) -> bool {
     body["service"] == "mxr-remote-gateway"
-        && body["protocol_version"] == mxr_protocol::IPC_PROTOCOL_VERSION
-        && body["profile_id"] == mxr_web::remote_gateway::profile_id(&config.socket)
+        && body["profile_id"] == mxr_web::remote_gateway::profile_id(socket)
+}
+fn health_matches(body: &serde_json::Value, config: &Hosting) -> bool {
+    serves(body, &config.socket) && body["protocol_version"] == mxr_protocol::IPC_PROTOCOL_VERSION
+}
+pub(super) async fn gateway_answers(base: &str, socket: &std::path::Path) -> bool {
+    let health = async {
+        public_client()?
+            .get(format!("{base}/api/v1/health"))
+            .send()
+            .await?
+            .json::<serde_json::Value>()
+            .await
+    };
+    health.await.is_ok_and(|body| serves(&body, socket))
 }
 async fn wait_local(config: &Hosting) -> anyhow::Result<()> {
     let client = reqwest::Client::builder()
@@ -418,16 +538,12 @@ async fn wait_local(config: &Hosting) -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     anyhow::bail!(
-        "Owned gateway did not become ready; inspect the user service before retrying setup"
+        "The sharing service did not start. See why: {}",
+        supervisor::log_command(config)
     )
 }
-async fn verify_public(config: &Hosting) -> anyhow::Result<()> {
-    use base64::Engine as _;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
-    let health = client
+pub(super) async fn answers_publicly(config: &Hosting) -> anyhow::Result<()> {
+    let health = public_client()?
         .get(format!("{}/api/v1/health", config.public_origin))
         .send()
         .await?;
@@ -440,6 +556,27 @@ async fn verify_public(config: &Hosting) -> anyhow::Result<()> {
         health_matches(&body, config),
         "Public gateway identity/protocol did not match the installed build"
     );
+    Ok(())
+}
+fn public_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+async fn verify_public(config: &Hosting) -> anyhow::Result<()> {
+    use base64::Engine as _;
+    let deadline = tokio::time::Instant::now() + FIRST_CERTIFICATE;
+    while let Err(error) = answers_publicly(config).await {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(error.context(format!(
+                "{} did not answer over HTTPS. The mail service itself runs. Check the address with `tailscale serve status`, then run mxr serve setup again",
+                config.public_origin
+            )));
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    let client = public_client()?;
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).map_err(std::io::Error::other)?;
     let response = client

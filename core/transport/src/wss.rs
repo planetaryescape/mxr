@@ -16,6 +16,7 @@ use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
 use tokio_tungstenite::Connector as TlsConnector;
 
 const LIMIT: usize = 16 * 1024 * 1024 + 4;
+const DIAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(12);
 
 /// Accept only an HTTPS origin, with no credential-bearing URL components.
 pub fn https_origin(value: &str) -> Result<String> {
@@ -45,6 +46,7 @@ pub struct WssConnector {
     origin: String,
     proof: String,
     pipelining: AtomicBool,
+    declared_protocol: Option<u32>,
     #[cfg(test)]
     test_tls: Option<TlsConnector>,
 }
@@ -55,9 +57,56 @@ impl WssConnector {
             origin,
             proof: format!("{client_id}:{secret}"),
             pipelining: AtomicBool::new(false),
+            declared_protocol: None,
             #[cfg(test)]
             test_tls: None,
         })
+    }
+
+    #[must_use]
+    pub fn declaring(mut self, protocol: u32) -> Self {
+        self.declared_protocol = Some(protocol);
+        self
+    }
+}
+
+fn host_name(origin: &str) -> &str {
+    origin.strip_prefix("https://").unwrap_or(origin)
+}
+
+fn dial_error(
+    origin: &str,
+    error: Option<&tokio_tungstenite::tungstenite::Error>,
+) -> TransportError {
+    use tokio_tungstenite::tungstenite::Error;
+    let host = host_name(origin);
+    let source = match error {
+        Some(Error::Http(response)) if response.status().as_u16() == 401 => io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{host} no longer accepts this computer. It was removed there, or its access ran out. Connect again with: mxr connect {host}"),
+        ),
+        Some(Error::Http(response)) if response.status().as_u16() == 403 => io::Error::new(
+            io::ErrorKind::NotConnected,
+            format!("{host} refused this network. Check that this computer is signed in to Tailscale: tailscale status"),
+        ),
+        Some(Error::Http(_)) => io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            format!("{host} answered, but its mail is not ready. On that computer, run: mxr serve status"),
+        ),
+        Some(Error::Tls(_)) => io::Error::other(format!(
+            "The secure connection to {host} failed, so nothing was sent. Its HTTPS certificate may be wrong or out of date"
+        )),
+        Some(Error::Io(cause)) if cause.kind() == io::ErrorKind::InvalidData => io::Error::other(
+            format!("The secure connection to {host} failed, so nothing was sent. Its HTTPS certificate may be wrong or out of date"),
+        ),
+        _ => io::Error::new(
+            io::ErrorKind::NotConnected,
+            format!("Cannot reach {host}. That computer may be off or asleep, or this one may be offline or signed out of Tailscale"),
+        ),
+    };
+    TransportError::Connect {
+        endpoint: origin.into(),
+        source,
     }
 }
 
@@ -117,14 +166,18 @@ impl Connector for WssConnector {
         };
         #[cfg(not(test))]
         let tls = native_tls_connector().await.map_err(|_| error())?;
-        let (mut ws, response) = tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            Some(config),
-            false,
-            Some(tls),
+        let (mut ws, response) = tokio::time::timeout(
+            DIAL_TIMEOUT,
+            tokio_tungstenite::connect_async_tls_with_config(
+                request,
+                Some(config),
+                false,
+                Some(tls),
+            ),
         )
         .await
-        .map_err(|_| error())?;
+        .map_err(|_| dial_error(&self.origin, None))?
+        .map_err(|error| dial_error(&self.origin, Some(&error)))?;
         self.pipelining.store(
             response
                 .headers()
@@ -162,6 +215,9 @@ impl Connector for WssConnector {
     }
     fn pipelines_declaration(&self) -> bool {
         self.pipelining.load(Ordering::Relaxed)
+    }
+    fn declared_protocol(&self) -> Option<u32> {
+        self.declared_protocol
     }
 }
 struct OwnedStream {

@@ -2,15 +2,15 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Preview by default; --confirm revokes the key and ends its browser sessions
+Revoke an access key and sign out the browsers that used it
 
-Usage: mxr serve key revoke [OPTIONS] <CLIENT_ID>
+Usage: mxr serve key revoke [OPTIONS] <KEY>
 
 Arguments:
-  <CLIENT_ID>
+  <KEY>  Name or id from `mxr serve key list`
 
 Options:
-      --dry-run
-      --confirm
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --dry-run          Show the key, and change nothing
+      --confirm          Revoke it without asking
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

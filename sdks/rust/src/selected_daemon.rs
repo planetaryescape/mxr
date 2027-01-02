@@ -379,7 +379,16 @@ pub async fn connect_registration(
         &saved.client_id,
         saved.mail_secret.expose(),
     )?;
-    connect_registration_with(&connector, saved, source).await
+    match connect_registration_with(&connector, saved, source).await {
+        Err(ClientError::Closed) => {
+            let Some(older) = crate::remote_connection::older_host_protocol(&saved.origin).await
+            else {
+                return Err(ClientError::Closed);
+            };
+            connect_registration_with(&connector.declaring(older), saved, source).await
+        }
+        result => result,
+    }
 }
 
 async fn connect_registration_with(

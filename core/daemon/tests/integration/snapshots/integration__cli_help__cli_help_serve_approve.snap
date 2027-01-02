@@ -1,0 +1,16 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Let in a computer or browser that is waiting
+
+Usage: mxr serve approve [OPTIONS] [REQUEST]
+
+Arguments:
+  [REQUEST]  Check code, name or id of the request; asked for when omitted
+
+Options:
+      --dry-run          Show the request, and change nothing
+      --confirm          Approve without asking; compare the check code first
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

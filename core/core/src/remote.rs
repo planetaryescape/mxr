@@ -93,6 +93,17 @@ pub struct RemotePasskeyStored {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RemoteBrowserSession {
+    pub session_id: String,
+    pub label: String,
+    pub passkey_id: Option<String>,
+    pub parent_client_id: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PendingBrowserApproval {
     pub request_id: String,
     pub code: String,

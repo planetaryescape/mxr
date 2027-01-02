@@ -107,8 +107,8 @@
     "workbox-strategies": "7.4.1"
   },
   "overrides": {
-    "glob": "^14.0.3",
-    "minimatch": "^11.0.3",
+    "glob": "^15.0.14",
+    "minimatch": "^11.0.25",
     "tinypool": "^2.2.0"
   },
   "allowScripts": {

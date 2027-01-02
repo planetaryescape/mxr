@@ -47,6 +47,10 @@ function formatCapabilities(caps: string[]): string {
   return caps.map((c) => labels[c] ?? c).join(", ");
 }
 
+function checkCode(challenge: string): string {
+  return (challenge.slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
+}
+
 export function RemoteAccessSection() {
   const { token } = useBridgeToken();
   const queryClient = useQueryClient();
@@ -400,7 +404,7 @@ export function RemoteAccessSection() {
                   <>
                     Asks to: {formatCapabilities(pairing.capabilities)}. Check that it shows{" "}
                     <code className="font-mono font-semibold text-text-1">
-                      {pairing.challenge.slice(0, 12)}
+                      {checkCode(pairing.challenge)}
                     </code>
                   </>
                 }

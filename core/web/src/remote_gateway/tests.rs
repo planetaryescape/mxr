@@ -279,6 +279,13 @@ async fn paired_gateway_hides_the_admin_grant_from_peers_that_cannot_decode_it()
                 mxr_core::RemoteCapability::RemoteAdmin,
             ],
         ),
+        (
+            IPC_PROTOCOL_VERSION + 1,
+            vec![
+                mxr_core::RemoteCapability::MailRead,
+                mxr_core::RemoteCapability::RemoteAdmin,
+            ],
+        ),
     ] {
         let mut socket = connect(&fixture).await;
         socket

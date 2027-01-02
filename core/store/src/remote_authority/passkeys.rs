@@ -1,7 +1,7 @@
 use super::{denied, matches, valid_owner, verifier};
 use mxr_core::{
-    PendingBrowserApproval, RegisteredClient, RemoteCapability, RemotePasskeyRecord,
-    RemotePasskeyStored, RemoteSecret,
+    PendingBrowserApproval, RegisteredClient, RemoteBrowserSession, RemoteCapability,
+    RemotePasskeyRecord, RemotePasskeyStored, RemoteSecret,
 };
 use sqlx::{Row, Sqlite, Transaction};
 
@@ -93,6 +93,28 @@ fn approval_from_row(row: &sqlx::sqlite::SqliteRow) -> PendingBrowserApproval {
         approved: row.get("approved"),
         created_at: row.get("created_at"),
         expires_at: row.get("expires_at"),
+    }
+}
+
+fn browser_session_from_row(row: &sqlx::sqlite::SqliteRow) -> RemoteBrowserSession {
+    let session_id: String = row.get("session_id");
+    let created_at = row
+        .get::<Option<i64>, _>("created_at")
+        .or_else(|| {
+            let (seconds, _) = uuid::Uuid::parse_str(&session_id)
+                .ok()?
+                .get_timestamp()?
+                .to_unix();
+            i64::try_from(seconds).ok()
+        })
+        .unwrap_or_default();
+    RemoteBrowserSession {
+        label: row.get("label"),
+        passkey_id: row.get("passkey_id"),
+        parent_client_id: row.get("parent_client_id"),
+        created_at,
+        expires_at: row.get("expires_at"),
+        session_id,
     }
 }
 
@@ -302,6 +324,53 @@ impl crate::Store {
             insert_owner_session(&mut tx, Some(credential_id), &name, replace_session, now).await?;
         tx.commit().await?;
         Ok(session)
+    }
+
+    pub async fn list_browser_sessions(
+        &self,
+        now: i64,
+    ) -> Result<Vec<RemoteBrowserSession>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT session_id, label, passkey_id, NULL AS parent_client_id, created_at, expires_at
+             FROM remote_passkey_sessions o WHERE expires_at>?1
+               AND (passkey_id IS NULL OR EXISTS(SELECT 1 FROM remote_passkeys k WHERE k.credential_id=o.passkey_id))
+             UNION ALL
+             SELECT s.session_id, p.name, NULL, s.parent_client_id, NULL, s.expires_at
+             FROM remote_browser_sessions s JOIN remote_clients p ON p.client_id=s.parent_client_id
+             WHERE s.expires_at>?1 AND p.revoked_at IS NULL AND p.expires_at>?1",
+        )
+        .bind(now)
+        .fetch_all(self.reader())
+        .await?;
+        let mut sessions: Vec<_> = rows.iter().map(browser_session_from_row).collect();
+        sessions.sort_by(|a, b| (b.created_at, &b.session_id).cmp(&(a.created_at, &a.session_id)));
+        Ok(sessions)
+    }
+
+    pub async fn end_browser_session(
+        &self,
+        session_id: &str,
+        now: i64,
+    ) -> Result<Option<RemoteBrowserSession>, sqlx::Error> {
+        let Some(session) = self
+            .list_browser_sessions(now)
+            .await?
+            .into_iter()
+            .find(|session| session.session_id == session_id)
+        else {
+            return Ok(None);
+        };
+        let mut tx = self.writer().begin().await?;
+        sqlx::query("DELETE FROM remote_passkey_sessions WHERE session_id=?")
+            .bind(session_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM remote_browser_sessions WHERE session_id=?")
+            .bind(session_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(session))
     }
 
     pub async fn revoke_browser_session(
@@ -844,6 +913,28 @@ mod tests {
             .claim_qr_ticket(&ticket, "Replay", None, 207)
             .await
             .is_err());
+
+        let listed = store.list_browser_sessions(208).await.unwrap();
+        assert_eq!(
+            listed
+                .iter()
+                .map(|one| one.label.as_str())
+                .collect::<Vec<_>>(),
+            ["iPhone Safari", "Safari on iPhone"]
+        );
+        store
+            .end_browser_session(&listed[0].session_id, 208)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(store
+            .authenticate_remote_client(&qr_session, &qr_secret, 209)
+            .await
+            .is_err());
+        assert!(store
+            .authenticate_remote_client(&session_id, &mail_secret, 209)
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
@@ -885,6 +976,9 @@ mod tests {
             .unwrap();
         assert_eq!(child.client_id, device.client_id);
         assert_eq!(child.capabilities, device.capabilities);
+        let listed = store.list_browser_sessions(204).await.unwrap();
+        assert_eq!(listed[0].parent_client_id, Some(device.client_id.clone()));
+        assert!(listed[0].created_at > 0);
 
         let (late, late_secret) = store.start_browser_approval("Firefox", 205).await.unwrap();
         store

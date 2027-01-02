@@ -30,3 +30,4 @@ mod selected_daemon_diagnostics;
 mod stdio_server_cli;
 mod timing_cadence_cli;
 mod unsubscribe_cli;
+mod web_key_cli;

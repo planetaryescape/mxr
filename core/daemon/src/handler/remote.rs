@@ -251,14 +251,30 @@ pub(super) async fn handle(
             request_id,
             mail_secret,
             cleanup_secret,
-        } => RemoteResponse::Client {
-            client: state
+        } => {
+            let client = match state
                 .store
                 .claim_remote_pairing(request_id, mail_secret, cleanup_secret, now)
                 .await
-                .map_err(authority_error)?,
-            dry_run: false,
-        },
+            {
+                Ok(client) => client,
+                Err(error) => {
+                    return Err(claim_refusal(
+                        state,
+                        request_id,
+                        mail_secret,
+                        cleanup_secret,
+                        now,
+                        error,
+                    )
+                    .await)
+                }
+            };
+            RemoteResponse::Client {
+                client,
+                dry_run: false,
+            }
+        }
         RemoteRequest::Authenticate {
             client_id,
             mail_secret,
@@ -551,8 +567,76 @@ pub(super) async fn handle(
                 expires_at,
             }
         }
+        RemoteRequest::BrowserSessions => RemoteResponse::BrowserSessions {
+            sessions: state
+                .store
+                .list_browser_sessions(now)
+                .await
+                .map_err(authority_error)?,
+        },
+        RemoteRequest::EndBrowserSession { session_id } => {
+            let Some(session) = state
+                .store
+                .end_browser_session(session_id, now)
+                .await
+                .map_err(authority_error)?
+            else {
+                return Err(admin_target_error(
+                    mxr_protocol::IpcErrorKind::NotFound,
+                    "remote_target_not_found",
+                    "This browser sign-in was not found; it may already have ended",
+                ));
+            };
+            let owner = match (&session.parent_client_id, &session.passkey_id) {
+                (Some(parent), _) => parent.clone(),
+                (None, Some(passkey)) => format!("host-passkey:{passkey}"),
+                (None, None) => format!("host-browser:{session_id}"),
+            };
+            state.remote_lifecycle.close(&owner, session_id, now);
+            RemoteResponse::Deleted
+        }
     };
     Ok(ResponseData::RemoteAuthority { response })
+}
+
+async fn claim_refusal(
+    state: &AppState,
+    request_id: &str,
+    mail_secret: &mxr_core::RemoteSecret,
+    cleanup_secret: &mxr_core::RemoteSecret,
+    now: i64,
+    error: sqlx::Error,
+) -> super::HandlerError {
+    use mxr_store::RemotePairingState;
+    let (code, message, retryable) = match state
+        .store
+        .remote_pairing_state(request_id, mail_secret, cleanup_secret, now)
+        .await
+    {
+        Ok(RemotePairingState::Waiting) => (
+            mxr_protocol::PAIRING_WAITING_CODE,
+            "This request is waiting for approval on the host",
+            true,
+        ),
+        Ok(RemotePairingState::Expired) => (
+            mxr_protocol::PAIRING_EXPIRED_CODE,
+            "This request ran out before the host approved it",
+            false,
+        ),
+        Ok(RemotePairingState::Closed) => (
+            mxr_protocol::PAIRING_CLOSED_CODE,
+            "The host declined this request, or no longer has it",
+            false,
+        ),
+        Ok(RemotePairingState::Denied) | Err(_) => return authority_error(error),
+    };
+    super::HandlerError::RemoteResponse(Box::new(mxr_protocol::Response::Error {
+        message: message.into(),
+        kind: mxr_protocol::IpcErrorKind::Auth,
+        code: code.into(),
+        retryable,
+        details: None,
+    }))
 }
 
 pub(super) fn grant_denial(

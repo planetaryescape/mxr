@@ -10,17 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useBridgeToken } from "@/hooks/useBridgeToken";
+import { copyCommand, KEY_COMMAND } from "@/lib/copyCommand";
 import { getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
 import { assertTarget } from "@/lib/workspaceOwner";
 
 const REJECTED = "mxr did not accept the access key. Paste a current one to reconnect.";
+const MISSING = "This browser has no access key yet.";
 
 export function TokenSection() {
   const { token, setToken, clearToken, hasToken } = useBridgeToken();
   const [draft, setDraft] = useState(token);
   const [reveal, setReveal] = useState(false);
   const reason = new URLSearchParams(window.location.search).get("reason");
-  const [error, setError] = useState<string | null>(reason === "expired" ? REJECTED : null);
+  const [error, setError] = useState<string | null>(() => {
+    if (reason !== "expired") return null;
+    return hasToken ? REJECTED : MISSING;
+  });
   const [checking, setChecking] = useState(false);
 
   if (token === "browser-session") {
@@ -82,8 +87,8 @@ export function TokenSection() {
       }}
     >
       <SettingNote className="mb-5">
-        On the computer that runs mxr, this happens by itself. You only need a key if mxr says it
-        doesn't recognise this browser.
+        On the computer that runs mxr, this usually happens by itself. You only need a key if this
+        page asks for one.
       </SettingNote>
       {error ? (
         <Alert variant="destructive" className="type-body mb-4 px-3 py-2">
@@ -92,6 +97,22 @@ export function TokenSection() {
       ) : null}
       <SettingGroup label="Access key">
         <div className="grid gap-4 py-3">
+          <div className="space-y-1.5">
+            <p className="type-body text-text-2">
+              Run this in a terminal on the computer that runs mxr. It prints your key.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="font-mono text-sm text-text-1">{KEY_COMMAND}</code>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => copyCommand(KEY_COMMAND)}
+              >
+                Copy command
+              </Button>
+            </div>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="token-input" className="sr-only">
               Access key

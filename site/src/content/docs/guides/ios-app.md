@@ -7,29 +7,26 @@ Connect the native iOS app to your `mxr serve` gateway so you can read, search o
 
 ## Connect your iPhone to mxr serve
 
-First set up a private HTTPS proxy (such as Tailscale Serve) that forwards to `127.0.0.1:18741`, following the [remote mailbox guide](/guides/remote-mailbox/). `--public-origin` tells the gateway which HTTPS origin to expect; it does not bind TLS itself, so keep the gateway bound to loopback.
-
-Start the remote gateway on the host that owns your mailbox using the exact HTTPS origin printed by your private proxy:
+Share the mail on the host that keeps it. The command prints your server's address:
 
 ```bash
-mxr serve --foreground --listen 127.0.0.1:18741 \
-  --public-origin https://mail-host.example-tailnet.ts.net:8443 --dry-run --format json
-mxr serve --foreground --listen 127.0.0.1:18741 \
-  --public-origin https://mail-host.example-tailnet.ts.net:8443
+mxr serve setup
 ```
 
-In a second terminal on the host, create a reusable access key for your phone:
+See the [remote mailbox guide](/guides/remote-mailbox/) for what it needs. Your iPhone must be on the same Tailscale network.
+
+Open the iOS app, choose **Pair this phone** and enter the address. The phone shows a check code. On the host, run:
 
 ```bash
-mxr serve key create --name "iPhone" --format json
+mxr serve approve
 ```
 
-What you get: a JSON object with the new `client_id` and `access_key` (`client_id:64-hex-secret`). Open the iOS app, enter your server's HTTPS URL, and paste the access key. If you prefer device pairing instead of an access key, request pairing from the phone, inspect the pending challenge on the host, and approve it dry-run first:
+Approve only if the two codes are the same.
+
+You can use an access key instead. Create one on the host, then paste it into the app:
 
 ```bash
-mxr serve pair list --format json
-mxr serve pair approve REQUEST_ID --dry-run --format json
-mxr serve pair approve REQUEST_ID --confirm --format json
+mxr serve key create --name "iPhone"
 ```
 
 The app saves your server URL and access key in this iPhone's keychain. They can be read after the first unlock following a restart, so background checks still run while the phone is locked. They do not move to a new phone through iCloud Keychain or a backup, so give each phone its own key or pairing. If the key cannot be saved when you first sign in or pair, the app shows the error and you stay signed out. The server can later change the saved details, for example after it recovers its mail store. If the phone cannot save that change, the app keeps you signed in and tries the save again on the next refresh. Signing out deletes the saved key from the phone.
@@ -139,7 +136,7 @@ What you get: one JSON entry per registered device showing the `client_id`, `bun
 | `ReminderTriggered` | Waiting for reply | `mxr://messages` |
 
 :::note[Revoking or unregistering a phone]
-Signing out in the iOS app calls `DELETE /api/v1/remote/push/register` for that client's device token. Revoking a client on the host with `mxr serve clients revoke CLIENT_ID --dry-run` and `--confirm` stops all future API access from that phone.
+Signing out in the iOS app calls `DELETE /api/v1/remote/push/register` for that client's device token. Removing the phone on the host with `mxr serve devices remove` (choose it from the list) stops all future API access from that phone.
 :::
 
 ## Share from other apps and attach files

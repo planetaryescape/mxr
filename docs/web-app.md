@@ -95,7 +95,8 @@ gateway is healthy.
    401, and after two consecutive unopened WebSocket `1006` closes, so local
    use never asks for a token.
 3. Otherwise `#token=…` in the URL is stored and scrubbed from history, and
-   `/settings/token` offers a field for the access key. **Save and connect** checks the
+   `/settings/token` offers a field for the access key and shows `mxr web key`,
+   the command that prints it. **Save and connect** checks the
    candidate against the bridge before storing it, then opens Now on a fresh
    page. A rejected token, connection failure, or blocked browser storage stays
    on the form with its own error; an invalid candidate preserves the saved token.

@@ -592,7 +592,9 @@ impl IpcConnection {
             }
             let declaration = Request::DeclareClient {
                 kind: source,
-                protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+                protocol_version: connector
+                    .declared_protocol()
+                    .unwrap_or(mxr_protocol::IPC_PROTOCOL_VERSION),
             };
             if connector.pipelines_declaration() {
                 conn.framed.send(conn.envelope(0, declaration)).await?;

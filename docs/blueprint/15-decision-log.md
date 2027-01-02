@@ -2870,3 +2870,33 @@ These keep full speed:
 **Why**: After a pause past the send time, an overdue interval ticked at once on resume and sent a held draft before the open page's Undo retry could reach the daemon, contradicting the promise on screen.
 
 **Trade-offs accepted**: A scheduled send whose due time passes during a daemon pause or machine sleep leaves up to 45 seconds after resume.
+
+## D312: Hosting and connecting talk in plain text at a terminal
+
+**Chosen**: `mxr serve` and `mxr connect` print plain text at a terminal, ask before each change, and end with the next command. Elsewhere, or with `--format json`, they print JSON, never ask, and change nothing without `--confirm`. `serve link` and `serve key create` are the exceptions: they exist only to print a new credential, so they do it at once. `serve setup` finds the Tailscale address and a free port. `connect` waits for approval and finishes by itself. `serve link` signs in one phone or browser. `serve approve` and `reject` accept a check code, a name or an id. `serve devices remove` accepts a name or an id. With `--confirm`, `approve` and `reject` refuse a name.
+
+**Considered**: JSON as the only output, with a separate wizard command. Approval by name in scripts.
+
+**Why**: A person needed six commands, two copied ids and one repeated command to add a computer, and read the results as JSON. Any device can choose any name, so a name alone does not show who asks. The check code does.
+
+**Trade-offs accepted**: A script that ran these commands at a terminal and read JSON must add `--format json`. The check code at a terminal is the first 12 characters of the full challenge, which is 48 bits for a request that lives ten minutes.
+
+## D313: The host can list and end every browser sign-in
+
+**Chosen**: IPC 42 adds `BrowserSessions` and `EndBrowserSession` to the local authority. `mxr serve devices` lists computers, apps, access keys, passkeys and signed-in browsers together, and removes any of them. When a removed browser session came from a passkey, mxr names the passkey, because it can sign in again.
+
+**Considered**: Only the current browser can sign itself out, as before.
+
+**Why**: A phone that signs in with a link stays signed in for 30 days. Without a list, its owner could not end that access after they lost the phone, and could not see that it existed.
+
+**Trade-offs accepted**: `mxr serve` needs the local daemon at IPC 42. Remote clients keep working down to the minimum version.
+
+## D314: The host says why it refuses a connection
+
+**Chosen**: A request that waits, was declined or ran out returns its own error code, but only to a caller that proves both secrets of that request. A caller that proves the cleanup secret of a request the host has ended gets "declined", whichever request it names, so the answer never tells it whether another request exists. A computer that the host removed gets "declined" too. The host clears expired requests when the next one arrives; after that the caller gets the general refusal. A gateway that cannot reach its daemon answers 503 and not 401. A connected computer then tells apart "removed there", "the host's mail is not ready" and "cannot reach the host". `connect --status` tests the connection.
+
+**Considered**: One 401 for every case, as before.
+
+**Why**: A removed computer got the same message as a host that was off. It said "paired" while the host refused it.
+
+**Trade-offs accepted**: A computer that talks to an older host cannot tell a declined request from one that waits. It stops when the request runs out.

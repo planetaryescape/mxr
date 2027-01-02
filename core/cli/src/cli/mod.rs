@@ -129,48 +129,82 @@ pub enum BackupAction {
 
 #[derive(Subcommand)]
 pub enum ServeAction {
-    /// Inspect local pairing authority and any recorded hosting setup
+    /// Show the address, what waits for approval, and who can read this mail
     Status,
-    /// Preview installation of an owned private HTTPS user service; --confirm applies it
+    /// Share the mail on this computer with your other devices over Tailscale
     Setup {
+        /// HTTPS address to use; found from Tailscale when omitted
         #[arg(long)]
-        public_origin: String,
-        #[arg(long, default_value = "127.0.0.1:18741")]
-        listen: std::net::SocketAddr,
+        public_origin: Option<String>,
+        /// Local port for the mail service; a free one is chosen when omitted
+        #[arg(long)]
+        listen: Option<std::net::SocketAddr>,
+        /// Show what would change, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Go ahead without asking
         #[arg(long)]
         confirm: bool,
     },
-    /// Preview resuming recorded hosting and local daemon recovery
+    /// Show a link and QR code that signs in one phone or browser
+    Link,
+    /// Let in a computer or browser that is waiting
+    Approve {
+        /// Check code, name or id of the request; asked for when omitted
+        request: Option<String>,
+        /// Show the request, and change nothing
+        #[arg(long, conflicts_with = "confirm")]
+        dry_run: bool,
+        /// Approve without asking; compare the check code first
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Turn away a computer or browser that is waiting
+    Reject {
+        /// Check code, name or id of the request; asked for when omitted
+        request: Option<String>,
+        /// Show the request, and change nothing
+        #[arg(long, conflicts_with = "confirm")]
+        dry_run: bool,
+        /// Reject without asking
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// List the computers, browsers and access keys that can read this mail, or remove one
+    #[command(visible_alias = "clients")]
+    Devices {
+        #[command(subcommand)]
+        action: Option<ServeClientAction>,
+    },
+    /// Start sharing again after `mxr serve stop`
     Start {
+        /// Show what would change, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Go ahead without asking
         #[arg(long)]
         confirm: bool,
     },
-    /// Preview stopping remote hosting; --all also stops the local provider owner
+    /// Stop sharing; mail on this computer keeps working
     Stop {
+        /// Also stop mxr on this computer, so it no longer syncs mail
         #[arg(long)]
         all: bool,
+        /// Show what would change, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Go ahead without asking
         #[arg(long)]
         confirm: bool,
     },
     #[command(hide = true)]
     Supervised,
-    /// Inspect or approve local pairing requests
+    /// List or approve computers that are waiting, by request id
     Pair {
         #[command(subcommand)]
         action: ServePairAction,
     },
-    /// List registered clients, or preview/revoke one
-    Clients {
-        #[command(subcommand)]
-        action: Option<ServeClientAction>,
-    },
-    /// Create, list, or revoke reusable host access keys for browser sign-in
+    /// Create, list or revoke access keys, which sign in a browser without this computer
     Key {
         #[command(subcommand)]
         action: ServeKeyAction,
@@ -178,30 +212,39 @@ pub enum ServeAction {
 }
 #[derive(Subcommand)]
 pub enum ServePairAction {
+    /// List computers that are waiting
     List,
     /// Preview by default; compare the challenge before --confirm
     Approve {
+        /// Request id from `mxr serve pair list`
         request_id: String,
+        /// Show the request, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Approve the request
         #[arg(long)]
         confirm: bool,
     },
 }
 #[derive(Subcommand)]
 pub enum ServeClientAction {
-    /// Preview by default; --confirm revokes credentials without cancelling mail work
-    Revoke {
-        client_id: String,
+    /// Sign a device out and end its access; mail stays on this computer
+    #[command(visible_alias = "revoke")]
+    Remove {
+        /// Name or id from `mxr serve devices`; asked for when omitted
+        device: Option<String>,
+        /// Show the device, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Remove it without asking
         #[arg(long)]
         confirm: bool,
     },
-    /// Preview by default; --confirm adds grants to a paired device or access key
+    /// Give a connected computer or access key more access
     #[command(group(clap::ArgGroup::new("grants").required(true).multiple(true).args(["allow_send", "allow_triage", "allow_ai", "allow_admin"])))]
     Grant {
-        client_id: String,
+        /// Name or id from `mxr serve devices`
+        device: String,
         #[arg(long, help = "Allow drafts, attachments and reviewed sends")]
         allow_send: bool,
         #[arg(
@@ -219,40 +262,50 @@ pub enum ServeClientAction {
             help = "Allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Only grant this to a device you fully trust"
         )]
         allow_admin: bool,
+        /// Show the new access, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Go ahead without asking
         #[arg(long)]
         confirm: bool,
     },
 }
 #[derive(Subcommand)]
 pub enum ServeKeyAction {
-    /// Create a reusable host access key for signing in from any browser
+    /// Create an access key; it is shown once
     Create {
+        /// Name shown in `mxr serve devices`
         #[arg(long, default_value = "Web access")]
         name: String,
+        /// Allow reading only
         #[arg(long)]
         read_only: bool,
+        /// Leave out drafts and sending
         #[arg(long, conflicts_with = "read_only")]
         no_send: bool,
+        /// Leave out organizing mail
         #[arg(long, conflicts_with = "read_only")]
         no_triage: bool,
+        /// Leave out summaries and writing help
         #[arg(long, conflicts_with = "read_only")]
         no_ai: bool,
         #[arg(
             long,
             conflicts_with = "read_only",
-            help = "Also allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Off by default; only grant this to a device you fully trust"
+            help = "Also allow adding passkeys, managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Off by default; only grant this to a device you fully trust"
         )]
         allow_admin: bool,
     },
-    /// List created host access keys
+    /// List access keys
     List,
-    /// Preview by default; --confirm revokes the key and ends its browser sessions
+    /// Revoke an access key and sign out the browsers that used it
     Revoke {
-        client_id: String,
+        /// Name or id from `mxr serve key list`
+        key: String,
+        /// Show the key, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Revoke it without asking
         #[arg(long)]
         confirm: bool,
     },
@@ -260,55 +313,64 @@ pub enum ServeKeyAction {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Save an HTTPS mailbox connection, inspect it, or switch this installation to local.
+    /// Use the mail on another computer from this one, or go back to this computer's own mail
     Connect {
-        /// Request host-approved draft, attachment and send access; default pairing is read-only.
+        /// Address of the computer that has your mail, as `mxr serve` shows it there
+        url: Option<String>,
+        /// Ask for drafts, attachments and sending; the default is read-only
         #[arg(long, conflicts_with_all = ["local", "status"])]
         allow_send: bool,
-        /// Request host-approved mail organization, modes and todo access.
+        /// Ask to organize mail, modes and todos
         #[arg(long, conflicts_with_all = ["local", "status"])]
         allow_triage: bool,
-        /// Request host-approved AI mail features; host privacy policy still applies.
+        /// Ask for summaries and writing help; the host's privacy settings still apply
         #[arg(long, conflicts_with_all = ["local", "status"])]
         allow_ai: bool,
-        /// Cancel only the pending pairing, preserving the selected registration.
-        #[arg(long, conflicts_with_all = ["url", "local", "status", "restart_pairing", "forget_cleanup", "allow_send", "allow_triage", "allow_ai"])]
-        cancel_pairing: bool,
-        /// Retire a pending pairing and request a fresh challenge at this URL.
-        #[arg(long, requires = "url", conflicts_with_all = ["local", "status", "forget_cleanup"])]
-        restart_pairing: bool,
-        /// Forget the previewed cleanup intents locally; the old host may still have them registered.
-        #[arg(long, conflicts_with_all = ["url", "local", "status", "allow_send", "allow_triage", "allow_ai"])]
-        forget_cleanup: bool,
-        url: Option<String>,
-        #[arg(long, conflicts_with = "url")]
-        local: bool,
+        /// Name the host shows for this computer; the computer's own name when omitted
+        #[arg(long)]
+        name: Option<String>,
+        /// Show which mailbox this computer uses, and whether it can reach it
         #[arg(long, conflicts_with_all = ["url", "local", "confirm"])]
         status: bool,
-        #[arg(long, default_value = "mxr client")]
-        name: String,
+        /// Leave the other computer and use this computer's own mail
+        #[arg(long, conflicts_with = "url")]
+        local: bool,
+        /// Drop the open request; the mailbox in use does not change
+        #[arg(long, conflicts_with_all = ["url", "local", "status", "restart_pairing", "forget_cleanup", "allow_send", "allow_triage", "allow_ai"])]
+        cancel_pairing: bool,
+        /// Drop the open request and send a new one to this address
+        #[arg(long, requires = "url", conflicts_with_all = ["local", "status", "forget_cleanup"])]
+        restart_pairing: bool,
+        /// Stop telling an old host that this computer has left; the host may still list it
+        #[arg(long, conflicts_with_all = ["url", "local", "status", "allow_send", "allow_triage", "allow_ai"])]
+        forget_cleanup: bool,
+        /// Show what would change, and change nothing
         #[arg(long, conflicts_with = "confirm")]
         dry_run: bool,
+        /// Go ahead without asking
         #[arg(long)]
         confirm: bool,
+        /// Output format; plain text at a terminal, JSON otherwise
         #[arg(long, value_enum)]
         format: Option<OutputFormat>,
     },
-    /// Manage local pairing authority or run the loopback gateway in foreground
+    /// Share the mail on this computer with your other devices, and manage who can read it
     Serve {
-        /// Run the gateway beside the explicit local daemon.
+        /// Run the gateway in this terminal instead of as a service
         #[arg(long)]
         foreground: bool,
-        /// Exact HTTPS origin served by the private proxy; enables browser sessions.
+        /// With --foreground: the HTTPS address the proxy serves; enables browser sign-in
         #[arg(long)]
         public_origin: Option<String>,
+        /// With --foreground: local address to listen on
         #[arg(long, default_value = "127.0.0.1:18741")]
         listen: std::net::SocketAddr,
+        /// With --foreground: show the settings, and start nothing
         #[arg(long)]
         dry_run: bool,
         #[command(subcommand)]
         action: Option<ServeAction>,
-        /// Structured output (json or jsonl)
+        /// Output format; plain text at a terminal, JSON otherwise
         #[arg(long, global = true)]
         format: Option<OutputFormat>,
     },
@@ -2326,6 +2388,9 @@ pub enum Command {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Subcommand)]
 pub enum WebAction {
+    /// Print the access key that connects a browser to the local web app.
+    /// Anyone who has it can open your mail.
+    Key,
     /// Stop the detached local web bridge started by `mxr web`.
     Stop,
 }

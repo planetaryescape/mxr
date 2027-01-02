@@ -2,16 +2,16 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-Create a reusable host access key for signing in from any browser
+Create an access key; it is shown once
 
 Usage: mxr serve key create [OPTIONS]
 
 Options:
-      --name <NAME>      [default: "Web access"]
-      --read-only
-      --no-send
-      --no-triage
-      --no-ai
-      --allow-admin      Also allow managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Off by default; only grant this to a device you fully trust
-      --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]
+      --name <NAME>      Name shown in `mxr serve devices` [default: "Web access"]
+      --read-only        Allow reading only
+      --no-send          Leave out drafts and sending
+      --no-triage        Leave out organizing mail
+      --no-ai            Leave out summaries and writing help
+      --allow-admin      Also allow adding passkeys, managing devices, access keys and mail accounts, choosing who answers in Ask, semantic indexing, and redacting or pausing the activity log. Off by default; only grant this to a device you fully trust
+      --format <FORMAT>  Output format; plain text at a terminal, JSON otherwise [possible values: table, json, jsonl, csv, ids]
   -h, --help             Print help

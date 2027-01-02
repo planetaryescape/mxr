@@ -11,6 +11,14 @@ pub(super) fn name(config: &Hosting) -> String {
     )
 }
 
+pub(super) fn log_command(config: &Hosting) -> String {
+    if cfg!(target_os = "macos") {
+        format!("launchctl print gui/$(id -u)/{}", name(config))
+    } else {
+        format!("journalctl --user -u {} -n 30", name(config))
+    }
+}
+
 pub(super) fn path(config: &Hosting) -> anyhow::Result<PathBuf> {
     let home =
         dirs::home_dir().ok_or_else(|| anyhow::anyhow!("A user home is required for hosting"))?;
@@ -108,7 +116,7 @@ pub(super) async fn prerequisites() -> anyhow::Result<String> {
             ],
         )
         .await?;
-        anyhow::ensure!(linger.trim()=="yes", "Unattended Linux hosting needs user lingering. Run `sudo loginctl enable-linger {user}` and retry; mxr will not change this system prerequisite");
+        anyhow::ensure!(linger.trim()=="yes", "Linux stops your background programs when you log out, and that would stop sharing. Allow them to keep running once, then run this again: sudo loginctl enable-linger {user}");
         Ok("User systemd service with lingering starts after boot".into())
     } else {
         anyhow::bail!("Unsupported supervisor")
@@ -144,7 +152,7 @@ pub(super) fn check_install(config: &Hosting, previous: Option<&Hosting>) -> any
         let existing = std::fs::read_to_string(&path)?;
         anyhow::ensure!(
             receipt_matches(&existing, &content, previous),
-            "Service file changed outside mxr; inspect {} before retrying",
+            "{} was changed by hand, so mxr leaves it alone. Move it away, then run this again",
             path.display()
         );
     }
@@ -180,7 +188,8 @@ fn verify(config: &Hosting) -> anyhow::Result<()> {
         config.service_installed
             && (config.service_digest.as_deref() == Some(digest(&content).as_str())
                 || config.service_previous_digest.as_deref() == Some(digest(&content).as_str())),
-        "Owned service file changed; inspect it before starting or stopping hosting"
+        "{} was changed by hand, so mxr leaves it alone. Move it away, then run this again",
+        self::path(config)?.display()
     );
     Ok(())
 }
@@ -220,7 +229,10 @@ pub(super) async fn start(config: &Hosting) -> anyhow::Result<()> {
     Ok(())
 }
 pub(super) async fn stop(config: &Hosting) -> anyhow::Result<()> {
-    verify(config)?;
+    let moved_away = !path(config)?.try_exists()?;
+    if !moved_away {
+        verify(config)?;
+    }
     if cfg!(target_os = "macos") {
         let target = format!("{}/{}", domain().await?, name(config));
         if command("launchctl", &["print".into(), target.clone()])
@@ -228,6 +240,17 @@ pub(super) async fn stop(config: &Hosting) -> anyhow::Result<()> {
             .is_ok()
         {
             command("launchctl", &["bootout".into(), target]).await?;
+        }
+    } else if moved_away {
+        let unit = format!("{}.service", name(config));
+        if command(
+            "systemctl",
+            &["--user".into(), "is-active".into(), unit.clone()],
+        )
+        .await
+        .is_ok()
+        {
+            command("systemctl", &["--user".into(), "stop".into(), unit]).await?;
         }
     } else {
         command(

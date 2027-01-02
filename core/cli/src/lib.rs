@@ -38,7 +38,7 @@ fn ensure_web_target_supported(
     remote_host: Option<&str>,
     _action: Option<&cli::WebAction>,
 ) -> anyhow::Result<()> {
-    if matches!(_action, Some(cli::WebAction::Stop)) {
+    if matches!(_action, Some(cli::WebAction::Key | cli::WebAction::Stop)) {
         return Ok(());
     }
     if remote_host.is_some() {
@@ -112,6 +112,24 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
         init_tracing(owns_terminal)?;
     }
 
+    if !matches!(
+        cli.command,
+        Some(
+            Command::Connect { .. }
+                | Command::Serve { .. }
+                | Command::Setup { .. }
+                | Command::Daemon { .. }
+                | Command::Restart
+                | Command::Mcp { .. }
+                | Command::Demo { .. }
+                | Command::Config { .. }
+                | Command::Version
+                | Command::Completions { .. }
+        )
+    ) {
+        crate::server::note_open_connection_request();
+    }
+
     let command = match cli.command {
         Some(Command::Connect {
             allow_send,
@@ -179,7 +197,11 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                         mxr_web::remote_gateway::serve_with_origin(
                             mxr_config::socket_path(),
                             listen,
-                            origin,
+                            origin.clone(),
+                            || {
+                                commands::serve::record_foreground(&origin, listen)
+                                    .map_err(std::io::Error::other)
+                            },
                         )
                         .await?;
                     } else {
@@ -1136,8 +1158,8 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
             detached_child,
         }) => boxed(move || async move {
             ensure_web_target_supported(remote_host.as_deref(), action.as_ref())?;
-            if !server::selected_daemon_target()?.is_remote()
-                && !matches!(action, Some(cli::WebAction::Stop))
+            if !matches!(action, Some(cli::WebAction::Key | cli::WebAction::Stop))
+                && !server::selected_daemon_target()?.is_remote()
             {
                 crate::server::ensure_daemon_running().await?;
             }

@@ -165,4 +165,8 @@ pub trait Connector: Send + Sync {
     fn pipelines_declaration(&self) -> bool {
         false
     }
+
+    fn declared_protocol(&self) -> Option<u32> {
+        None
+    }
 }

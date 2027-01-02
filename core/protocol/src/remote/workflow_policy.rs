@@ -105,6 +105,8 @@ pub fn remote_admin_allowed(request: &crate::Request) -> bool {
                 | crate::RemoteRequest::RejectBrowserApproval { .. }
                 | crate::RemoteRequest::ListPasskeys
                 | crate::RemoteRequest::DeletePasskey { .. }
+                | crate::RemoteRequest::BrowserSessions
+                | crate::RemoteRequest::EndBrowserSession { .. }
         } | crate::Request::StartAuthSession { .. }
             | crate::Request::GetAuthSession { .. }
             | crate::Request::CancelAuthSession { .. }

@@ -3,99 +3,104 @@ title: Use one hosted mailbox from your other devices
 description: Pair each client with a private HTTPS host, approve its mail permissions, and open the same mailbox in the CLI, TUI, MCP, Raycast, web or desktop app.
 ---
 
-One computer runs the daemon and owns its mail providers, database and search index. Other computers pair with it through private HTTPS and request host approval for the mail workflows they need. The host must stay awake, online and running mxr.
+One computer, the host, keeps your mail. Your other computers, phones and browsers use that mail through a private HTTPS address on your Tailscale network. The host must stay awake, online and running mxr.
 
-Default pairings support reading, search and portable attachment downloads. Add host-approved grants for sending, mail organization, AI features and device management. Browser sessions opened from `mxr web`, a host access key, or a paired-device approval inherit that registration's grants. Browser sessions opened with a host passkey or QR code are host owner sessions with full mail and access management. Host configuration, credentials, executable rules, process control, recovery administration, activity export and activity pruning stay on the host.
+## Share the mail on the host
 
-## Run the daemon and gateway on the host
-
-Configure the host's mail account through the normal [quick start](/getting-started/quick-start/). Keep the daemon running in one terminal:
+First set up mail on the host with the [quick start](/getting-started/quick-start/), and sign the host in to [Tailscale](https://tailscale.com/download). Then run this on the host:
 
 ```sh
-env -u MXR_DAEMON_ADDR mxr daemon --foreground
+mxr serve setup
 ```
 
-In a second terminal, preview the gateway address and then start it:
+mxr finds the host's Tailscale name and a free port, shows the address, and asks before it changes anything. When you agree, it starts a background service, opens the address and checks that it answers. Then it prints the commands for your other devices.
+
+mxr stops with the exact fix when something is missing: Tailscale is not installed or not signed in, HTTPS certificates are off, or Linux stops background programs at logout. See [Keep a private mailbox host running](/guides/hosted-mailbox-service/) for your own domain, your own proxy, upgrades and moving the host.
+
+Run `mxr serve` at any time to see the address, what waits for approval and which devices can use the mail.
+
+## Add another computer
+
+Install the same mxr version on the other computer. Then run this on it, with the address that the host shows:
 
 ```sh
-mxr serve --foreground --listen 127.0.0.1:18741 --dry-run --format json
-mxr serve --foreground --listen 127.0.0.1:18741
+mxr connect mail-host.example-tailnet.ts.net
 ```
 
-The gateway binds only to loopback and uses this computer's local daemon. A saved remote selection does not change which daemon it serves. Keep both terminals open. Use the same mxr version on host and clients; the host daemon must report the same IPC protocol version as the client (`protocol_version` in `mxr status --format json`). Upgrade the host and clients together; old pairings retain read-only authority.
-
-`mxr daemon` and `mxr restart` manage the current computer's local daemon even when a saved remote connection is selected. Run host lifecycle commands on the host computer.
-
-## Forward private HTTPS to the gateway
-
-Connect the host and clients to the same Tailscale network. With MagicDNS and HTTPS certificates enabled, run Tailscale Serve in another host terminal:
+Choose full mail access or read only. mxr shows a check code and waits. On the host, run:
 
 ```sh
-tailscale serve --https=8443 http://127.0.0.1:18741
+mxr serve approve
 ```
 
-Use the HTTPS origin printed by Serve, such as `https://mail-host.example-tailnet.ts.net:8443`. Choose an unused HTTPS port if the host already serves something else. Leave the foreground command running during use. Tailscale supplies the TLS certificate; mxr still requires each client to pair. See [Tailscale Serve's command reference](https://tailscale.com/docs/reference/tailscale-cli/serve/) for its HTTPS configuration and how to stop a specific forwarding rule.
+Compare the two check codes. Approve only if they are the same. The other computer finishes by itself, and `mxr` opens the shared mail.
 
-Clients verify HTTPS certificates. The connection URL must be an HTTPS origin, with no username, password, path, query or fragment. Credentials are sent separately; redirects do not carry them to another origin.
+A mistyped address sends nothing: mxr checks that an mxr host answers before it asks. Ctrl-C stops the wait but keeps the request open for the rest of its ten minutes. Run `mxr connect` again to continue, or `mxr connect --cancel-pairing` to drop the request. Until the host approves, mail commands on a computer with no saved host use that computer's own mail and say so.
 
-## Pair each client with local host approval
+You can also approve in the web app, under **Pending approvals** in **Settings** → **Devices & passkeys**.
 
-On the client, preview the change:
+## Add a phone or a browser
+
+On the host, run:
 
 ```sh
-mxr connect https://mail-host.example-tailnet.ts.net:8443 --name "My Mac" --dry-run --format json
+mxr serve link
 ```
 
-Start pairing:
+Scan the code with the phone, or open the link in a browser on another device. The device must be on your Tailscale network. The link works once, for two minutes, and signs in a host owner session: full mail access and device management for up to 30 days. Do not share it.
+
+After you sign in, add a passkey in **Settings** → **Devices & passkeys**. Next time, that device signs in with the passkey.
+
+## See and remove devices
 
 ```sh
-mxr connect https://mail-host.example-tailnet.ts.net:8443 --name "My Mac" --confirm --format json
+mxr serve devices
+mxr serve devices remove "Old phone"
 ```
 
-The result includes a request ID and a full challenge. The connection is not selected yet. On the host, list requests and preview the matching request:
+The list has every computer, app, signed-in browser, passkey and access key that can use the mail. `remove` accepts a name or an id, says what will happen, and asks. Access ends within a few seconds. Removing a passkey also signs out the browsers that signed in with it. A lost phone that first signed in with a link and then added a passkey needs two removals: its browser and its passkey.
+
+## Use mxr from a script
+
+At a terminal, `mxr serve` and `mxr connect` print plain text and ask before they change anything. In a script, they print JSON and never ask. Without `--confirm` they change nothing, except `mxr serve link` and `mxr serve key create`: these print a new credential at once.
 
 ```sh
-mxr serve pair list --format json
-mxr serve pair approve REQUEST_ID --dry-run --format json
+mxr serve setup --dry-run --format json
+mxr serve setup --confirm --format json
+mxr connect mail-host.example-tailnet.ts.net --name "My Mac" --confirm --format json
+mxr serve approve --format json
+mxr serve approve CHECK_CODE --confirm --format json
 ```
 
-Compare the complete challenge on both computers. If they match, approve on the host terminal (or under `Pending approvals` in `Settings` → `Devices & passkeys` from a host owner browser or a browser with `remote_admin` and the requested grants):
+Update the host and the other devices in any order. A computer with a newer mxr adapts to an older host. Apps built with an mxr SDK can differ: see [Update the host before a remote SDK app](/guides/sdks/#update-the-host-before-a-remote-sdk-app).
 
-```sh
-mxr serve pair approve REQUEST_ID --confirm --format json
-```
+The first `connect` returns a `request_id` and the full `challenge`. Repeat the same command after approval to save the connection; it then reports `selection_applied: true`. With `--confirm`, `approve` accepts the check code or the request id, and refuses a name, because any device can choose any name.
 
-Repeat the client's confirmed `mxr connect` command to claim the registration and save the connection. It reports `selection_applied: true` after verifying the host identity, workspace and protocol. Repeating it again reuses that registration. Pair another client from its own installation; give it a distinct name so the host's list is useful.
+Clients verify HTTPS certificates. The address must have no username, password, path, query or fragment. mxr sends credentials separately, and redirects do not carry them to another address.
+
+`mxr daemon` and `mxr restart` manage the current computer's own daemon, even when it uses another host's mail. Run them on the host to manage the host.
+
+## What a connected computer can do
 
 A registration grants the supported reads across the host's mailbox accounts. Paired CLI and web clients use that grant. Paired MCP and agent clients must also satisfy the host's `[agent_surfaces.profiles.mcp]` or `[agent_surfaces.profiles.agent]` policy. Configure the matching profile on the host before connecting; use the same table name throughout the file, even if an error uses the `agents` alias. Restart the host daemon through its service manager, or `mxr restart` for a manually managed daemon, then reconnect. See [agent profiles](/reference/config/#agentsprofiles) for a narrow account allowlist. Pair only clients that should have the registration's access. Client kind is cooperative metadata: a registration holder that declares `cli` uses the registration's full grant.
 
 A paired CLI lists the host's accounts with `mxr accounts`. Each row has the account's key, name, address and provider kinds, and its colour and tag when the host has one for it. Rows never include server settings or credentials. Add, test, reauthorize and remove accounts on the host.
 
-Omitting `--confirm` previews without contacting the host or creating credentials. `--dry-run` and `--confirm` conflict. Unset `MXR_DAEMON_ADDR` before changing a saved connection; that environment variable temporarily overrides saved selection.
+`--dry-run` and `--confirm` conflict. Unset `MXR_DAEMON_ADDR` before changing a saved connection; that environment variable temporarily overrides saved selection.
 
-## Request host approval before sending
+## Change the access that a computer asks for
 
-Preview the send grant on the client, then start the request:
+A computer that you connect with "Read only" can ask for more. Run `mxr connect` again with the flags it needs, then approve on the host:
 
 ```sh
-mxr connect https://mail-host.example-tailnet.ts.net:8443 --allow-send --dry-run --format json
-mxr connect https://mail-host.example-tailnet.ts.net:8443 --allow-send --confirm --format json
+mxr connect mail-host.example-tailnet.ts.net --allow-send --allow-triage --allow-ai
 ```
 
-The result lists `mail_read` and `mail_send`. On the host, compare the full challenge and requested grants, then preview and approve the request as in the pairing steps. Repeat the client's confirmed command with `--allow-send` to claim it. An upgrade keeps the old read connection selected until the approved registration and workspace handshake are saved. It then retires that installation's old registration; other clients remain connected. A pending, refused or failed upgrade leaves the old selection intact.
+An upgrade keeps the old read connection selected until the approved registration and workspace handshake are saved. It then retires that installation's old registration; other clients remain connected. A pending, refused or failed upgrade leaves the old selection intact.
 
 `mail_send` authorizes draft, preview, portable attachment, calendar response, scheduled-send and reviewed send operations. It does not grant host configuration, credentials, filesystem access, process control, recovery administration or activity history. Paired MCP and agent clients additionally need their host profile's safety policy, `allow_send` and account allowlist to permit the operation. A permissive profile cannot add `mail_send` to a read-only registration.
 
-## Approve mail organization and AI features
-
-Request the grants your client needs, then compare and approve the full challenge on the host:
-
-```sh
-mxr connect https://mail-host.example-tailnet.ts.net:8443 \
-  --allow-send --allow-triage --allow-ai --dry-run --format json
-mxr connect https://mail-host.example-tailnet.ts.net:8443 \
-  --allow-send --allow-triage --allow-ai --confirm --format json
-```
+## Each flag maps to one grant
 
 | Client flag | Host-approved grant | Workflows |
 | --- | --- | --- |
@@ -103,26 +108,25 @@ mxr connect https://mail-host.example-tailnet.ts.net:8443 \
 | `--allow-send` | `mail_send` | Drafts, portable uploads, signatures, snippets, previews, sending, scheduled sending and outcome recovery |
 | `--allow-triage` | `mail_triage` | Archive, labels, snooze, mode moves, todo changes, reviewed batches, sync, delivery scans, analytics rebuilds and cadence watch changes |
 | `--allow-ai` | `mail_ai` | Summaries, writing help, mail questions and the assistant |
-| Host only: `mxr serve clients grant` or `mxr serve key create --allow-admin` | `remote_admin` | List and revoke other devices and access keys, approve or deny pairings and browser sign-ins, remove passkeys, create access keys, add mail accounts and sign in to them again, change, test, repair, disable and remove accounts and their addresses, choose who answers in Ask, turn on, install, switch and run semantic indexing, and redact the activity log or pause and resume its recording |
+| Host only: `mxr serve devices grant` or `mxr serve key create --allow-admin` | `remote_admin` | List and revoke other devices and access keys, approve or deny pairings and browser sign-ins, remove passkeys, create access keys, add mail accounts and sign in to them again, change, test, repair, disable and remove accounts and their addresses, choose who answers in Ask, turn on, install, switch and run semantic indexing, and redact the activity log or pause and resume its recording |
 
 The flags set the whole grant list. An approved request replaces this installation's registration, so a request with only `--allow-send` drops `mail_triage` and `mail_ai`. Pass every grant the client should keep, and check `capabilities` in the `--dry-run` output before you confirm.
 
-When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the grant and the host command that adds it to this registration, for example `mxr serve clients grant CLIENT_ID --allow-triage --confirm`. An error that says the operation runs only on the host means no grant covers it. `mxr doctor` is an example. Run it on the host computer.
+When the host refuses an operation, the error names the operation. An error that says the connection lacks a host-approved grant also names the grant and the host command that adds it to this registration, for example `mxr serve devices grant CLIENT_ID --allow-triage --confirm`. An error that says the operation runs only on the host means no grant covers it. `mxr doctor` is an example. Run it on the host computer.
 
 ### Add a grant to an existing device
 
-Preview, then confirm, on the host:
+On the host, name the device and the grant. mxr shows the access before and after, then asks:
 
 ```sh
-mxr serve clients grant CLIENT_ID --allow-triage --dry-run --format json
-mxr serve clients grant CLIENT_ID --allow-triage --confirm --format json
+mxr serve devices grant "My Mac" --allow-triage
 ```
 
 `grant` adds grants and keeps the ones the registration has. Its browser sessions get the new grants on their next request. Combine `--allow-send`, `--allow-triage`, `--allow-ai` and `--allow-admin` as needed.
 
 ### Device and host management stays a host decision
 
-`remote_admin` lets a paired phone or browser manage devices, pairings, passkeys and access keys. It also lets the device change the host's mail accounts, choose who answers in Ask, and run semantic indexing. A paired device can read semantic search status without it. No pairing request can ask for it, and no other grant includes it. Only the host adds it, with `mxr serve clients grant CLIENT_ID --allow-admin --confirm` or `mxr serve key create --allow-admin`. Give it only to a device you fully trust.
+`remote_admin` lets a paired phone or browser manage devices, pairings, passkeys and access keys. It also lets the device change the host's mail accounts, choose who answers in Ask, and run semantic indexing. A paired device can read semantic search status without it. No pairing request can ask for it, and no other grant includes it. Only the host adds it, with `mxr serve devices grant CLIENT_ID --allow-admin --confirm` or `mxr serve key create --allow-admin`. Give it only to a device you fully trust.
 
 A device with `remote_admin` still cannot:
 
@@ -196,25 +200,19 @@ mxr attachments download MESSAGE_ID --dir ./downloads --format json
 
 In the TUI, open a message, press `r`, edit locally, review **Draft Ready**, and press `s` to confirm sending. Opening mail still does not implicitly mark it read remotely. MCP provides `mxr_prepare_reply`, `mxr_save_draft`, the draft attachment tools, `mxr_draft_preview`, `mxr_send_draft` and `mxr_send_outcome` for the same journey; see the [MCP reference](/reference/mcp/).
 
-## Open the hosted web or desktop app
+## Open the web or desktop app
 
-On the host, restart the foreground gateway with the exact HTTPS origin printed by Tailscale Serve:
-
-```sh
-mxr serve --foreground --listen 127.0.0.1:18741 \
-  --public-origin https://mail-host.example-tailnet.ts.net:8443 --dry-run --format json
-mxr serve --foreground --listen 127.0.0.1:18741 \
-  --public-origin https://mail-host.example-tailnet.ts.net:8443
-```
+Open the host's address in a browser, or run `mxr web` on a connected computer. If you run the gateway yourself, start it with `--public-origin`; see [your own proxy](/guides/hosted-mailbox-service/#serve-a-custom-https-origin-behind-your-own-proxy).
 
 The proxy must preserve the original `Host` header. Requests from another browser origin are refused. Keep the TLS proxy private to your tailnet.
 
 The proxy also needs to resolve the gateway's tailnet name. A Caddy instance in an LXC often resolves through the LAN gateway, which does not answer MagicDNS; the result is a 502 with `lookup <host>: no such host` while the gateway is healthy. Add `resolvers 100.100.100.100` to the upstream `transport http` block, or point the upstream at the tailnet IP and keep `tls_server_name` set to the Tailscale Serve name. Check the proxy's own resolver, not the host's.
 
-Open the configured HTTPS origin in a browser to sign in with any of four methods:
+You can sign in to the address in any of these ways:
 
 - Passkey: select `Sign in with passkey` once you have added a passkey in `Settings` → `Devices & passkeys`.
-- Another signed-in browser: select `Approve from another device` on the waiting browser and confirm the `XXXX-XXXX` code in `Settings` → `Devices & passkeys` (from a host owner browser or a browser with `remote_admin` and all four mail grants), or scan a two-minute QR code from `Show QR code`.
+- Another signed-in browser: select `Approve from another device` on the waiting browser and confirm the `XXXX-XXXX` code in `Settings` → `Devices & passkeys` (from a host owner browser or a browser with `remote_admin` and all four mail grants), or run `mxr serve approve` on the host.
+- Sign-in link: run `mxr serve link` on the host, or select `Show QR code` in a signed-in browser.
 - Host access key: expand `Use an access key or CLI code` and paste a reusable key created on the host with `mxr serve key create`.
 - Paired CLI code: run `mxr web` on a paired computer, open `/api/v1/remote/browser-launch`, and paste the two-minute 64-character single-use code:
 
@@ -231,14 +229,23 @@ Browser sessions follow the same mail grants and workspace checks as terminal cl
 ## The CLI, TUI, MCP and Raycast use the saved connection
 
 ```sh
-mxr connect --status --format json
+mxr connect --status
 mxr search "is:unread" --format json
 mxr cat MESSAGE_ID --format json
 mxr
 mxr mcp serve
 ```
 
-Each new client process uses the saved selection. The remote TUI opens the mailbox; search and the reader use the same host. The [Raycast extension](/guides/raycast/#use-a-remote-mxr-host) reads the same saved `client-connection.json`, verifies the remote host and workspace identity before serving mail, and enforces the same grants without running a local daemon on your Mac. Pass `--public-origin` to `mxr serve` if you also want Raycast's **Open in mxr** action to open the hosted web app. Connection status reports the selected target and pending deregistration count. It does not claim a live session: `session_state` is `not_inspected`.
+Each new client process uses the saved selection. The remote TUI opens the mailbox; search and the reader use the same host. The [Raycast extension](/guides/raycast/#use-a-remote-mxr-host) reads the same saved `client-connection.json`, verifies the remote host and workspace identity before serving mail, and enforces the same grants without running a local daemon on your Mac. A gateway that you run yourself needs `--public-origin` if you also want Raycast's **Open in mxr** action to open the hosted web app. `mxr connect --status` names the saved host and tests the connection. In JSON, `session_state` is one of:
+
+| `session_state` | Meaning |
+| --- | --- |
+| `connected` | The host accepts this computer |
+| `access_ended` | The host no longer accepts this computer: it was removed there, or its access ran out. Run `mxr connect` with the host's address to ask again |
+| `host_not_ready` | The gateway answers, but the host's daemon does not. Run `mxr serve status` on the host |
+| `unreachable` | Nothing answers at the address. The host can be off or asleep, or this computer can be offline |
+| `failed` | The host answers, but its identity or version does not match the saved connection |
+| `not_inspected` | `--dry-run`, `MXR_DAEMON_ADDR`, or no saved host |
 
 The client never starts a local daemon as a fallback when the selected remote is unavailable. Restore host or network access and retry. If another process changes selection while a client is open, close and reopen that client before continuing. Keep private work with its original workspace.
 
@@ -280,16 +287,7 @@ mxr connect --cancel-pairing --confirm --format json
 
 `--cancel-pairing` retires only the unfinished request. It preserves the selected registration and retains cleanup intent if the host cannot acknowledge cancellation.
 
-For an expired challenge, request a fresh one with the same intended grants:
-
-```sh
-mxr connect https://mail-host.example-tailnet.ts.net:8443 \
-  --allow-send --allow-triage --allow-ai --restart-pairing --dry-run --format json
-mxr connect https://mail-host.example-tailnet.ts.net:8443 \
-  --allow-send --allow-triage --allow-ai --restart-pairing --confirm --format json
-```
-
-Compare and approve the new challenge on the host, then repeat the ordinary confirmed connection command with the same grants, **without** `--restart-pairing`, to claim it. Repeating the restart flag would retire that challenge and request another one. The previous selected mailbox stays selected until the new registration is approved, claimed and verified.
+At a terminal, a request that expires or that the host declines closes by itself. Run `mxr connect` with the address to ask again. A script keeps the old request: add `--restart-pairing` once to replace it, then repeat the command without it to finish. The mailbox in use stays until the new request is approved and checked.
 
 ## Forget cleanup only when local retries should stop
 
@@ -307,9 +305,7 @@ Forgetting preserves the selected connection and drops only the matching local r
 ## Switch one client back to its local daemon
 
 ```sh
-mxr connect --local --dry-run --format json
-mxr connect --local --confirm --format json
-mxr connect --status --format json
+mxr connect --local
 ```
 
 Switching retires only this installation's registration. Other independently paired clients continue using the host. Local selection takes effect even when the host is offline; the result reports pending deregistration, and the client retains enough information to retry it. Later client use or `mxr connect --status` retries pending cleanup when its persisted retry time is due. An unreachable host leaves the intent pending.
@@ -321,9 +317,8 @@ Switching does not copy the host's database to this computer or move drafts betw
 On the host:
 
 ```sh
-mxr serve clients --format json
-mxr serve clients revoke CLIENT_ID --dry-run --format json
-mxr serve clients revoke CLIENT_ID --confirm --format json
+mxr serve devices
+mxr serve devices remove "My Mac"
 ```
 
 The next operation on an already-open remote connection checks the current registration and rejects a revoked credential. Work admitted before revocation may finish. Revocation does not cancel previously accepted work.

@@ -20,14 +20,99 @@ pub(super) async fn command(program: &str, args: &[String]) -> anyhow::Result<St
     Ok(String::from_utf8(output.stdout)?)
 }
 
+const HTTPS_PORTS: [u16; 4] = [443, 8443, 10443, 18443];
+const MAC_APP_TAILSCALE: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+fn tailscale_program() -> anyhow::Result<&'static str> {
+    let program =
+        if which::which("tailscale").is_err() && std::path::Path::new(MAC_APP_TAILSCALE).exists() {
+            MAC_APP_TAILSCALE
+        } else {
+            "tailscale"
+        };
+    anyhow::ensure!(
+        which::which(program).is_ok(),
+        "Tailscale is not installed on this computer. mxr uses it as the private network between your devices. Install it from https://tailscale.com/download, sign in, then run this again"
+    );
+    Ok(program)
+}
+
+async fn tailscale(args: &[&str]) -> anyhow::Result<String> {
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    command(tailscale_program()?, &args).await
+}
+
 pub(super) async fn status() -> anyhow::Result<Value> {
     Ok(serde_json::from_str(
-        &command(
-            "tailscale",
-            &["serve".into(), "status".into(), "--json".into()],
-        )
-        .await?,
+        &tailscale(&["serve", "status", "--json"]).await?,
     )?)
+}
+
+async fn node_name() -> anyhow::Result<String> {
+    const SIGNED_OUT: &str =
+        "Tailscale is not signed in on this computer. Run `tailscale up`, then run this again";
+    tailscale_program()?;
+    let status: Value =
+        serde_json::from_str(&tailscale(&["status", "--json"]).await.map_err(|error| {
+            error.context(
+                "Tailscale does not answer on this computer. Start it, then run this again. To check it: tailscale status",
+            )
+        })?)?;
+    anyhow::ensure!(
+        status.get("BackendState").and_then(Value::as_str) == Some("Running"),
+        SIGNED_OUT
+    );
+    let host = status
+        .pointer("/Self/DNSName")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim_end_matches('.');
+    anyhow::ensure!(
+        !host.is_empty(),
+        "This computer has no name on your Tailscale network. Turn on MagicDNS at https://login.tailscale.com/admin/dns, then run this again"
+    );
+    anyhow::ensure!(
+        status
+            .get("CertDomains")
+            .and_then(Value::as_array)
+            .is_some_and(|domains| domains.iter().any(|domain| domain.as_str() == Some(host))),
+        "HTTPS is off for your Tailscale network. Turn on HTTPS Certificates at https://login.tailscale.com/admin/dns, then run this again. mxr never changes your network settings"
+    );
+    Ok(host.to_owned())
+}
+
+fn port_is_free(serve: &Value, port: u16) -> bool {
+    let port = port.to_string();
+    let holds = |config: &Value| {
+        config.get("TCP").and_then(|tcp| tcp.get(&port)).is_some()
+            || ["Web", "AllowFunnel"].iter().any(|key| {
+                config
+                    .get(key)
+                    .and_then(Value::as_object)
+                    .is_some_and(|entries| {
+                        entries.keys().any(|address| {
+                            address.rsplit_once(':').map(|(_, p)| p) == Some(port.as_str())
+                        })
+                    })
+            })
+    };
+    !holds(serve)
+        && !serve
+            .get("Foreground")
+            .and_then(Value::as_object)
+            .is_some_and(|sessions| sessions.values().any(holds))
+}
+
+pub(super) async fn free_origin() -> anyhow::Result<String> {
+    let host = node_name().await?;
+    let serve = status().await?;
+    let port = HTTPS_PORTS
+        .into_iter()
+        .find(|port| port_is_free(&serve, *port))
+        .ok_or_else(|| {
+            anyhow::anyhow!("Tailscale already uses ports 443, 8443, 10443 and 18443 on this computer. Choose another: mxr serve setup --public-origin https://{host}:PORT")
+        })?;
+    super::hosting::normalize_origin(&format!("https://{host}:{port}"))
 }
 
 pub(super) fn port(config: &Hosting) -> anyhow::Result<u16> {
@@ -45,6 +130,10 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
     let tcp = value.get("TCP").and_then(|v| v.get(&port));
     let origin = url::Url::parse(&config.public_origin)?;
     let expected_address = format!("{}:{port}", origin.host_str().unwrap_or_default());
+    let taken = format!(
+        "Tailscale on this computer already uses port {port} for something else, and mxr does not replace it. See what: tailscale serve status. Choose another port: mxr serve setup --public-origin https://{}:PORT",
+        origin.host_str().unwrap_or_default()
+    );
     anyhow::ensure!(value.is_object(), "Unrecognized Serve configuration shape");
     anyhow::ensure!(
         value
@@ -52,7 +141,7 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
             .and_then(|f| f.get(&expected_address))
             .and_then(Value::as_bool)
             != Some(true),
-        "The selected HTTPS origin has Funnel enabled; private mxr hosting will not adopt it"
+        "Tailscale Funnel opens port {port} to the whole internet, and mxr shares mail only inside your network. Turn it off: tailscale funnel --https={port} off"
     );
     if let Some(foreground) = value.get("Foreground").and_then(Value::as_object) {
         for session in foreground.values() {
@@ -65,7 +154,7 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
                             address.rsplit_once(':').map(|(_, p)| p) == Some(port.as_str())
                         })
                     });
-            anyhow::ensure!(!occupied,"The selected HTTPS port is owned by a foreground Serve session; choose another port");
+            anyhow::ensure!(!occupied, "{taken}");
         }
     }
     let mut matching = false;
@@ -74,19 +163,21 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
             if address.rsplit_once(':').map(|(_, p)| p) != Some(port.as_str()) {
                 continue;
             }
-            anyhow::ensure!(
-                address == &expected_address,
-                "Serve HTTPS port belongs to another hostname; inspect its mapping before retrying"
-            );
+            anyhow::ensure!(address == &expected_address, "{taken}");
             let handlers = entry
                 .get("Handlers")
                 .and_then(Value::as_object)
                 .ok_or_else(|| anyhow::anyhow!("Unrecognized Serve handler configuration"))?;
-            anyhow::ensure!(handlers.len() == 1 && handlers.get("/").and_then(|h| h.get("Proxy")).and_then(Value::as_str) == Some(target(config).as_str()), "HTTPS port {port} is already owned by another Serve handler; choose another public port");
             anyhow::ensure!(
-                config.mapping_installed,
-                "An existing mapping has no mxr ownership record; choose another public port"
+                handlers.len() == 1
+                    && handlers
+                        .get("/")
+                        .and_then(|h| h.get("Proxy"))
+                        .and_then(Value::as_str)
+                        == Some(target(config).as_str()),
+                "{taken}"
             );
+            anyhow::ensure!(config.mapping_installed, "{taken}");
             matching = true;
         }
     }
@@ -94,29 +185,18 @@ pub(super) fn inspect(value: &Value, config: &Hosting) -> anyhow::Result<bool> {
         tcp.is_none()
             || (matching
                 && tcp.and_then(|t| t.get("HTTPS")).and_then(Value::as_bool) == Some(true)),
-        "Serve port {port} conflicts with another TCP mapping"
+        "{taken}"
     );
     Ok(matching)
 }
 
 pub(super) async fn prerequisites(config: &Hosting) -> anyhow::Result<()> {
-    let status: Value =
-        serde_json::from_str(&command("tailscale", &["status".into(), "--json".into()]).await?)?;
-    anyhow::ensure!(
-        status.get("BackendState").and_then(Value::as_str) == Some("Running"),
-        "Tailscale must be installed and logged in before setup"
-    );
-    let host = status
-        .pointer("/Self/DNSName")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim_end_matches('.');
+    let host = node_name().await?;
     let origin = url::Url::parse(&config.public_origin)?;
     anyhow::ensure!(
-        !host.is_empty() && origin.host_str() == Some(host),
-        "--public-origin must use this node's Tailscale DNS name ({host})"
+        origin.host_str() == Some(host.as_str()),
+        "The address must use this computer's Tailscale name: https://{host}:PORT. To use your own domain, put your own HTTPS proxy in front: https://mxr.sh/guides/hosted-mailbox-service/"
     );
-    anyhow::ensure!(status.get("CertDomains").and_then(Value::as_array).is_some_and(|domains|domains.iter().any(|domain|domain.as_str()==Some(host))),"Enable HTTPS certificates for this node in the Tailscale admin console before setup; mxr will not change tailnet policy");
     inspect(&self::status().await?, config)?;
     Ok(())
 }
@@ -125,16 +205,20 @@ pub(super) async fn publish(config: &Hosting) -> anyhow::Result<()> {
     if inspect(&status().await?, config)? {
         return Ok(());
     }
-    command(
-        "tailscale",
-        &[
-            "serve".into(),
-            "--bg".into(),
-            format!("--https={}", port(config)?),
-            target(config),
-        ],
-    )
-    .await?;
+    tailscale(&[
+        "serve",
+        "--bg",
+        &format!("--https={}", port(config)?),
+        &target(config),
+    ])
+    .await
+    .map_err(|error| {
+        error.context(if cfg!(target_os = "linux") {
+            "Tailscale refused to open the private address. On Linux your user needs permission once: sudo tailscale set --operator=$USER. Then run mxr serve setup again"
+        } else {
+            "Tailscale refused to open the private address. Check `tailscale serve status`, then run mxr serve setup again"
+        })
+    })?;
     anyhow::ensure!(
         inspect(&status().await?, config)?,
         "Serve did not retain the owned mapping"
@@ -146,15 +230,7 @@ pub(super) async fn remove(config: &Hosting) -> anyhow::Result<()> {
     if !inspect(&status().await?, config)? {
         return Ok(());
     }
-    command(
-        "tailscale",
-        &[
-            "serve".into(),
-            format!("--https={}", port(config)?),
-            "off".into(),
-        ],
-    )
-    .await?;
+    tailscale(&["serve", &format!("--https={}", port(config)?), "off"]).await?;
     Ok(())
 }
 

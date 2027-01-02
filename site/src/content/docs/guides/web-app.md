@@ -166,7 +166,17 @@ auto_local_token = false
 ```
 
 In that mode the app asks for an access key at **Settings > Connection**
-(`/settings/token`).
+(`/settings/token`). Run this on the computer that runs mxr, then paste the
+key it prints:
+
+```bash
+mxr web key
+```
+
+If you started `mxr web` with `MXR_WEB_BRIDGE_TOKEN`, paste that value instead.
+
+Anyone who has the key can open your mail. The browser saves it, so you enter
+it once for each browser.
 
 ## Port behavior
 

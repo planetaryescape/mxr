@@ -40,6 +40,7 @@ pub(super) async fn supervised() -> anyhow::Result<()> {
         config.socket.clone(),
         config.listen,
         config.public_origin.clone(),
+        || Ok(()),
     );
     tokio::pin!(gateway);
     #[cfg(unix)]

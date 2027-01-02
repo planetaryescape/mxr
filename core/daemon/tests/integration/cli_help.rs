@@ -165,14 +165,17 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             "cli_help_serve_pair_approve",
             &["serve", "pair", "approve", "--help"],
         ),
-        ("cli_help_serve_clients", &["serve", "clients", "--help"]),
+        ("cli_help_serve_link", &["serve", "link", "--help"]),
+        ("cli_help_serve_approve", &["serve", "approve", "--help"]),
+        ("cli_help_serve_reject", &["serve", "reject", "--help"]),
+        ("cli_help_serve_devices", &["serve", "devices", "--help"]),
         (
-            "cli_help_serve_clients_revoke",
-            &["serve", "clients", "revoke", "--help"],
+            "cli_help_serve_devices_remove",
+            &["serve", "devices", "remove", "--help"],
         ),
         (
-            "cli_help_serve_clients_grant",
-            &["serve", "clients", "grant", "--help"],
+            "cli_help_serve_devices_grant",
+            &["serve", "devices", "grant", "--help"],
         ),
         ("cli_help_serve_key", &["serve", "key", "--help"]),
         (
@@ -933,6 +936,7 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_voice", &["voice", "--help"]),
         ("cli_help_voice_rebuild", &["voice", "rebuild", "--help"]),
         ("cli_help_voice_show", &["voice", "show", "--help"]),
+        ("cli_help_web_key", &["web", "key", "--help"]),
         ("cli_help_web_stop", &["web", "stop", "--help"]),
     ]
 }

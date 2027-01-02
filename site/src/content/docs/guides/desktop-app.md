@@ -86,7 +86,7 @@ support the session launch handshake.
 
 The host must serve its web app at its configured HTTPS origin. The desktop
 app does not start a second local mailbox when the host is unavailable.
-Revoking the parent registration also revokes its browser access. To change
+Removing the computer on the host also ends its browser access. To change
 workspaces, change the saved connection and quit and reopen the desktop app.
 Open tabs and retained drafts stay attached to their original workspace.
 

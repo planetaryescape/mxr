@@ -102,7 +102,7 @@ Docker's precedent — a small scheme names an endpoint. `MXR_DAEMON_ADDR` (`DAE
 - `tcp://<host:port>` — loopback + token (§4).
 - `cmd://<command line>` — spawn-and-pipe; argv whitespace-split, no shell quoting.
 
-CLI, native TUI and stdio MCP resolve one `SelectedDaemonTarget` per session. Their initial, dedicated and reconnect connections retain that target. TCP authenticates before client declaration and status; the complete remote connect/auth/declaration/status handshake has a five-second bound. Remote peers must report exactly protocol 36; package versions and build IDs may differ. Per-operation capability checks still apply. Missing, older or newer protocol identities fail before ordinary requests, with no local fallback or remote restart.
+CLI, native TUI and stdio MCP resolve one `SelectedDaemonTarget` per session. Their initial, dedicated and reconnect connections retain that target. TCP authenticates before client declaration and status; the complete remote connect/auth/declaration/status handshake has a five-second bound. Remote peers must support a protocol that this client supports; package versions and build IDs may differ. Per-operation capability checks still apply. Missing, older or newer protocol identities fail before ordinary requests, with no local fallback or remote restart.
 
 The TUI captures its original workspace owner once before loading mail. Background, dedicated, archive-preview and reply-prewarm connections retain that owner; a failed initial capture stays unavailable until explicit reopen. Pending private work keeps its existing owner after reconnect or recovery-generation changes. An empty client account configuration does not suppress remote mailbox loading.
 
@@ -135,11 +135,11 @@ After token authentication where required, send this framed IPC message
 (`Cli`, `Tui`, `Web`, `Agent` and `Mcp` all use the same common client setup):
 
 ```json
-{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":41}}
+{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":42}}
 ```
 
 The daemon sends an `Ack` with the same id before any event. Both kind fields
-must agree, and the protocol revision must be from 36 to 39
+must agree, and the protocol revision must be from 36 to 42
 (`MIN_COMPATIBLE_IPC_PROTOCOL_VERSION` to `IPC_PROTOCOL_VERSION`). The declared kind
 stays fixed for the connection. Conflicting later source tags and repeated
 or late declarations are rejected; they cannot switch request or event
